@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { NavBar, type AppRoute } from './components/NavBar';
+import { ChristmasSnowOverlay } from './components/ChristmasAtmosphere';
 import { HomePage } from './pages/HomePage';
 import { PuzzlesHubPage } from './pages/PuzzlesHubPage';
 import { PuzzlePage } from './pages/PuzzlePage';
@@ -15,7 +16,7 @@ function parseHash(rawHash: string): AppRoute {
   if (clean === 'puzzles') return { view: 'puzzles' };
   if (clean === 'verify') return { view: 'verify' };
   if (clean === 'score') return { view: 'score' };
-  if (clean === 'gm') return { view: 'gm' };
+  if (clean === 'gm' || clean === 'staff') return { view: 'gm' };
   if (clean.startsWith('p/')) {
     return { view: 'puzzle', slug: clean.slice(2) };
   }
@@ -68,8 +69,9 @@ export const App: React.FC = () => {
   }
 
   return (
-    <div className={`min-h-[100dvh] flex flex-col justify-between ${twistUnlocked ? 'pv-bg-twist' : 'pv-bg-grid'}`}>
-      <div className="flex-1">
+    <div className={`min-h-[100dvh] flex flex-col justify-between relative ${twistUnlocked ? 'pv-bg-twist' : 'pv-bg-grid'}`}>
+      <ChristmasSnowOverlay twistUnlocked={twistUnlocked} />
+      <div className="flex-1 relative z-10">
         {route.view === 'home' && (
           <HomePage
             twistUnlocked={twistUnlocked}
@@ -87,3 +89,4 @@ export const App: React.FC = () => {
     </div>
   );
 };
+

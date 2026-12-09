@@ -9,35 +9,64 @@
   }
 }
 
-/* Official Polar Village Card Filigree Grid Texture */
+/* Official Polar Village Card Filigree Grid Texture (Pre-Twist: Frosted Pine & Chimney Hearth) */
 .pv-bg-grid {
-  background-color: #081812;
+  background-color: #071712;
   background-image:
-    radial-gradient(circle at 50% 0%, rgba(223, 184, 96, 0.11) 0%, transparent 62%),
-    linear-gradient(rgba(223, 184, 96, 0.035) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(223, 184, 96, 0.035) 1px, transparent 1px);
-  background-size: 100% 100%, 22px 22px, 22px 22px;
+    radial-gradient(circle at 50% -5%, rgba(230, 190, 104, 0.16) 0%, transparent 56%),
+    radial-gradient(circle at 90% 15%, rgba(168, 34, 54, 0.14) 0%, transparent 45%),
+    radial-gradient(circle at 10% 35%, rgba(56, 189, 248, 0.08) 0%, transparent 45%),
+    linear-gradient(rgba(223, 184, 96, 0.032) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(223, 184, 96, 0.032) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 100% 100%, 24px 24px, 24px 24px;
 }
 
+/* Post-Twist: Santa's Rehabilitation Village (Aurora Ice Blue × Crimson Red × Star Gold) */
 .pv-bg-twist {
-  background-color: #120911;
+  background-color: #0f0a16;
   background-image:
-    radial-gradient(circle at 18% 0%, rgba(168, 28, 48, 0.28) 0%, transparent 55%),
-    radial-gradient(circle at 82% 0%, rgba(24, 70, 128, 0.3) 0%, transparent 55%),
+    radial-gradient(circle at 16% 0%, rgba(205, 32, 62, 0.32) 0%, transparent 52%),
+    radial-gradient(circle at 84% 2%, rgba(30, 114, 196, 0.34) 0%, transparent 54%),
+    radial-gradient(circle at 50% 24%, rgba(245, 200, 91, 0.1) 0%, transparent 48%),
     linear-gradient(rgba(223, 184, 96, 0.03) 1px, transparent 1px),
     linear-gradient(90deg, rgba(223, 184, 96, 0.03) 1px, transparent 1px);
-  background-size: 100% 100%, 100% 100%, 22px 22px, 22px 22px;
+  background-size: 100% 100%, 100% 100%, 100% 100%, 24px 24px, 24px 24px;
 }
 
 .pv-gold-card {
-  background: linear-gradient(180deg, rgba(16, 40, 31, 0.94) 0%, rgba(9, 25, 19, 0.97) 100%);
-  border: 1px solid rgba(223, 184, 96, 0.34);
-  box-shadow: inset 0 1px 0 rgba(247, 229, 180, 0.08), 0 8px 24px rgba(0, 0, 0, 0.42);
+  background: linear-gradient(180deg, rgba(15, 39, 30, 0.94) 0%, rgba(8, 24, 18, 0.97) 100%);
+  border: 1px solid rgba(223, 184, 96, 0.36);
+  box-shadow: inset 0 1px 0 rgba(247, 229, 180, 0.1), 0 8px 24px rgba(0, 0, 0, 0.44);
+}
+
+.pv-twist-card {
+  background: linear-gradient(180deg, rgba(28, 15, 29, 0.95) 0%, rgba(16, 11, 24, 0.98) 100%);
+  border: 1px solid rgba(244, 114, 148, 0.42);
+  box-shadow: inset 0 1px 0 rgba(251, 207, 232, 0.08), 0 10px 28px rgba(0, 0, 0, 0.52);
 }
 
 .pv-gold-divider {
   height: 1px;
   background: linear-gradient(90deg, transparent, rgba(223, 184, 96, 0.6), transparent);
+}
+
+@keyframes pv-snowfall {
+  0% {
+    transform: translate3d(0, -10px, 0) rotate(0deg);
+  }
+  50% {
+    transform: translate3d(14px, 50vh, 0) rotate(180deg);
+  }
+  100% {
+    transform: translate3d(-10px, 105vh, 0) rotate(360deg);
+  }
+}
+
+.pv-snowflake {
+  animation-name: pv-snowfall;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+  will-change: transform;
 }
 
 @keyframes pv-shimmer {
@@ -61,7 +90,7 @@
 }
 
 @keyframes pv-pop-in {
-  0% { transform: scale(1.22); opacity: 0.45; }
+  0% { transform: scale(1.12); opacity: 0.5; }
   100% { transform: scale(1); opacity: 1; }
 }
 
@@ -70,7 +99,8 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .pv-victory-border, .pv-urgent, .pv-pop-in {
+  .pv-victory-border, .pv-urgent, .pv-pop-in, .pv-snowflake {
     animation: none !important;
   }
 }
+

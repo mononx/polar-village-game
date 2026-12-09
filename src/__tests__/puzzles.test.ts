@@ -249,3 +249,99 @@ describe('Core Shell: 4-Layer Anti-F5 Storage, GM PIN, Cards & Official Scoring'
     expect(score.penaltyApplied).toBe(true);
   });
 });
+
+import {
+  STAFF_ROLES,
+  TIMELINE_STEPS,
+  calculateGroupAreaControl,
+  getPlayerNowGuide,
+  getStaffNowGuide,
+  summarizeDuskAuction,
+} from '../data/handbook';
+import { computeRemainingSec, getStepDurationSec } from '../lib/gameClock';
+
+describe('Interactive Rule Book, Staff Handbook, Dusk Auction & Meeting Area Control', () => {
+  it('strictly gates post-twist rules before unlock and exposes faction-specific guidance after unlock', () => {
+    const r3Day = TIMELINE_STEPS.find((s) => s.id === 'r3-day')!;
+    const lockedGuide = getPlayerNowGuide(r3Day, false, 'unknown', 'roaming');
+    expect(lockedGuide.headline).toContain('機密');
+
+    const redGuide = getPlayerNowGuide(r3Day, true, 'red', 'roaming');
+    expect(redGuide.actions.some((a) => a.includes('紅隊優先'))).toBe(true);
+
+    const blueGuide = getPlayerNowGuide(r3Day, true, 'blue', 'roaming');
+    expect(blueGuide.actions.some((a) => a.includes('藍隊優先'))).toBe(true);
+
+    const r1NightJailed = getPlayerNowGuide(
+      TIMELINE_STEPS.find((s) => s.id === 'r1-night')!,
+      false,
+      'unknown',
+      'jailed',
+    );
+    expect(r1NightJailed.headline).toContain('押送中');
+  });
+
+  it('provides actionable checklists for every staff role across all 18 timeline steps', () => {
+    for (const role of STAFF_ROLES) {
+      for (const step of TIMELINE_STEPS) {
+        const guide = getStaffNowGuide(role.id, step);
+        expect(guide.focus.length).toBeGreaterThan(0);
+        expect(guide.checklist.length).toBeGreaterThan(0);
+      }
+    }
+    // Jailer daytime includes walkie-talkie script
+    const jailerDay = getStaffNowGuide('jailer', TIMELINE_STEPS.find((s) => s.id === 'r2-day')!);
+    expect(jailerDay.scriptText).toContain('紅鼻哥');
+  });
+
+  it('computes 9/12 meeting-minutes group Area Control rates and any-blue override', () => {
+    // 3+ players: 2 coins = 1 pt; all red => red (-3)
+    const rGroup = calculateGroupAreaControl({ declaredPlayers: 3, coins: 6, hasAnyBlue: false });
+    expect(rGroup).toEqual({
+      coinsPerPoint: 2,
+      points: 3,
+      remainderCoins: 0,
+      awardedTo: 'red',
+      barrierDelta: -3,
+    });
+    // 3+ players with at least 1 blue => ALL points go to blue (+3)!
+    const infiltrated = calculateGroupAreaControl({ declaredPlayers: 4, coins: 7, hasAnyBlue: true });
+    expect(infiltrated.awardedTo).toBe('blue');
+    expect(infiltrated.points).toBe(3);
+    expect(infiltrated.remainderCoins).toBe(1);
+    expect(infiltrated.barrierDelta).toBe(3);
+    // <=2 players: 3 coins = 1 pt
+    const duo = calculateGroupAreaControl({ declaredPlayers: 2, coins: 7, hasAnyBlue: false });
+    expect(duo.coinsPerPoint).toBe(3);
+    expect(duo.points).toBe(2);
+    expect(duo.barrierDelta).toBe(-2);
+  });
+
+  it('summarizes 5-house dusk auctions and computes wall-clock countdown + 40m day toggle', () => {
+    const summary = summarizeDuskAuction(
+      [
+        { id: 1, name: '煙囪屋 1', attendance: 7, minBid: 5, beds: 4 },
+        { id: 2, name: '煙囪屋 2', attendance: 5, minBid: 4, beds: 4 },
+        { id: 3, name: '煙囪屋 3', attendance: 3, minBid: 2, beds: 4 },
+        { id: 4, name: '煙囪屋 4', attendance: 6, minBid: 6, beds: 4 },
+        { id: 5, name: '煙囪屋 5', attendance: 9, minBid: 8, beds: 4 },
+      ],
+      30,
+    );
+    expect(summary.totalAttendance).toBe(30);
+    expect(summary.totalHoused).toBe(19); // 4+4+3+4+4
+    expect(summary.estimatedRoaming).toBe(11);
+    expect(summary.avgMinBid).toBe(5);
+
+    const r1Day = TIMELINE_STEPS[0];
+    expect(getStepDurationSec(r1Day, false)).toBe(1800);
+    expect(getStepDurationSec(r1Day, true)).toBe(2400);
+
+    const rem = computeRemainingSec(
+      { stepIdx: 0, extendedDay40: false, running: true, baseRemainingSec: 100, startedAtMs: 10000 },
+      35000,
+    );
+    expect(rem).toBe(75);
+  });
+});
+
