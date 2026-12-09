@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   cloneKlotskiBlocks,
   getDragBounds,
@@ -29,7 +29,10 @@ import {
 import {
   decodeCompactMeta,
   encodeCompactMeta,
+  loadPuzzleSession,
   mergeStrictestCandidates,
+  savePuzzleSession,
+  unclaimPuzzleReward,
   type PuzzleSession,
 } from '../lib/storage';
 import { verifyGmPin, verifyTwistCode } from '../lib/prng';
@@ -238,6 +241,89 @@ describe('Core Shell: 4-Layer Anti-F5 Storage, GM PIN, Cards & Official Scoring'
     expect(merged.status).toBe('solved');
     expect(merged.claimedAtMs).toBe(1765200150000);
     expect(merged.reloadCount).toBe(1);
+  });
+
+  it('unclaimPuzzleReward resets claimedAtMs to null across all 4 persistence layers while preserving solved status and timestamps', () => {
+    const makeStore = () => {
+      const map = new Map<string, string>();
+      return {
+        getItem: (k: string) => map.get(k) ?? null,
+        setItem: (k: string, v: string) => {
+          map.set(k, String(v));
+        },
+        removeItem: (k: string) => {
+          map.delete(k);
+        },
+        clear: () => map.clear(),
+      };
+    };
+
+    const cookieJar = new Map<string, string>();
+    const fakeDocument = {
+      get cookie() {
+        return Array.from(cookieJar.entries())
+          .map(([k, v]) => `${k}=${v}`)
+          .join('; ');
+      },
+      set cookie(raw: string) {
+        const [pair, ...attrs] = raw.split(';').map((s) => s.trim());
+        const eq = pair.indexOf('=');
+        if (eq < 0) return;
+        const name = pair.slice(0, eq);
+        const val = pair.slice(eq + 1);
+        const expired = attrs.some((a) => a.toLowerCase() === 'max-age=0');
+        if (expired) {
+          cookieJar.delete(name);
+        } else {
+          cookieJar.set(name, val);
+        }
+      },
+    };
+    const fakeWindow = { name: '' };
+
+    vi.stubGlobal('localStorage', makeStore());
+    vi.stubGlobal('sessionStorage', makeStore());
+    vi.stubGlobal('document', fakeDocument);
+    vi.stubGlobal('window', fakeWindow);
+
+    try {
+      const claimed: PuzzleSession = {
+        puzzleId: 'yuan-r3-1',
+        status: 'solved',
+        startedAtMs: 1765200000000,
+        durationMs: 300000,
+        solvedAtMs: 1765200123000,
+        claimedAtMs: 1765200188000,
+        cooldownUntilMs: null,
+        reloadCount: 1,
+        resetCount: 0,
+        seedNum: 4829,
+        summaryNote: 'R2',
+      };
+
+      savePuzzleSession(claimed);
+      const beforeUnclaim = loadPuzzleSession('yuan-r3-1', 300, null, false);
+      expect(beforeUnclaim.status).toBe('solved');
+      expect(beforeUnclaim.claimedAtMs).toBe(1765200188000);
+
+      const returned = unclaimPuzzleReward('yuan-r3-1', beforeUnclaim);
+      expect(returned.status).toBe('solved');
+      expect(returned.claimedAtMs).toBeNull();
+      expect(returned.startedAtMs).toBe(1765200000000);
+      expect(returned.solvedAtMs).toBe(1765200123000);
+      expect(returned.seedNum).toBe(4829);
+
+      // Re-reading from all 4 layers must NOT resurrect the old claimedAtMs
+      const reloaded = loadPuzzleSession('yuan-r3-1', 300, null, false);
+      expect(reloaded.status).toBe('solved');
+      expect(reloaded.claimedAtMs).toBeNull();
+      expect(reloaded.startedAtMs).toBe(1765200000000);
+      expect(reloaded.solvedAtMs).toBe(1765200123000);
+      expect(reloaded.seedNum).toBe(4829);
+      expect(reloaded.summaryNote).toBe('R2');
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('verifies GM PIN, Midgame Twist codes, authentic vs fake cards, and early faction checks', () => {
@@ -478,6 +564,8 @@ describe('Zero-Spoiler Participant Guarantees & Twist Auto-Unlock Validation', (
     expect(navBar).not.toContain('防偽檢測');
     expect(navBar).not.toContain('關主台');
     expect(navBar).toContain('twistUnlocked');
+    expect(navBar).toContain('掃碼解謎');
+    expect(navBar).toContain('env(safe-area-inset-bottom)');
 
     const homePage = readSrc('pages/HomePage.tsx');
     expect(homePage).not.toContain('證件防偽檢測');
@@ -490,6 +578,9 @@ describe('Zero-Spoiler Participant Guarantees & Twist Auto-Unlock Validation', (
     expect(homePage).not.toContain('反轉');
     expect(homePage).toContain("onNavigate('#/gm')");
     expect(homePage).toContain('role="dialog"');
+    expect(homePage).toContain('createPortal');
+    expect(homePage).toContain('z-50');
+    expect(homePage).toContain('text-rose-300');
     expect(homePage).toContain('遊戲背景');
     expect(homePage).toContain('當刻行動');
     expect(homePage).toContain('山村輿圖');
@@ -500,6 +591,7 @@ describe('Zero-Spoiler Participant Guarantees & Twist Auto-Unlock Validation', (
     expect(scoreCalc).not.toContain('喚醒聖誕老人');
     expect(scoreCalc).not.toContain('紅鼻子隊長');
     expect(scoreCalc).toContain('if (!twistUnlocked)');
+    expect(scoreCalc).toContain('↺ 歸零重算');
 
     const puzzlesHub = readSrc('pages/PuzzlesHubPage.tsx');
     expect(puzzlesHub).not.toContain('PUZZLE_REGISTRY');
@@ -510,9 +602,16 @@ describe('Zero-Spoiler Participant Guarantees & Twist Auto-Unlock Validation', (
 
     const puzzleShell = readSrc('components/PuzzleShell.tsx');
     expect(puzzleShell).toContain('關主應發獎勵速查卡');
-    expect(puzzleShell).toContain('關主發獎後點此核銷');
+    expect(puzzleShell).toContain('CLAIM_HOLD_MS = 1500');
+    expect(puzzleShell).toContain('🎅 關主長按 1.5 秒核銷發獎');
     expect(puzzleShell).toContain('已核銷領獎');
     expect(puzzleShell).toContain('claimedAtMs');
+    expect(puzzleShell).toContain('🏠 返回規則手冊 / 掃下一題');
+
+    const gmPinModal = readSrc('components/GmPinModal.tsx');
+    expect(gmPinModal).not.toContain('1225');
+    expect(gmPinModal).toContain('onUnclaimReward');
+    expect(gmPinModal).toContain('再點一次確認重設本關');
 
     const physicalPage = readSrc('pages/PhysicalPuzzlePage.tsx');
     expect(physicalPage).toContain('PuzzleShell');
@@ -526,6 +625,8 @@ describe('Zero-Spoiler Participant Guarantees & Twist Auto-Unlock Validation', (
     expect(gmDash).toContain('PHYSICAL_PUZZLES');
     expect(gmDash).toContain('#/p/');
     expect(gmDash).toContain('#/q/');
+    expect(gmDash).toContain('wakeLock');
+    expect(gmDash).toContain('polar_gm_unlocked_until_v1');
 
     const appTsx = readSrc('App.tsx');
     expect(appTsx).toContain("startsWith('awaken/')");

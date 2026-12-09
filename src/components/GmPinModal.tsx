@@ -13,6 +13,8 @@ interface GmPinModalProps {
   puzzle: PuzzleMeta;
   currentSeed: number | null;
   onConfirmReset: () => void;
+  hasClaimedReward?: boolean;
+  onUnclaimReward?: () => void;
 }
 
 const DIE_BG: Record<string, string> = {
@@ -28,20 +30,49 @@ export const GmPinModal: React.FC<GmPinModalProps> = ({
   puzzle,
   currentSeed,
   onConfirmReset,
+  hasClaimedReward = false,
+  onUnclaimReward,
 }) => {
   const [pin, setPin] = useState('');
   const [unlocked, setUnlocked] = useState(false);
   const [pinErr, setPinErr] = useState(false);
   const [lookupSeed, setLookupSeed] = useState('');
+  const [resetConfirmPending, setResetConfirmPending] = useState(false);
+  const [unclaimConfirmPending, setUnclaimConfirmPending] = useState(false);
 
   useEffect(() => {
     if (open) {
       setPin('');
       setUnlocked(false);
       setPinErr(false);
+      setResetConfirmPending(false);
+      setUnclaimConfirmPending(false);
       setLookupSeed(currentSeed ? String(currentSeed) : '1001');
     }
   }, [open, currentSeed]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open, onClose]);
+
+  useEffect(() => {
+    if (!resetConfirmPending) return;
+    const t = window.setTimeout(() => setResetConfirmPending(false), 4000);
+    return () => window.clearTimeout(t);
+  }, [resetConfirmPending]);
+
+  useEffect(() => {
+    if (!unclaimConfirmPending) return;
+    const t = window.setTimeout(() => setUnclaimConfirmPending(false), 4000);
+    return () => window.clearTimeout(t);
+  }, [unclaimConfirmPending]);
 
   if (!open) return null;
 
@@ -56,26 +87,61 @@ export const GmPinModal: React.FC<GmPinModalProps> = ({
     }
   };
 
+  const handleResetTap = () => {
+    if (!resetConfirmPending) {
+      audioFX.playTick();
+      setUnclaimConfirmPending(false);
+      setResetConfirmPending(true);
+      return;
+    }
+    setResetConfirmPending(false);
+    onConfirmReset();
+    onClose();
+  };
+
+  const handleUnclaimTap = () => {
+    if (!onUnclaimReward) return;
+    if (!unclaimConfirmPending) {
+      audioFX.playTick();
+      setResetConfirmPending(false);
+      setUnclaimConfirmPending(true);
+      return;
+    }
+    setUnclaimConfirmPending(false);
+    audioFX.playTick();
+    onUnclaimReward();
+    onClose();
+  };
+
   const parsedSeed = Number(lookupSeed.replace(/[^0-9]/g, ''));
   const validSeed = parsedSeed >= 1000 && parsedSeed <= 9999;
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
-      <div className="w-full max-w-[380px] rounded-2xl pv-gold-card p-4 space-y-3.5 text-[#f5f3ea]">
+    <div
+      onClick={onClose}
+      className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto"
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        onClick={(e) => e.stopPropagation()}
+        className="w-full max-w-[380px] rounded-2xl pv-gold-card p-4 space-y-3.5 text-[#f5f3ea]"
+      >
         {!unlocked ? (
           <div className="space-y-3">
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-2">
               <span className="text-xs font-bold text-gold-300">🔒 關主身分驗證（{puzzle.code}）</span>
               <button
                 type="button"
                 onClick={onClose}
-                className="text-xs px-2.5 py-1 rounded bg-pine-800 text-[#9db8ad] hover:text-white"
+                aria-label="關閉"
+                className="w-11 h-11 rounded-lg bg-pine-800 text-[#9db8ad] hover:text-white flex items-center justify-center text-base font-bold shrink-0 active:scale-95"
               >
-                關閉
+                ✕
               </button>
             </div>
             <p className="text-xs text-[#b5cdc3] leading-relaxed">
-              請輸入關主密碼以查閱任意題號正解及重設本機四層防作弊紀錄（Demo 密碼：<span className="font-mono text-gold-300">1225</span>）。
+              請輸入關主密碼以查閱任意題號正解及重設本機四層防作弊紀錄。
             </p>
             <div className="flex gap-2">
               <input
@@ -101,7 +167,7 @@ export const GmPinModal: React.FC<GmPinModalProps> = ({
           </div>
         ) : (
           <div className="space-y-3 max-h-[82vh] overflow-y-auto pr-0.5">
-            <div className="flex items-center justify-between border-b border-gold-500/25 pb-2">
+            <div className="flex items-center justify-between gap-2 border-b border-gold-500/25 pb-2">
               <div>
                 <div className="text-xs font-bold text-emerald-300">✓ 關主控制台已解鎖</div>
                 <div className="text-xs text-[#9db8ad]">{puzzle.code}・{puzzle.title}</div>
@@ -109,9 +175,10 @@ export const GmPinModal: React.FC<GmPinModalProps> = ({
               <button
                 type="button"
                 onClick={onClose}
-                className="text-xs px-2.5 py-1 rounded bg-pine-800 text-[#9db8ad]"
+                aria-label="關閉"
+                className="w-11 h-11 rounded-lg bg-pine-800 text-[#9db8ad] hover:text-white flex items-center justify-center text-base font-bold shrink-0 active:scale-95"
               >
-                關閉
+                ✕
               </button>
             </div>
 
@@ -152,16 +219,35 @@ export const GmPinModal: React.FC<GmPinModalProps> = ({
               ))}
             </div>
 
-            <div className="pt-2 border-t border-gold-500/25 flex gap-2">
+            <div className="pt-2 border-t border-gold-500/25 flex flex-col gap-2">
+              {hasClaimedReward && onUnclaimReward && (
+                <button
+                  type="button"
+                  onClick={handleUnclaimTap}
+                  className={`w-full min-h-[44px] px-3 py-2.5 rounded-lg text-xs font-bold transition-all active:scale-[0.98] ${
+                    unclaimConfirmPending
+                      ? 'bg-amber-400 text-pine-950 ring-2 ring-amber-200'
+                      : 'bg-amber-950/90 hover:bg-amber-900 text-amber-200 border border-amber-400/50'
+                  }`}
+                >
+                  {unclaimConfirmPending
+                    ? '⚠️ 再點一次確認撤銷「已核銷領獎」印章'
+                    : '↩️ 僅撤銷誤按之「已核銷領獎」印章（保留通關紀錄）'}
+                </button>
+              )}
+
               <button
                 type="button"
-                onClick={() => {
-                  onConfirmReset();
-                  onClose();
-                }}
-                className="flex-1 py-2.5 rounded-lg bg-rose-700 hover:bg-rose-600 text-xs font-bold text-white"
+                onClick={handleResetTap}
+                className={`w-full min-h-[44px] px-3 py-2.5 rounded-lg text-xs font-bold transition-all active:scale-[0.98] ${
+                  resetConfirmPending
+                    ? 'bg-amber-400 text-pine-950 ring-2 ring-rose-300'
+                    : 'bg-rose-700 hover:bg-rose-600 text-white'
+                }`}
               >
-                清除四層 Cookie 並重設本關
+                {resetConfirmPending
+                  ? '⚠️ 再點一次確認重設本關'
+                  : '清除四層 Cookie 並重設本關'}
               </button>
             </div>
           </div>

@@ -15,27 +15,43 @@ import {
   ChevronUp,
   Copy,
   KeyRound,
-  Lock,
   Radio,
+  RotateCcw,
   ShieldAlert,
   Square,
-  Unlock,
 } from 'lucide-react';
 
 const ROLE_STORAGE_KEY = 'polar_staff_selected_role_v1';
 const CHECKLIST_STORAGE_KEY = 'polar_staff_checklists_v1';
 const GEAR_STORAGE_KEY = 'polar_staff_gear_checks_v1';
+const PREVIEW_STEP_STORAGE_KEY = 'polar_staff_preview_step_v1';
+
+const ROLE_SHORT_LABELS: Record<StaffRoleId, string> = {
+  command: '總控',
+  shop: '店主',
+  cp_upper: '#1–2',
+  cp_lower: '#3–5',
+  jailer: '獄卒#6',
+};
 
 interface StaffHandbookPanelProps {
   liveStepIdx: number;
   liveRemainingSec: number;
   liveClockRunning: boolean;
   onJumpToClock: () => void;
-  twistUnlocked: boolean;
-  awakenUrl: string;
   twistBroadcastText: string;
-  onUnlockTwist: () => void;
-  onRelockTwist: () => void;
+}
+
+function loadPreviewStepIdx(): number | null {
+  try {
+    const raw = localStorage.getItem(PREVIEW_STEP_STORAGE_KEY);
+    if (raw === null || raw === '') return null;
+    const idx = Number(raw);
+    if (Number.isInteger(idx) && idx >= 0 && idx < TIMELINE_STEPS.length) return idx;
+  } catch {
+    // ignore
+  }
+  return null;
 }
 
 export const StaffHandbookPanel: React.FC<StaffHandbookPanelProps> = ({
@@ -43,11 +59,7 @@ export const StaffHandbookPanel: React.FC<StaffHandbookPanelProps> = ({
   liveRemainingSec,
   liveClockRunning,
   onJumpToClock,
-  twistUnlocked,
-  awakenUrl,
   twistBroadcastText,
-  onUnlockTwist,
-  onRelockTwist,
 }) => {
   const [roleId, setRoleId] = useState<StaffRoleId>(() => {
     try {
@@ -59,8 +71,8 @@ export const StaffHandbookPanel: React.FC<StaffHandbookPanelProps> = ({
     return 'command';
   });
 
-  // null = synced with live global clock; number = manually previewing another step
-  const [previewStepIdx, setPreviewStepIdx] = useState<number | null>(null);
+  // null = synced with local clock tab; number = manually persisted phase preview
+  const [previewStepIdx, setPreviewStepIdx] = useState<number | null>(loadPreviewStepIdx);
   const [checkedTasks, setCheckedTasks] = useState<Record<string, boolean>>(() => {
     try {
       const raw = localStorage.getItem(CHECKLIST_STORAGE_KEY);
@@ -93,6 +105,18 @@ export const StaffHandbookPanel: React.FC<StaffHandbookPanelProps> = ({
 
   useEffect(() => {
     try {
+      if (previewStepIdx === null) {
+        localStorage.removeItem(PREVIEW_STEP_STORAGE_KEY);
+      } else {
+        localStorage.setItem(PREVIEW_STEP_STORAGE_KEY, String(previewStepIdx));
+      }
+    } catch {
+      // ignore
+    }
+  }, [previewStepIdx]);
+
+  useEffect(() => {
+    try {
       localStorage.setItem(CHECKLIST_STORAGE_KEY, JSON.stringify(checkedTasks));
     } catch {
       // ignore
@@ -116,7 +140,7 @@ export const StaffHandbookPanel: React.FC<StaffHandbookPanelProps> = ({
       return {
         ...base,
         checklist: [
-          '於【Round 3 前解鎖：中場反轉總控】切換本機至下半場，並一鍵複製含自動解鎖連結（#/awaken/AWAKEN）之中場反轉緊急廣播稿發佈至全場廣播群（參加者點連結即自動解封，無須輸入暗號）',
+          '於上方【Round 3 前解鎖：中場反轉總控】切換本機至下半場，並一鍵複製含自動解鎖連結（#/awaken/AWAKEN）之中場反轉緊急廣播稿發佈至全場廣播群（參加者點連結即自動解封，無須輸入暗號）',
           '現場亦可打開總控內建之自動解鎖 QR Code 供隊員直接掃碼解封下半場規則與積分試算',
           '提醒全場同步刮開銀色身份卡並給予獨立 10 分鐘重組與閱讀下半場規則',
           '向 5 名關主確認全部據點已架好暗箱、初始結界設為 +1 並切入「願力匯聚」題庫',
@@ -124,7 +148,7 @@ export const StaffHandbookPanel: React.FC<StaffHandbookPanelProps> = ({
         scriptLabel: '㊙️ 中場反轉緊急廣播稿（含自動解鎖連結）',
         scriptText: twistBroadcastText,
         alert:
-          '參加者介面不設暗號輸入框！請透過「Round 3 前解鎖：中場反轉總控」直接發送含 #/awaken/AWAKEN 自動解鎖連結之廣播稿，並清楚說明本場採用之佔點規則（Rule Book 暗箱倍率 或 9/12 會議組隊歸藍規則）。',
+          '參加者介面不設暗號輸入框！請透過上方「Round 3 前解鎖：中場反轉總控」直接發送含 #/awaken/AWAKEN 自動解鎖連結之廣播稿，並清楚說明本場採用之佔點規則（Rule Book 暗箱倍率 或 9/12 會議組隊歸藍規則）。',
       };
     }
     if (roleId === 'command' && activeStep.id === 'r2-dawn') {
@@ -132,7 +156,7 @@ export const StaffHandbookPanel: React.FC<StaffHandbookPanelProps> = ({
         ...base,
         checklist: [
           ...base.checklist,
-          '準備於 Round 3 開打前，透過【Round 3 前解鎖：中場反轉總控】發送含自動解鎖連結（#/awaken/AWAKEN）之中場反轉廣播稿並解鎖全場下半場手冊',
+          '準備於 Round 3 開打前，透過上方【Round 3 前解鎖：中場反轉總控】發送含自動解鎖連結（#/awaken/AWAKEN）之中場反轉廣播稿並解鎖全場下半場手冊',
         ],
       };
     }
@@ -160,8 +184,6 @@ export const StaffHandbookPanel: React.FC<StaffHandbookPanelProps> = ({
     setTimeout(() => setCopiedNotice(''), 2500);
   };
 
-  const showTwistQuickBanner = activeStep.id === 'r2-dawn' || activeStep.phaseKind === 'twist';
-
   return (
     <section className="space-y-3">
       {/* 1. Role Selector (8 Staff Positions grouped into 5 actionable roles) */}
@@ -179,13 +201,13 @@ export const StaffHandbookPanel: React.FC<StaffHandbookPanelProps> = ({
                 audioFX.playTick();
                 setRoleId(r.id);
               }}
-              className={`min-h-[42px] py-1.5 px-1 rounded-xl text-[11px] font-extrabold border leading-tight ${
+              className={`min-h-[44px] py-1.5 px-0.5 rounded-xl text-[11px] font-extrabold border whitespace-nowrap flex items-center justify-center ${
                 roleId === r.id
                   ? 'bg-gold-400 text-pine-950 border-gold-200 shadow'
                   : 'bg-pine-950/80 text-[#cfe3da] border-gold-500/25'
               }`}
             >
-              {r.shortTag}
+              {ROLE_SHORT_LABELS[r.id]}
             </button>
           ))}
         </div>
@@ -195,36 +217,37 @@ export const StaffHandbookPanel: React.FC<StaffHandbookPanelProps> = ({
         </div>
       </div>
 
-      {/* 2. Synced Live Phase Bar + Quick Step Browser */}
+      {/* 2. Synced Local Phase Bar + Persistent Step Browser */}
       <div className="rounded-2xl pv-gold-card p-3.5 space-y-2.5">
         <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-1.5 text-xs font-extrabold text-emerald-300">
-            <Radio className={`w-3.5 h-3.5 ${liveClockRunning ? 'animate-pulse text-rose-400' : 'text-emerald-400'}`} />
+          <div className="flex items-center gap-1.5 text-[11px] font-extrabold text-emerald-300 min-w-0 leading-snug">
+            <Radio className={`w-3.5 h-3.5 shrink-0 ${liveClockRunning ? 'animate-pulse text-rose-400' : 'text-emerald-400'}`} />
             <span>
-              {previewStepIdx === null ? '已同步全場倒數時段' : '正在預覽其他時段'}
+              {previewStepIdx === null ? '本機計時同步（與「回合倒數」連動）' : '已手動鎖定預覽時段（已保存）'}
             </span>
           </div>
           <button
             type="button"
             onClick={onJumpToClock}
-            className="px-2.5 py-1 rounded-lg bg-pine-900 border border-gold-500/40 font-mono text-xs font-extrabold text-gold-200"
+            className="min-h-[34px] px-2.5 py-1 rounded-lg bg-pine-900 border border-gold-500/40 font-mono text-xs font-extrabold text-gold-200 shrink-0 whitespace-nowrap"
           >
             ⏱ {formatMMSS(liveRemainingSec * 1000)}
           </button>
         </div>
 
-        <div className="flex items-center gap-1.5">
+        <div className="space-y-1.5">
           <select
             value={activeIdx}
             onChange={(e) => {
+              audioFX.playTick();
               const idx = Number(e.target.value);
               setPreviewStepIdx(idx === liveStepIdx ? null : idx);
             }}
-            className="flex-1 min-w-0 px-3 py-2.5 rounded-xl bg-pine-950 border border-gold-500/40 text-xs font-bold text-white"
+            className="w-full min-h-[42px] px-3 py-2.5 rounded-xl bg-pine-950 border border-gold-500/40 text-xs font-bold text-white"
           >
             {TIMELINE_STEPS.map((st, idx) => (
               <option key={st.id} value={idx}>
-                {idx === liveStepIdx ? '● [目前] ' : ''}
+                {idx === liveStepIdx ? '● [目前倒數] ' : ''}
                 {st.roundLabel}｜{st.phaseLabel} ({st.meetingClock})
               </option>
             ))}
@@ -232,67 +255,18 @@ export const StaffHandbookPanel: React.FC<StaffHandbookPanelProps> = ({
           {previewStepIdx !== null && (
             <button
               type="button"
-              onClick={() => setPreviewStepIdx(null)}
-              className="px-2.5 py-2.5 rounded-xl bg-emerald-500 text-pine-950 text-[11px] font-extrabold shrink-0"
+              onClick={() => {
+                audioFX.playTick();
+                setPreviewStepIdx(null);
+              }}
+              className="w-full min-h-[40px] py-2 px-3 rounded-xl bg-emerald-500 text-pine-950 text-xs font-extrabold flex items-center justify-center gap-1.5 shadow"
             >
-              回當刻
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>同步回目前倒數（{TIMELINE_STEPS[liveStepIdx]?.phaseLabel}）</span>
             </button>
           )}
         </div>
       </div>
-
-      {/* 2.5 Context-Aware Midgame Auto-Unlock Quick Bar (shown on R2 Dawn & Twist) */}
-      {showTwistQuickBanner && (
-        <div className="rounded-2xl pv-twist-card p-3.5 border border-gold-400/50 space-y-2.5">
-          <div className="flex items-center justify-between gap-2">
-            <div className="text-xs font-extrabold text-gold-200">
-              ⚡ Round 3 前解鎖：自動解鎖連結快控
-            </div>
-            <span
-              className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold border ${
-                twistUnlocked
-                  ? 'bg-emerald-950/80 border-emerald-400/60 text-emerald-200'
-                  : 'bg-black/45 border-amber-400/50 text-amber-200'
-              }`}
-            >
-              {twistUnlocked ? '本機已解封' : '本機未解封'}
-            </span>
-          </div>
-          <p className="text-[11px] text-[#e7d6df] leading-relaxed">
-            參加者端不設暗號輸入框；請直接發送含 <span className="font-mono text-gold-300">#/awaken/AWAKEN</span> 之廣播稿，玩家點擊連結即自動解鎖下半場！
-          </p>
-          <div className="grid grid-cols-2 gap-1.5">
-            <button
-              type="button"
-              onClick={() => {
-                if (twistUnlocked) {
-                  audioFX.playTick();
-                  onRelockTwist();
-                } else {
-                  audioFX.playTwistReveal();
-                  onUnlockTwist();
-                }
-              }}
-              className={`py-2 px-2.5 rounded-xl text-[11px] font-extrabold flex items-center justify-center gap-1 border ${
-                twistUnlocked
-                  ? 'bg-pine-950/80 border-rose-400/50 text-rose-200'
-                  : 'bg-gold-400 text-pine-950 border-gold-200'
-              }`}
-            >
-              {twistUnlocked ? <Lock className="w-3.5 h-3.5" /> : <Unlock className="w-3.5 h-3.5" />}
-              <span>{twistUnlocked ? '重鎖回公開版' : '解鎖本機反轉'}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => void copyScript(awakenUrl, '已複製自動解鎖連結！')}
-              className="py-2 px-2.5 rounded-xl bg-black/40 border border-gold-400/50 text-gold-200 text-[11px] font-extrabold flex items-center justify-center gap-1"
-            >
-              <Copy className="w-3.5 h-3.5" />
-              <span>複製自動解鎖連結</span>
-            </button>
-          </div>
-        </div>
-      )}
 
       {/* 3. Dynamic "What I Must Do RIGHT NOW" Checklist Card */}
       <div className="rounded-2xl pv-twist-card p-4 space-y-3 pv-pop-in" key={`${roleId}-${activeStep.id}`}>

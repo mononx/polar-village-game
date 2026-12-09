@@ -8,6 +8,7 @@ import {
   formatMMSS,
   loadPuzzleSession,
   savePuzzleSession,
+  unclaimPuzzleReward,
   type PuzzleSession,
 } from '../lib/storage';
 import { audioFX } from '../lib/audio';
@@ -38,6 +39,7 @@ interface PuzzleShellProps<TState> {
 
 const RING_CIRC = 56.55;
 const GM_HOLD_MS = 3000;
+const CLAIM_HOLD_MS = 1500;
 
 export function PuzzleShell<TState>({
   meta,
@@ -58,13 +60,24 @@ export function PuzzleShell<TState>({
   const [gmOpen, setGmOpen] = useState(false);
   const [resetSignal, setResetSignal] = useState(0);
   const [f5Alert, setF5Alert] = useState(false);
-  const [claimConfirmPending, setClaimConfirmPending] = useState(false);
+  const [isClaimHolding, setIsClaimHolding] = useState(false);
 
   const { pivotRef, addTrauma } = useTraumaShake();
   const lastWarnSecRef = useRef(-1);
   const holdRafRef = useRef(0);
   const holdStartRef = useRef(0);
   const ringRef = useRef<SVGCircleElement | null>(null);
+  const claimHoldRafRef = useRef(0);
+  const claimHoldStartRef = useRef(0);
+  const claimBarRef = useRef<HTMLDivElement | null>(null);
+
+  const cancelClaimHold = useCallback(() => {
+    if (claimHoldRafRef.current) cancelAnimationFrame(claimHoldRafRef.current);
+    claimHoldRafRef.current = 0;
+    claimHoldStartRef.current = 0;
+    setIsClaimHolding(false);
+    if (claimBarRef.current) claimBarRef.current.style.width = '0%';
+  }, []);
 
   // Reload session cleanly if route slug changes
   useEffect(() => {
@@ -75,16 +88,17 @@ export function PuzzleShell<TState>({
       false,
     );
     setSession(loaded);
-    setClaimConfirmPending(false);
+    cancelClaimHold();
     lastWarnSecRef.current = -1;
-  }, [meta.slug, meta.durationSec, meta.seeded]);
+  }, [meta.slug, meta.durationSec, meta.seeded, cancelClaimHold]);
 
-  // Auto-cancel 2-tap GM claim confirmation after 5s of inactivity
+  // Cleanup animation frames on unmount
   useEffect(() => {
-    if (!claimConfirmPending) return;
-    const t = window.setTimeout(() => setClaimConfirmPending(false), 5000);
-    return () => window.clearTimeout(t);
-  }, [claimConfirmPending]);
+    return () => {
+      if (holdRafRef.current) cancelAnimationFrame(holdRafRef.current);
+      if (claimHoldRafRef.current) cancelAnimationFrame(claimHoldRafRef.current);
+    };
+  }, []);
 
   // Wake Lock during active play
   useEffect(() => {
@@ -230,26 +244,44 @@ export function PuzzleShell<TState>({
     setResetSignal((n) => n + 1);
   };
 
-  const handleClaimRewardTap = () => {
+  const startClaimHold = () => {
     if (session.status !== 'solved' || session.claimedAtMs) return;
     audioFX.unlock();
-    if (!claimConfirmPending) {
-      audioFX.playTick();
-      navigator.vibrate?.(18);
-      setClaimConfirmPending(true);
-      return;
-    }
-    const now = Date.now();
-    audioFX.playPunch(true);
-    navigator.vibrate?.([20, 30, 50]);
-    setClaimConfirmPending(false);
+    audioFX.playTick();
+    navigator.vibrate?.(16);
+    if (claimHoldRafRef.current) cancelAnimationFrame(claimHoldRafRef.current);
+    setIsClaimHolding(true);
+    claimHoldStartRef.current = performance.now();
+    const step = (now: number) => {
+      const pct = Math.min(1, (now - claimHoldStartRef.current) / CLAIM_HOLD_MS);
+      if (claimBarRef.current) {
+        claimBarRef.current.style.width = `${(pct * 100).toFixed(1)}%`;
+      }
+      if (pct >= 1) {
+        cancelClaimHold();
+        const stampNow = Date.now();
+        audioFX.playPunch(true);
+        navigator.vibrate?.([20, 30, 50]);
+        setSession((prev) => {
+          const next: PuzzleSession<TState> = {
+            ...prev,
+            claimedAtMs: prev.claimedAtMs ?? stampNow,
+          };
+          savePuzzleSession(next);
+          return next;
+        });
+        return;
+      }
+      claimHoldRafRef.current = requestAnimationFrame(step);
+    };
+    claimHoldRafRef.current = requestAnimationFrame(step);
+  };
+
+  const handleGmUnclaimReward = () => {
+    cancelClaimHold();
     setSession((prev) => {
-      const next: PuzzleSession<TState> = {
-        ...prev,
-        claimedAtMs: prev.claimedAtMs ?? now,
-      };
-      savePuzzleSession(next);
-      return next;
+      if (prev.status !== 'solved' || !prev.claimedAtMs) return prev;
+      return unclaimPuzzleReward(meta.slug, prev);
     });
   };
 
@@ -262,12 +294,12 @@ export function PuzzleShell<TState>({
       meta.seeded ? randomSeed4(prevSeed) : null,
     );
     setSession(fresh);
-    setClaimConfirmPending(false);
+    cancelClaimHold();
     setResetSignal((n) => n + 1);
     lastWarnSecRef.current = -1;
   };
 
-  // GM 3-second long-press ring
+  // GM 3-second long-press ring (silent gesture for staff)
   const cancelHold = () => {
     if (holdRafRef.current) cancelAnimationFrame(holdRafRef.current);
     holdRafRef.current = 0;
@@ -314,22 +346,24 @@ export function PuzzleShell<TState>({
     ? '👥 1–2人 🍪6幣/人｜3–5人 🍪共32幣 ＋ 🃏普通技能卡'
     : '👥 1–2人 🍪3幣/人｜3–5人 🍪共20幣（上山據點1–2 +1幣/人）＋ 📜線索卡 ＋ 🃏普通技能卡';
 
+  const showTopBackButton = !hideBackButton && session.status !== 'playing';
+
   return (
     <div className="min-h-[100dvh] w-full pv-bg-grid flex flex-col items-center justify-start sm:justify-center sm:py-4 sm:px-3">
       <div
         ref={pivotRef}
         className="w-full max-w-[440px] sm:rounded-[26px] sm:p-[2px] sm:bg-gradient-to-b sm:from-gold-400/70 sm:via-pine-700 sm:to-pine-900 sm:shadow-2xl"
       >
-        <div className="relative w-full min-h-[100dvh] sm:min-h-[740px] sm:rounded-[24px] bg-[#081913] flex flex-col justify-between overflow-hidden select-none">
+        <div className="relative w-full min-h-[100dvh] sm:min-h-[740px] sm:rounded-[24px] bg-[#081913] flex flex-col justify-between overflow-hidden select-none pb-[max(0.75rem,env(safe-area-inset-bottom))]">
           {/* Top Instrument HUD */}
-          <header className="px-3 pt-3 pb-2.5 border-b border-gold-500/25 bg-pine-950/95 flex items-center justify-between gap-2 shrink-0">
-            <div className="flex items-center gap-1.5">
-              {!hideBackButton && session.status === 'ready' && (
+          <header className="px-2.5 sm:px-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-2.5 border-b border-gold-500/25 bg-pine-950/95 flex items-center justify-between gap-1.5 sm:gap-2 shrink-0">
+            <div className="flex items-center gap-2 min-w-0">
+              {showTopBackButton && (
                 <button
                   type="button"
                   onClick={onBackHome}
-                  aria-label="返回主站"
-                  className="w-9 h-10 rounded-lg bg-pine-900 border border-gold-500/30 flex items-center justify-center text-gold-300 text-sm active:scale-95"
+                  aria-label="返回規則手冊或掃碼頁"
+                  className="min-w-[44px] min-h-[44px] rounded-lg bg-pine-900 border border-gold-500/30 flex items-center justify-center text-gold-300 text-lg font-bold active:scale-95 shrink-0"
                 >
                   ‹
                 </button>
@@ -340,10 +374,10 @@ export function PuzzleShell<TState>({
                 onPointerUp={cancelHold}
                 onPointerLeave={cancelHold}
                 onPointerCancel={cancelHold}
-                title="關主隱藏操作：長按 3 秒輸入 PIN 開啟關主控制台"
-                className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-pine-900 border border-gold-500/35 text-left active:scale-95"
+                onContextMenu={(e) => e.preventDefault()}
+                className="flex items-center gap-1.5 px-2 py-1.5 min-h-[44px] rounded-lg bg-pine-900 border border-gold-500/35 text-left active:scale-95 min-w-0 touch-none"
               >
-                <svg className="w-4 h-4 shrink-0 -rotate-90" viewBox="0 0 24 24" aria-hidden="true">
+                <svg className="w-3.5 h-3.5 shrink-0 -rotate-90" viewBox="0 0 24 24" aria-hidden="true">
                   <circle cx="12" cy="12" r="9" fill="none" stroke="#1c4437" strokeWidth="2.5" />
                   <circle
                     ref={ringRef}
@@ -358,30 +392,34 @@ export function PuzzleShell<TState>({
                     strokeLinecap="round"
                   />
                 </svg>
-                <div className="leading-tight">
-                  <div className="text-xs font-extrabold text-gold-300">{meta.code}</div>
-                  <div className="font-mono text-[11px] text-[#96b5a8]">
+                <div className="flex flex-col items-start gap-0.5 min-w-0">
+                  <span className="inline-block px-1.5 py-0.5 rounded bg-pine-950/90 border border-gold-500/30 text-[11px] font-extrabold text-gold-300 leading-none whitespace-nowrap">
+                    {meta.code}
+                  </span>
+                  <div className="font-mono text-[10px] text-[#96b5a8] leading-tight whitespace-nowrap truncate max-w-[70px]">
                     {meta.seeded && session.seedNum ? `#${session.seedNum}` : meta.category}
                   </div>
                 </div>
               </button>
             </div>
 
-            <div className="flex flex-col items-center">
-              <div className={`font-mono tabular-nums text-2xl font-extrabold tracking-wider ${timerColor}`}>
+            <div className="flex flex-col items-center shrink-0">
+              <div className={`font-mono tabular-nums text-xl sm:text-2xl font-extrabold tracking-tight sm:tracking-wider ${timerColor}`}>
                 {formatMMSS(remMs)}
               </div>
               {session.reloadCount > 0 && session.status !== 'ready' && (
-                <div className="text-[11px] font-semibold text-amber-300">已重整 {session.reloadCount} 次</div>
+                <div className="text-[10px] font-semibold text-amber-300 whitespace-nowrap">
+                  已重整 {session.reloadCount} 次
+                </div>
               )}
             </div>
 
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-1.5 shrink-0">
               <button
                 type="button"
                 aria-label="切換音效"
                 onClick={() => setMuted(audioFX.setMuted(!muted))}
-                className="w-10 h-10 rounded-lg bg-pine-900 border border-gold-500/30 flex items-center justify-center text-sm active:scale-95"
+                className="min-w-[44px] min-h-[44px] rounded-lg bg-pine-900 border border-gold-500/30 flex items-center justify-center text-sm active:scale-95 shrink-0"
               >
                 {muted ? '🔇' : '🔊'}
               </button>
@@ -389,7 +427,7 @@ export function PuzzleShell<TState>({
                 type="button"
                 disabled={session.status !== 'playing'}
                 onClick={handleBoardReset}
-                className="h-10 px-2.5 rounded-lg bg-pine-900 border border-gold-500/30 text-xs font-semibold text-[#d7e8e0] disabled:opacity-35 active:scale-95"
+                className="min-h-[44px] whitespace-nowrap px-3 rounded-lg bg-pine-900 border border-gold-500/30 text-xs font-semibold text-[#d7e8e0] disabled:opacity-35 active:scale-95 shrink-0"
               >
                 {meta.resetLabel}
               </button>
@@ -429,7 +467,10 @@ export function PuzzleShell<TState>({
                 </div>
               </div>
 
-              <div className="space-y-2.5">
+              <div className="space-y-2">
+                <p className="text-center text-xs font-medium text-amber-200/90">
+                  請確認已領取題紙並集齊隊友後再按，開始後無法暫停。
+                </p>
                 <button
                   type="button"
                   onClick={startChallenge}
@@ -530,14 +571,8 @@ export function PuzzleShell<TState>({
                 </div>
               </div>
 
-              {/* GM Reward Quick-Reference Card + Anti-Duplicate Claim Stamp */}
-              <div
-                className={`rounded-2xl p-3.5 space-y-2.5 border transition-colors ${
-                  session.claimedAtMs
-                    ? 'bg-emerald-950/75 border-2 border-dashed border-emerald-400/80 shadow-[0_0_24px_rgba(52,211,153,0.18)]'
-                    : 'bg-pine-900/90 border-gold-400/45 shadow-[0_6px_20px_rgba(0,0,0,0.35)]'
-                }`}
-              >
+              {/* GM Reward Quick-Reference Card */}
+              <div className="rounded-2xl p-3.5 space-y-2 border bg-pine-900/90 border-gold-400/45 shadow-[0_6px_20px_rgba(0,0,0,0.35)]">
                 <div className="flex items-center justify-between gap-2">
                   <div className="text-xs font-extrabold text-gold-200 flex items-center gap-1.5">
                     <span>🎁 關主應發獎勵速查卡</span>
@@ -556,20 +591,42 @@ export function PuzzleShell<TState>({
                 <div className="rounded-xl bg-pine-950/90 border border-gold-500/25 px-3 py-2.5 text-xs font-bold leading-relaxed text-[#f5f3ea]">
                   {gmRewardSummary}
                 </div>
+              </div>
+
+              {/* Muted Staff-Only Claim Stamp Card */}
+              <div
+                className={`rounded-2xl p-3.5 space-y-2.5 border transition-colors ${
+                  session.claimedAtMs
+                    ? 'bg-emerald-950/70 border-2 border-dashed border-emerald-400/80 shadow-[0_0_24px_rgba(52,211,153,0.16)]'
+                    : 'bg-[#0b1714]/90 border-dashed border-rose-400/45'
+                }`}
+              >
+                <div className="text-center text-xs font-extrabold tracking-wide text-rose-300">
+                  ⛔ 玩家切勿點擊・交由現場關主操作
+                </div>
 
                 {!session.claimedAtMs ? (
                   <button
                     type="button"
-                    onClick={handleClaimRewardTap}
-                    className={`w-full min-h-[52px] px-4 py-3 rounded-xl font-extrabold text-sm tracking-wide transition-all active:scale-[0.98] ${
-                      claimConfirmPending
-                        ? 'bg-gradient-to-b from-amber-300 to-amber-500 text-pine-950 shadow-[0_0_20px_rgba(251,191,36,0.45)] ring-2 ring-amber-200/80'
-                        : 'bg-gradient-to-b from-rose-600 to-crimson-800 text-white border border-rose-300/45 shadow-[0_6px_18px_rgba(185,28,28,0.38)]'
+                    onPointerDown={startClaimHold}
+                    onPointerUp={cancelClaimHold}
+                    onPointerLeave={cancelClaimHold}
+                    onPointerCancel={cancelClaimHold}
+                    onContextMenu={(e) => e.preventDefault()}
+                    className={`relative overflow-hidden w-full min-h-[54px] px-4 py-3 rounded-xl font-extrabold text-sm tracking-wide border transition-colors touch-none select-none ${
+                      isClaimHolding
+                        ? 'bg-rose-950/95 border-amber-300/80 text-white shadow-[0_0_20px_rgba(251,191,36,0.3)]'
+                        : 'bg-pine-950/90 border-rose-400/50 text-rose-100'
                     }`}
                   >
-                    {claimConfirmPending
-                      ? '⚠️ 再點一次確認已發獎並鎖定'
-                      : '🎅 關主發獎後點此核銷'}
+                    <div
+                      ref={claimBarRef}
+                      style={{ width: '0%' }}
+                      className="pointer-events-none absolute inset-y-0 left-0 bg-gradient-to-r from-amber-400/80 via-amber-300/85 to-emerald-400/90"
+                    />
+                    <span className="relative z-10 drop-shadow-[0_1px_2px_rgba(0,0,0,0.75)]">
+                      {isClaimHolding ? '長按核銷中…' : '🎅 關主長按 1.5 秒核銷發獎'}
+                    </span>
                   </button>
                 ) : (
                   <div
@@ -584,11 +641,20 @@ export function PuzzleShell<TState>({
                     </div>
                   </div>
                 )}
-
-                <div className="text-[11px] text-[#89a99b] text-center">
-                  關主重設：長按左上角「{meta.code}」徽章 3 秒並輸入關主 PIN
-                </div>
               </div>
+
+              {/* Exit Navigation (prominent once claimed, subtle before claiming) */}
+              <button
+                type="button"
+                onClick={onBackHome}
+                className={
+                  session.claimedAtMs
+                    ? 'w-full min-h-[48px] px-4 py-3 rounded-xl bg-gradient-to-b from-gold-300 to-gold-500 text-pine-950 font-extrabold text-sm tracking-wide shadow-[0_6px_20px_rgba(223,184,96,0.28)] active:scale-[0.98]'
+                    : 'w-full min-h-[48px] px-4 py-3 rounded-xl bg-pine-900/70 border border-gold-500/25 text-[#a9c3b8] hover:text-white font-bold text-sm active:scale-[0.98]'
+                }
+              >
+                🏠 返回規則手冊 / 掃下一題
+              </button>
             </section>
           )}
 
@@ -606,9 +672,14 @@ export function PuzzleShell<TState>({
                   <span className="font-mono font-bold text-white">{session.reloadCount} 次</span>
                 </div>
               </div>
-              <p className="text-center text-xs text-[#81a092]">
-                關主重設：長按左上角「{meta.code}」徽章 3 秒
-              </p>
+
+              <button
+                type="button"
+                onClick={onBackHome}
+                className="w-full min-h-[48px] px-4 py-3 rounded-xl bg-gradient-to-b from-gold-300 to-gold-500 text-pine-950 font-extrabold text-sm tracking-wide shadow-[0_6px_20px_rgba(223,184,96,0.28)] active:scale-[0.98]"
+              >
+                🏠 返回規則手冊 / 掃下一題
+              </button>
             </section>
           )}
         </div>
@@ -620,6 +691,8 @@ export function PuzzleShell<TState>({
         puzzle={meta as PuzzleMeta}
         currentSeed={session.seedNum}
         onConfirmReset={handleGmHardReset}
+        hasClaimedReward={Boolean(session.claimedAtMs)}
+        onUnclaimReward={handleGmUnclaimReward}
       />
     </div>
   );

@@ -19,7 +19,7 @@ interface NavBarProps {
 export const NavBar: React.FC<NavBarProps> = ({ activeView, onNavigate, twistUnlocked }) => {
   const tabs: { id: AppRoute['view']; hash: string; label: string; icon: React.ReactNode }[] = [
     { id: 'home', hash: '#/', label: '規則手冊', icon: <BookOpen className="w-4 h-4" /> },
-    { id: 'puzzles', hash: '#/puzzles', label: '網頁謎題', icon: <Sparkles className="w-4 h-4" /> },
+    { id: 'puzzles', hash: '#/puzzles', label: '掃碼解謎', icon: <Sparkles className="w-4 h-4" /> },
     ...(twistUnlocked
       ? [{ id: 'score' as const, hash: '#/score', label: '積分試算', icon: <Calculator className="w-4 h-4" /> }]
       : []),
@@ -27,7 +27,7 @@ export const NavBar: React.FC<NavBarProps> = ({ activeView, onNavigate, twistUnl
 
   return (
     <nav
-      className={`sticky bottom-0 z-30 w-full border-t backdrop-blur-md ${
+      className={`sticky bottom-0 z-30 w-full border-t backdrop-blur-md pb-[env(safe-area-inset-bottom)] ${
         twistUnlocked
           ? 'bg-[#120916]/95 border-rose-500/40'
           : 'bg-pine-950/95 border-gold-500/35'
@@ -35,7 +35,9 @@ export const NavBar: React.FC<NavBarProps> = ({ activeView, onNavigate, twistUnl
     >
       <div className={`max-w-lg mx-auto grid ${twistUnlocked ? 'grid-cols-3' : 'grid-cols-2'} gap-1.5 px-2 py-1.5`}>
         {tabs.map((t) => {
-          const isActive = activeView === t.id || (t.id === 'puzzles' && activeView === 'puzzle');
+          const isActive =
+            activeView === t.id ||
+            (t.id === 'puzzles' && (activeView === 'puzzle' || activeView === 'physical'));
           return (
             <button
               key={t.id}

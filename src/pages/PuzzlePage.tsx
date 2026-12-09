@@ -23,9 +23,9 @@ export const PuzzlePage: React.FC<PuzzlePageProps> = ({ slug, onBackHome }) => {
         <button
           type="button"
           onClick={onBackHome}
-          className="px-5 py-2.5 rounded-xl bg-gold-400 text-pine-950 font-bold text-sm"
+          className="min-h-[44px] px-5 py-2.5 rounded-xl bg-gold-400 text-pine-950 font-bold text-sm active:scale-95"
         >
-          返回網頁謎題大廳
+          返回掃碼／輸碼頁
         </button>
       </div>
     );

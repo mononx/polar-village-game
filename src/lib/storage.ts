@@ -147,6 +147,21 @@ export function clearPuzzleSession(puzzleId: string): void {
   }
 }
 
+export function unclaimPuzzleReward<TState>(
+  puzzleId: string,
+  session: PuzzleSession<TState>,
+): PuzzleSession<TState> {
+  clearPuzzleSession(puzzleId);
+  const updated: PuzzleSession<TState> = {
+    ...session,
+    puzzleId,
+    status: 'solved',
+    claimedAtMs: null,
+  };
+  savePuzzleSession(updated);
+  return updated;
+}
+
 export function createEmptySession<TState>(
   puzzleId: string,
   durationSec: number,

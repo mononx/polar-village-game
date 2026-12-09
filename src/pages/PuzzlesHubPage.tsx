@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { QrCode, ArrowRight, ScanLine } from 'lucide-react';
 import { findPuzzleRouteByCode } from '../data/physicalPuzzles';
+import { verifyTwistCode } from '../lib/prng';
 import { audioFX } from '../lib/audio';
 
 interface PuzzlesHubPageProps {
@@ -19,22 +20,29 @@ export const PuzzlesHubPage: React.FC<PuzzlesHubPageProps> = ({ twistUnlocked, o
     audioFX.unlock();
     const trimmed = codeInput.trim();
     if (!trimmed) {
-      setErrorMsg('請先輸入實體題紙上的關卡代碼。');
+      setErrorMsg('請先輸入實體題紙上的關卡代碼（例：S101、T201、逃R1.1）。');
       audioFX.playTick();
       return;
     }
 
     const match = findPuzzleRouteByCode(trimmed);
-    if (!match) {
-      setErrorMsg('找不到對應關卡，請核對題紙編號或直接掃描題紙 QR Code。');
-      audioFX.playError();
-      navigator.vibrate?.(35);
+    if (match) {
+      setErrorMsg(null);
+      audioFX.playTick();
+      onNavigate(match.route);
       return;
     }
 
-    setErrorMsg(null);
-    audioFX.playTick();
-    onNavigate(match.route);
+    if (verifyTwistCode(trimmed)) {
+      setErrorMsg(null);
+      audioFX.playTick();
+      onNavigate(`#/awaken/${encodeURIComponent(trimmed)}`);
+      return;
+    }
+
+    setErrorMsg('找不到對應關卡，請核對題紙編號（例：S101、T201、逃R1.1）或直接掃描題紙 QR Code。');
+    audioFX.playError();
+    navigator.vibrate?.(35);
   };
 
   return (
@@ -55,18 +63,28 @@ export const PuzzlesHubPage: React.FC<PuzzlesHubPageProps> = ({ twistUnlocked, o
           </div>
         </header>
 
-        {/* Primary QR Scan Prompt Card */}
-        <section className={`rounded-2xl ${cardClass} p-4 text-center space-y-3`}>
-          <div className="mx-auto w-16 h-16 rounded-2xl bg-pine-950/90 border border-gold-400/50 flex items-center justify-center text-gold-300 shadow-[0_0_24px_rgba(223,184,96,0.18)]">
-            <ScanLine className="w-8 h-8" />
-          </div>
-          <div className="space-y-1.5">
-            <h2 className="text-base font-extrabold text-[#f5f3ea] leading-snug">
-              📷 請直接掃描實體題紙上的 QR Code 進入關卡
-            </h2>
-            <p className="text-xs leading-relaxed text-[#a8c4b8]">
-              開啟手機原生相機掃描據點過膠題紙角落的 QR Code，即可直接開啟對應謎題的倒數與核銷畫面。
-            </p>
+        {/* Informational QR Scan Guidance Card (non-interactive) */}
+        <section className="rounded-2xl bg-pine-950/75 border border-gold-500/25 p-4 space-y-2.5">
+          <div className="flex items-start gap-3">
+            <div
+              aria-hidden="true"
+              className="w-11 h-11 rounded-xl bg-pine-900/80 border border-gold-500/25 flex items-center justify-center text-gold-300/85 shrink-0"
+            >
+              <ScanLine className="w-5 h-5" />
+            </div>
+            <div className="space-y-1 min-w-0">
+              <div className="flex items-center gap-2 flex-wrap">
+                <h2 className="text-sm font-extrabold text-[#f5f3ea] leading-snug">
+                  📷 請用手機原生相機掃描題紙 QR Code
+                </h2>
+              </div>
+              <p className="text-[11px] font-semibold text-gold-300/80">
+                本頁無內置鏡頭
+              </p>
+              <p className="text-xs leading-relaxed text-[#a8c4b8]">
+                開啟手機原生相機掃描據點過膠題紙角落的 QR Code，即可直接開啟對應謎題的倒數與核銷畫面。
+              </p>
+            </div>
           </div>
         </section>
 
@@ -89,7 +107,7 @@ export const PuzzlesHubPage: React.FC<PuzzlesHubPageProps> = ({ twistUnlocked, o
                   setCodeInput(e.target.value);
                   if (errorMsg) setErrorMsg(null);
                 }}
-                placeholder="輸入題紙上的關卡代碼"
+                placeholder="例：S101、T201、逃R1.1"
                 autoComplete="off"
                 autoCorrect="off"
                 autoCapitalize="characters"
