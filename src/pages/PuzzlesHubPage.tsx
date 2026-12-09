@@ -1,5 +1,7 @@
-import React from 'react';
-import { PUZZLE_REGISTRY, type PuzzleMeta } from '../puzzles/registry';
+import React, { useState } from 'react';
+import { QrCode, ArrowRight, ScanLine } from 'lucide-react';
+import { findPuzzleRouteByCode } from '../data/physicalPuzzles';
+import { audioFX } from '../lib/audio';
 
 interface PuzzlesHubPageProps {
   twistUnlocked: boolean;
@@ -7,77 +9,128 @@ interface PuzzlesHubPageProps {
 }
 
 export const PuzzlesHubPage: React.FC<PuzzlesHubPageProps> = ({ twistUnlocked, onNavigate }) => {
-  const groups: { title: string; badge: string; items: PuzzleMeta[] }[] = [
-    {
-      title: twistUnlocked ? '遁逃構想（雪橇與逃生）' : '遁逃構想（逃生機關）',
-      badge: '🧩 逃生',
-      items: PUZZLE_REGISTRY.filter((p) => p.category === '遁逃構想'),
-    },
-    ...(twistUnlocked
-      ? [
-          {
-            title: '願力匯聚',
-            badge: '💰 高幣',
-            items: PUZZLE_REGISTRY.filter((p) => p.category === '願力匯聚'),
-          },
-        ]
-      : []),
-    {
-      title: '憶念迴響',
-      badge: '♟️ 棋藝',
-      items: PUZZLE_REGISTRY.filter((p) => p.category === '憶念迴響'),
-    },
-  ];
+  const [codeInput, setCodeInput] = useState('');
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const cardClass = twistUnlocked ? 'pv-twist-card' : 'pv-gold-card';
 
-  return (
-    <div className="max-w-lg mx-auto px-3.5 pt-4 pb-8 space-y-4">
-      <div className="space-y-1">
-        <h1 className="text-2xl font-extrabold text-gold-200">🧩 網頁謎題</h1>
-        <p className="text-xs text-[#9bb8ab]">📷 掃描題紙 QR 直達對應關卡</p>
-      </div>
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    audioFX.unlock();
+    const trimmed = codeInput.trim();
+    if (!trimmed) {
+      setErrorMsg('請先輸入實體題紙上的關卡代碼。');
+      audioFX.playTick();
+      return;
+    }
 
-      {groups.map((g) => (
-        <section key={g.title} className="space-y-2">
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="text-sm font-extrabold text-gold-300">{g.title}</h2>
-            <span className="px-2 py-0.5 rounded-full bg-pine-900 border border-gold-500/35 text-[10px] font-bold text-gold-200 shrink-0">
-              {g.badge}
-            </span>
+    const match = findPuzzleRouteByCode(trimmed);
+    if (!match) {
+      setErrorMsg('找不到對應關卡，請核對題紙編號或直接掃描題紙 QR Code。');
+      audioFX.playError();
+      navigator.vibrate?.(35);
+      return;
+    }
+
+    setErrorMsg(null);
+    audioFX.playTick();
+    onNavigate(match.route);
+  };
+
+  return (
+    <div className="max-w-lg mx-auto px-3.5 pt-4 pb-6 flex flex-col justify-between gap-3.5 min-h-[calc(100dvh-70px)]">
+      <div className="space-y-3.5">
+        {/* Compact Festive Header */}
+        <header className="flex items-center justify-between gap-2">
+          <div>
+            <div className="text-[11px] font-bold tracking-wider text-gold-300/90">
+              🎄 聖誕極地山村・據點解謎入口
+            </div>
+            <h1 className="text-2xl font-extrabold text-gold-200 tracking-tight">
+              📷 題紙掃碼 / 代碼直達
+            </h1>
           </div>
-          <div className="space-y-2">
-            {g.items.map((p) => (
-              <button
-                key={p.slug}
-                type="button"
-                onClick={() => onNavigate(`#/p/${p.slug}`)}
-                className={`w-full text-left rounded-2xl ${cardClass} p-3 flex items-center justify-between gap-3 active:scale-[0.98] transition-transform`}
-              >
-                <div className="space-y-1.5 min-w-0">
-                  <div className="flex items-center gap-2">
-                    <span className="px-2 py-0.5 rounded-md bg-pine-950 border border-gold-400/55 font-mono text-xs font-extrabold text-gold-300 shrink-0">
-                      {p.code}
-                    </span>
-                    <span className="font-extrabold text-base text-[#f5f3ea] truncate">{p.title}</span>
-                  </div>
-                  <div className="flex items-center gap-1.5 text-[11px]">
-                    <span className="px-2 py-0.5 rounded-md bg-black/35 border border-white/10 text-[#c9ddd4] font-semibold">
-                      ⏱ 5:00
-                    </span>
-                    <span className="px-2 py-0.5 rounded-md bg-black/35 border border-white/10 text-[#c9ddd4] font-semibold">
-                      {p.seeded ? '🎲 隨機' : '📌 固定'}
-                    </span>
-                  </div>
-                </div>
-                <span className="px-3 py-2 rounded-xl bg-gold-400/15 border border-gold-400/45 text-xs font-extrabold text-gold-200 shrink-0">
-                  啟動 ›
-                </span>
-              </button>
-            ))}
+          <div className="w-11 h-11 rounded-2xl bg-pine-900/90 border border-gold-400/40 flex items-center justify-center text-gold-300 shrink-0 shadow-inner">
+            <QrCode className="w-6 h-6" />
+          </div>
+        </header>
+
+        {/* Primary QR Scan Prompt Card */}
+        <section className={`rounded-2xl ${cardClass} p-4 text-center space-y-3`}>
+          <div className="mx-auto w-16 h-16 rounded-2xl bg-pine-950/90 border border-gold-400/50 flex items-center justify-center text-gold-300 shadow-[0_0_24px_rgba(223,184,96,0.18)]">
+            <ScanLine className="w-8 h-8" />
+          </div>
+          <div className="space-y-1.5">
+            <h2 className="text-base font-extrabold text-[#f5f3ea] leading-snug">
+              📷 請直接掃描實體題紙上的 QR Code 進入關卡
+            </h2>
+            <p className="text-xs leading-relaxed text-[#a8c4b8]">
+              開啟手機原生相機掃描據點過膠題紙角落的 QR Code，即可直接開啟對應謎題的倒數與核銷畫面。
+            </p>
           </div>
         </section>
-      ))}
+
+        {/* Compact Code Entry Fallback */}
+        <section className={`rounded-2xl ${cardClass} p-4 space-y-3`}>
+          <div className="flex items-center justify-between gap-2">
+            <label htmlFor="puzzle-code-input" className="text-sm font-extrabold text-gold-300">
+              ⌨️ 或輸入題紙代碼
+            </label>
+            <span className="text-[11px] text-[#8eada0]">不區分大小寫與空格</span>
+          </div>
+
+          <form onSubmit={handleSubmit} className="space-y-2.5">
+            <div className="flex gap-2">
+              <input
+                id="puzzle-code-input"
+                type="text"
+                value={codeInput}
+                onChange={(e) => {
+                  setCodeInput(e.target.value);
+                  if (errorMsg) setErrorMsg(null);
+                }}
+                placeholder="輸入題紙上的關卡代碼"
+                autoComplete="off"
+                autoCorrect="off"
+                autoCapitalize="characters"
+                spellCheck={false}
+                className="flex-1 min-h-[50px] px-3.5 py-2.5 rounded-xl bg-pine-950/95 border border-gold-500/45 focus:border-gold-300 focus:outline-none text-base font-bold tracking-wider text-white placeholder:text-[#5d7d70] placeholder:font-normal placeholder:text-sm select-text"
+              />
+              <button
+                type="submit"
+                className="min-h-[50px] px-4 rounded-xl bg-gradient-to-b from-gold-300 to-gold-500 text-pine-950 font-extrabold text-sm flex items-center gap-1 shrink-0 shadow-[0_4px_16px_rgba(223,184,96,0.28)] active:scale-[0.97]"
+              >
+                <span>進入關卡</span>
+                <ArrowRight className="w-4 h-4" />
+              </button>
+            </div>
+
+            {errorMsg && (
+              <div className="rounded-xl bg-rose-950/80 border border-rose-500/50 px-3 py-2 text-xs font-semibold text-rose-200">
+                ⚠ {errorMsg}
+              </div>
+            )}
+          </form>
+        </section>
+      </div>
+
+      {/* 3-Step Visual Flow Footer */}
+      <section className="rounded-2xl bg-pine-950/80 border border-gold-500/25 p-3">
+        <div className="grid grid-cols-3 gap-2 text-center">
+          <div className="rounded-xl bg-pine-900/70 border border-gold-500/20 py-2.5 px-1.5 space-y-1">
+            <div className="text-lg leading-none">1️⃣</div>
+            <div className="text-[11px] font-extrabold text-gold-200">掃碼/輸碼</div>
+          </div>
+          <div className="rounded-xl bg-pine-900/70 border border-gold-500/20 py-2.5 px-1.5 space-y-1">
+            <div className="text-lg leading-none">2️⃣</div>
+            <div className="text-[11px] font-extrabold text-gold-200">倒數作答</div>
+          </div>
+          <div className="rounded-xl bg-pine-900/70 border border-gold-500/20 py-2.5 px-1.5 space-y-1">
+            <div className="text-lg leading-none">3️⃣</div>
+            <div className="text-[11px] font-extrabold text-gold-200">關主核銷領獎</div>
+          </div>
+        </div>
+      </section>
     </div>
   );
 };

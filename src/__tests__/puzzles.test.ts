@@ -193,6 +193,53 @@ describe('Core Shell: 4-Layer Anti-F5 Storage, GM PIN, Cards & Official Scoring'
     expect(merged.reloadCount).toBe(2);
   });
 
+  it('persists claimedAtMs in compact cookie codec, preserves legacy 10-field compatibility, and blocks unclaiming on merge', () => {
+    const claimed: PuzzleSession = {
+      puzzleId: 'shi-r1-1',
+      status: 'solved',
+      startedAtMs: 1765200000000,
+      durationMs: 300000,
+      solvedAtMs: 1765200120000,
+      claimedAtMs: 1765200150000,
+      cooldownUntilMs: null,
+      reloadCount: 1,
+      resetCount: 0,
+      seedNum: null,
+      summaryNote: '實體核銷：炎公',
+    };
+    const encoded = encodeCompactMeta(claimed);
+    expect(encoded.split('|')).toHaveLength(11);
+    expect(encoded.length).toBeLessThan(200);
+
+    const decoded = decodeCompactMeta('shi-r1-1', encoded)!;
+    expect(decoded.status).toBe('solved');
+    expect(decoded.claimedAtMs).toBe(1765200150000);
+    expect(decoded.summaryNote).toBe('實體核銷：炎公');
+
+    // Backward compatibility with legacy 10-field cookies lacking claimedAtMs
+    const legacy10 = 'pv1|solved|1765200000000|300000|1765200120000|0|0|0|0|R1';
+    const decodedLegacy = decodeCompactMeta('shi-r1-1', legacy10)!;
+    expect(decodedLegacy.status).toBe('solved');
+    expect(decodedLegacy.claimedAtMs).toBeNull();
+
+    // Tampered candidate attempting to unclaim or revert status cannot override surviving claimed layer
+    const tamperedUnclaimed: PuzzleSession = {
+      ...claimed,
+      status: 'playing',
+      solvedAtMs: null,
+      claimedAtMs: null,
+      reloadCount: 0,
+    };
+    const laterClaim: PuzzleSession = {
+      ...claimed,
+      claimedAtMs: 1765200199000,
+    };
+    const merged = mergeStrictestCandidates([tamperedUnclaimed, laterClaim, decoded]);
+    expect(merged.status).toBe('solved');
+    expect(merged.claimedAtMs).toBe(1765200150000);
+    expect(merged.reloadCount).toBe(1);
+  });
+
   it('verifies GM PIN, Midgame Twist codes, authentic vs fake cards, and early faction checks', () => {
     expect(verifyGmPin('1225')).toBe(true);
     expect(verifyGmPin('0000')).toBe(false);
@@ -440,7 +487,13 @@ describe('Zero-Spoiler Participant Guarantees & Twist Auto-Unlock Validation', (
     expect(homePage).not.toContain('🔒R3');
     expect(homePage).not.toContain('🔒R4');
     expect(homePage).not.toContain('切回公開版');
+    expect(homePage).not.toContain('反轉');
     expect(homePage).toContain("onNavigate('#/gm')");
+    expect(homePage).toContain('role="dialog"');
+    expect(homePage).toContain('遊戲背景');
+    expect(homePage).toContain('當刻行動');
+    expect(homePage).toContain('山村輿圖');
+    expect(homePage).toContain('規則速查');
 
     const scoreCalc = readSrc('pages/ScoreCalcPage.tsx');
     expect(scoreCalc).not.toContain('關鍵劇情推手加分');
@@ -449,16 +502,37 @@ describe('Zero-Spoiler Participant Guarantees & Twist Auto-Unlock Validation', (
     expect(scoreCalc).toContain('if (!twistUnlocked)');
 
     const puzzlesHub = readSrc('pages/PuzzlesHubPage.tsx');
-    expect(puzzlesHub).toContain('遁逃構想（逃生機關）');
+    expect(puzzlesHub).not.toContain('PUZZLE_REGISTRY');
+    expect(puzzlesHub).not.toContain('PHYSICAL_PUZZLES');
+    expect(puzzlesHub).not.toContain('遁逃構想（逃生機關）');
+    expect(puzzlesHub).toContain('findPuzzleRouteByCode');
     expect(puzzlesHub).toContain('twistUnlocked');
+
+    const puzzleShell = readSrc('components/PuzzleShell.tsx');
+    expect(puzzleShell).toContain('關主應發獎勵速查卡');
+    expect(puzzleShell).toContain('關主發獎後點此核銷');
+    expect(puzzleShell).toContain('已核銷領獎');
+    expect(puzzleShell).toContain('claimedAtMs');
+
+    const physicalPage = readSrc('pages/PhysicalPuzzlePage.tsx');
+    expect(physicalPage).toContain('PuzzleShell');
+    expect(physicalPage).toContain('verifyPhysicalAnswer');
+    expect(physicalPage).toContain('triggerCooldown');
+    expect(physicalPage).toContain('8000');
 
     const gmDash = readSrc('pages/GmDashboardPage.tsx');
     expect(gmDash).not.toContain('1225');
     expect(gmDash).toContain('#/awaken/AWAKEN');
+    expect(gmDash).toContain('PHYSICAL_PUZZLES');
+    expect(gmDash).toContain('#/p/');
+    expect(gmDash).toContain('#/q/');
 
     const appTsx = readSrc('App.tsx');
     expect(appTsx).toContain("startsWith('awaken/')");
     expect(appTsx).toContain('verifyTwistCode');
+    expect(appTsx).toContain("startsWith('q/')");
+    expect(appTsx).toContain("startsWith('claim/')");
+    expect(appTsx).toContain('PhysicalPuzzlePage');
   });
 
   it('participant UI files contain zero meta labels ("公開版", "失憶探索期", "(R1–R2)") or developer/anti-cheat jargon', () => {
@@ -467,6 +541,7 @@ describe('Zero-Spoiler Participant Guarantees & Twist Auto-Unlock Validation', (
     const participantFiles = [
       'pages/HomePage.tsx',
       'pages/PuzzlesHubPage.tsx',
+      'pages/PhysicalPuzzlePage.tsx',
       'pages/ScoreCalcPage.tsx',
       'components/NavBar.tsx',
     ];
@@ -487,8 +562,12 @@ describe('Zero-Spoiler Participant Guarantees & Twist Auto-Unlock Validation', (
     }
 
     const puzzlesHub = readSrc('pages/PuzzlesHubPage.tsx');
+    const physicalPage = readSrc('pages/PhysicalPuzzlePage.tsx');
     for (const jargon of ['四層 Cookie', '防 F5', '零流量 Web Audio', 'UNLOCK! 風格', 'UNLOCK!', '38×38mm']) {
       expect(puzzlesHub, `Developer/anti-cheat jargon "${jargon}" found in PuzzlesHubPage.tsx`).not.toContain(jargon);
+      expect(physicalPage, `Developer/anti-cheat jargon "${jargon}" found in PhysicalPuzzlePage.tsx`).not.toContain(
+        jargon,
+      );
     }
 
     const homePage = readSrc('pages/HomePage.tsx');
@@ -505,4 +584,95 @@ describe('Zero-Spoiler Participant Guarantees & Twist Auto-Unlock Validation', (
     }
   });
 });
+
+import {
+  PHYSICAL_PUZZLES,
+  findPuzzleRouteByCode,
+  getPhysicalPuzzle,
+  verifyPhysicalAnswer,
+} from '../data/physicalPuzzles';
+import { PUZZLE_REGISTRY } from '../puzzles/registry';
+
+describe('Physical Puzzles, Answer Normalization & Unified Code Routing', () => {
+  it('defines valid, unique physical puzzles spanning R1–R4 and all 4 puzzle categories', () => {
+    expect(PHYSICAL_PUZZLES.length).toBeGreaterThanOrEqual(4);
+    const slugs = new Set(PHYSICAL_PUZZLES.map((p) => p.slug));
+    const lookupCodes = new Set(PHYSICAL_PUZZLES.map((p) => p.lookupCode.toUpperCase()));
+    expect(slugs.size).toBe(PHYSICAL_PUZZLES.length);
+    expect(lookupCodes.size).toBe(PHYSICAL_PUZZLES.length);
+
+    const stages = new Set(PHYSICAL_PUZZLES.map((p) => p.stage));
+    const categories = new Set(PHYSICAL_PUZZLES.map((p) => p.category));
+    expect(stages).toEqual(new Set(['R1', 'R2', 'R3', 'R4']));
+    expect(categories).toEqual(new Set(['失落村史', '憶念迴響', '遁逃構想', '願力匯聚']));
+
+    for (const p of PHYSICAL_PUZZLES) {
+      expect(p.durationSec).toBe(300);
+      expect(p.acceptedAnswers.length).toBeGreaterThan(0);
+      expect(p.hint.trim().length).toBeGreaterThan(0);
+      expect(getPhysicalPuzzle(p.slug)).toEqual(p);
+    }
+    expect(getPhysicalPuzzle('does-not-exist')).toBeUndefined();
+  });
+
+  it('verifies physical answers with case, whitespace, and full-width ASCII normalization', () => {
+    const shiR1 = getPhysicalPuzzle('shi-r1-1')!;
+    expect(verifyPhysicalAnswer(shiR1, '炎公')).toBe(true);
+    expect(verifyPhysicalAnswer(shiR1, '  炎　公  ')).toBe(true);
+    expect(verifyPhysicalAnswer(shiR1, '炎公雪具')).toBe(true);
+    expect(verifyPhysicalAnswer(shiR1, '')).toBe(false);
+    expect(verifyPhysicalAnswer(shiR1, '   ')).toBe(false);
+    expect(verifyPhysicalAnswer(shiR1, '聖誕老人')).toBe(false);
+
+    const shiR2 = getPhysicalPuzzle('shi-r2-1')!;
+    expect(verifyPhysicalAnswer(shiR2, '1225')).toBe(true);
+    expect(verifyPhysicalAnswer(shiR2, '１２２５')).toBe(true);
+    expect(verifyPhysicalAnswer(shiR2, ' １２ ２５ ')).toBe(true);
+
+    const taoR3 = getPhysicalPuzzle('tao-r3-1')!;
+    expect(verifyPhysicalAnswer(taoR3, 'north')).toBe(true);
+    expect(verifyPhysicalAnswer(taoR3, '  North  ')).toBe(true);
+    expect(verifyPhysicalAnswer(taoR3, '　ＮＯＲＴＨ　')).toBe(true);
+    expect(verifyPhysicalAnswer(taoR3, 'ｎ３５')).toBe(true);
+    expect(verifyPhysicalAnswer(taoR3, 'SOUTH')).toBe(false);
+
+    const yuanR4 = getPhysicalPuzzle('yuan-r4-2')!;
+    expect(verifyPhysicalAnswer(yuanR4, 'aurora')).toBe(true);
+    expect(verifyPhysicalAnswer(yuanR4, 'ＡＵＲＯＲＡ')).toBe(true);
+    expect(verifyPhysicalAnswer(yuanR4, '７３１９')).toBe(true);
+  });
+
+  it('routes both web puzzles (#/p/<slug>) and physical puzzles (#/q/<slug>) by slug, code, or lookupCode', () => {
+    // Web puzzle routing
+    for (const p of PUZZLE_REGISTRY) {
+      expect(findPuzzleRouteByCode(p.slug)?.route).toBe(`#/p/${p.slug}`);
+      expect(findPuzzleRouteByCode(p.code)?.route).toBe(`#/p/${p.slug}`);
+    }
+    expect(findPuzzleRouteByCode('TAO-R1-1')?.route).toBe('#/p/tao-r1-1');
+    expect(findPuzzleRouteByCode('  逃 R1.2  ')?.route).toBe('#/p/tao-r1-2');
+    expect(findPuzzleRouteByCode('願3.1')?.route).toBe('#/p/yuan-r3-1');
+    expect(findPuzzleRouteByCode('#/p/yi-r1-1')?.route).toBe('#/p/yi-r1-1');
+    expect(findPuzzleRouteByCode('　ＴＡＯ－Ｒ１－１　')?.route).toBe('#/p/tao-r1-1');
+
+    // Physical puzzle routing
+    for (const p of PHYSICAL_PUZZLES) {
+      expect(findPuzzleRouteByCode(p.slug)?.route).toBe(`#/q/${p.slug}`);
+      expect(findPuzzleRouteByCode(p.lookupCode)?.route).toBe(`#/q/${p.slug}`);
+      expect(findPuzzleRouteByCode(p.code)?.route).toBe(`#/q/${p.slug}`);
+    }
+    expect(findPuzzleRouteByCode('s101')?.route).toBe('#/q/shi-r1-1');
+    expect(findPuzzleRouteByCode(' Ｓ１０１ ')?.route).toBe('#/q/shi-r1-1');
+    expect(findPuzzleRouteByCode('史1.1')?.route).toBe('#/q/shi-r1-1');
+    expect(findPuzzleRouteByCode('#/q/yuan-r4-2')?.route).toBe('#/q/yuan-r4-2');
+    expect(findPuzzleRouteByCode('#/claim/tao-r2-1')?.route).toBe('#/q/tao-r2-1');
+    expect(findPuzzleRouteByCode('w403')?.route).toBe('#/q/yuan-r4-3');
+
+    // Invalid codes rejected cleanly
+    expect(findPuzzleRouteByCode('')).toBeNull();
+    expect(findPuzzleRouteByCode('   ')).toBeNull();
+    expect(findPuzzleRouteByCode('Z999')).toBeNull();
+    expect(findPuzzleRouteByCode('unknown-slug')).toBeNull();
+  });
+});
+
 

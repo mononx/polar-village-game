@@ -15,6 +15,10 @@ import { randomSeed4 } from '../lib/prng';
 import { useTraumaShake } from '../lib/shake';
 import { GmPinModal } from './GmPinModal';
 
+export type PuzzleShellMeta = Omit<PuzzleMeta, 'category'> & {
+  category: PuzzleMeta['category'] | '失落村史';
+};
+
 export interface PuzzleRenderContext<TState> {
   session: PuzzleSession<TState>;
   updatePuzzleState: (nextState: TState, summaryNote?: string) => void;
@@ -26,15 +30,21 @@ export interface PuzzleRenderContext<TState> {
 }
 
 interface PuzzleShellProps<TState> {
-  meta: PuzzleMeta;
+  meta: PuzzleShellMeta;
   onBackHome: () => void;
+  hideBackButton?: boolean;
   children: (ctx: PuzzleRenderContext<TState>) => React.ReactNode;
 }
 
 const RING_CIRC = 56.55;
 const GM_HOLD_MS = 3000;
 
-export function PuzzleShell<TState>({ meta, onBackHome, children }: PuzzleShellProps<TState>) {
+export function PuzzleShell<TState>({
+  meta,
+  onBackHome,
+  hideBackButton = false,
+  children,
+}: PuzzleShellProps<TState>) {
   const [session, setSession] = useState<PuzzleSession<TState>>(() =>
     loadPuzzleSession<TState>(
       meta.slug,
@@ -48,6 +58,7 @@ export function PuzzleShell<TState>({ meta, onBackHome, children }: PuzzleShellP
   const [gmOpen, setGmOpen] = useState(false);
   const [resetSignal, setResetSignal] = useState(0);
   const [f5Alert, setF5Alert] = useState(false);
+  const [claimConfirmPending, setClaimConfirmPending] = useState(false);
 
   const { pivotRef, addTrauma } = useTraumaShake();
   const lastWarnSecRef = useRef(-1);
@@ -64,8 +75,16 @@ export function PuzzleShell<TState>({ meta, onBackHome, children }: PuzzleShellP
       false,
     );
     setSession(loaded);
+    setClaimConfirmPending(false);
     lastWarnSecRef.current = -1;
   }, [meta.slug, meta.durationSec, meta.seeded]);
+
+  // Auto-cancel 2-tap GM claim confirmation after 5s of inactivity
+  useEffect(() => {
+    if (!claimConfirmPending) return;
+    const t = window.setTimeout(() => setClaimConfirmPending(false), 5000);
+    return () => window.clearTimeout(t);
+  }, [claimConfirmPending]);
 
   // Wake Lock during active play
   useEffect(() => {
@@ -211,6 +230,29 @@ export function PuzzleShell<TState>({ meta, onBackHome, children }: PuzzleShellP
     setResetSignal((n) => n + 1);
   };
 
+  const handleClaimRewardTap = () => {
+    if (session.status !== 'solved' || session.claimedAtMs) return;
+    audioFX.unlock();
+    if (!claimConfirmPending) {
+      audioFX.playTick();
+      navigator.vibrate?.(18);
+      setClaimConfirmPending(true);
+      return;
+    }
+    const now = Date.now();
+    audioFX.playPunch(true);
+    navigator.vibrate?.([20, 30, 50]);
+    setClaimConfirmPending(false);
+    setSession((prev) => {
+      const next: PuzzleSession<TState> = {
+        ...prev,
+        claimedAtMs: prev.claimedAtMs ?? now,
+      };
+      savePuzzleSession(next);
+      return next;
+    });
+  };
+
   const handleGmHardReset = () => {
     const prevSeed = session.seedNum;
     clearPuzzleSession(meta.slug);
@@ -220,6 +262,7 @@ export function PuzzleShell<TState>({ meta, onBackHome, children }: PuzzleShellP
       meta.seeded ? randomSeed4(prevSeed) : null,
     );
     setSession(fresh);
+    setClaimConfirmPending(false);
     setResetSignal((n) => n + 1);
     lastWarnSecRef.current = -1;
   };
@@ -266,6 +309,11 @@ export function PuzzleShell<TState>({ meta, onBackHome, children }: PuzzleShellP
       ? 'text-amber-300'
       : 'text-[#f5f3ea]';
 
+  const isHighReward = meta.category === '願力匯聚';
+  const gmRewardSummary = isHighReward
+    ? '👥 1–2人 🍪6幣/人｜3–5人 🍪共32幣 ＋ 🃏普通技能卡'
+    : '👥 1–2人 🍪3幣/人｜3–5人 🍪共20幣（上山據點1–2 +1幣/人）＋ 📜線索卡 ＋ 🃏普通技能卡';
+
   return (
     <div className="min-h-[100dvh] w-full pv-bg-grid flex flex-col items-center justify-start sm:justify-center sm:py-4 sm:px-3">
       <div
@@ -276,7 +324,7 @@ export function PuzzleShell<TState>({ meta, onBackHome, children }: PuzzleShellP
           {/* Top Instrument HUD */}
           <header className="px-3 pt-3 pb-2.5 border-b border-gold-500/25 bg-pine-950/95 flex items-center justify-between gap-2 shrink-0">
             <div className="flex items-center gap-1.5">
-              {session.status === 'ready' && (
+              {!hideBackButton && session.status === 'ready' && (
                 <button
                   type="button"
                   onClick={onBackHome}
@@ -356,7 +404,7 @@ export function PuzzleShell<TState>({ meta, onBackHome, children }: PuzzleShellP
 
           {/* STATE 1: READY */}
           {session.status === 'ready' && (
-            <section className="flex-1 flex flex-col justify-between px-5 py-5 gap-4">
+            <section className="flex-1 flex flex-col justify-between px-5 py-5 gap-4 overflow-y-auto">
               <div className="space-y-3.5">
                 <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-pine-900 border border-gold-500/45 text-xs text-gold-300">
                   <span>✦</span>
@@ -409,14 +457,20 @@ export function PuzzleShell<TState>({ meta, onBackHome, children }: PuzzleShellP
             </section>
           )}
 
-          {/* STATE 3: SOLVED (GM Verification Screen) */}
+          {/* STATE 3: SOLVED (Unified GM Verification & Reward Redemption Screen) */}
           {session.status === 'solved' && (
-            <section className="flex-1 flex flex-col justify-between px-4 py-5 gap-4">
+            <section className="flex-1 flex flex-col justify-between px-4 py-4 gap-3 overflow-y-auto">
               <div className="pv-victory-border rounded-2xl p-[2px]">
-                <div className="rounded-[14px] bg-pine-950 p-5 text-center space-y-4">
-                  <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-950 border border-emerald-400/60 text-xs font-bold text-emerald-300">
+                <div className="rounded-[14px] bg-pine-950 p-4 text-center space-y-3">
+                  <div
+                    className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full border text-xs font-bold ${
+                      session.claimedAtMs
+                        ? 'bg-amber-950/90 border-amber-400/70 text-amber-200'
+                        : 'bg-emerald-950 border-emerald-400/60 text-emerald-300'
+                    }`}
+                  >
                     <span>✦</span>
-                    <span>極地機關已破解</span>
+                    <span>{session.claimedAtMs ? '已完成關主核銷領獎' : '極地機關已破解・待核銷'}</span>
                   </div>
 
                   <div>
@@ -434,30 +488,30 @@ export function PuzzleShell<TState>({ meta, onBackHome, children }: PuzzleShellP
                     )}
                   </div>
 
-                  <div className="grid grid-cols-2 gap-2.5 text-left">
-                    <div className="rounded-xl bg-pine-900 border border-gold-500/25 p-3">
-                      <div className="text-xs text-[#8eada0]">通關用時</div>
-                      <div className="font-mono tabular-nums text-lg font-bold text-white">
+                  <div className="grid grid-cols-2 gap-2 text-left">
+                    <div className="rounded-xl bg-pine-900 border border-gold-500/25 p-2.5">
+                      <div className="text-[11px] text-[#8eada0]">通關用時</div>
+                      <div className="font-mono tabular-nums text-base font-bold text-white">
                         {formatMMSS((session.solvedAtMs ?? nowMs) - (session.startedAtMs ?? nowMs))}
                       </div>
                     </div>
-                    <div className="rounded-xl bg-pine-900 border border-gold-500/25 p-3">
-                      <div className="text-xs text-[#8eada0]">剩餘時間</div>
-                      <div className="font-mono tabular-nums text-lg font-bold text-emerald-300">
+                    <div className="rounded-xl bg-pine-900 border border-gold-500/25 p-2.5">
+                      <div className="text-[11px] text-[#8eada0]">剩餘時間</div>
+                      <div className="font-mono tabular-nums text-base font-bold text-emerald-300">
                         {formatMMSS(remMs)}
                       </div>
                     </div>
-                    <div className="rounded-xl bg-pine-900 border border-gold-500/25 p-3">
-                      <div className="text-xs text-[#8eada0]">開始 / 完成時刻</div>
-                      <div className="font-mono tabular-nums text-xs font-semibold text-[#e6f1ec] mt-1">
+                    <div className="rounded-xl bg-pine-900 border border-gold-500/25 p-2.5">
+                      <div className="text-[11px] text-[#8eada0]">開始 / 完成時刻</div>
+                      <div className="font-mono tabular-nums text-xs font-semibold text-[#e6f1ec] mt-0.5">
                         {session.startedAtMs ? formatClock(session.startedAtMs) : '--:--'} /{' '}
                         {session.solvedAtMs ? formatClock(session.solvedAtMs) : '--:--'}
                       </div>
                     </div>
-                    <div className="rounded-xl bg-pine-900 border border-gold-500/25 p-3">
-                      <div className="text-xs text-[#8eada0]">防作弊檢核</div>
+                    <div className="rounded-xl bg-pine-900 border border-gold-500/25 p-2.5">
+                      <div className="text-[11px] text-[#8eada0]">防作弊檢核</div>
                       <div
-                        className={`text-sm font-bold mt-0.5 ${
+                        className={`text-xs font-bold mt-0.5 ${
                           session.reloadCount === 0 ? 'text-emerald-300' : 'text-amber-300'
                         }`}
                       >
@@ -466,7 +520,7 @@ export function PuzzleShell<TState>({ meta, onBackHome, children }: PuzzleShellP
                     </div>
                   </div>
 
-                  <div className="rounded-xl bg-[#040d0a] border border-gold-500/25 px-3.5 py-2.5 flex items-center justify-between text-xs">
+                  <div className="rounded-xl bg-[#040d0a] border border-gold-500/25 px-3 py-2 flex items-center justify-between text-xs">
                     <span className="flex items-center gap-2 text-[#9ab8ab]">
                       <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse" />
                       <span>實時核實碼（防截圖）</span>
@@ -476,10 +530,64 @@ export function PuzzleShell<TState>({ meta, onBackHome, children }: PuzzleShellP
                 </div>
               </div>
 
-              <div className="rounded-xl bg-pine-900/80 border border-gold-500/25 p-3.5 text-xs leading-relaxed text-[#bfd6cb] space-y-1">
-                <div className="font-bold text-gold-300">請保持此畫面，向現場關主核實領獎</div>
-                <div>{meta.rewardText}</div>
-                <div className="text-[#81a092]">關主重設：長按左上角「{meta.code}」徽章 3 秒並輸入關主 PIN。</div>
+              {/* GM Reward Quick-Reference Card + Anti-Duplicate Claim Stamp */}
+              <div
+                className={`rounded-2xl p-3.5 space-y-2.5 border transition-colors ${
+                  session.claimedAtMs
+                    ? 'bg-emerald-950/75 border-2 border-dashed border-emerald-400/80 shadow-[0_0_24px_rgba(52,211,153,0.18)]'
+                    : 'bg-pine-900/90 border-gold-400/45 shadow-[0_6px_20px_rgba(0,0,0,0.35)]'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="text-xs font-extrabold text-gold-200 flex items-center gap-1.5">
+                    <span>🎁 關主應發獎勵速查卡</span>
+                  </div>
+                  <span
+                    className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold border shrink-0 ${
+                      isHighReward
+                        ? 'bg-amber-950/90 border-amber-400/60 text-amber-200'
+                        : 'bg-pine-950 border-gold-500/40 text-gold-300'
+                    }`}
+                  >
+                    {isHighReward ? '願力高資源題' : '普通線索題'}
+                  </span>
+                </div>
+
+                <div className="rounded-xl bg-pine-950/90 border border-gold-500/25 px-3 py-2.5 text-xs font-bold leading-relaxed text-[#f5f3ea]">
+                  {gmRewardSummary}
+                </div>
+
+                {!session.claimedAtMs ? (
+                  <button
+                    type="button"
+                    onClick={handleClaimRewardTap}
+                    className={`w-full min-h-[52px] px-4 py-3 rounded-xl font-extrabold text-sm tracking-wide transition-all active:scale-[0.98] ${
+                      claimConfirmPending
+                        ? 'bg-gradient-to-b from-amber-300 to-amber-500 text-pine-950 shadow-[0_0_20px_rgba(251,191,36,0.45)] ring-2 ring-amber-200/80'
+                        : 'bg-gradient-to-b from-rose-600 to-crimson-800 text-white border border-rose-300/45 shadow-[0_6px_18px_rgba(185,28,28,0.38)]'
+                    }`}
+                  >
+                    {claimConfirmPending
+                      ? '⚠️ 再點一次確認已發獎並鎖定'
+                      : '🎅 關主發獎後點此核銷'}
+                  </button>
+                ) : (
+                  <div
+                    role="status"
+                    className="rounded-xl bg-emerald-900/95 border-2 border-emerald-300 px-3.5 py-3 text-center space-y-1 shadow-inner"
+                  >
+                    <div className="text-sm font-extrabold tracking-wide text-white">
+                      ✅ 已核銷領獎（{formatClock(session.claimedAtMs)}）— 不可重複兌換
+                    </div>
+                    <div className="text-[11px] font-semibold text-emerald-200">
+                      核銷印章已鎖定，重新整理亦無法取消
+                    </div>
+                  </div>
+                )}
+
+                <div className="text-[11px] text-[#89a99b] text-center">
+                  關主重設：長按左上角「{meta.code}」徽章 3 秒並輸入關主 PIN
+                </div>
               </div>
             </section>
           )}
@@ -509,7 +617,7 @@ export function PuzzleShell<TState>({ meta, onBackHome, children }: PuzzleShellP
       <GmPinModal
         open={gmOpen}
         onClose={() => setGmOpen(false)}
-        puzzle={meta}
+        puzzle={meta as PuzzleMeta}
         currentSeed={session.seedNum}
         onConfirmReset={handleGmHardReset}
       />

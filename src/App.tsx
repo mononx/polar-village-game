@@ -4,6 +4,7 @@ import { ChristmasSnowOverlay } from './components/ChristmasAtmosphere';
 import { HomePage } from './pages/HomePage';
 import { PuzzlesHubPage } from './pages/PuzzlesHubPage';
 import { PuzzlePage } from './pages/PuzzlePage';
+import { PhysicalPuzzlePage } from './pages/PhysicalPuzzlePage';
 import { VerifierPage } from './pages/VerifierPage';
 import { ScoreCalcPage } from './pages/ScoreCalcPage';
 import { GmDashboardPage } from './pages/GmDashboardPage';
@@ -48,6 +49,12 @@ function parseHash(rawHash: string): AppRoute {
   if (clean === 'gm' || clean === 'staff') return { view: 'gm' };
   if (clean.startsWith('p/')) {
     return { view: 'puzzle', slug: clean.slice(2) };
+  }
+  if (clean.startsWith('q/')) {
+    return { view: 'physical', slug: clean.slice(2) };
+  }
+  if (clean.startsWith('claim/')) {
+    return { view: 'physical', slug: clean.slice(6) };
   }
   return { view: 'home' };
 }
@@ -122,9 +129,12 @@ export const App: React.FC = () => {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  // Fullscreen distraction-free 100dvh console when playing a puzzle
+  // Fullscreen distraction-free 100dvh console when playing a web or physical puzzle
   if (route.view === 'puzzle') {
     return <PuzzlePage slug={route.slug} onBackHome={() => navigate('#/puzzles')} />;
+  }
+  if (route.view === 'physical') {
+    return <PhysicalPuzzlePage slug={route.slug} onBackHome={() => navigate('#/puzzles')} />;
   }
 
   return (

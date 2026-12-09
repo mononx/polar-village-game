@@ -20,6 +20,7 @@ export interface PuzzleSession<TState = unknown> {
   startedAtMs: number | null;
   durationMs: number;
   solvedAtMs: number | null;
+  claimedAtMs?: number | null;
   cooldownUntilMs: number | null;
   reloadCount: number;
   resetCount: number;
@@ -51,13 +52,14 @@ export function encodeCompactMeta(s: PuzzleSession): string {
     s.resetCount ?? 0,
     s.seedNum ?? 0,
     encodeURIComponent(s.summaryNote ?? ''),
+    s.claimedAtMs ?? 0,
   ].join('|');
 }
 
 export function decodeCompactMeta(puzzleId: string, raw: string): PuzzleSession | null {
   if (typeof raw !== 'string') return null;
   const p = raw.split('|');
-  if (p.length !== 10 || p[0] !== 'pv1') return null;
+  if ((p.length !== 10 && p.length !== 11) || p[0] !== 'pv1') return null;
   const status = p[1] as PuzzleStatus;
   if (!['ready', 'playing', 'solved', 'timeout'].includes(status)) return null;
   return {
@@ -66,6 +68,7 @@ export function decodeCompactMeta(puzzleId: string, raw: string): PuzzleSession 
     startedAtMs: Number(p[2]) || null,
     durationMs: Number(p[3]) || 300_000,
     solvedAtMs: Number(p[4]) || null,
+    claimedAtMs: p.length >= 11 ? Number(p[10]) || null : null,
     cooldownUntilMs: Number(p[5]) || null,
     reloadCount: Number(p[6]) || 0,
     resetCount: Number(p[7]) || 0,
@@ -155,6 +158,7 @@ export function createEmptySession<TState>(
     startedAtMs: null,
     durationMs: durationSec * 1000,
     solvedAtMs: null,
+    claimedAtMs: null,
     cooldownUntilMs: null,
     reloadCount: 0,
     resetCount: 0,
@@ -175,13 +179,22 @@ export function mergeStrictestCandidates<TState>(
     return (b.reloadCount || 0) - (a.reloadCount || 0);
   });
 
-  const chosen: PuzzleSession<TState> = { ...sorted[0] };
+  const chosen: PuzzleSession<TState> = { ...sorted[0], claimedAtMs: sorted[0].claimedAtMs ?? null };
   for (const c of sorted) {
     if (c.startedAtMs && (!chosen.startedAtMs || c.startedAtMs < chosen.startedAtMs)) {
       chosen.startedAtMs = c.startedAtMs;
     }
+    if (c.solvedAtMs && (!chosen.solvedAtMs || c.solvedAtMs < chosen.solvedAtMs)) {
+      chosen.solvedAtMs = c.solvedAtMs;
+    }
+    if (c.claimedAtMs && (!chosen.claimedAtMs || c.claimedAtMs < chosen.claimedAtMs)) {
+      chosen.claimedAtMs = c.claimedAtMs;
+    }
     if ((c.reloadCount || 0) > (chosen.reloadCount || 0)) {
       chosen.reloadCount = c.reloadCount;
+    }
+    if ((c.resetCount || 0) > (chosen.resetCount || 0)) {
+      chosen.resetCount = c.resetCount;
     }
     if (c.cooldownUntilMs && (!chosen.cooldownUntilMs || c.cooldownUntilMs > chosen.cooldownUntilMs)) {
       chosen.cooldownUntilMs = c.cooldownUntilMs;
@@ -189,9 +202,15 @@ export function mergeStrictestCandidates<TState>(
     if (c.seedNum && !chosen.seedNum) {
       chosen.seedNum = c.seedNum;
     }
+    if (c.summaryNote && !chosen.summaryNote) {
+      chosen.summaryNote = c.summaryNote;
+    }
     if (c.puzzleState !== undefined && chosen.puzzleState === undefined) {
       chosen.puzzleState = c.puzzleState;
     }
+  }
+  if (chosen.claimedAtMs) {
+    chosen.status = 'solved';
   }
   return chosen;
 }

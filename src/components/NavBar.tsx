@@ -5,6 +5,7 @@ export type AppRoute =
   | { view: 'home' }
   | { view: 'puzzles' }
   | { view: 'puzzle'; slug: string }
+  | { view: 'physical'; slug: string }
   | { view: 'verify' }
   | { view: 'score' }
   | { view: 'gm' };

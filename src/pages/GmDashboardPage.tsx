@@ -15,6 +15,7 @@ import { calculatePlayerScore, type TeamFaction } from '../lib/scoring';
 import { clearPuzzleSession, formatMMSS } from '../lib/storage';
 import { audioFX } from '../lib/audio';
 import { PUZZLE_REGISTRY } from '../puzzles/registry';
+import { PHYSICAL_PUZZLES } from '../data/physicalPuzzles';
 import { SeededAnswerPreview } from '../components/GmPinModal';
 import { ChristmasGarlandDivider } from '../components/ChristmasAtmosphere';
 import { StaffHandbookPanel } from '../components/gm/StaffHandbookPanel';
@@ -46,6 +47,22 @@ const GM_SESSION_KEY = 'polar_gm_unlocked_v1';
 const SECRET_CLAIMS_STORAGE_KEY = 'polar_staff_secret_claims_v1';
 
 type GmTab = 'handbook' | 'clock' | 'dusk' | 'area' | 'tools';
+type DirectPuzzleKind = 'all' | 'web' | 'physical';
+
+interface DirectPuzzleEntry {
+  key: string;
+  kind: 'web' | 'physical';
+  slug: string;
+  code: string;
+  lookupCode: string;
+  stage: string;
+  category: string;
+  title: string;
+  hashRoute: string;
+  answersText: string;
+  hintText: string;
+  seeded: boolean;
+}
 
 export interface GmDashboardPageProps {
   twistUnlocked: boolean;
@@ -314,6 +331,12 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
   const [answerSeed, setAnswerSeed] = useState('4829');
   const [wipeNotice, setWipeNotice] = useState('');
 
+  // Staff Direct Puzzle Links + Instant Scannable QR (Web + Physical)
+  const [directFilter, setDirectFilter] = useState<DirectPuzzleKind>('all');
+  const [directKey, setDirectKey] = useState<string>(() => `web:${PUZZLE_REGISTRY[0]?.slug ?? 'tao-r1-1'}`);
+  const [directQrUrl, setDirectQrUrl] = useState<string>('');
+  const [directLargeQr, setDirectLargeQr] = useState<boolean>(false);
+
   // Staff-only secret bonus tracker (event-day 1-of-1 claim log)
   const [secretClaims, setSecretClaims] = useState<SecretClaimState>(() => {
     try {
@@ -344,6 +367,61 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
   const verifyUrl = useMemo(() => `${baseUrl}#/verify`, [baseUrl]);
   const staffUrl = useMemo(() => `${baseUrl}#/gm`, [baseUrl]);
   const twistBroadcastText = useMemo(() => buildTwistBroadcast(awakenUrl), [awakenUrl]);
+
+  const allDirectPuzzles = useMemo<DirectPuzzleEntry[]>(
+    () => [
+      ...PUZZLE_REGISTRY.map((p) => ({
+        key: `web:${p.slug}`,
+        kind: 'web' as const,
+        slug: p.slug,
+        code: p.code,
+        lookupCode: p.slug.toUpperCase(),
+        stage: p.stage,
+        category: p.category,
+        title: p.title,
+        hashRoute: `#/p/${p.slug}`,
+        answersText: p.gmQuickAnswer,
+        hintText: p.gmHints[0]?.tip ?? '',
+        seeded: p.seeded,
+      })),
+      ...PHYSICAL_PUZZLES.map((p) => ({
+        key: `phys:${p.slug}`,
+        kind: 'physical' as const,
+        slug: p.slug,
+        code: p.code,
+        lookupCode: p.lookupCode,
+        stage: p.stage,
+        category: p.category,
+        title: p.title,
+        hashRoute: `#/q/${p.slug}`,
+        answersText: p.acceptedAnswers.join(' ／ '),
+        hintText: p.hint,
+        seeded: false,
+      })),
+    ],
+    [],
+  );
+
+  const filteredDirectPuzzles = useMemo(
+    () =>
+      directFilter === 'all'
+        ? allDirectPuzzles
+        : allDirectPuzzles.filter((item) => item.kind === directFilter),
+    [allDirectPuzzles, directFilter],
+  );
+
+  const selectedDirectPuzzle = useMemo(
+    () =>
+      filteredDirectPuzzles.find((item) => item.key === directKey) ??
+      filteredDirectPuzzles[0] ??
+      allDirectPuzzles[0],
+    [filteredDirectPuzzles, directKey, allDirectPuzzles],
+  );
+
+  const selectedDirectFullUrl = useMemo(
+    () => (selectedDirectPuzzle ? `${baseUrl}${selectedDirectPuzzle.hashRoute}` : ''),
+    [baseUrl, selectedDirectPuzzle],
+  );
 
   const staffCalcRes = useMemo(
     () =>
@@ -388,6 +466,24 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
       active = false;
     };
   }, [awakenUrl]);
+
+  useEffect(() => {
+    if (!selectedDirectFullUrl) {
+      setDirectQrUrl('');
+      return;
+    }
+    let active = true;
+    generateQrDataUrl(selectedDirectFullUrl)
+      .then((url) => {
+        if (active) setDirectQrUrl(url);
+      })
+      .catch(() => {
+        if (active) setDirectQrUrl('');
+      });
+    return () => {
+      active = false;
+    };
+  }, [selectedDirectFullUrl]);
 
   useEffect(() => {
     try {
@@ -926,12 +1022,208 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
       {/* TAB 4: DUAL-MODE AREA CONTROL SCOREBOARD */}
       {tab === 'area' && <AreaControlPanel />}
 
-      {/* TAB 5: STAFF QUICK TOOLS — VERIFIER, SECRET BONUS SETTLEMENT, SECRET ENTRY, ANSWER LOOKUP & PRINT QR */}
+      {/* TAB 5: STAFF QUICK TOOLS — DIRECT PUZZLE QR, VERIFIER, SECRET BONUS SETTLEMENT, SECRET ENTRY, ANSWER LOOKUP & PRINT QR */}
       {tab === 'tools' && (
         <section className="space-y-3">
           {toolsCopied && (
             <div className="rounded-xl bg-emerald-950/85 border border-emerald-400/50 px-3 py-2 text-xs font-bold text-emerald-200 text-center">
               {toolsCopied}
+            </div>
+          )}
+
+          {/* Staff-Only Full Web & Physical Puzzle Direct Links + Instant QR */}
+          {selectedDirectPuzzle && (
+            <div className="rounded-2xl pv-gold-card p-4 space-y-3 text-xs">
+              <div className="flex items-center justify-between gap-2">
+                <div className="font-extrabold text-gold-200 text-sm flex items-center gap-1.5">
+                  <QrCode className="w-4 h-4 text-gold-300 shrink-0" />
+                  <span>📷 全場網頁＆實體謎題直達連結＋即時 QR</span>
+                </div>
+                <span className="px-2 py-0.5 rounded-full bg-pine-950 border border-gold-500/35 text-[10px] font-bold text-gold-300 shrink-0">
+                  共 {allDirectPuzzles.length} 題
+                </span>
+              </div>
+
+              <p className="text-[11px] text-[#a5c1b5] leading-relaxed">
+                參加者端已隱藏完整題庫清單；工作人員可在此挑選任一網頁機關或實體題紙驗證頁，即場查閱題碼／正解、複製網址或直接展示 QR 供玩家掃描。
+              </p>
+
+              {/* Category Filter Pills */}
+              <div className="grid grid-cols-3 gap-1.5">
+                {(
+                  [
+                    { id: 'all', label: `全部 (${allDirectPuzzles.length})` },
+                    { id: 'web', label: `🌐 網頁 (${PUZZLE_REGISTRY.length})` },
+                    { id: 'physical', label: `📄 實體 (${PHYSICAL_PUZZLES.length})` },
+                  ] as const
+                ).map((flt) => (
+                  <button
+                    key={flt.id}
+                    type="button"
+                    onClick={() => {
+                      audioFX.playTick();
+                      setDirectFilter(flt.id);
+                      const nextList =
+                        flt.id === 'all'
+                          ? allDirectPuzzles
+                          : allDirectPuzzles.filter((item) => item.kind === flt.id);
+                      if (!nextList.some((item) => item.key === directKey) && nextList[0]) {
+                        setDirectKey(nextList[0].key);
+                      }
+                    }}
+                    className={`py-1.5 px-2 rounded-xl text-[11px] font-extrabold border ${
+                      directFilter === flt.id
+                        ? 'bg-gold-400 text-pine-950 border-gold-200 shadow'
+                        : 'bg-pine-950/85 text-[#b7cfc5] border-gold-500/25'
+                    }`}
+                  >
+                    {flt.label}
+                  </button>
+                ))}
+              </div>
+
+              {/* Puzzle Picker */}
+              <div className="space-y-1">
+                <label className="block text-[11px] font-bold text-[#a5c1b5]">選擇謎題（支援網頁機關與實體題紙）</label>
+                <select
+                  value={selectedDirectPuzzle.key}
+                  onChange={(e) => {
+                    audioFX.playTick();
+                    setDirectKey(e.target.value);
+                  }}
+                  className="w-full px-3 py-2.5 rounded-xl bg-pine-950 border border-gold-500/40 text-xs text-white"
+                >
+                  {filteredDirectPuzzles.map((item) => (
+                    <option key={item.key} value={item.key}>
+                      [{item.kind === 'web' ? '網頁' : '實體'}] {item.code}・{item.title}（題碼 {item.lookupCode}）
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {/* Metadata, Lookup Code & Accepted Answer(s) */}
+              <div className="rounded-xl bg-black/40 border border-gold-500/35 p-3 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-1.5">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span
+                      className={`px-2 py-0.5 rounded-md text-[10px] font-extrabold border ${
+                        selectedDirectPuzzle.kind === 'web'
+                          ? 'bg-sky-950/80 border-sky-400/50 text-sky-200'
+                          : 'bg-amber-950/80 border-amber-400/50 text-amber-200'
+                      }`}
+                    >
+                      {selectedDirectPuzzle.kind === 'web' ? '🌐 網頁機關' : '📄 實體題紙驗證'}
+                    </span>
+                    <span className="px-2 py-0.5 rounded-md bg-pine-950 border border-white/15 text-[10px] font-bold text-[#cfe2d9]">
+                      {selectedDirectPuzzle.stage}・{selectedDirectPuzzle.category}
+                    </span>
+                  </div>
+                  <span className="px-2 py-0.5 rounded-md bg-pine-950 border border-gold-500/35 font-mono text-[10px] text-gold-300">
+                    {selectedDirectPuzzle.hashRoute}
+                  </span>
+                </div>
+
+                <div className="flex items-center justify-between gap-2 rounded-lg bg-pine-950/90 border border-gold-500/25 px-2.5 py-1.5">
+                  <div className="text-[11px]">
+                    <span className="text-[#9bb8ab]">玩家輸入題碼：</span>
+                    <span className="font-mono font-extrabold text-gold-200 tracking-wider">
+                      {selectedDirectPuzzle.lookupCode}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void copyText(
+                        selectedDirectPuzzle.lookupCode,
+                        `已複製題碼 ${selectedDirectPuzzle.lookupCode}！`,
+                        'tools',
+                      )
+                    }
+                    className="px-2 py-0.5 rounded-md bg-white/10 text-[10px] font-bold text-gold-200"
+                  >
+                    複製題碼
+                  </button>
+                </div>
+
+                <div className="rounded-lg bg-pine-950/85 border border-emerald-500/30 p-2.5 space-y-1">
+                  <div className="text-[11px] font-extrabold text-emerald-300">
+                    {selectedDirectPuzzle.kind === 'physical' ? '✅ 接受答案（不區分大小寫／全半形）' : '🔑 參考正解'}
+                  </div>
+                  <div className="text-xs font-bold text-white leading-relaxed break-words">
+                    {selectedDirectPuzzle.answersText}
+                  </div>
+                  {selectedDirectPuzzle.hintText && (
+                    <div className="text-[11px] text-[#a5c1b5] leading-snug pt-0.5 border-t border-white/10">
+                      💡 提示：{selectedDirectPuzzle.hintText}
+                    </div>
+                  )}
+                  {selectedDirectPuzzle.seeded && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        audioFX.playTick();
+                        setAnswerSlug(selectedDirectPuzzle.slug);
+                      }}
+                      className="mt-1 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-gold-400/20 border border-gold-400/45 text-[11px] font-bold text-gold-200"
+                    >
+                      🔍 套用至下方「4 位題號正解反推」
+                    </button>
+                  )}
+                </div>
+
+                {/* One-Tap Open Link & Copy Full Link */}
+                <div className="grid grid-cols-2 gap-2">
+                  <a
+                    href={selectedDirectPuzzle.hashRoute}
+                    className="py-2.5 px-3 rounded-xl bg-gold-400 text-pine-950 font-extrabold text-xs flex items-center justify-center gap-1.5 shadow"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5" />
+                    <span>直接開啟題目</span>
+                  </a>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void copyText(
+                        selectedDirectFullUrl,
+                        `已複製【${selectedDirectPuzzle.code} ${selectedDirectPuzzle.title}】直達連結！`,
+                        'tools',
+                      )
+                    }
+                    className="py-2.5 px-3 rounded-xl bg-pine-950 border border-gold-500/45 text-gold-200 font-bold text-xs flex items-center justify-center gap-1.5"
+                  >
+                    <Copy className="w-3.5 h-3.5" />
+                    <span>複製直達連結</span>
+                  </button>
+                </div>
+
+                <div className="rounded-lg bg-pine-950/85 border border-white/10 px-2.5 py-1.5 font-mono text-[10px] text-gold-200/90 break-all select-all">
+                  {selectedDirectFullUrl}
+                </div>
+
+                {/* Instant Scannable QR Code */}
+                {directQrUrl && (
+                  <div className="flex flex-col items-center gap-2 pt-1">
+                    <div className="p-2.5 rounded-2xl bg-[#fffdf7] border-2 border-gold-400 shadow-lg">
+                      <img
+                        src={directQrUrl}
+                        alt={`${selectedDirectPuzzle.code} ${selectedDirectPuzzle.title} 即時 QR Code`}
+                        className={directLargeQr ? 'w-56 h-56 block' : 'w-36 h-36 block'}
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        audioFX.playTick();
+                        setDirectLargeQr((v) => !v);
+                      }}
+                      className="inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-pine-950/85 border border-gold-500/40 text-[11px] font-bold text-gold-200"
+                    >
+                      {directLargeQr ? <Minimize2 className="w-3 h-3" /> : <Maximize2 className="w-3 h-3" />}
+                      <span>{directLargeQr ? '縮小 QR 檢視' : '放大 QR 供現場隊員掃描'}</span>
+                    </button>
+                  </div>
+                )}
+              </div>
             </div>
           )}
 
@@ -1307,12 +1599,15 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
                 type="button"
                 onClick={() => {
                   PUZZLE_REGISTRY.forEach((p) => clearPuzzleSession(p.slug));
-                  setWipeNotice('已清除本機全部 7 個謎題的四層 Cookie 與倒數紀錄！');
+                  PHYSICAL_PUZZLES.forEach((p) => clearPuzzleSession(p.slug));
+                  setWipeNotice(
+                    `已清除本機全部 ${PUZZLE_REGISTRY.length + PHYSICAL_PUZZLES.length} 個網頁＆實體謎題的 Cookie 與倒數／領獎紀錄！`,
+                  );
                   audioFX.playTick();
                 }}
                 className="w-full py-2.5 rounded-xl bg-crimson-800 border border-rose-400/50 text-white font-bold"
               >
-                一鍵清除本機全部 7 關 Cookie 紀錄
+                一鍵清除本機全部 {PUZZLE_REGISTRY.length + PHYSICAL_PUZZLES.length} 題紀錄
               </button>
               {wipeNotice && <div className="text-emerald-300 font-semibold text-center">{wipeNotice}</div>}
             </div>
