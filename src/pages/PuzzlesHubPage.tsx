@@ -80,7 +80,7 @@ export const PuzzlesHubPage: React.FC<PuzzlesHubPageProps> = ({ twistUnlocked, o
           </div>
 
           <form onSubmit={handleSubmit} className="space-y-2.5">
-            <div className="flex gap-2">
+            <div className="flex items-stretch gap-2 min-w-0">
               <input
                 id="puzzle-code-input"
                 type="text"
@@ -94,14 +94,14 @@ export const PuzzlesHubPage: React.FC<PuzzlesHubPageProps> = ({ twistUnlocked, o
                 autoCorrect="off"
                 autoCapitalize="characters"
                 spellCheck={false}
-                className="flex-1 min-h-[50px] px-3.5 py-2.5 rounded-xl bg-pine-950/95 border border-gold-500/45 focus:border-gold-300 focus:outline-none text-base font-bold tracking-wider text-white placeholder:text-[#5d7d70] placeholder:font-normal placeholder:text-sm select-text"
+                className="flex-1 w-full min-w-0 min-h-[50px] px-3 py-2.5 rounded-xl bg-pine-950/95 border border-gold-500/45 focus:border-gold-300 focus:outline-none text-base font-bold tracking-wider text-white placeholder:text-[#5d7d70] placeholder:font-normal placeholder:text-sm select-text"
               />
               <button
                 type="submit"
-                className="min-h-[50px] px-4 rounded-xl bg-gradient-to-b from-gold-300 to-gold-500 text-pine-950 font-extrabold text-sm flex items-center gap-1 shrink-0 shadow-[0_4px_16px_rgba(223,184,96,0.28)] active:scale-[0.97]"
+                className="min-h-[50px] px-3.5 rounded-xl bg-gradient-to-b from-gold-300 to-gold-500 text-pine-950 font-extrabold text-sm flex items-center justify-center gap-1 shrink-0 whitespace-nowrap shadow-[0_4px_16px_rgba(223,184,96,0.28)] active:scale-[0.97]"
               >
                 <span>進入關卡</span>
-                <ArrowRight className="w-4 h-4" />
+                <ArrowRight className="w-4 h-4 shrink-0" />
               </button>
             </div>
 
