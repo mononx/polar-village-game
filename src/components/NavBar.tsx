@@ -1,5 +1,5 @@
 import React from 'react';
-import { BookOpen, Calculator, ShieldCheck, SlidersHorizontal, Sparkles } from 'lucide-react';
+import { BookOpen, Calculator, Sparkles } from 'lucide-react';
 
 export type AppRoute =
   | { view: 'home' }
@@ -19,9 +19,9 @@ export const NavBar: React.FC<NavBarProps> = ({ activeView, onNavigate, twistUnl
   const tabs: { id: AppRoute['view']; hash: string; label: string; icon: React.ReactNode }[] = [
     { id: 'home', hash: '#/', label: '規則手冊', icon: <BookOpen className="w-4 h-4" /> },
     { id: 'puzzles', hash: '#/puzzles', label: '網頁謎題', icon: <Sparkles className="w-4 h-4" /> },
-    { id: 'verify', hash: '#/verify', label: '防偽檢測', icon: <ShieldCheck className="w-4 h-4" /> },
-    { id: 'score', hash: '#/score', label: '積分試算', icon: <Calculator className="w-4 h-4" /> },
-    { id: 'gm', hash: '#/gm', label: '關主台', icon: <SlidersHorizontal className="w-4 h-4" /> },
+    ...(twistUnlocked
+      ? [{ id: 'score' as const, hash: '#/score', label: '積分試算', icon: <Calculator className="w-4 h-4" /> }]
+      : []),
   ];
 
   return (
@@ -32,7 +32,7 @@ export const NavBar: React.FC<NavBarProps> = ({ activeView, onNavigate, twistUnl
           : 'bg-pine-950/95 border-gold-500/35'
       }`}
     >
-      <div className="max-w-lg mx-auto grid grid-cols-5 px-1 py-1.5">
+      <div className={`max-w-lg mx-auto grid ${twistUnlocked ? 'grid-cols-3' : 'grid-cols-2'} gap-1.5 px-2 py-1.5`}>
         {tabs.map((t) => {
           const isActive = activeView === t.id || (t.id === 'puzzles' && activeView === 'puzzle');
           return (
@@ -57,3 +57,4 @@ export const NavBar: React.FC<NavBarProps> = ({ activeView, onNavigate, twistUnl
     </nav>
   );
 };
+

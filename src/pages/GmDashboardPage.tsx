@@ -1,4 +1,6 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
+// @ts-expect-error qrcode has no bundled TypeScript declaration file
+import QRCode from 'qrcode';
 import { OMEN_CARDS } from '../data/lore';
 import { TIMELINE_STEPS } from '../data/handbook';
 import { verifyGmPin } from '../lib/prng';
@@ -9,6 +11,7 @@ import {
   saveLiveClock,
   type LiveClockState,
 } from '../lib/gameClock';
+import { calculatePlayerScore, type TeamFaction } from '../lib/scoring';
 import { clearPuzzleSession, formatMMSS } from '../lib/storage';
 import { audioFX } from '../lib/audio';
 import { PUZZLE_REGISTRY } from '../puzzles/registry';
@@ -17,13 +20,276 @@ import { ChristmasGarlandDivider } from '../components/ChristmasAtmosphere';
 import { StaffHandbookPanel } from '../components/gm/StaffHandbookPanel';
 import { DuskAuctionPanel } from '../components/gm/DuskAuctionPanel';
 import { AreaControlPanel } from '../components/gm/AreaControlPanel';
-import { Copy, Pause, Play, RotateCcw, SkipBack, SkipForward } from 'lucide-react';
+import {
+  Award,
+  Calculator,
+  ChevronDown,
+  ChevronUp,
+  Copy,
+  ExternalLink,
+  KeyRound,
+  Lock,
+  Maximize2,
+  Minimize2,
+  Pause,
+  Play,
+  QrCode,
+  RotateCcw,
+  ShieldCheck,
+  SkipBack,
+  SkipForward,
+  Sparkles,
+  Unlock,
+} from 'lucide-react';
 
 const GM_SESSION_KEY = 'polar_gm_unlocked_v1';
+const SECRET_CLAIMS_STORAGE_KEY = 'polar_staff_secret_claims_v1';
 
 type GmTab = 'handbook' | 'clock' | 'dusk' | 'area' | 'tools';
 
-export const GmDashboardPage: React.FC = () => {
+export interface GmDashboardPageProps {
+  twistUnlocked: boolean;
+  onUnlockTwist: () => void;
+  onRelockTwist: () => void;
+}
+
+interface SecretClaimState {
+  santaClaimed: boolean;
+  santaHolder: string;
+  redNoseMode: 'none' | 'from_red' | 'from_blue';
+  redNoseHolder: string;
+}
+
+const DEFAULT_SECRET_CLAIMS: SecretClaimState = {
+  santaClaimed: false,
+  santaHolder: '',
+  redNoseMode: 'none',
+  redNoseHolder: '',
+};
+
+function buildBaseUrl(): string {
+  if (typeof window === 'undefined') return '';
+  return `${window.location.origin}${window.location.pathname}`;
+}
+
+function buildTwistBroadcast(awakenUrl: string): string {
+  return `🎄⚡【緊急廣播・忘憂魔法失效！極地山村真相揭曉】
+這裡從來不是牢籠，而是聖誕老人設立的「極地惡童感化村」！
+「溫迪哥部隊」實為忠心耿耿的神聖馴鹿巡邏隊；你們日間破解機關，其實一直在破壞鎮壓惡魔的結界！
+
+🔔 請全體玩家立即刮開銀色身份卡確認真實陣營：
+• 🔴 紅隊「壞細路」（20人）：拉低據點結界（−）並搶奪 Round 4 大學站雪橇逃離！
+• 🔵 藍隊「洗心者」（10人）：加固據點封印（＋），守住 ≥3 據點全員勝利！
+
+📱 請直接點擊以下連結立即解鎖下半場規則手冊與終局積分試算（點擊即自動解封，10 分鐘重組時間開始）：
+${awakenUrl}`;
+}
+
+const generateQrDataUrl = (text: string): Promise<string> =>
+  (
+    QRCode as {
+      toDataURL: (
+        value: string,
+        opts?: {
+          width?: number;
+          margin?: number;
+          errorCorrectionLevel?: 'L' | 'M' | 'Q' | 'H';
+          color?: { dark?: string; light?: string };
+        },
+      ) => Promise<string>;
+    }
+  ).toDataURL(text, {
+    width: 260,
+    margin: 2,
+    errorCorrectionLevel: 'M',
+    color: { dark: '#0b221a', light: '#fffdf7' },
+  });
+
+interface Round3TwistControlCardProps {
+  twistUnlocked: boolean;
+  awakenUrl: string;
+  twistBroadcastText: string;
+  qrDataUrl: string;
+  onUnlockTwist: () => void;
+  onRelockTwist: () => void;
+  onCopy: (text: string, notice: string) => void;
+  copyNotice: string;
+  compactDefaultCollapsed?: boolean;
+}
+
+const Round3TwistControlCard: React.FC<Round3TwistControlCardProps> = ({
+  twistUnlocked,
+  awakenUrl,
+  twistBroadcastText,
+  qrDataUrl,
+  onUnlockTwist,
+  onRelockTwist,
+  onCopy,
+  copyNotice,
+  compactDefaultCollapsed = false,
+}) => {
+  const [expanded, setExpanded] = useState(!compactDefaultCollapsed);
+  const [showPreview, setShowPreview] = useState(false);
+  const [largeQr, setLargeQr] = useState(false);
+
+  return (
+    <div className="rounded-2xl pv-twist-card border border-gold-400/55 overflow-hidden">
+      <button
+        type="button"
+        onClick={() => {
+          if (!compactDefaultCollapsed) return;
+          audioFX.playTick();
+          setExpanded((v) => !v);
+        }}
+        className={`w-full px-4 py-3 flex items-center justify-between gap-2 text-left ${
+          compactDefaultCollapsed ? 'cursor-pointer' : 'cursor-default'
+        }`}
+      >
+        <div className="min-w-0">
+          <div className="text-[11px] font-bold text-rose-300 flex items-center gap-1">
+            <Sparkles className="w-3.5 h-3.5 text-gold-300 shrink-0" />
+            <span>Round 2 → Round 3 司令台專用總控</span>
+          </div>
+          <div className="text-sm font-extrabold text-gold-200 truncate">
+            🎄⚡ Round 3 前解鎖：中場反轉總控
+          </div>
+        </div>
+        <div className="flex items-center gap-1.5 shrink-0">
+          <span
+            className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold border ${
+              twistUnlocked
+                ? 'bg-emerald-950/85 border-emerald-400/70 text-emerald-200'
+                : 'bg-black/50 border-amber-400/55 text-amber-200'
+            }`}
+          >
+            {twistUnlocked ? '⚡ 已解封' : '🔒 R1–R2 公開版'}
+          </span>
+          {compactDefaultCollapsed &&
+            (expanded ? <ChevronUp className="w-4 h-4 text-gold-300" /> : <ChevronDown className="w-4 h-4 text-gold-300" />)}
+        </div>
+      </button>
+
+      {expanded && (
+        <div className="px-4 pb-4 space-y-3 border-t border-white/10 pt-3">
+          {/* 1. Local Device State Toggle */}
+          <div className="grid grid-cols-1 gap-2">
+            {!twistUnlocked ? (
+              <button
+                type="button"
+                onClick={() => {
+                  audioFX.unlock();
+                  audioFX.playTwistReveal();
+                  onUnlockTwist();
+                }}
+                className="w-full min-h-[44px] py-2.5 px-3 rounded-xl bg-gradient-to-r from-[#dfb860] via-[#f0cf80] to-[#dfb860] text-pine-950 font-extrabold text-xs flex items-center justify-center gap-1.5 shadow"
+              >
+                <Unlock className="w-4 h-4" />
+                <span>🔓 立即解鎖本機中場反轉（切至下半場）</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  audioFX.playTick();
+                  onRelockTwist();
+                }}
+                className="w-full min-h-[44px] py-2.5 px-3 rounded-xl bg-pine-950/90 border border-rose-400/60 text-rose-200 font-extrabold text-xs flex items-center justify-center gap-1.5"
+              >
+                <Lock className="w-4 h-4" />
+                <span>🔒 重鎖回 R1–R2 公開版（隱藏下半場）</span>
+              </button>
+            )}
+          </div>
+
+          {/* 2. One-tap Broadcast Copy (auto-unlock link embedded, zero code-input mention) */}
+          <div className="space-y-1.5">
+            <button
+              type="button"
+              onClick={() => onCopy(twistBroadcastText, '已複製 Round 2→3 中場反轉全場廣播稿（含自動解鎖連結）！')}
+              className="w-full min-h-[44px] py-2.5 px-3 rounded-xl bg-crimson-800 hover:bg-crimson-700 border border-gold-400/60 text-gold-100 font-extrabold text-xs flex items-center justify-center gap-1.5 shadow"
+            >
+              <Copy className="w-3.5 h-3.5" />
+              <span>📢 一鍵複製【Round 2→3 中場反轉全場廣播稿】</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                audioFX.playTick();
+                setShowPreview((v) => !v);
+              }}
+              className="w-full text-[11px] font-bold text-gold-300/90 flex items-center justify-center gap-1 py-0.5"
+            >
+              <span>{showPreview ? '隱藏廣播稿預覽' : '檢視廣播稿全文（已內嵌自動解鎖連結）'}</span>
+              {showPreview ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+            </button>
+            {showPreview && (
+              <pre className="whitespace-pre-wrap font-sans text-[11px] leading-relaxed text-[#e6ddd8] bg-black/45 border border-white/10 rounded-xl p-2.5 break-all">
+                {twistBroadcastText}
+              </pre>
+            )}
+          </div>
+
+          {/* 3. Direct Auto-Unlock Link + Scannable In-Page QR Code */}
+          <div className="rounded-xl bg-black/40 border border-gold-500/35 p-3 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-extrabold text-gold-300 flex items-center gap-1">
+                <QrCode className="w-3.5 h-3.5" />
+                <span>玩家免密碼自動解鎖連結 & 現場掃碼 QR</span>
+              </span>
+              <button
+                type="button"
+                onClick={() => onCopy(awakenUrl, '已複製 #/awaken/AWAKEN 自動解鎖連結！')}
+                className="px-2.5 py-1 rounded-lg bg-gold-400 text-pine-950 font-extrabold text-[11px] shrink-0 flex items-center gap-1"
+              >
+                <Copy className="w-3 h-3" />
+                <span>複製連結</span>
+              </button>
+            </div>
+
+            <div className="rounded-lg bg-pine-950/90 border border-white/10 px-2.5 py-2 font-mono text-[11px] text-gold-200 break-all select-all">
+              {awakenUrl}
+            </div>
+
+            <div className="text-[11px] text-[#cbbec6] leading-relaxed">
+              參加者點擊廣播連結或掃描下方 QR 後，手機會立即解封下半場規則與積分試算並自動跳轉回首頁，全程無須輸入任何暗號。
+            </div>
+
+            {qrDataUrl && (
+              <div className="flex flex-col items-center gap-2 pt-1">
+                <div className="p-2.5 rounded-2xl bg-[#fffdf7] border-2 border-gold-400 shadow-lg">
+                  <img
+                    src={qrDataUrl}
+                    alt="Round 3 中場反轉自動解鎖 QR Code"
+                    className={largeQr ? 'w-56 h-56 block' : 'w-36 h-36 block'}
+                  />
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    audioFX.playTick();
+                    setLargeQr((v) => !v);
+                  }}
+                  className="inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-pine-950/80 border border-gold-500/40 text-[11px] font-bold text-gold-200"
+                >
+                  {largeQr ? <Minimize2 className="w-3 h-3" /> : <Maximize2 className="w-3 h-3" />}
+                  <span>{largeQr ? '縮小 QR 檢視' : '放大 QR 供現場隊員掃描'}</span>
+                </button>
+              </div>
+            )}
+          </div>
+
+          {copyNotice && <div className="text-xs font-bold text-emerald-300 text-center">{copyNotice}</div>}
+        </div>
+      )}
+    </div>
+  );
+};
+
+export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
+  twistUnlocked,
+  onUnlockTwist,
+  onRelockTwist,
+}) => {
   const [pin, setPin] = useState('');
   const [unlocked, setUnlocked] = useState<boolean>(() => {
     try {
@@ -40,11 +306,96 @@ export const GmDashboardPage: React.FC = () => {
   const [remainingSec, setRemainingSec] = useState<number>(() => computeRemainingSec(loadLiveClock()));
   const [drawnOmen, setDrawnOmen] = useState<(typeof OMEN_CARDS)[number] | null>(null);
   const [clockCopied, setClockCopied] = useState('');
+  const [toolsCopied, setToolsCopied] = useState('');
+  const [qrDataUrl, setQrDataUrl] = useState('');
 
   // Universal Answer Lookup & Cookie Wipe
   const [answerSlug, setAnswerSlug] = useState('yuan-r3-1');
   const [answerSeed, setAnswerSeed] = useState('4829');
   const [wipeNotice, setWipeNotice] = useState('');
+
+  // Staff-only secret bonus tracker (event-day 1-of-1 claim log)
+  const [secretClaims, setSecretClaims] = useState<SecretClaimState>(() => {
+    try {
+      const raw = localStorage.getItem(SECRET_CLAIMS_STORAGE_KEY);
+      if (raw) return { ...DEFAULT_SECRET_CLAIMS, ...(JSON.parse(raw) as Partial<SecretClaimState>) };
+    } catch {
+      // ignore
+    }
+    return DEFAULT_SECRET_CLAIMS;
+  });
+
+  // Staff-only full final settlement calculator (includes secret stamped bonuses)
+  const [showStaffCalc, setShowStaffCalc] = useState(false);
+  const [calcFaction, setCalcFaction] = useState<TeamFaction>('red');
+  const [calcTeamWon, setCalcTeamWon] = useState(true);
+  const [calcBoardedSled, setCalcBoardedSled] = useState(true);
+  const [calcHonorStickers, setCalcHonorStickers] = useState(6);
+  const [calcCoins, setCalcCoins] = useState(4);
+  const [calcGifts, setCalcGifts] = useState(0);
+  const [calcLore, setCalcLore] = useState(0);
+  const [calcCoal, setCalcCoal] = useState(0);
+  const [calcWokeSanta, setCalcWokeSanta] = useState(false);
+  const [calcRedNoseRed, setCalcRedNoseRed] = useState(false);
+  const [calcRedNoseBlue, setCalcRedNoseBlue] = useState(false);
+
+  const baseUrl = useMemo(() => buildBaseUrl(), []);
+  const awakenUrl = useMemo(() => `${baseUrl}#/awaken/AWAKEN`, [baseUrl]);
+  const verifyUrl = useMemo(() => `${baseUrl}#/verify`, [baseUrl]);
+  const staffUrl = useMemo(() => `${baseUrl}#/gm`, [baseUrl]);
+  const twistBroadcastText = useMemo(() => buildTwistBroadcast(awakenUrl), [awakenUrl]);
+
+  const staffCalcRes = useMemo(
+    () =>
+      calculatePlayerScore({
+        faction: calcFaction,
+        teamWon: calcTeamWon,
+        boardedSled: calcBoardedSled,
+        honorStickers: calcHonorStickers,
+        remainingCoins: calcCoins,
+        premiumGifts: calcGifts,
+        lostLoreFragments: calcLore,
+        coalCards: calcCoal,
+        wokeSanta: calcWokeSanta,
+        redNoseFromRed: calcRedNoseRed,
+        redNoseFromBlue: calcRedNoseBlue,
+      }),
+    [
+      calcFaction,
+      calcTeamWon,
+      calcBoardedSled,
+      calcHonorStickers,
+      calcCoins,
+      calcGifts,
+      calcLore,
+      calcCoal,
+      calcWokeSanta,
+      calcRedNoseRed,
+      calcRedNoseBlue,
+    ],
+  );
+
+  useEffect(() => {
+    let active = true;
+    generateQrDataUrl(awakenUrl)
+      .then((url) => {
+        if (active) setQrDataUrl(url);
+      })
+      .catch(() => {
+        if (active) setQrDataUrl('');
+      });
+    return () => {
+      active = false;
+    };
+  }, [awakenUrl]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(SECRET_CLAIMS_STORAGE_KEY, JSON.stringify(secretClaims));
+    } catch {
+      // ignore
+    }
+  }, [secretClaims]);
 
   useEffect(() => {
     saveLiveClock(clock);
@@ -120,7 +471,10 @@ export const GmDashboardPage: React.FC = () => {
         const rem = computeRemainingSec(prev);
         return { ...prev, running: false, baseRemainingSec: rem, startedAtMs: null };
       }
-      const startBase = prev.baseRemainingSec > 0 ? prev.baseRemainingSec : getStepDurationSec(TIMELINE_STEPS[prev.stepIdx], prev.extendedDay40);
+      const startBase =
+        prev.baseRemainingSec > 0
+          ? prev.baseRemainingSec
+          : getStepDurationSec(TIMELINE_STEPS[prev.stepIdx], prev.extendedDay40);
       return { ...prev, running: true, baseRemainingSec: startBase, startedAtMs: Date.now() };
     });
   };
@@ -151,15 +505,31 @@ export const GmDashboardPage: React.FC = () => {
     });
   };
 
-  const copyText = async (text: string, notice: string) => {
+  const copyText = async (text: string, notice: string, target: 'clock' | 'tools' = 'clock') => {
     audioFX.playTick();
+    const setter = target === 'tools' ? setToolsCopied : setClockCopied;
     try {
       await navigator.clipboard.writeText(text);
-      setClockCopied(notice);
+      setter(notice);
     } catch {
-      setClockCopied('複製失敗，請長按文字手動複製');
+      setter('複製失敗，請長按文字手動複製');
     }
-    setTimeout(() => setClockCopied(''), 2800);
+    setTimeout(() => setter(''), 2800);
+  };
+
+  const resetStaffCalc = () => {
+    audioFX.playTick();
+    setCalcFaction('red');
+    setCalcTeamWon(true);
+    setCalcBoardedSled(true);
+    setCalcHonorStickers(0);
+    setCalcCoins(0);
+    setCalcGifts(0);
+    setCalcLore(0);
+    setCalcCoal(0);
+    setCalcWokeSanta(false);
+    setCalcRedNoseRed(false);
+    setCalcRedNoseBlue(false);
   };
 
   if (!unlocked) {
@@ -167,13 +537,11 @@ export const GmDashboardPage: React.FC = () => {
       <div className="relative z-10 max-w-md mx-auto px-4 pt-10 pb-10">
         <div className="rounded-2xl pv-gold-card p-6 space-y-4">
           <div className="text-center space-y-1.5">
-            <div className="text-xs font-bold text-gold-400 tracking-[0.2em]">🎄 STAFF ONLY・完整機密版</div>
+            <div className="text-xs font-bold text-gold-400 tracking-[0.2em]">🎄 STAFF ONLY・工作人員專屬入口</div>
             <h1 className="text-2xl font-extrabold text-gold-200">🎅 關主行動手冊 & 司令台</h1>
             <ChristmasGarlandDivider />
             <p className="text-xs text-[#9bb8ab] leading-relaxed">
-              含工作人員 8 崗位動態行動手冊、全場回合倒數、煙囪屋暗拍、Area Control 雙模式計分與謎題正解速查。
-              <br />
-              （Demo 測試 PIN：<span className="font-mono text-gold-300 font-bold">1225</span>）
+              僅限《聖誕極地山村》現場工作人員使用。請輸入工作人員專用 PIN 碼以進入控場台、中場反轉總控與機密手冊。
             </p>
           </div>
           <div className="flex gap-2">
@@ -184,7 +552,7 @@ export const GmDashboardPage: React.FC = () => {
               value={pin}
               onChange={(e) => setPin(e.target.value)}
               onKeyDown={(e) => e.key === 'Enter' && tryLogin()}
-              placeholder="輸入工作人員 PIN"
+              placeholder="輸入工作人員專用 PIN"
               className="flex-1 min-w-0 px-3.5 py-3 rounded-xl bg-pine-950 border border-gold-500/40 font-mono text-base text-white tracking-widest focus:outline-none focus:border-gold-300"
             />
             <button
@@ -195,7 +563,7 @@ export const GmDashboardPage: React.FC = () => {
               登入
             </button>
           </div>
-          {pinErr && <div className="text-xs font-semibold text-rose-400 text-center">密碼錯誤，請再試</div>}
+          {pinErr && <div className="text-xs font-semibold text-rose-400 text-center">密碼錯誤，請向司令台確認工作人員 PIN</div>}
         </div>
       </div>
     );
@@ -203,37 +571,88 @@ export const GmDashboardPage: React.FC = () => {
 
   const selectedPuzzle = PUZZLE_REGISTRY.find((p) => p.slug === answerSlug) ?? PUZZLE_REGISTRY[0];
   const parsedSeed = Number(answerSeed.replace(/[^0-9]/g, ''));
+  const activeBroadcastText = activeStep.phaseKind === 'twist' ? twistBroadcastText : activeStep.broadcastTemplate;
+
+  const StaffStepper: React.FC<{ label: string; hint: string; value: number; onChange: (v: number) => void }> = ({
+    label,
+    hint,
+    value,
+    onChange,
+  }) => (
+    <div className="flex items-center justify-between gap-2 py-1.5 border-b border-pine-800/80 last:border-0">
+      <div className="min-w-0">
+        <div className="text-xs font-bold text-[#eef6f2]">{label}</div>
+        <div className="text-[10px] text-[#8ea99d]">{hint}</div>
+      </div>
+      <div className="flex items-center gap-1.5 shrink-0">
+        <button
+          type="button"
+          onClick={() => onChange(Math.max(0, value - 1))}
+          className="w-7 h-7 rounded-lg bg-pine-800 text-white font-bold text-xs"
+        >
+          −
+        </button>
+        <span className="w-6 text-center font-mono font-bold text-xs text-gold-200">{value}</span>
+        <button
+          type="button"
+          onClick={() => onChange(value + 1)}
+          className="w-7 h-7 rounded-lg bg-pine-800 text-white font-bold text-xs"
+        >
+          +
+        </button>
+      </div>
+    </div>
+  );
 
   return (
     <div className="relative z-10 max-w-lg mx-auto px-3.5 pt-4 pb-10 space-y-3.5">
-      {/* Compact Sticky-Feel Staff Header with Live Mini Clock */}
-      <div className="rounded-2xl pv-gold-card px-3.5 py-3 flex items-center justify-between gap-2">
-        <div className="min-w-0">
-          <div className="text-[11px] font-bold text-emerald-300 truncate">
-            🎄 完整工作人員版・{activeStep.roundLabel}
+      {/* Compact Sticky-Feel Staff Header with Live Mini Clock & Twist Status Badge */}
+      <div className="rounded-2xl pv-gold-card px-3.5 py-3 space-y-2">
+        <div className="flex items-center justify-between gap-2">
+          <div className="min-w-0">
+            <div className="text-[11px] font-bold text-emerald-300 truncate">
+              🎄 完整工作人員版・{activeStep.roundLabel}
+            </div>
+            <div className="text-sm font-extrabold text-gold-200 truncate">{activeStep.phaseLabel}</div>
           </div>
-          <div className="text-sm font-extrabold text-gold-200 truncate">{activeStep.phaseLabel}</div>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => setTab('clock')}
+              className={`px-2.5 py-1.5 rounded-lg font-mono text-xs font-extrabold border ${
+                clock.running
+                  ? remainingSec <= 60
+                    ? 'bg-crimson-800 border-rose-400 text-white pv-urgent'
+                    : 'bg-emerald-950/80 border-emerald-400 text-emerald-200'
+                  : 'bg-pine-950 border-gold-500/40 text-gold-200'
+              }`}
+            >
+              {clock.running ? '▶' : '⏸'} {formatMMSS(remainingSec * 1000)}
+            </button>
+            <button
+              type="button"
+              onClick={handleLogout}
+              className="px-2.5 py-1.5 rounded-lg bg-pine-900 border border-pine-700 text-[11px] text-[#9bb8ab]"
+            >
+              登出
+            </button>
+          </div>
         </div>
-        <div className="flex items-center gap-1.5 shrink-0">
+        <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-white/10">
+          <span className="text-[11px] text-[#9bb8ab]">本機玩家端視圖狀態：</span>
           <button
             type="button"
-            onClick={() => setTab('clock')}
-            className={`px-2.5 py-1.5 rounded-lg font-mono text-xs font-extrabold border ${
-              clock.running
-                ? remainingSec <= 60
-                  ? 'bg-crimson-800 border-rose-400 text-white pv-urgent'
-                  : 'bg-emerald-950/80 border-emerald-400 text-emerald-200'
-                : 'bg-pine-950 border-gold-500/40 text-gold-200'
+            onClick={() => {
+              audioFX.playTick();
+              setTab('clock');
+            }}
+            className={`px-2.5 py-0.5 rounded-full text-[11px] font-extrabold border transition-colors ${
+              twistUnlocked
+                ? 'bg-crimson-800/80 border-gold-400/70 text-gold-200'
+                : 'bg-pine-950/90 border-amber-400/50 text-amber-200'
             }`}
           >
-            {clock.running ? '▶' : '⏸'} {formatMMSS(remainingSec * 1000)}
-          </button>
-          <button
-            type="button"
-            onClick={handleLogout}
-            className="px-2.5 py-1.5 rounded-lg bg-pine-900 border border-pine-700 text-[11px] text-[#9bb8ab]"
-          >
-            登出
+            {twistUnlocked ? '⚡ 下半場已解封（點此控管）' : '🔒 R1–R2 公開版（點此解鎖 R3）'}
           </button>
         </div>
       </div>
@@ -268,17 +687,35 @@ export const GmDashboardPage: React.FC = () => {
         ))}
       </div>
 
-      {/* TAB 1: STAFF 8-ROLE DYNAMIC HANDBOOK */}
+      {/* TAB 1: STAFF 8-ROLE DYNAMIC HANDBOOK + QUICK ROUND 3 TWIST CONTROL */}
       {tab === 'handbook' && (
-        <StaffHandbookPanel
-          liveStepIdx={clock.stepIdx}
-          liveRemainingSec={remainingSec}
-          liveClockRunning={clock.running}
-          onJumpToClock={() => setTab('clock')}
-        />
+        <div className="space-y-3">
+          <Round3TwistControlCard
+            twistUnlocked={twistUnlocked}
+            awakenUrl={awakenUrl}
+            twistBroadcastText={twistBroadcastText}
+            qrDataUrl={qrDataUrl}
+            onUnlockTwist={onUnlockTwist}
+            onRelockTwist={onRelockTwist}
+            onCopy={(text, notice) => void copyText(text, notice, 'clock')}
+            copyNotice={clockCopied}
+            compactDefaultCollapsed={activeStep.id !== 'r2-dawn' && activeStep.phaseKind !== 'twist'}
+          />
+          <StaffHandbookPanel
+            liveStepIdx={clock.stepIdx}
+            liveRemainingSec={remainingSec}
+            liveClockRunning={clock.running}
+            onJumpToClock={() => setTab('clock')}
+            twistUnlocked={twistUnlocked}
+            awakenUrl={awakenUrl}
+            twistBroadcastText={twistBroadcastText}
+            onUnlockTwist={onUnlockTwist}
+            onRelockTwist={onRelockTwist}
+          />
+        </div>
       )}
 
-      {/* TAB 2: GLOBAL ROUND COUNTDOWN CLOCK & OMEN DRAWER */}
+      {/* TAB 2: GLOBAL ROUND COUNTDOWN CLOCK, ROUND 3 TWIST CONTROL & OMEN DRAWER */}
       {tab === 'clock' && (
         <section className="space-y-3">
           <div className="rounded-2xl pv-twist-card p-4 text-center space-y-3">
@@ -390,7 +827,7 @@ export const GmDashboardPage: React.FC = () => {
             {/* One-tap Broadcast Template for Current Phase */}
             <button
               type="button"
-              onClick={() => void copyText(activeStep.broadcastTemplate, '已複製本段標準廣播稿！')}
+              onClick={() => void copyText(activeBroadcastText, '已複製本段標準廣播稿！', 'clock')}
               className="w-full min-h-[42px] py-2 rounded-xl bg-pine-900 border border-gold-500/45 text-xs font-extrabold text-gold-200 flex items-center justify-center gap-1.5"
             >
               <Copy className="w-3.5 h-3.5" />
@@ -398,6 +835,18 @@ export const GmDashboardPage: React.FC = () => {
             </button>
             {clockCopied && <div className="text-xs font-bold text-emerald-300">{clockCopied}</div>}
           </div>
+
+          {/* Dedicated Staff-Controlled Round 3 Twist Master Panel */}
+          <Round3TwistControlCard
+            twistUnlocked={twistUnlocked}
+            awakenUrl={awakenUrl}
+            twistBroadcastText={twistBroadcastText}
+            qrDataUrl={qrDataUrl}
+            onUnlockTwist={onUnlockTwist}
+            onRelockTwist={onRelockTwist}
+            onCopy={(text, notice) => void copyText(text, notice, 'clock')}
+            copyNotice={clockCopied}
+          />
 
           {/* Omen Roller */}
           <div className="rounded-2xl pv-gold-card p-4 space-y-2.5">
@@ -425,6 +874,7 @@ export const GmDashboardPage: React.FC = () => {
                     void copyText(
                       `🌠【極地山村・本輪異星噩兆：${drawnOmen.title}】\n${drawnOmen.effect}`,
                       '已複製異星噩兆廣播！',
+                      'clock',
                     )
                   }
                   className="w-full py-1.5 rounded-lg bg-gold-400/20 border border-gold-400/50 text-gold-200 font-bold text-[11px]"
@@ -476,9 +926,310 @@ export const GmDashboardPage: React.FC = () => {
       {/* TAB 4: DUAL-MODE AREA CONTROL SCOREBOARD */}
       {tab === 'area' && <AreaControlPanel />}
 
-      {/* TAB 5: UNIVERSAL ANSWER LOOKUP + QR PRINT SHEET + RESET */}
+      {/* TAB 5: STAFF QUICK TOOLS — VERIFIER, SECRET BONUS SETTLEMENT, SECRET ENTRY, ANSWER LOOKUP & PRINT QR */}
       {tab === 'tools' && (
         <section className="space-y-3">
+          {toolsCopied && (
+            <div className="rounded-xl bg-emerald-950/85 border border-emerald-400/50 px-3 py-2 text-xs font-bold text-emerald-200 text-center">
+              {toolsCopied}
+            </div>
+          )}
+
+          {/* Staff-Only Quick Access: Anti-Counterfeit Verifier (#/verify) */}
+          <div className="rounded-2xl pv-gold-card p-4 space-y-2.5 text-xs">
+            <div className="flex items-center justify-between gap-2">
+              <div className="font-extrabold text-gold-300 text-sm flex items-center gap-1.5">
+                <ShieldCheck className="w-4 h-4 text-emerald-300" />
+                <span>🛡️ 證件防偽檢測器（工作人員捷徑）</span>
+              </div>
+              <span className="px-2 py-0.5 rounded bg-pine-950 border border-gold-500/30 font-mono text-[10px] text-gold-300">
+                #/verify
+              </span>
+            </div>
+            <p className="text-[#a5c1b5] leading-relaxed">
+              參加者介面已隱藏此工具（玩家須掃描實體道具卡 QR 才會進入）。工作人員可直接由以下捷徑開啟核查。
+            </p>
+            <div className="grid grid-cols-3 gap-2">
+              <a
+                href="#/verify"
+                className="col-span-2 py-2.5 px-3 rounded-xl bg-emerald-500/90 text-pine-950 font-extrabold text-xs flex items-center justify-center gap-1.5"
+              >
+                <ExternalLink className="w-3.5 h-3.5" />
+                <span>開啟證件防偽檢測器</span>
+              </a>
+              <button
+                type="button"
+                onClick={() => void copyText(verifyUrl, '已複製 #/verify 防偽檢測連結！', 'tools')}
+                className="py-2.5 px-2 rounded-xl bg-pine-950 border border-gold-500/40 text-gold-200 font-bold text-xs flex items-center justify-center gap-1"
+              >
+                <Copy className="w-3.5 h-3.5" />
+                <span>複製網址</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Staff-Only Secret Story Bonuses Checklist & Full Settlement Calculator */}
+          <div className="rounded-2xl pv-twist-card p-4 space-y-3 text-xs">
+            <div className="flex items-center justify-between gap-2">
+              <div className="font-extrabold text-gold-200 text-sm flex items-center gap-1.5">
+                <Award className="w-4 h-4 text-gold-300" />
+                <span>🏆 隱藏劇情推手加分（工作人員蓋章核實）</span>
+              </div>
+              <span className="px-2 py-0.5 rounded-full bg-black/45 border border-rose-400/45 text-[10px] font-bold text-rose-200">
+                參加者版已隱藏
+              </span>
+            </div>
+
+            <div className="space-y-2">
+              {/* Bonus 1: Woke Santa (+15) */}
+              <div className="rounded-xl bg-black/35 border border-gold-500/30 p-2.5 space-y-1.5">
+                <label className="flex items-start gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={secretClaims.santaClaimed}
+                    onChange={(e) => setSecretClaims((prev) => ({ ...prev, santaClaimed: e.target.checked }))}
+                    className="accent-[#dfb860] mt-0.5"
+                  />
+                  <div className="flex-1">
+                    <div className="font-extrabold text-gold-200">
+                      🎅 喚醒聖誕老人獲「聖誕之父的手令」<span className="text-emerald-300 ml-1">+15 分</span>
+                    </div>
+                    <div className="text-[11px] text-[#cbbec6]">
+                      龐萬倫 202 店主密頒並蓋章；終局可強制逆轉 1 個據點歸屬。
+                    </div>
+                  </div>
+                </label>
+                {secretClaims.santaClaimed && (
+                  <input
+                    type="text"
+                    value={secretClaims.santaHolder}
+                    onChange={(e) => setSecretClaims((prev) => ({ ...prev, santaHolder: e.target.value }))}
+                    placeholder="登記得獎玩家姓名／組別（方便 18:00 核對）"
+                    className="w-full px-2.5 py-1.5 rounded-lg bg-pine-950/90 border border-gold-500/35 text-[11px] text-white"
+                  />
+                )}
+              </div>
+
+              {/* Bonus 2 & 3: Red Nose Captain (+15 or +10, 1-of-1) */}
+              <div className="rounded-xl bg-black/35 border border-rose-400/30 p-2.5 space-y-2">
+                <div className="font-extrabold text-rose-200">
+                  🔴 紅鼻子隊長覺醒（全場唯一・Inno 330 獄卒暗號「紅鼻歸隊」核實蓋章）
+                </div>
+                <div className="grid grid-cols-3 gap-1.5 text-[11px]">
+                  <button
+                    type="button"
+                    onClick={() => setSecretClaims((prev) => ({ ...prev, redNoseMode: 'none' }))}
+                    className={`py-1.5 px-1.5 rounded-lg border font-bold ${
+                      secretClaims.redNoseMode === 'none'
+                        ? 'bg-pine-900 border-white/40 text-white'
+                        : 'bg-black/30 border-white/10 text-[#a5b5af]'
+                    }`}
+                  >
+                    尚未覺醒
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSecretClaims((prev) => ({ ...prev, redNoseMode: 'from_red' }))}
+                    className={`py-1.5 px-1.5 rounded-lg border font-bold ${
+                      secretClaims.redNoseMode === 'from_red'
+                        ? 'bg-crimson-800 border-gold-300 text-gold-100'
+                        : 'bg-black/30 border-white/10 text-[#cbbec6]'
+                    }`}
+                  >
+                    紅隊反水 +15
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSecretClaims((prev) => ({ ...prev, redNoseMode: 'from_blue' }))}
+                    className={`py-1.5 px-1.5 rounded-lg border font-bold ${
+                      secretClaims.redNoseMode === 'from_blue'
+                        ? 'bg-navy-800 border-sky-300 text-sky-100'
+                        : 'bg-black/30 border-white/10 text-[#cbbec6]'
+                    }`}
+                  >
+                    藍隊覺醒 +10
+                  </button>
+                </div>
+                {secretClaims.redNoseMode !== 'none' && (
+                  <input
+                    type="text"
+                    value={secretClaims.redNoseHolder}
+                    onChange={(e) => setSecretClaims((prev) => ({ ...prev, redNoseHolder: e.target.value }))}
+                    placeholder="登記紅鼻子隊長玩家姓名／編號"
+                    className="w-full px-2.5 py-1.5 rounded-lg bg-pine-950/90 border border-rose-400/35 text-[11px] text-white"
+                  />
+                )}
+              </div>
+            </div>
+
+            {/* Expandable Staff Complete Settlement Calculator */}
+            <div className="rounded-xl bg-pine-950/85 border border-gold-500/40 overflow-hidden">
+              <button
+                type="button"
+                onClick={() => {
+                  audioFX.playTick();
+                  setShowStaffCalc((v) => !v);
+                }}
+                className="w-full px-3 py-2.5 flex items-center justify-between text-xs font-extrabold text-gold-200"
+              >
+                <span className="flex items-center gap-1.5">
+                  <Calculator className="w-4 h-4 text-gold-400" />
+                  <span>🧮 18:00 工作人員終局個人結算小算盤（含秘密加分）</span>
+                </span>
+                {showStaffCalc ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+              </button>
+
+              {showStaffCalc && (
+                <div className="px-3 pb-3 pt-2 border-t border-white/10 space-y-2.5">
+                  <div className="rounded-xl bg-black/45 border border-gold-400/45 p-2.5 text-center space-y-1">
+                    <div className="text-[11px] text-[#a5c1b5]">最終個人結算分（含劇情加分 +{staffCalcRes.storyBonus}）</div>
+                    <div className="font-mono text-3xl font-extrabold text-gold-200">
+                      {staffCalcRes.finalScore} <span className="text-xs text-gold-400">分</span>
+                    </div>
+                    {staffCalcRes.penaltyApplied && (
+                      <div className="text-[11px] text-amber-300">原始 {staffCalcRes.rawScore} × 60%（紅隊未登車 −40%）</div>
+                    )}
+                    <div className="text-[11px] font-bold text-emerald-300">{staffCalcRes.personalOutcome}</div>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setCalcFaction('red')}
+                      className={`py-2 rounded-lg text-xs font-extrabold border ${
+                        calcFaction === 'red'
+                          ? 'bg-crimson-800 border-rose-400 text-white'
+                          : 'bg-pine-900 border-pine-700 text-[#8ea99d]'
+                      }`}
+                    >
+                      紅隊・壞細路
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setCalcFaction('blue')}
+                      className={`py-2 rounded-lg text-xs font-extrabold border ${
+                        calcFaction === 'blue'
+                          ? 'bg-navy-800 border-sky-400 text-white'
+                          : 'bg-pine-900 border-pine-700 text-[#8ea99d]'
+                      }`}
+                    >
+                      藍隊・好細路
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-1.5 text-[11px]">
+                    <label className="flex items-center gap-1.5 rounded-lg bg-black/35 border border-pine-700 px-2.5 py-2 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={calcTeamWon}
+                        onChange={(e) => setCalcTeamWon(e.target.checked)}
+                        className="accent-[#dfb860]"
+                      />
+                      <span>所屬陣營團隊勝</span>
+                    </label>
+                    {calcFaction === 'red' && (
+                      <label className="flex items-center gap-1.5 rounded-lg bg-black/35 border border-pine-700 px-2.5 py-2 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={calcBoardedSled}
+                          onChange={(e) => setCalcBoardedSled(e.target.checked)}
+                          className="accent-[#dfb860]"
+                        />
+                        <span>成功登乘雪橇 (+8)</span>
+                      </label>
+                    )}
+                  </div>
+
+                  <div>
+                    <StaffStepper label="金色榮譽貢獻貼紙" hint="每張 +2 分" value={calcHonorStickers} onChange={setCalcHonorStickers} />
+                    <StaffStepper label="剩餘薑餅幣" hint="每枚 +1 分" value={calcCoins} onChange={setCalcCoins} />
+                    <StaffStepper label="商店高階禮物卡" hint="每張 +3 分" value={calcGifts} onChange={setCalcGifts} />
+                    <StaffStepper label="不同「失落村史」碎片" hint="≥3 張每張 +2 分" value={calcLore} onChange={setCalcLore} />
+                    <StaffStepper label="負面「煤炭卡」" hint="每張 −5 分" value={calcCoal} onChange={setCalcCoal} />
+                  </div>
+
+                  <div className="pt-2 border-t border-pine-800 space-y-1.5 text-[11px]">
+                    <div className="font-bold text-gold-300">工作人員核實蓋章加分</div>
+                    <label className="flex items-center gap-2 cursor-pointer text-[#d2e4dc]">
+                      <input
+                        type="checkbox"
+                        checked={calcWokeSanta}
+                        onChange={(e) => setCalcWokeSanta(e.target.checked)}
+                        className="accent-[#dfb860]"
+                      />
+                      <span>喚醒聖誕老人獲手令（+15 分）</span>
+                    </label>
+                    <label className="flex items-center gap-2 cursor-pointer text-[#d2e4dc]">
+                      <input
+                        type="checkbox"
+                        checked={calcRedNoseRed}
+                        onChange={(e) => {
+                          setCalcRedNoseRed(e.target.checked);
+                          if (e.target.checked) setCalcRedNoseBlue(false);
+                        }}
+                        className="accent-[#dfb860]"
+                      />
+                      <span>紅隊反水覺醒紅鼻子隊長（+15 分）</span>
+                    </label>
+                    <label className="flex items-center gap-2 cursor-pointer text-[#d2e4dc]">
+                      <input
+                        type="checkbox"
+                        checked={calcRedNoseBlue}
+                        onChange={(e) => {
+                          setCalcRedNoseBlue(e.target.checked);
+                          if (e.target.checked) setCalcRedNoseRed(false);
+                        }}
+                        className="accent-[#dfb860]"
+                      />
+                      <span>藍隊覺醒紅鼻子隊長（+10 分）</span>
+                    </label>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={resetStaffCalc}
+                    className="w-full py-2 rounded-lg bg-pine-900 border border-pine-700 text-[11px] font-bold text-[#a5c1b5]"
+                  >
+                    重設算盤計算下一位玩家
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Staff Secret Entry Ways Reminder */}
+          <div className="rounded-2xl pv-gold-card p-4 space-y-2.5 text-xs">
+            <div className="font-extrabold text-gold-300 text-sm flex items-center gap-1.5">
+              <KeyRound className="w-4 h-4 text-gold-400" />
+              <span>🚪 工作人員秘密入口備忘</span>
+            </div>
+            <div className="space-y-1.5 text-[#dceae3] leading-relaxed">
+              <div className="rounded-xl bg-pine-950/85 border border-gold-500/25 p-2.5">
+                <div className="font-bold text-gold-200 mb-0.5">入口 1：直接網址或工作人員 QR 卡</div>
+                <div className="text-[11px] text-[#b5cdc3]">
+                  直接瀏覽 <span className="font-mono text-gold-200">#/gm</span> 或{' '}
+                  <span className="font-mono text-gold-200">#/staff</span>（或掃描工作人員專用 QR 卡）。
+                </div>
+              </div>
+              <div className="rounded-xl bg-pine-950/85 border border-gold-500/25 p-2.5">
+                <div className="font-bold text-gold-200 mb-0.5">入口 2：首頁主標題隱藏手勢</div>
+                <div className="text-[11px] text-[#b5cdc3]">
+                  在參加者首頁的主標題「<span className="font-bold text-white">聖誕極地山村</span>」上，於{' '}
+                  <span className="font-bold text-gold-200">3 秒內連續快速點擊 5 次</span>，即可靜默跳轉進入工作人員登入頁。
+                </div>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => void copyText(staffUrl, '已複製工作人員專屬入口網址 (#/gm)！', 'tools')}
+              className="w-full py-2 rounded-xl bg-pine-950 border border-gold-500/40 text-gold-200 font-bold text-xs flex items-center justify-center gap-1.5"
+            >
+              <Copy className="w-3.5 h-3.5" />
+              <span>複製工作人員專屬連結 (#/gm)</span>
+            </button>
+          </div>
+
+          {/* Existing: Universal Answer Lookup */}
           <div className="rounded-2xl pv-gold-card p-4 space-y-3">
             <div className="text-sm font-extrabold text-gold-300">🔑 萬用謎題正解速查（支援 4 位題號反推）</div>
             <div className="space-y-1.5">
@@ -533,6 +1284,7 @@ export const GmDashboardPage: React.FC = () => {
             </div>
           </div>
 
+          {/* Existing: Print QR Sheet + Local Cookie Wipe */}
           <div className="rounded-2xl pv-gold-card p-4 space-y-3 text-xs">
             <div className="space-y-1">
               <div className="font-bold text-gold-300 text-sm">🖨️ 38 × 38 mm 列印用 QR Code 總表</div>
@@ -570,3 +1322,4 @@ export const GmDashboardPage: React.FC = () => {
     </div>
   );
 };
+

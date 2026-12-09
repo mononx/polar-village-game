@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { NavBar, type AppRoute } from './components/NavBar';
 import { ChristmasSnowOverlay } from './components/ChristmasAtmosphere';
 import { HomePage } from './pages/HomePage';
@@ -7,8 +7,37 @@ import { PuzzlePage } from './pages/PuzzlePage';
 import { VerifierPage } from './pages/VerifierPage';
 import { ScoreCalcPage } from './pages/ScoreCalcPage';
 import { GmDashboardPage } from './pages/GmDashboardPage';
+import { verifyTwistCode } from './lib/prng';
+import { audioFX } from './lib/audio';
 
 const TWIST_STORAGE_KEY = 'polar_village_twist_unlocked';
+
+function extractAwakenToken(rawHash: string, rawSearch: string): string | null {
+  const hashClean = rawHash.replace(/^#\/?/, '');
+  const [hashPath, hashQuery] = hashClean.split('?');
+  const trimmedPath = hashPath.replace(/\/+$/, '');
+  if (trimmedPath.startsWith('awaken/')) {
+    const rawToken = trimmedPath.slice('awaken/'.length);
+    if (rawToken) {
+      try {
+        return decodeURIComponent(rawToken);
+      } catch {
+        return rawToken;
+      }
+    }
+  }
+  if (hashQuery) {
+    const hashParams = new URLSearchParams(hashQuery);
+    const hashToken = hashParams.get('awaken');
+    if (hashToken) return hashToken;
+  }
+  if (rawSearch) {
+    const searchParams = new URLSearchParams(rawSearch);
+    const searchToken = searchParams.get('awaken');
+    if (searchToken) return searchToken;
+  }
+  return null;
+}
 
 function parseHash(rawHash: string): AppRoute {
   const clean = rawHash.replace(/^#\/?/, '').split('?')[0].replace(/\/+$/, '');
@@ -25,7 +54,12 @@ function parseHash(rawHash: string): AppRoute {
 
 export const App: React.FC = () => {
   const [route, setRoute] = useState<AppRoute>(() => parseHash(window.location.hash));
+  const [justAwakened, setJustAwakened] = useState<boolean>(false);
   const [twistUnlocked, setTwistUnlocked] = useState<boolean>(() => {
+    const initialToken = extractAwakenToken(window.location.hash, window.location.search);
+    if (initialToken && verifyTwistCode(initialToken)) {
+      return true;
+    }
     try {
       return localStorage.getItem(TWIST_STORAGE_KEY) === '1';
     } catch {
@@ -33,34 +67,59 @@ export const App: React.FC = () => {
     }
   });
 
-  useEffect(() => {
-    const onHash = () => setRoute(parseHash(window.location.hash));
-    window.addEventListener('hashchange', onHash);
-    return () => window.removeEventListener('hashchange', onHash);
-  }, []);
-
-  const navigate = (hash: string) => {
-    window.location.hash = hash;
-    setRoute(parseHash(hash));
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-  };
-
-  const unlockTwist = () => {
+  const unlockTwist = useCallback(() => {
     setTwistUnlocked(true);
     try {
       localStorage.setItem(TWIST_STORAGE_KEY, '1');
     } catch {
       // ignore
     }
-  };
+  }, []);
 
-  const relockTwist = () => {
+  const relockTwist = useCallback(() => {
     setTwistUnlocked(false);
+    setJustAwakened(false);
     try {
       localStorage.removeItem(TWIST_STORAGE_KEY);
     } catch {
       // ignore
     }
+  }, []);
+
+  const handleLocationSync = useCallback(() => {
+    const token = extractAwakenToken(window.location.hash, window.location.search);
+    if (token && verifyTwistCode(token)) {
+      unlockTwist();
+      setJustAwakened(true);
+      try {
+        audioFX.unlock();
+        audioFX.playTwistReveal();
+        navigator.vibrate?.([30, 40, 80]);
+      } catch {
+        // ignore audio autoplay restrictions
+      }
+      const searchParams = new URLSearchParams(window.location.search);
+      searchParams.delete('awaken');
+      const nextSearch = searchParams.toString();
+      const cleanUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ''}#/`;
+      window.history.replaceState(null, '', cleanUrl);
+      setRoute({ view: 'home' });
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+    setRoute(parseHash(window.location.hash));
+  }, [unlockTwist]);
+
+  useEffect(() => {
+    handleLocationSync();
+    window.addEventListener('hashchange', handleLocationSync);
+    return () => window.removeEventListener('hashchange', handleLocationSync);
+  }, [handleLocationSync]);
+
+  const navigate = (hash: string) => {
+    window.location.hash = hash;
+    setRoute(parseHash(hash));
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   // Fullscreen distraction-free 100dvh console when playing a puzzle
@@ -75,18 +134,29 @@ export const App: React.FC = () => {
         {route.view === 'home' && (
           <HomePage
             twistUnlocked={twistUnlocked}
-            onUnlockTwist={unlockTwist}
-            onRelockTwist={relockTwist}
+            justAwakened={justAwakened}
+            onDismissAwakenBanner={() => setJustAwakened(false)}
             onNavigate={navigate}
           />
         )}
-        {route.view === 'puzzles' && <PuzzlesHubPage onNavigate={navigate} />}
+        {route.view === 'puzzles' && (
+          <PuzzlesHubPage twistUnlocked={twistUnlocked} onNavigate={navigate} />
+        )}
         {route.view === 'verify' && <VerifierPage />}
-        {route.view === 'score' && <ScoreCalcPage />}
-        {route.view === 'gm' && <GmDashboardPage />}
+        {route.view === 'score' && (
+          <ScoreCalcPage twistUnlocked={twistUnlocked} onNavigate={navigate} />
+        )}
+        {route.view === 'gm' && (
+          <GmDashboardPage
+            twistUnlocked={twistUnlocked}
+            onUnlockTwist={unlockTwist}
+            onRelockTwist={relockTwist}
+          />
+        )}
       </div>
       <NavBar activeView={route.view} onNavigate={navigate} twistUnlocked={twistUnlocked} />
     </div>
   );
 };
+
 

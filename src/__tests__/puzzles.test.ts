@@ -345,3 +345,119 @@ describe('Interactive Rule Book, Staff Handbook, Dusk Auction & Meeting Area Con
   });
 });
 
+import fs from 'node:fs';
+import path from 'node:path';
+
+describe('Zero-Spoiler Participant Guarantees & Twist Auto-Unlock Validation', () => {
+  const PRE_TWIST_FORBIDDEN_KEYWORDS = [
+    '反轉',
+    '防偽',
+    '藍方',
+    '藍隊',
+    '紅隊',
+    '紅鼻子',
+    '聖誕老人',
+    '馴鹿',
+    '雪橇',
+    '解封暗號',
+    '惡童感化村',
+    '重大記憶解封',
+    '反省室藏有關鍵秘密',
+  ];
+
+  it('R1–R2 timeline steps and player guides contain zero spoiler keywords across all phases and night statuses', () => {
+    const publicSteps = TIMELINE_STEPS.filter((s) => !s.isTwistOrAfter);
+    expect(publicSteps).toHaveLength(10);
+
+    const nightStatuses = ['housed', 'roaming', 'jailed'] as const;
+    for (const step of publicSteps) {
+      const stepText = [step.roundLabel, step.phaseLabel, step.summary, step.broadcastTemplate].join('\n');
+      for (const kw of PRE_TWIST_FORBIDDEN_KEYWORDS) {
+        expect(stepText, `Spoiler keyword "${kw}" leaked in step ${step.id}`).not.toContain(kw);
+      }
+
+      for (const ns of nightStatuses) {
+        const guide = getPlayerNowGuide(step, false, 'unknown', ns);
+        const guideText = [
+          guide.headline,
+          guide.moodBadge,
+          ...guide.actions,
+          ...guide.routeStatus.flatMap((r) => [r.label, r.detail]),
+          ...guide.tips,
+          ...guide.warnings,
+          guide.quickFact,
+        ].join('\n');
+        for (const kw of PRE_TWIST_FORBIDDEN_KEYWORDS) {
+          expect(guideText, `Spoiler keyword "${kw}" leaked in player guide ${step.id}/${ns}`).not.toContain(kw);
+        }
+      }
+    }
+  });
+
+  it('locked post-twist player guides (twist/R3/R4) leak zero spoiler keywords before unlock', () => {
+    const postTwistSteps = TIMELINE_STEPS.filter((s) => s.isTwistOrAfter);
+    expect(postTwistSteps.length).toBeGreaterThan(0);
+
+    for (const step of postTwistSteps) {
+      const guide = getPlayerNowGuide(step, false, 'unknown', 'roaming');
+      const guideText = [
+        guide.headline,
+        guide.moodBadge,
+        ...guide.actions,
+        ...guide.routeStatus.flatMap((r) => [r.label, r.detail]),
+        ...guide.tips,
+        ...guide.warnings,
+        guide.quickFact,
+      ].join('\n');
+      for (const kw of [...PRE_TWIST_FORBIDDEN_KEYWORDS, 'AWAKEN']) {
+        expect(guideText, `Spoiler keyword "${kw}" leaked in locked guide ${step.id}`).not.toContain(kw);
+      }
+    }
+  });
+
+  it('validates twist auto-unlock tokens cleanly (case-insensitive & trimmed, rejects invalid tokens)', () => {
+    for (const valid of ['AWAKEN', 'awaken', '  AWAKEN  ', 'SANTA', 'santa', '感化村']) {
+      expect(verifyTwistCode(valid), `Expected token "${valid}" to unlock twist`).toBe(true);
+    }
+    for (const invalid of ['', '   ', 'WRONG', 'R3', 'TWIST', '0000', 'SANTA2026']) {
+      expect(verifyTwistCode(invalid), `Expected token "${invalid}" to be rejected`).toBe(false);
+    }
+  });
+
+  it('participant UI components and staff login screen enforce strict anti-spoiler & hidden-entry contracts', () => {
+    const readSrc = (rel: string) => fs.readFileSync(path.resolve(__dirname, '..', rel), 'utf8');
+
+    const navBar = readSrc('components/NavBar.tsx');
+    expect(navBar).not.toContain('防偽檢測');
+    expect(navBar).not.toContain('關主台');
+    expect(navBar).toContain('twistUnlocked');
+
+    const homePage = readSrc('pages/HomePage.tsx');
+    expect(homePage).not.toContain('證件防偽檢測');
+    expect(homePage).not.toContain('工作人員手冊');
+    expect(homePage).not.toContain('關主台');
+    expect(homePage).not.toContain('解封暗號');
+    expect(homePage).not.toContain('🔒R3');
+    expect(homePage).not.toContain('🔒R4');
+    expect(homePage).not.toContain('切回公開版');
+    expect(homePage).toContain("onNavigate('#/gm')");
+
+    const scoreCalc = readSrc('pages/ScoreCalcPage.tsx');
+    expect(scoreCalc).not.toContain('關鍵劇情推手加分');
+    expect(scoreCalc).not.toContain('喚醒聖誕老人');
+    expect(scoreCalc).not.toContain('紅鼻子隊長');
+    expect(scoreCalc).toContain('if (!twistUnlocked)');
+
+    const puzzlesHub = readSrc('pages/PuzzlesHubPage.tsx');
+    expect(puzzlesHub).toContain('遁逃構想（逃生機關）');
+    expect(puzzlesHub).toContain('twistUnlocked');
+
+    const gmDash = readSrc('pages/GmDashboardPage.tsx');
+    expect(gmDash).not.toContain('1225');
+    expect(gmDash).toContain('#/awaken/AWAKEN');
+
+    const appTsx = readSrc('App.tsx');
+    expect(appTsx).toContain("startsWith('awaken/')");
+    expect(appTsx).toContain('verifyTwistCode');
+  });
+});

@@ -2,21 +2,26 @@ import React from 'react';
 import { PUZZLE_REGISTRY, type PuzzleMeta } from '../puzzles/registry';
 
 interface PuzzlesHubPageProps {
+  twistUnlocked: boolean;
   onNavigate: (hash: string) => void;
 }
 
-export const PuzzlesHubPage: React.FC<PuzzlesHubPageProps> = ({ onNavigate }) => {
+export const PuzzlesHubPage: React.FC<PuzzlesHubPageProps> = ({ twistUnlocked, onNavigate }) => {
   const groups: { title: string; badge: string; items: PuzzleMeta[] }[] = [
     {
-      title: '遁逃構想（階段一至四・雪橇與逃生機關）',
+      title: twistUnlocked ? '遁逃構想（階段一至四・雪橇與逃生機關）' : '遁逃構想（逃生機關）',
       badge: '普通線索題',
       items: PUZZLE_REGISTRY.filter((p) => p.category === '遁逃構想'),
     },
-    {
-      title: '願力匯聚（階段三至四・高資源桌遊／棋藝專題）',
-      badge: '高額薑餅幣・每局隨機',
-      items: PUZZLE_REGISTRY.filter((p) => p.category === '願力匯聚'),
-    },
+    ...(twistUnlocked
+      ? [
+          {
+            title: '願力匯聚（階段三至四・高資源桌遊／棋藝專題）',
+            badge: '高額薑餅幣・每局隨機',
+            items: PUZZLE_REGISTRY.filter((p) => p.category === '願力匯聚'),
+          },
+        ]
+      : []),
     {
       title: '憶念迴響（棋藝殘局互動版）',
       badge: '中大棋會本命',

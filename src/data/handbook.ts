@@ -106,7 +106,7 @@ export const TIMELINE_STEPS: TimelineStep[] = [
     defaultMinutes: 30,
     extendedDayMinutes: 40,
     isTwistOrAfter: false,
-    summary: '全面開放自由組隊（1–5 人不拘）！村史顯露矛盾，可運用防偽檢測查驗真偽／提早知身份。',
+    summary: '全面開放自由組隊（1–5 人不拘）！深入探索據點謎題、交換線索並拼湊山村秘密。',
     broadcastTemplate:
       '❄️【極地山村・第二回合 日間開始】\n本回合起全面開放「自由組隊」（1–5 人不拘，可拆夥、結盟、跳槽或獨行，無須申報）！\n• 薑餅幣全歸個人，容許隨時私下交易與拆帳\n• 龐萬倫 202「炎公雪具」與官方捷徑已重新開放！',
   },
@@ -145,7 +145,7 @@ export const TIMELINE_STEPS: TimelineStep[] = [
     meetingClock: '15:40–15:50',
     defaultMinutes: 10,
     isTwistOrAfter: false,
-    summary: '反轉前最後一夜！留宿者交換線索；戶外遊蕩者躲避巡邏。',
+    summary: '第二夜降臨！留宿者交換線索；戶外遊蕩者沿主幹道躲避巡邏。',
     broadcastTemplate:
       '🦌【極地山村・第二夜降臨】\n大雪封山，溫迪哥部隊再次出動！遊蕩者僅可沿 1 號校巴幹道避戰，被捕請高舉「押送中」前往 Inno 330。',
   },
@@ -154,13 +154,13 @@ export const TIMELINE_STEPS: TimelineStep[] = [
     roundId: 'r2',
     roundLabel: '第二回合 (Day 2)',
     phaseKind: 'dawn',
-    phaseLabel: '破曉・反轉前夕',
+    phaseLabel: '破曉・第二夜行情與噩兆',
     meetingClock: '15:50–15:53',
     defaultMinutes: 3,
     isTwistOrAfter: false,
-    summary: '公佈第 2 晚行情與噩兆，全場準備迎接重大緊急廣播！',
+    summary: '公佈第 2 晚各煙囪屋行情與本輪異星噩兆，留意司令台最新廣播指示。',
     broadcastTemplate:
-      '🌅【極地山村・第二回合 破曉】\n夜巡結束！請全體村民原地停步並緊盯廣播群組——重大記憶解封即將於數分鐘後啟動！',
+      '🌅【極地山村・第二回合 破曉】\n夜巡結束！即將公佈昨晚 5 間煙囪屋最低成交價與本輪「異星噩兆」，請全體村民留意司令台最新廣播指示！',
   },
   {
     id: 'twist',
@@ -298,11 +298,11 @@ export function getPlayerNowGuide(
   // Strict spoiler gate: never reveal twist/R3/R4 secret details before unlock
   if (step.isTwistOrAfter && !twistUnlocked) {
     return {
-      headline: '🔒 此階段屬下半場機密內容',
-      moodBadge: '待司令台解封',
+      headline: '🔒 後續回合機密指引尚未開放',
+      moodBadge: '隨進度更新',
       actions: [
         '請先完成第一、二回合探索，並留意大會單向廣播群組。',
-        '待 Round 2 破曉後，依司令台發佈之緊急廣播暗號於上方解封下半場真相與規則！',
+        '後續回合指引將隨山村進度更新並由司令台統一公佈。',
       ],
       routeStatus: [
         { label: '官方捷徑', open: true, detail: '依當前日間／夜間規則開放或封鎖' },
@@ -310,7 +310,7 @@ export function getPlayerNowGuide(
       ],
       tips: ['可先切換查看「第一回合」或「第二回合」的即時行動指南。'],
       warnings: ['切勿提前刮開銀色身份卡的刮刮膜！'],
-      quickFact: '解封暗號將由司令台於 Round 2 完結後統一廣播。',
+      quickFact: '後續回合指引將隨山村進度更新。',
     };
   }
 
@@ -351,8 +351,8 @@ export function getPlayerNowGuide(
       actions.push('善用日間 30 分鐘到龐萬倫 202「炎公雪具」，回答店主 3 條二選一問題，以 6 幣選購高階禮物卡。');
     } else if (isR2) {
       actions.push('本輪起全面開放「自由組隊」（1–5 人不拘，免申報），可自由拆夥、結盟、私下交易借貸或獨行！');
-      actions.push('續解三類謎題：1–2 人每人 3 幣／3–5 人共 20 幣（上層據點 1、2 每人 +1 幣），留意村史矛盾與反轉伏筆。');
-      actions.push('若昨晚曾入獄，破曉已啟動 15 分鐘解謎越獄，解開 4 位數密碼鎖即可重返戰場；若持有查證卡，可至「防偽檢測」驗真偽或提早知身份。');
+      actions.push('續解三類謎題：1–2 人每人 3 幣／3–5 人共 20 幣（上層據點 1、2 每人 +1 幣），細心比對收集到的村史線索。');
+      actions.push('若昨晚曾入獄，破曉已啟動 15 分鐘解謎越獄，解開 4 位數密碼鎖即可重返戰場；若持有特殊道具卡，請依卡面紅字指示操作。');
     } else if (isR3) {
       if (faction === 'red') {
         actions.push('🔴 紅隊優先：到據點 1–5 挑戰高資源題「願力匯聚」（3–5 人共 32 幣）或「遁逃構想」，同時搜集 2 件「雪橇部件」（據點各 3 件／紫袋 8 件／反省室 5 件）！');
@@ -373,7 +373,7 @@ export function getPlayerNowGuide(
       headline: isR1
         ? '❄️ 第一回合日間：固定 5 人隊跑點解謎＋逛商店'
         : isR2
-        ? '❄️ 第二回合日間：自由組隊博弈＋收集真相線索'
+        ? '❄️ 第二回合日間：自由組隊博弈＋收集村史線索'
         : '✨ 第三回合日間：願力匯聚搶幣＋暗箱封印拔河',
       moodBadge: isR3 ? '陣營拔河開啟' : isR2 ? '自由組隊期' : '固定 5 人小隊',
       actions,
@@ -385,7 +385,9 @@ export function getPlayerNowGuide(
       tips: [
         '技能卡每人上限 3 張（滿額抽新須棄舊）；禮物卡無上限；煤炭卡強制佔 1 格且完場 -5 分。',
         '卡片黑字為劇情提示，紅字 [指令：...] 具強制約束力，務必遵守！',
-        '※9/12 會議紀錄提示：若本場採組隊投幣制，投 Area Control 前務必先確認隊友身份（有 1 藍即全歸藍方）。',
+        ...(isR3
+          ? ['※9/12 會議紀錄提示：若本場採組隊投幣制，投 Area Control 前務必先確認隊友身份（有 1 藍即全歸藍方）。']
+          : []),
       ],
       warnings: [
         '開題即鎖定 5 分鐘：逾時無懲罰，但中途自願放棄離開須強制領 1 張「煤炭卡」！',
@@ -437,7 +439,10 @@ export function getPlayerNowGuide(
       ],
       tips: ['若有「床位保底」等暖爐綠袋高階禮物卡，請留意卡面紅字觸發時機向關主出示！'],
       warnings: ['嚴禁「霸位唔住」（付錢得標卻離屋外出），違者直接判入獄！'],
-      quickFact: '2 分鐘緩衝期關主正進行匯報與馴鹿變裝，聽到廣播「夜間開始」才正式追捕。',
+      quickFact:
+        step.roundId === 'r3'
+          ? '2 分鐘緩衝期關主正進行匯報與神聖馴鹿變裝，聽到廣播「夜間開始」才正式追捕。'
+          : '2 分鐘緩衝期關主正進行匯報與巡邏準備，聽到廣播「夜間開始」溫迪哥部隊才正式出動。',
     };
   }
 
@@ -461,7 +466,9 @@ export function getPlayerNowGuide(
       ],
       jailed: [
         '🚨 一旦於廣播群確認被點名捕獲，立刻取出並全程高舉「押送中」標示證！',
-        '自行沿主路步行前往大學站 Inno 330 反省室向獄卒報到（高舉期間免受其他馴鹿重複捕捉）。',
+        isTwistNight
+          ? '自行沿主路步行前往大學站 Inno 330 反省室向獄卒報到（高舉期間免受其他神聖馴鹿重複捕捉）。'
+          : '自行沿主路步行前往大學站 Inno 330 反省室向獄卒報到（高舉期間免受其他巡邏員重複捕捉）。',
         '到達反省室後先待命休息，待翌晨「破曉」鐘響一刻立即開始 15 分鐘解謎越獄（逾時自動放人）。',
       ],
     };
@@ -482,7 +489,9 @@ export function getPlayerNowGuide(
       ],
       tips: [
         '安全第一：捕獲不需肢體接觸，切勿推撞或衝樓梯。',
-        '被捕入獄絕非末日——反省室藏有重要謎題線索，甚至關鍵秘密！',
+        isTwistNight
+          ? '被捕入獄絕非末日——反省室藏有重要謎題線索，甚至關鍵秘密！'
+          : '被捕入獄請保持冷靜，翌晨破曉將開放 15 分鐘解謎越獄重返山村。',
       ],
       warnings: [
         '嚴禁於樓梯間奔跑、跳躍跨欄、攀爬、乘搭校巴或匿藏廁所，違者一律直接判入獄！',
@@ -510,8 +519,10 @@ export function getPlayerNowGuide(
         { label: '官方捷徑＆商店', open: true, detail: '隨下一回合日間開始重新全面開放' },
       ],
       tips: ['留意「異星噩兆」是否影響本輪床位數、捷徑開放、商店價格或通關獎勵！'],
-      warnings: ['Round 2 破曉後緊接「重大緊急廣播」，請務必緊盯手機通知。'],
-      quickFact: '反省室填字盤除明線密碼外，記得細心觀察盤面預填格與獄卒動靜…',
+      warnings: ['破曉後請緊盯大會單向廣播群組，以免錯過本輪場地效果與最新公告。'],
+      quickFact: isR3Dawn
+        ? '各據點即時結界數值將於破曉廣播，請迅速部署終局行動！'
+        : '善用破曉轉場核對昨晚各煙囪屋最低成交價，規劃下一回合策略。',
     };
   }
 

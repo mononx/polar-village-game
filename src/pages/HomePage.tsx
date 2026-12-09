@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ASYMMETRIC_CONTROL_TABLE,
   INITIAL_CHECKPOINTS,
@@ -12,7 +12,6 @@ import {
   type PlayerNightStatus,
   type RoundId,
 } from '../data/handbook';
-import { verifyTwistCode } from '../lib/prng';
 import { audioFX } from '../lib/audio';
 import { ChristmasGarlandDivider } from '../components/ChristmasAtmosphere';
 import {
@@ -23,7 +22,6 @@ import {
   ChevronUp,
   Compass,
   Gift,
-  Lock,
   MapPin,
   ShieldAlert,
   Sparkles,
@@ -32,8 +30,8 @@ import {
 
 interface HomePageProps {
   twistUnlocked: boolean;
-  onUnlockTwist: () => void;
-  onRelockTwist: () => void;
+  justAwakened?: boolean;
+  onDismissAwakenBanner?: () => void;
   onNavigate: (hash: string) => void;
 }
 
@@ -55,12 +53,11 @@ const STANDARD_PHASES: { kind: PhaseKind; label: string; emoji: string }[] = [
 
 export const HomePage: React.FC<HomePageProps> = ({
   twistUnlocked,
-  onUnlockTwist,
-  onRelockTwist,
+  justAwakened = false,
+  onDismissAwakenBanner,
   onNavigate,
 }) => {
-  const [codeInput, setCodeInput] = useState('');
-  const [codeErr, setCodeErr] = useState(false);
+  const titleTapsRef = useRef<number[]>([]);
 
   // Interactive "What can I do RIGHT NOW?" selector state
   const [selectedRound, setSelectedRound] = useState<RoundId>('r1');
@@ -77,6 +74,32 @@ export const HomePage: React.FC<HomePageProps> = ({
   // Collapsible encyclopedia sections
   const [openAcc, setOpenAcc] = useState<string | null>('map');
 
+  useEffect(() => {
+    if (!twistUnlocked && (selectedRound === 'twist' || selectedRound === 'r3' || selectedRound === 'r4')) {
+      setSelectedRound('r1');
+      setSelectedPhase('day');
+      setFactionView('unknown');
+      setCalcWishPuzzle(false);
+    }
+  }, [twistUnlocked, selectedRound]);
+
+  useEffect(() => {
+    if (justAwakened && twistUnlocked) {
+      setSelectedRound('twist');
+      setSelectedPhase('twist');
+    }
+  }, [justAwakened, twistUnlocked]);
+
+  const handleTitleTap = () => {
+    const now = Date.now();
+    const recent = [...titleTapsRef.current.filter((ts) => now - ts <= 3000), now];
+    titleTapsRef.current = recent;
+    if (recent.length >= 5) {
+      titleTapsRef.current = [];
+      onNavigate('#/gm');
+    }
+  };
+
   const activeStep = useMemo(() => {
     const match = TIMELINE_STEPS.find(
       (s) => s.roundId === selectedRound && s.phaseKind === selectedPhase,
@@ -89,6 +112,23 @@ export const HomePage: React.FC<HomePageProps> = ({
     () => getPlayerNowGuide(activeStep, twistUnlocked, factionView, nightStatus),
     [activeStep, twistUnlocked, factionView, nightStatus],
   );
+
+  const visibleRoundOptions = useMemo(
+    () => (twistUnlocked ? ROUND_OPTIONS : ROUND_OPTIONS.filter((opt) => !opt.lockedBeforeTwist)),
+    [twistUnlocked],
+  );
+
+  const visibleSpecialLocations = useMemo(() => {
+    if (twistUnlocked) return SPECIAL_LOCATIONS;
+    return [
+      SPECIAL_LOCATIONS[0],
+      {
+        name: '監獄（反省室）',
+        location: '底層終點：大學站廣場至 Inno 330',
+        note: '夜間被捕者須高舉「押送中」前往報到，翌晨破曉起計時 15 分鐘解謎越獄。',
+      },
+    ];
+  }, [twistUnlocked]);
 
   const handleSelectRound = (r: RoundId) => {
     audioFX.unlock();
@@ -103,22 +143,6 @@ export const HomePage: React.FC<HomePageProps> = ({
     }
     if (r !== 'r3' && r !== 'r4') {
       setCalcWishPuzzle(false);
-    }
-  };
-
-  const handleTwistSubmit = () => {
-    audioFX.unlock();
-    if (verifyTwistCode(codeInput)) {
-      setCodeErr(false);
-      setCodeInput('');
-      audioFX.playTwistReveal();
-      navigator.vibrate?.([30, 40, 80]);
-      onUnlockTwist();
-      setSelectedRound('twist');
-      setSelectedPhase('twist');
-    } else {
-      setCodeErr(true);
-      audioFX.playError();
     }
   };
 
@@ -147,6 +171,27 @@ export const HomePage: React.FC<HomePageProps> = ({
 
   return (
     <div className="relative z-10 max-w-lg mx-auto px-3.5 pt-4 pb-10 space-y-4">
+      {justAwakened && twistUnlocked && (
+        <div className="rounded-2xl bg-gradient-to-r from-crimson-900/95 via-[#3d1124]/95 to-navy-900/95 border border-gold-400/70 px-4 py-3 flex items-start justify-between gap-2 shadow-lg pv-pop-in">
+          <div className="space-y-0.5 text-xs">
+            <div className="font-extrabold text-gold-200">⚡ 忘憂魔法失效・下半場真相已解封！</div>
+            <div className="text-[#f0e0ec] leading-relaxed">
+              請立即刮開隨身銀色身份卡確認陣營，並細閱下方已解鎖之終局規則。
+            </div>
+          </div>
+          {onDismissAwakenBanner && (
+            <button
+              type="button"
+              onClick={onDismissAwakenBanner}
+              aria-label="關閉提示"
+              className="px-2 py-1 rounded-lg bg-white/10 text-xs font-bold text-gold-200 shrink-0"
+            >
+              ✕
+            </button>
+          )}
+        </div>
+      )}
+
       {/* 1. Festive Polar Village Hero Banner */}
       <section className={`rounded-2xl ${cardClass} p-4 text-center space-y-3 relative overflow-hidden`}>
         <div className="inline-flex items-center gap-1.5 text-[11px] font-bold tracking-[0.18em] text-gold-300">
@@ -155,7 +200,10 @@ export const HomePage: React.FC<HomePageProps> = ({
           <span>🎄</span>
         </div>
 
-        <h1 className="text-[28px] leading-tight font-extrabold tracking-wider text-gold-200 drop-shadow">
+        <h1
+          onClick={handleTitleTap}
+          className="text-[28px] leading-tight font-extrabold tracking-wider text-gold-200 drop-shadow select-none"
+        >
           {twistUnlocked ? '聖誕極地惡童感化村' : '聖誕極地山村'}
         </h1>
 
@@ -176,7 +224,7 @@ export const HomePage: React.FC<HomePageProps> = ({
           </span>
         </div>
 
-        <div className="grid grid-cols-2 gap-2 pt-1">
+        <div className={`grid ${twistUnlocked ? 'grid-cols-2' : 'grid-cols-1'} gap-2 pt-1`}>
           <button
             type="button"
             onClick={() => onNavigate('#/puzzles')}
@@ -184,29 +232,15 @@ export const HomePage: React.FC<HomePageProps> = ({
           >
             🧩 進入網頁謎題
           </button>
-          <button
-            type="button"
-            onClick={() => onNavigate('#/verify')}
-            className="min-h-[46px] py-2.5 px-3 rounded-xl font-bold text-sm text-gold-200 bg-pine-900/90 border border-gold-500/45 active:scale-[0.98]"
-          >
-            🛡️ 證件防偽檢測
-          </button>
-        </div>
-        <div className="grid grid-cols-2 gap-2">
-          <button
-            type="button"
-            onClick={() => onNavigate('#/score')}
-            className="min-h-[40px] py-2 px-3 rounded-xl font-bold text-xs text-[#d6ebe2] bg-black/30 border border-white/15 active:scale-[0.98]"
-          >
-            🧮 終局積分計算機
-          </button>
-          <button
-            type="button"
-            onClick={() => onNavigate('#/gm')}
-            className="min-h-[40px] py-2 px-3 rounded-xl font-bold text-xs text-gold-300 bg-black/30 border border-gold-500/35 active:scale-[0.98]"
-          >
-            🎅 工作人員手冊／控場台
-          </button>
+          {twistUnlocked && (
+            <button
+              type="button"
+              onClick={() => onNavigate('#/score')}
+              className="min-h-[46px] py-2.5 px-3 rounded-xl font-bold text-sm text-gold-200 bg-black/35 border border-gold-500/45 active:scale-[0.98]"
+            >
+              🧮 終局積分計算機
+            </button>
+          )}
         </div>
       </section>
 
@@ -225,30 +259,32 @@ export const HomePage: React.FC<HomePageProps> = ({
         {/* Round Selector */}
         <div className="space-y-1.5">
           <div className="text-[11px] font-bold text-[#9bb8ab]">① 選擇目前回合</div>
-          <div className="grid grid-cols-5 gap-1.5">
-            {ROUND_OPTIONS.map((opt) => {
-              const locked = opt.lockedBeforeTwist && !twistUnlocked;
+          <div className={`grid ${twistUnlocked ? 'grid-cols-5' : 'grid-cols-2'} gap-1.5`}>
+            {visibleRoundOptions.map((opt) => {
               const active = selectedRound === opt.id;
               return (
                 <button
                   key={opt.id}
                   type="button"
                   onClick={() => handleSelectRound(opt.id)}
-                  className={`min-h-[42px] py-1.5 px-1 rounded-xl text-xs font-extrabold border transition-all active:scale-[0.97] flex flex-col items-center justify-center ${
+                  className={`min-h-[42px] py-1.5 px-2 rounded-xl text-xs font-extrabold border transition-all active:scale-[0.97] flex items-center justify-center ${
                     active
                       ? twistUnlocked && opt.lockedBeforeTwist
                         ? 'bg-gradient-to-b from-rose-500 to-crimson-700 text-white border-rose-300 shadow'
                         : 'bg-gold-400 text-pine-950 border-gold-200 shadow'
-                      : locked
-                      ? 'bg-black/35 text-[#7f8f88] border-white/10'
                       : 'bg-pine-950/75 text-[#d7e8e0] border-gold-500/25'
                   }`}
                 >
-                  <span>{locked ? `🔒${opt.short}` : opt.short}</span>
+                  <span>{twistUnlocked ? opt.short : `${opt.label} (${opt.short})`}</span>
                 </button>
               );
             })}
           </div>
+          {!twistUnlocked && (
+            <div className="text-[11px] text-[#8ea99d]">
+              ❄️ 後續回合指引將隨山村進度更新
+            </div>
+          )}
         </div>
 
         {/* Phase Selector */}
@@ -502,7 +538,7 @@ export const HomePage: React.FC<HomePageProps> = ({
         </div>
       </section>
 
-      {/* 3. Story Background & Midgame Twist Unlocker (Exact Official Worldview Copy) */}
+      {/* 3. Story Background (Exact Official Worldview Copy) */}
       {!twistUnlocked ? (
         <section className="rounded-2xl pv-gold-card p-4 space-y-3">
           <h2 className="text-base font-extrabold text-gold-300 flex items-center gap-2">
@@ -520,35 +556,6 @@ export const HomePage: React.FC<HomePageProps> = ({
               玩家必須在白天探索山村、破解遺留謎題、賺取貨幣並尋找<strong className="text-gold-200">「煙囪屋」</strong>過夜，設法尋回失去的記憶並找出逃離山村的方法。
             </p>
           </div>
-
-          <div className="rounded-xl bg-pine-950/90 border border-gold-500/40 p-3.5 space-y-2.5">
-            <div className="flex items-center gap-2 text-xs font-bold text-gold-300">
-              <Lock className="w-3.5 h-3.5 shrink-0" />
-              <span>中場反轉解封暗號（Round 2 完結後由司令台廣播）</span>
-            </div>
-            <div className="flex gap-2">
-              <input
-                type="text"
-                value={codeInput}
-                onChange={(e) => setCodeInput(e.target.value)}
-                onKeyDown={(e) => e.key === 'Enter' && handleTwistSubmit()}
-                placeholder="輸入司令台廣播暗號（如 AWAKEN）"
-                className="flex-1 min-w-0 px-3 py-2.5 rounded-xl bg-pine-900 border border-gold-500/40 font-mono text-xs text-white focus:outline-none focus:border-gold-300"
-              />
-              <button
-                type="button"
-                onClick={handleTwistSubmit}
-                className="px-4 py-2.5 rounded-xl bg-gold-400 text-pine-950 text-xs font-extrabold shrink-0"
-              >
-                解封
-              </button>
-            </div>
-            {codeErr && (
-              <div className="text-xs text-rose-400 font-semibold">
-                暗號不符，請留意司令台單向廣播群組通知！
-              </div>
-            )}
-          </div>
         </section>
       ) : (
         <section className="rounded-2xl pv-twist-card p-4 space-y-4">
@@ -557,17 +564,6 @@ export const HomePage: React.FC<HomePageProps> = ({
               <Unlock className="w-4 h-4 shrink-0 text-gold-300" />
               <span>㊙️ 隱藏真相・極地惡童感化村</span>
             </h2>
-            <button
-              type="button"
-              onClick={() => {
-                onRelockTwist();
-                setSelectedRound('r1');
-                setSelectedPhase('day');
-              }}
-              className="text-[11px] px-2.5 py-1.5 rounded-lg bg-white/10 text-[#d8c4d4] whitespace-nowrap shrink-0"
-            >
-              切回公開版
-            </button>
           </div>
 
           <div className="space-y-2 text-xs leading-relaxed text-[#f0e0ec]">
@@ -703,7 +699,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                   )}
                 </div>
               ))}
-              {SPECIAL_LOCATIONS.map((loc) => (
+              {visibleSpecialLocations.map((loc) => (
                 <div key={loc.name} className="rounded-xl bg-pine-900/90 border border-gold-500/35 px-3 py-2">
                   <div className="font-bold text-gold-200">{loc.name}</div>
                   <div className="text-[#b5cdc3]">{loc.location}</div>

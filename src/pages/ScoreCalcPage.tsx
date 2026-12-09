@@ -1,7 +1,12 @@
 import React, { useMemo, useState } from 'react';
 import { calculatePlayerScore, type TeamFaction } from '../lib/scoring';
 
-export const ScoreCalcPage: React.FC = () => {
+interface ScoreCalcPageProps {
+  twistUnlocked: boolean;
+  onNavigate?: (hash: string) => void;
+}
+
+export const ScoreCalcPage: React.FC<ScoreCalcPageProps> = ({ twistUnlocked, onNavigate }) => {
   const [faction, setFaction] = useState<TeamFaction>('red');
   const [teamWon, setTeamWon] = useState(true);
   const [honorStickers, setHonorStickers] = useState(6);
@@ -9,9 +14,6 @@ export const ScoreCalcPage: React.FC = () => {
   const [lostLoreFragments, setLostLoreFragments] = useState(0);
   const [premiumGifts, setPremiumGifts] = useState(0);
   const [coalCards, setCoalCards] = useState(0);
-  const [wokeSanta, setWokeSanta] = useState(false);
-  const [redNoseFromRed, setRedNoseFromRed] = useState(false);
-  const [redNoseFromBlue, setRedNoseFromBlue] = useState(false);
   const [boardedSled, setBoardedSled] = useState(true);
 
   const res = useMemo(
@@ -24,9 +26,9 @@ export const ScoreCalcPage: React.FC = () => {
         lostLoreFragments,
         premiumGifts,
         coalCards,
-        wokeSanta,
-        redNoseFromRed,
-        redNoseFromBlue,
+        wokeSanta: false,
+        redNoseFromRed: false,
+        redNoseFromBlue: false,
         boardedSled,
       }),
     [
@@ -37,12 +39,41 @@ export const ScoreCalcPage: React.FC = () => {
       lostLoreFragments,
       premiumGifts,
       coalCards,
-      wokeSanta,
-      redNoseFromRed,
-      redNoseFromBlue,
       boardedSled,
     ],
   );
+
+  if (!twistUnlocked) {
+    return (
+      <div className="max-w-lg mx-auto px-4 pt-8 pb-10 space-y-4">
+        <section className="rounded-2xl pv-gold-card p-6 text-center space-y-4">
+          <div className="text-3xl">❄️🕯️</div>
+          <h1 className="text-xl font-extrabold text-gold-200">終局積分結算尚未開放</h1>
+          <p className="text-sm leading-relaxed text-[#dceae3]">
+            終局積分結算將於活動尾聲開放，目前請先全力探索山村、解謎並累積薑餅幣與線索！
+          </p>
+          {onNavigate && (
+            <div className="grid grid-cols-2 gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => onNavigate('#/')}
+                className="min-h-[44px] py-2.5 px-3 rounded-xl font-bold text-xs text-gold-200 bg-pine-900/90 border border-gold-500/45 active:scale-[0.98]"
+              >
+                📖 返回規則手冊
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigate('#/puzzles')}
+                className="min-h-[44px] py-2.5 px-3 rounded-xl font-extrabold text-xs text-pine-950 bg-gradient-to-b from-gold-200 via-gold-400 to-gold-500 shadow active:scale-[0.98]"
+              >
+                🧩 前往網頁謎題
+              </button>
+            </div>
+          )}
+        </section>
+      </div>
+    );
+  }
 
   const Stepper: React.FC<{ label: string; hint: string; value: number; onChange: (v: number) => void }> = ({
     label,
@@ -83,8 +114,8 @@ export const ScoreCalcPage: React.FC = () => {
       </div>
 
       {/* Live Score Result Banner */}
-      <section className="rounded-2xl pv-gold-card p-4 text-center space-y-2 border-2 border-gold-400/50">
-        <div className="text-xs text-[#9db8ad]">最終結算個人積分</div>
+      <section className="rounded-2xl pv-twist-card p-4 text-center space-y-2 border-2 border-gold-400/50">
+        <div className="text-xs text-[#cbb8c6]">個人一般項目預估積分</div>
         <div className="font-mono text-4xl font-extrabold text-gold-200">
           {res.finalScore} <span className="text-base text-gold-400">分</span>
         </div>
@@ -103,7 +134,7 @@ export const ScoreCalcPage: React.FC = () => {
       </section>
 
       {/* Faction & Outcome Controls */}
-      <section className="rounded-2xl pv-gold-card p-4 space-y-3">
+      <section className="rounded-2xl pv-twist-card p-4 space-y-3">
         <div className="grid grid-cols-2 gap-2">
           <button
             type="button"
@@ -121,7 +152,7 @@ export const ScoreCalcPage: React.FC = () => {
               faction === 'blue' ? 'bg-navy-800 border-sky-400 text-white' : 'bg-pine-950 border-pine-700 text-[#8ea99d]'
             }`}
           >
-            藍隊・好細路
+            藍隊・洗心者
           </button>
         </div>
 
@@ -146,38 +177,11 @@ export const ScoreCalcPage: React.FC = () => {
           <Stepper label="負面「煤炭卡」" hint="每 1 張 = −5 分" value={coalCards} onChange={setCoalCards} />
         </div>
 
-        <div className="pt-2 border-t border-pine-800 space-y-1.5 text-xs">
-          <div className="font-bold text-gold-300">關鍵劇情推手加分（工作人員蓋章核實）</div>
-          <label className="flex items-center gap-2 cursor-pointer text-[#d2e4dc]">
-            <input type="checkbox" checked={wokeSanta} onChange={(e) => setWokeSanta(e.target.checked)} className="accent-[#dfb860]" />
-            <span>喚醒聖誕老人獲「聖誕之父的手令」（+15 分）</span>
-          </label>
-          <label className="flex items-center gap-2 cursor-pointer text-[#d2e4dc]">
-            <input
-              type="checkbox"
-              checked={redNoseFromRed}
-              onChange={(e) => {
-                setRedNoseFromRed(e.target.checked);
-                if (e.target.checked) setRedNoseFromBlue(false);
-              }}
-              className="accent-[#dfb860]"
-            />
-            <span>原紅隊反水覺醒為「紅鼻子隊長」（+15 分）</span>
-          </label>
-          <label className="flex items-center gap-2 cursor-pointer text-[#d2e4dc]">
-            <input
-              type="checkbox"
-              checked={redNoseFromBlue}
-              onChange={(e) => {
-                setRedNoseFromBlue(e.target.checked);
-                if (e.target.checked) setRedNoseFromRed(false);
-              }}
-              className="accent-[#dfb860]"
-            />
-            <span>藍隊直接覺醒為「紅鼻子隊長」（+10 分）</span>
-          </label>
+        <div className="pt-2.5 border-t border-white/10 text-[11px] leading-relaxed text-[#cbb8c6]">
+          📌 註：此試算器僅供個人預估一般項目積分；如有任何經工作人員蓋章核實之額外加分項目，將於終局結算時由大會工作人員統一併入計算。
         </div>
       </section>
     </div>
   );
 };
+
