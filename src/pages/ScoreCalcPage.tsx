@@ -49,7 +49,7 @@ export const ScoreCalcPage: React.FC<ScoreCalcPageProps> = ({ twistUnlocked, onN
   const [lostLoreFragments, setLostLoreFragments] = useState(0);
   const [premiumGifts, setPremiumGifts] = useState(0);
   const [coalCards, setCoalCards] = useState(0);
-  const [boardedSled, setBoardedSled] = useState(true);
+  const [boardedSled, setBoardedSled] = useState(false);
 
   const handleReset = () => {
     setHonorStickers(0);
@@ -58,7 +58,7 @@ export const ScoreCalcPage: React.FC<ScoreCalcPageProps> = ({ twistUnlocked, onN
     setPremiumGifts(0);
     setCoalCards(0);
     setTeamWon(true);
-    setBoardedSled(true);
+    setBoardedSled(false);
   };
 
   const res = useMemo(

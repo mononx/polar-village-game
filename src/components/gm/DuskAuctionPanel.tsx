@@ -167,9 +167,9 @@ export const DuskAuctionPanel: React.FC = () => {
         <div className="grid grid-cols-3 gap-1.5">
           {(
             [
-              { id: 'n1', label: '🔥 第 1 晚 (R1)' },
-              { id: 'n2', label: '🔥 第 2 晚 (R2)' },
-              { id: 'n3', label: '🔥 第 3 晚 (R3)' },
+              { id: 'n1', label: '🔥 第1晚 R1' },
+              { id: 'n2', label: '🔥 第2晚 R2' },
+              { id: 'n3', label: '🔥 第3晚 R3' },
             ] as const
           ).map((n) => (
             <button
