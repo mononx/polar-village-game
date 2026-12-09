@@ -1,9 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import {
-  ASYMMETRIC_CONTROL_TABLE,
-  INITIAL_CHECKPOINTS,
-  SPECIAL_LOCATIONS,
-} from '../data/lore';
+import { ASYMMETRIC_CONTROL_TABLE, INITIAL_CHECKPOINTS } from '../data/lore';
 import {
   TIMELINE_STEPS,
   getPlayerNowGuide,
@@ -17,15 +13,12 @@ import { ChristmasGarlandDivider } from '../components/ChristmasAtmosphere';
 import {
   AlertTriangle,
   BookOpen,
-  CheckCircle2,
   ChevronDown,
   ChevronUp,
   Compass,
   Gift,
   MapPin,
   ShieldAlert,
-  Sparkles,
-  Unlock,
 } from 'lucide-react';
 
 interface HomePageProps {
@@ -35,20 +28,38 @@ interface HomePageProps {
   onNavigate: (hash: string) => void;
 }
 
-const ROUND_OPTIONS: { id: RoundId; label: string; short: string; lockedBeforeTwist: boolean }[] = [
-  { id: 'r1', label: '第一回合', short: 'R1', lockedBeforeTwist: false },
-  { id: 'r2', label: '第二回合', short: 'R2', lockedBeforeTwist: false },
-  { id: 'twist', label: '中場反轉', short: '反轉', lockedBeforeTwist: true },
-  { id: 'r3', label: '第三回合', short: 'R3', lockedBeforeTwist: true },
-  { id: 'r4', label: '第四回合', short: 'R4', lockedBeforeTwist: true },
+const ROUND_OPTIONS: { id: RoundId; short: string; lockedBeforeTwist: boolean }[] = [
+  { id: 'r1', short: 'R1', lockedBeforeTwist: false },
+  { id: 'r2', short: 'R2', lockedBeforeTwist: false },
+  { id: 'twist', short: '真相', lockedBeforeTwist: true },
+  { id: 'r3', short: 'R3', lockedBeforeTwist: true },
+  { id: 'r4', short: 'R4', lockedBeforeTwist: true },
 ];
 
 const STANDARD_PHASES: { kind: PhaseKind; label: string; emoji: string }[] = [
-  { kind: 'day', label: '日間', emoji: '☀️' },
-  { kind: 'dusk1', label: '黃昏1報到', emoji: '🌇' },
-  { kind: 'dusk2', label: '黃昏2暗拍', emoji: '🔥' },
-  { kind: 'night', label: '夜間', emoji: '🦌' },
-  { kind: 'dawn', label: '破曉', emoji: '🌅' },
+  { kind: 'day', label: '日', emoji: '☀️' },
+  { kind: 'dusk1', label: '昏1', emoji: '🌇' },
+  { kind: 'dusk2', label: '昏2', emoji: '🔥' },
+  { kind: 'night', label: '夜', emoji: '🦌' },
+  { kind: 'dawn', label: '曉', emoji: '🌅' },
+];
+
+const PACK_STAT_TILES = [
+  { icon: '🍪', title: '初始 2 幣', sub: '個人自由流通' },
+  { icon: '🃏', title: '技能限 3', sub: '滿額抽新棄舊' },
+  { icon: '🎁', title: '禮物無限', sub: '商店高階道具' },
+  { icon: '🪨', title: '煤炭 −5分', sub: '強制佔 1 格' },
+  { icon: '👥', title: 'R1 固定5人', sub: 'R2 起自由組隊' },
+  { icon: '🔴', title: '紅字指令', sub: '具強制約束力' },
+];
+
+const SHOP_NIGHT_TILES = [
+  { icon: '🛍️', title: '雪具 6 幣', sub: '龐202 日間開' },
+  { icon: '🏠', title: '5屋×4席', sub: '全場 20 床位' },
+  { icon: '✊', title: '同步暗拍', sub: '同價比小籌號' },
+  { icon: '🏃', title: '2m 緩衝', sub: '落選散入幹道' },
+  { icon: '📸', title: '1x 閃光捕', sub: '拍照＋叫名' },
+  { icon: '🔓', title: '破曉 15m', sub: 'Inno330 越獄' },
 ];
 
 export const HomePage: React.FC<HomePageProps> = ({
@@ -59,20 +70,19 @@ export const HomePage: React.FC<HomePageProps> = ({
 }) => {
   const titleTapsRef = useRef<number[]>([]);
 
-  // Interactive "What can I do RIGHT NOW?" selector state
   const [selectedRound, setSelectedRound] = useState<RoundId>('r1');
   const [selectedPhase, setSelectedPhase] = useState<PhaseKind>('day');
   const [factionView, setFactionView] = useState<PlayerFactionView>('unknown');
   const [nightStatus, setNightStatus] = useState<PlayerNightStatus>('roaming');
 
-  // Inline mini-calculators for outdoor convenience
-  const [calcTeamBig, setCalcTeamBig] = useState(true); // 3-5 vs 1-2
-  const [calcUpperBonus, setCalcUpperBonus] = useState(false); // 據點 1-2 +1 幣
-  const [calcWishPuzzle, setCalcWishPuzzle] = useState(false); // R3-4 願力匯聚
+  // Compact inline calculators
+  const [calcTeamBig, setCalcTeamBig] = useState(true);
+  const [calcUpperBonus, setCalcUpperBonus] = useState(false);
+  const [calcWishPuzzle, setCalcWishPuzzle] = useState(false);
   const [calcPartsOwned, setCalcPartsOwned] = useState<0 | 1 | 2>(1);
 
-  // Collapsible encyclopedia sections
-  const [openAcc, setOpenAcc] = useState<string | null>('map');
+  // Collapsible quick-reference accordions
+  const [openAcc, setOpenAcc] = useState<string | null>(null);
 
   useEffect(() => {
     if (!twistUnlocked && (selectedRound === 'twist' || selectedRound === 'r3' || selectedRound === 'r4')) {
@@ -90,6 +100,7 @@ export const HomePage: React.FC<HomePageProps> = ({
     }
   }, [justAwakened, twistUnlocked]);
 
+  // Silent 5-tap gesture on main title -> Staff dashboard
   const handleTitleTap = () => {
     const now = Date.now();
     const recent = [...titleTapsRef.current.filter((ts) => now - ts <= 3000), now];
@@ -118,18 +129,6 @@ export const HomePage: React.FC<HomePageProps> = ({
     [twistUnlocked],
   );
 
-  const visibleSpecialLocations = useMemo(() => {
-    if (twistUnlocked) return SPECIAL_LOCATIONS;
-    return [
-      SPECIAL_LOCATIONS[0],
-      {
-        name: '監獄（反省室）',
-        location: '底層終點：大學站廣場至 Inno 330',
-        note: '夜間被捕者須高舉「押送中」前往報到，翌晨破曉起計時 15 分鐘解謎越獄。',
-      },
-    ];
-  }, [twistUnlocked]);
-
   const handleSelectRound = (r: RoundId) => {
     audioFX.unlock();
     audioFX.playTick();
@@ -146,18 +145,22 @@ export const HomePage: React.FC<HomePageProps> = ({
     }
   };
 
-  // Reward mini-calc output
-  const rewardSummary = useMemo(() => {
+  // Compact icon-chip reward output
+  const rewardChips = useMemo(() => {
     const isWish = calcWishPuzzle && twistUnlocked && (selectedRound === 'r3' || selectedRound === 'r4');
     const bonus = calcUpperBonus ? 1 : 0;
+    const chips: string[] = [];
     if (isWish) {
-      return calcTeamBig
-        ? `全隊共 32 幣${bonus ? '（另每人 +1 上山幣）' : ''} ＋ 每人 1 普通技能卡（不派劇情線索）`
-        : `每人 ${6 + bonus} 薑餅幣 ＋ 每人 1 普通技能卡（不派劇情線索）`;
+      chips.push(calcTeamBig ? '🍪 全隊 32幣' : `🍪 每人 ${6 + bonus}幣`);
+      if (calcTeamBig && bonus) chips.push('⛰️ 每人+1幣');
+      chips.push('🃏 技能×1');
+    } else {
+      chips.push(calcTeamBig ? '🍪 全隊 20幣' : `🍪 每人 ${3 + bonus}幣`);
+      if (calcTeamBig && bonus) chips.push('⛰️ 每人+1幣');
+      chips.push('📜 線索×1');
+      chips.push('🃏 技能×1');
     }
-    return calcTeamBig
-      ? `全隊共 20 幣${bonus ? '（另每人 +1 上山幣）' : ''} ＋ 每人 1 線索卡 ＋ 1 普通技能卡`
-      : `每人 ${3 + bonus} 薑餅幣 ＋ 每人 1 線索卡 ＋ 1 普通技能卡`;
+    return chips;
   }, [calcTeamBig, calcUpperBonus, calcWishPuzzle, twistUnlocked, selectedRound]);
 
   const sledCostCoins = (2 - calcPartsOwned) * 8;
@@ -170,14 +173,11 @@ export const HomePage: React.FC<HomePageProps> = ({
   const cardClass = twistUnlocked ? 'pv-twist-card' : 'pv-gold-card';
 
   return (
-    <div className="relative z-10 max-w-lg mx-auto px-3.5 pt-4 pb-10 space-y-4">
+    <div className="relative z-10 max-w-lg mx-auto px-3.5 pt-4 pb-10 space-y-3.5">
       {justAwakened && twistUnlocked && (
-        <div className="rounded-2xl bg-gradient-to-r from-crimson-900/95 via-[#3d1124]/95 to-navy-900/95 border border-gold-400/70 px-4 py-3 flex items-start justify-between gap-2 shadow-lg pv-pop-in">
-          <div className="space-y-0.5 text-xs">
-            <div className="font-extrabold text-gold-200">⚡ 忘憂魔法失效・下半場真相已解封！</div>
-            <div className="text-[#f0e0ec] leading-relaxed">
-              請立即刮開隨身銀色身份卡確認陣營，並細閱下方已解鎖之終局規則。
-            </div>
+        <div className="rounded-2xl bg-gradient-to-r from-crimson-900/95 via-[#3d1124]/95 to-navy-900/95 border border-gold-400/70 px-3.5 py-2.5 flex items-center justify-between gap-2 shadow-lg pv-pop-in">
+          <div className="text-xs font-extrabold text-gold-200 leading-snug">
+            ⚡ 忘憂魔法失效！立即刮開銀卡確認陣營
           </div>
           {onDismissAwakenBanner && (
             <button
@@ -192,11 +192,11 @@ export const HomePage: React.FC<HomePageProps> = ({
         </div>
       )}
 
-      {/* 1. Festive Polar Village Hero Banner */}
-      <section className={`rounded-2xl ${cardClass} p-4 text-center space-y-3 relative overflow-hidden`}>
-        <div className="inline-flex items-center gap-1.5 text-[11px] font-bold tracking-[0.18em] text-gold-300">
+      {/* 1. Festive Polar Village Hero */}
+      <section className={`rounded-2xl ${cardClass} p-4 text-center space-y-2.5 relative overflow-hidden`}>
+        <div className="inline-flex items-center gap-1.5 text-[11px] font-bold tracking-[0.2em] text-gold-300">
           <span>🎄</span>
-          <span>中大棋會・聖誕聯歡大型實境解謎</span>
+          <span>聖誕聯歡</span>
           <span>🎄</span>
         </div>
 
@@ -209,18 +209,15 @@ export const HomePage: React.FC<HomePageProps> = ({
 
         <ChristmasGarlandDivider twistUnlocked={twistUnlocked} />
 
-        <div
-          className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold border ${
-            twistUnlocked
-              ? 'bg-crimson-900/75 border-rose-400/55 text-rose-100'
-              : 'bg-pine-950/85 border-gold-500/45 text-gold-200'
-          }`}
-        >
-          <span>{twistUnlocked ? '🦌✨' : '❄️🕯️'}</span>
-          <span>
-            {twistUnlocked
-              ? '真相已解封・紅藍陣營終局對決 (R3–R4)'
-              : '公開版參加者規則書・失憶探索期 (R1–R2)'}
+        <div>
+          <span
+            className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-extrabold border ${
+              twistUnlocked
+                ? 'bg-crimson-900/75 border-rose-400/55 text-rose-100'
+                : 'bg-pine-950/85 border-gold-500/45 text-gold-200'
+            }`}
+          >
+            {twistUnlocked ? '🦌 感化村決戰' : '❄️ 雪夜求生'}
           </span>
         </div>
 
@@ -228,37 +225,36 @@ export const HomePage: React.FC<HomePageProps> = ({
           <button
             type="button"
             onClick={() => onNavigate('#/puzzles')}
-            className="min-h-[46px] py-2.5 px-3 rounded-xl font-extrabold text-sm text-pine-950 bg-gradient-to-b from-gold-200 via-gold-400 to-gold-500 shadow-lg active:scale-[0.98]"
+            className="min-h-[44px] py-2.5 px-3 rounded-xl font-extrabold text-sm text-pine-950 bg-gradient-to-b from-gold-200 via-gold-400 to-gold-500 shadow-lg active:scale-[0.98]"
           >
-            🧩 進入網頁謎題
+            🧩 網頁謎題
           </button>
           {twistUnlocked && (
             <button
               type="button"
               onClick={() => onNavigate('#/score')}
-              className="min-h-[46px] py-2.5 px-3 rounded-xl font-bold text-sm text-gold-200 bg-black/35 border border-gold-500/45 active:scale-[0.98]"
+              className="min-h-[44px] py-2.5 px-3 rounded-xl font-bold text-sm text-gold-200 bg-black/35 border border-gold-500/45 active:scale-[0.98]"
             >
-              🧮 終局積分計算機
+              🧮 積分試算
             </button>
           )}
         </div>
       </section>
 
-      {/* 2. DYNAMIC INTERACTIVE GUIDE: "當刻我可以做什麼？" */}
-      <section className={`rounded-2xl ${cardClass} p-4 space-y-3.5`}>
+      {/* 2. Interactive "當刻行動" Panel */}
+      <section className={`rounded-2xl ${cardClass} p-3.5 space-y-3`}>
         <div className="flex items-center justify-between gap-2">
-          <h2 className="text-base font-extrabold text-gold-200 flex items-center gap-1.5">
+          <h2 className="text-sm font-extrabold text-gold-200 flex items-center gap-1.5">
             <Compass className="w-4 h-4 text-gold-400 shrink-0" />
-            <span>當刻我可以做什麼？</span>
+            <span>當刻行動</span>
           </h2>
           <span className="text-[11px] font-mono px-2 py-0.5 rounded-full bg-black/40 border border-gold-500/35 text-gold-300">
-            {activeStep.meetingClock}
+            ⏱ {activeStep.meetingClock}
           </span>
         </div>
 
-        {/* Round Selector */}
+        {/* Compact 2-Row Selector: Rounds + Phases */}
         <div className="space-y-1.5">
-          <div className="text-[11px] font-bold text-[#9bb8ab]">① 選擇目前回合</div>
           <div className={`grid ${twistUnlocked ? 'grid-cols-5' : 'grid-cols-2'} gap-1.5`}>
             {visibleRoundOptions.map((opt) => {
               const active = selectedRound === opt.id;
@@ -267,7 +263,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                   key={opt.id}
                   type="button"
                   onClick={() => handleSelectRound(opt.id)}
-                  className={`min-h-[42px] py-1.5 px-2 rounded-xl text-xs font-extrabold border transition-all active:scale-[0.97] flex items-center justify-center ${
+                  className={`min-h-[38px] py-1.5 px-2 rounded-xl text-xs font-extrabold border transition-all active:scale-[0.97] ${
                     active
                       ? twistUnlocked && opt.lockedBeforeTwist
                         ? 'bg-gradient-to-b from-rose-500 to-crimson-700 text-white border-rose-300 shadow'
@@ -275,27 +271,18 @@ export const HomePage: React.FC<HomePageProps> = ({
                       : 'bg-pine-950/75 text-[#d7e8e0] border-gold-500/25'
                   }`}
                 >
-                  <span>{twistUnlocked ? opt.short : `${opt.label} (${opt.short})`}</span>
+                  {opt.short}
                 </button>
               );
             })}
           </div>
-          {!twistUnlocked && (
-            <div className="text-[11px] text-[#8ea99d]">
-              ❄️ 後續回合指引將隨山村進度更新
-            </div>
-          )}
-        </div>
 
-        {/* Phase Selector */}
-        {selectedRound !== 'twist' && (
-          <div className="space-y-1.5">
-            <div className="text-[11px] font-bold text-[#9bb8ab]">② 選擇當下時段</div>
-            {selectedRound === 'r4' ? (
+          {selectedRound !== 'twist' &&
+            (selectedRound === 'r4' ? (
               <div className="grid grid-cols-2 gap-1.5">
                 {[
-                  { kind: 'final1' as PhaseKind, label: '🛷 前半段 (0–15m)' },
-                  { kind: 'final2' as PhaseKind, label: '⏳ 後半段 (15–35m)' },
+                  { kind: 'final1' as PhaseKind, label: '🛷 0–15m' },
+                  { kind: 'final2' as PhaseKind, label: '⏳ 15–35m' },
                 ].map((p) => (
                   <button
                     key={p.kind}
@@ -304,7 +291,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                       audioFX.playTick();
                       setSelectedPhase(p.kind);
                     }}
-                    className={`min-h-[42px] py-2 px-2 rounded-xl text-xs font-bold border ${
+                    className={`min-h-[38px] py-1.5 px-2 rounded-xl text-xs font-extrabold border ${
                       selectedPhase === p.kind
                         ? 'bg-gold-400 text-pine-950 border-gold-200'
                         : 'bg-black/35 text-[#d7e8e0] border-white/15'
@@ -326,201 +313,203 @@ export const HomePage: React.FC<HomePageProps> = ({
                         audioFX.playTick();
                         setSelectedPhase(p.kind);
                       }}
-                      className={`min-h-[44px] py-1.5 px-0.5 rounded-xl text-[11px] font-bold border flex flex-col items-center justify-center leading-tight ${
+                      className={`min-h-[42px] py-1 px-0.5 rounded-xl text-[11px] font-extrabold border flex flex-col items-center justify-center leading-tight ${
                         active
                           ? 'bg-gold-400 text-pine-950 border-gold-200 shadow'
                           : 'bg-pine-950/75 text-[#c7dbd2] border-gold-500/20'
                       }`}
                     >
-                      <span className="text-sm">{p.emoji}</span>
-                      <span>{p.label}</span>
+                      <span className="text-sm leading-none">{p.emoji}</span>
+                      <span className="mt-0.5">{p.label}</span>
                     </button>
                   );
                 })}
               </div>
-            )}
-          </div>
-        )}
+            ))}
+        </div>
 
         {/* Contextual Sub-Selector: Night Status */}
         {activeStep.phaseKind === 'night' && (!activeStep.isTwistOrAfter || twistUnlocked) && (
-          <div className="space-y-1.5">
-            <div className="text-[11px] font-bold text-rose-200">③ 你現在的夜間處境是？</div>
-            <div className="grid grid-cols-3 gap-1.5">
-              {[
-                { id: 'housed' as const, label: '🔥 煙囪屋留宿' },
-                { id: 'roaming' as const, label: '🏃 戶外遊蕩' },
-                { id: 'jailed' as const, label: '🚨 被捕押送中' },
-              ].map((st) => (
-                <button
-                  key={st.id}
-                  type="button"
-                  onClick={() => {
-                    audioFX.playTick();
-                    setNightStatus(st.id);
-                  }}
-                  className={`min-h-[40px] py-2 px-1.5 rounded-xl text-[11px] font-bold border ${
-                    nightStatus === st.id
-                      ? 'bg-crimson-700 text-white border-rose-300'
-                      : 'bg-black/35 text-[#d7e8e0] border-white/15'
-                  }`}
-                >
-                  {st.label}
-                </button>
-              ))}
-            </div>
+          <div className="grid grid-cols-3 gap-1.5">
+            {[
+              { id: 'housed' as const, label: '🔥 留宿' },
+              { id: 'roaming' as const, label: '🏃 遊蕩' },
+              { id: 'jailed' as const, label: '🚨 押送中' },
+            ].map((st) => (
+              <button
+                key={st.id}
+                type="button"
+                onClick={() => {
+                  audioFX.playTick();
+                  setNightStatus(st.id);
+                }}
+                className={`min-h-[36px] py-1.5 px-1.5 rounded-xl text-xs font-extrabold border ${
+                  nightStatus === st.id
+                    ? 'bg-crimson-700 text-white border-rose-300'
+                    : 'bg-black/35 text-[#d7e8e0] border-white/15'
+                }`}
+              >
+                {st.label}
+              </button>
+            ))}
           </div>
         )}
 
         {/* Contextual Sub-Selector: Post-Twist Faction */}
         {twistUnlocked && (selectedRound === 'r3' || selectedRound === 'r4') && activeStep.phaseKind !== 'night' && (
-          <div className="space-y-1.5">
-            <div className="text-[11px] font-bold text-gold-300">③ 切換我的陣營專屬指南（不外露）</div>
-            <div className="grid grid-cols-3 gap-1.5">
-              {[
-                { id: 'unknown' as const, label: '✨ 通用規則', cls: 'bg-gold-400 text-pine-950 border-gold-200' },
-                { id: 'red' as const, label: '🔴 紅隊壞細路', cls: 'bg-crimson-700 text-white border-rose-300' },
-                { id: 'blue' as const, label: '🔵 藍隊洗心者', cls: 'bg-navy-700 text-white border-sky-300' },
-              ].map((f) => (
-                <button
-                  key={f.id}
-                  type="button"
-                  onClick={() => {
-                    audioFX.playTick();
-                    setFactionView(f.id);
-                  }}
-                  className={`min-h-[40px] py-2 px-1.5 rounded-xl text-[11px] font-extrabold border ${
-                    factionView === f.id ? f.cls : 'bg-black/35 text-[#d7e8e0] border-white/15'
-                  }`}
-                >
-                  {f.label}
-                </button>
-              ))}
-            </div>
+          <div className="grid grid-cols-3 gap-1.5">
+            {[
+              { id: 'unknown' as const, label: '✨ 通用', cls: 'bg-gold-400 text-pine-950 border-gold-200' },
+              { id: 'red' as const, label: '🔴 紅隊', cls: 'bg-crimson-700 text-white border-rose-300' },
+              { id: 'blue' as const, label: '🔵 藍隊', cls: 'bg-navy-700 text-white border-sky-300' },
+            ].map((f) => (
+              <button
+                key={f.id}
+                type="button"
+                onClick={() => {
+                  audioFX.playTick();
+                  setFactionView(f.id);
+                }}
+                className={`min-h-[36px] py-1.5 px-1.5 rounded-xl text-xs font-extrabold border ${
+                  factionView === f.id ? f.cls : 'bg-black/35 text-[#d7e8e0] border-white/15'
+                }`}
+              >
+                {f.label}
+              </button>
+            ))}
           </div>
         )}
 
         {/* Dynamic Action Card Output */}
-        <div className="rounded-xl bg-black/40 border border-gold-500/35 p-3.5 space-y-3 pv-pop-in" key={`${activeStep.id}-${factionView}-${nightStatus}-${twistUnlocked}`}>
-          <div className="flex items-start justify-between gap-2">
+        <div
+          className="rounded-xl bg-black/40 border border-gold-500/35 p-3 space-y-2.5 pv-pop-in"
+          key={`${activeStep.id}-${factionView}-${nightStatus}-${twistUnlocked}`}
+        >
+          <div className="flex items-center justify-between gap-2">
             <div className="font-extrabold text-sm text-gold-200 leading-snug">{nowGuide.headline}</div>
             <span className="shrink-0 px-2 py-0.5 rounded-md bg-gold-500/20 border border-gold-400/40 text-[10px] font-bold text-gold-200">
               {nowGuide.moodBadge}
             </span>
           </div>
 
-          {/* 3 Key Actions */}
-          <div className="space-y-2">
-            {nowGuide.actions.map((act, idx) => (
-              <div key={idx} className="flex items-start gap-2 text-xs leading-relaxed text-[#eef6f2]">
-                <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
-                <span>{act}</span>
-              </div>
-            ))}
-          </div>
-
-          {/* Live Route & Facility Status Lights */}
-          <div className="grid grid-cols-1 gap-1.5 pt-1 border-t border-white/10">
+          {/* 3-Column Route / Facility Status Badge Grid */}
+          <div className="grid grid-cols-3 gap-1.5">
             {nowGuide.routeStatus.map((rt) => (
               <div
                 key={rt.label}
-                className={`rounded-lg px-2.5 py-1.5 text-[11px] flex items-center justify-between gap-2 border ${
+                className={`rounded-lg px-1.5 py-1.5 text-center border flex flex-col items-center justify-center gap-0.5 ${
                   rt.open
                     ? 'bg-emerald-950/55 border-emerald-500/35 text-emerald-100'
                     : 'bg-rose-950/60 border-rose-500/40 text-rose-100'
                 }`}
               >
-                <span className="font-extrabold shrink-0">
-                  {rt.open ? '🟢' : '🔴'} {rt.label}
-                </span>
-                <span className="text-right opacity-90">{rt.detail}</span>
+                <div className="text-[11px] font-extrabold leading-tight flex items-center gap-1">
+                  <span>{rt.label}</span>
+                  <span>{rt.open ? '🟢' : '🔴'}</span>
+                </div>
+                <div className="text-[10px] opacity-80 leading-none">{rt.detail}</div>
               </div>
             ))}
           </div>
 
-          {/* Inline Interactive Mini-Calculator: Daytime Reward */}
+          {/* Key Actions */}
+          <div className="space-y-1.5">
+            {nowGuide.actions.map((act, idx) => (
+              <div
+                key={idx}
+                className="rounded-lg bg-white/[0.04] px-2.5 py-1.5 text-xs leading-snug text-[#eef6f2] font-medium"
+              >
+                {act}
+              </div>
+            ))}
+          </div>
+
+          {/* Compact Daytime Reward Calc */}
           {activeStep.phaseKind === 'day' && (!activeStep.isTwistOrAfter || twistUnlocked) && (
-            <div className="rounded-xl bg-pine-950/90 border border-gold-500/35 p-3 space-y-2">
-              <div className="text-[11px] font-extrabold text-gold-300">🍪 解謎通關獎勵即時試算</div>
+            <div className="rounded-xl bg-pine-950/90 border border-gold-500/30 p-2.5 space-y-2">
               <div className="flex flex-wrap gap-1.5">
                 <button
                   type="button"
                   onClick={() => setCalcTeamBig(false)}
-                  className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold border ${
-                    !calcTeamBig ? 'bg-gold-400 text-pine-950 border-gold-200' : 'bg-black/30 text-[#b5cdc3] border-white/15'
+                  className={`px-2 py-1 rounded-lg text-[11px] font-extrabold border ${
+                    !calcTeamBig ? 'bg-gold-400 text-pine-950 border-gold-200' : 'bg-black/35 text-[#b5cdc3] border-white/15'
                   }`}
                 >
-                  1–2 人解題
+                  👥 1–2人
                 </button>
                 <button
                   type="button"
                   onClick={() => setCalcTeamBig(true)}
-                  className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold border ${
-                    calcTeamBig ? 'bg-gold-400 text-pine-950 border-gold-200' : 'bg-black/30 text-[#b5cdc3] border-white/15'
+                  className={`px-2 py-1 rounded-lg text-[11px] font-extrabold border ${
+                    calcTeamBig ? 'bg-gold-400 text-pine-950 border-gold-200' : 'bg-black/35 text-[#b5cdc3] border-white/15'
                   }`}
                 >
-                  3–5 人協力
+                  👥 3–5人
                 </button>
                 <button
                   type="button"
                   onClick={() => setCalcUpperBonus((v) => !v)}
-                  className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold border ${
-                    calcUpperBonus ? 'bg-emerald-500 text-pine-950 border-emerald-300' : 'bg-black/30 text-[#b5cdc3] border-white/15'
+                  className={`px-2 py-1 rounded-lg text-[11px] font-extrabold border ${
+                    calcUpperBonus ? 'bg-emerald-400 text-pine-950 border-emerald-200' : 'bg-black/35 text-[#b5cdc3] border-white/15'
                   }`}
                 >
-                  {calcUpperBonus ? '✓ 上層據點 1–2 (+1幣)' : '上層據點 1–2？'}
+                  ⛰️ 上山+1
                 </button>
                 {twistUnlocked && (selectedRound === 'r3' || selectedRound === 'r4') && (
                   <button
                     type="button"
                     onClick={() => setCalcWishPuzzle((v) => !v)}
-                    className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold border ${
-                      calcWishPuzzle ? 'bg-amber-400 text-pine-950 border-amber-200' : 'bg-black/30 text-[#b5cdc3] border-white/15'
+                    className={`px-2 py-1 rounded-lg text-[11px] font-extrabold border ${
+                      calcWishPuzzle ? 'bg-amber-400 text-pine-950 border-amber-200' : 'bg-black/35 text-[#b5cdc3] border-white/15'
                     }`}
                   >
-                    {calcWishPuzzle ? '✓ 願力匯聚金袋題' : '願力匯聚？'}
+                    💰 願力題
                   </button>
                 )}
               </div>
-              <div className="text-xs font-bold text-gold-200 bg-black/40 rounded-lg px-2.5 py-2">
-                🎁 通關可得：{rewardSummary}
+              <div className="flex flex-wrap gap-1.5">
+                {rewardChips.map((chip) => (
+                  <span
+                    key={chip}
+                    className="px-2 py-1 rounded-md bg-black/45 border border-gold-500/30 text-[11px] font-extrabold text-gold-200"
+                  >
+                    {chip}
+                  </span>
+                ))}
               </div>
             </div>
           )}
 
-          {/* Inline Interactive Mini-Calculator: Round 4 Sled Boarding */}
+          {/* Compact R4 Sled Boarding Cost Calc */}
           {(activeStep.phaseKind === 'final1' || activeStep.phaseKind === 'final2') && twistUnlocked && (
-            <div className="rounded-xl bg-black/50 border border-rose-400/45 p-3 space-y-2">
-              <div className="text-[11px] font-extrabold text-gold-300">🛷 大學站極地雪橇・補票即時試算</div>
+            <div className="rounded-xl bg-black/50 border border-rose-400/40 p-2.5 space-y-2">
               <div className="grid grid-cols-3 gap-1.5">
                 {([0, 1, 2] as const).map((cnt) => (
                   <button
                     key={cnt}
                     type="button"
                     onClick={() => setCalcPartsOwned(cnt)}
-                    className={`py-2 rounded-lg text-xs font-bold border ${
+                    className={`py-1.5 rounded-lg text-xs font-extrabold border ${
                       calcPartsOwned === cnt
                         ? 'bg-crimson-700 text-white border-rose-300'
                         : 'bg-black/40 text-[#d6c5d2] border-white/15'
                     }`}
                   >
-                    我有 {cnt} 件部件
+                    🛷 {cnt} 部件
                   </button>
                 ))}
               </div>
-              <div className="text-xs font-bold text-gold-200 bg-black/40 rounded-lg px-2.5 py-2">
-                {sledCostCoins === 0
-                  ? '✅ 部件齊全！直接出示 2 件雪橇部件免費驗票領順位籌（無需補幣）'
-                  : `💰 尚缺 ${2 - calcPartsOwned} 件部件 → 現場補繳 ${sledCostCoins} 枚薑餅幣即可驗票登車！`}
+              <div className="text-xs font-extrabold text-gold-200 bg-black/40 rounded-lg px-2.5 py-1.5 text-center">
+                {sledCostCoins === 0 ? '✅ 免費驗票領順位籌' : `🍪 補繳 ${sledCostCoins} 幣即可驗票登車`}
               </div>
             </div>
           )}
 
           {/* Warnings */}
           {nowGuide.warnings.length > 0 && (
-            <div className="rounded-lg bg-rose-950/60 border border-rose-500/40 p-2.5 space-y-1">
+            <div className="rounded-lg bg-rose-950/60 border border-rose-500/35 px-2.5 py-2 space-y-1">
               {nowGuide.warnings.map((w, i) => (
-                <div key={i} className="flex items-start gap-1.5 text-[11px] text-rose-200 leading-relaxed">
+                <div key={i} className="flex items-start gap-1.5 text-[11px] text-rose-200 leading-snug">
                   <AlertTriangle className="w-3.5 h-3.5 text-rose-400 shrink-0 mt-0.5" />
                   <span>{w}</span>
                 </div>
@@ -531,185 +520,249 @@ export const HomePage: React.FC<HomePageProps> = ({
           {/* Tips & Quick Fact */}
           <div className="text-[11px] text-[#b4ccc2] space-y-1 pt-1 border-t border-white/10">
             {nowGuide.tips.map((t, i) => (
-              <div key={i}>💡 {t}</div>
+              <div key={i}>{t}</div>
             ))}
-            <div className="text-gold-300/90 font-semibold pt-0.5">📌 {nowGuide.quickFact}</div>
+            <div className="text-gold-300/95 font-bold">{nowGuide.quickFact}</div>
           </div>
         </div>
       </section>
 
-      {/* 3. Story Background (Exact Official Worldview Copy) */}
+      {/* 3. Story Background (Icon Rows) */}
       {!twistUnlocked ? (
-        <section className="rounded-2xl pv-gold-card p-4 space-y-3">
-          <h2 className="text-base font-extrabold text-gold-300 flex items-center gap-2">
-            <Sparkles className="w-4 h-4" />
-            <span>🎄 一、遊戲背景（公開版）</span>
-          </h2>
-          <div className="space-y-2 text-xs leading-relaxed text-[#dceae3]">
-            <p>
-              玩家一覺醒來全數失憶，發現自己被困於與世隔絕的<strong className="text-gold-200">「極地山村」</strong>。
-            </p>
-            <p>
-              傳說山村由冷酷的<strong className="text-rose-300">「血腥老翁」</strong>統治，每逢入夜，旗下極為恐怖、長有鹿角的<strong className="text-rose-300">「溫迪哥部隊」</strong>便會傾巢而出巡邏村落，捕殺流落街頭之人。
-            </p>
-            <p className="text-[#bdd4ca]">
-              玩家必須在白天探索山村、破解遺留謎題、賺取貨幣並尋找<strong className="text-gold-200">「煙囪屋」</strong>過夜，設法尋回失去的記憶並找出逃離山村的方法。
-            </p>
+        <section className="rounded-2xl pv-gold-card p-3.5 space-y-2.5">
+          <h2 className="text-sm font-extrabold text-gold-300">🎄 遊戲背景</h2>
+          <div className="space-y-1.5 text-xs">
+            <div className="rounded-xl bg-black/30 border border-white/10 px-3 py-2 flex items-center gap-2.5">
+              <span className="text-lg shrink-0">❄️</span>
+              <div className="min-w-0">
+                <span className="font-extrabold text-gold-200">失憶受困</span>
+                <span className="text-[#cde0d7]"> — 醒來身陷隔絕雪村</span>
+              </div>
+            </div>
+            <div className="rounded-xl bg-black/30 border border-white/10 px-3 py-2 flex items-center gap-2.5">
+              <span className="text-lg shrink-0">🦌</span>
+              <div className="min-w-0">
+                <span className="font-extrabold text-rose-300">溫迪哥夜巡</span>
+                <span className="text-[#cde0d7]"> — 血腥老翁麾下入夜捕人</span>
+              </div>
+            </div>
+            <div className="rounded-xl bg-black/30 border border-white/10 px-3 py-2 flex items-center gap-2.5">
+              <span className="text-lg shrink-0">🔥</span>
+              <div className="min-w-0">
+                <span className="font-extrabold text-gold-200">煙囪屋求生</span>
+                <span className="text-[#cde0d7]"> — 日間解謎賺幣，入夜搶床位逃離</span>
+              </div>
+            </div>
           </div>
         </section>
       ) : (
-        <section className="rounded-2xl pv-twist-card p-4 space-y-4">
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="text-base font-extrabold text-rose-200 flex items-center gap-2 min-w-0">
-              <Unlock className="w-4 h-4 shrink-0 text-gold-300" />
-              <span>㊙️ 隱藏真相・極地惡童感化村</span>
-            </h2>
-          </div>
+        <section className="rounded-2xl pv-twist-card p-3.5 space-y-3">
+          <h2 className="text-sm font-extrabold text-rose-200">🎄 遊戲背景・真相解封</h2>
 
-          <div className="space-y-2 text-xs leading-relaxed text-[#f0e0ec]">
-            <p>
-              「極地山村」實為聖誕老人設立的<strong className="text-gold-300">「極地惡童感化村」</strong>，專門收容史上最頑劣的「壞細路（聖誕惡魔爪牙）」。
-            </p>
-            <p>
-              聖誕老人不忍傷害細路，遂施展<strong className="text-sky-200">「忘憂魔法」</strong>抹去其記憶以圖感化；今年聖誕老人年老力衰、魔力減弱，鎮壓結界鬆動，眾人遂陸續甦醒。
-            </p>
-            <p>
-              「溫迪哥部隊」實為忠心耿耿的<strong className="text-gold-200">神聖馴鹿巡邏隊</strong>；玩家日間以為自己正在破解逃生機關，其實一直在破壞鎮壓惡魔的結界。反轉後，大部分玩家本性難移，僅少數人真心悔改覺醒。
-            </p>
-            <div className="grid grid-cols-2 gap-2 pt-1">
-              <div className="rounded-xl bg-crimson-900/80 border border-rose-500/60 p-2.5">
-                <div className="font-extrabold text-rose-200">🔴 紅隊・壞細路（20人）</div>
-                <div className="text-[11px] text-rose-100/90 mt-0.5 leading-snug">
-                  拉低據點結界（−）並搶奪 Round 4 大學站「極地雪橇」座位逃離山村！
-                </div>
+          <div className="space-y-1.5 text-xs">
+            <div className="rounded-xl bg-black/35 border border-white/10 px-3 py-2 flex items-center gap-2.5">
+              <span className="text-lg shrink-0">🎄</span>
+              <div className="min-w-0">
+                <span className="font-extrabold text-gold-200">惡童感化村</span>
+                <span className="text-[#f0e0ec]"> — 聖誕老人以忘憂魔法收容壞細路</span>
               </div>
-              <div className="rounded-xl bg-navy-900/85 border border-sky-400/60 p-2.5">
-                <div className="font-extrabold text-sky-200">🔵 藍隊・洗心者（10人）</div>
-                <div className="text-[11px] text-sky-100/90 mt-0.5 leading-snug">
-                  少數派真心悔改者：加固據點封印（＋），守住 ≥3 據點即全員勝利！
-                </div>
+            </div>
+            <div className="rounded-xl bg-black/35 border border-white/10 px-3 py-2 flex items-center gap-2.5">
+              <span className="text-lg shrink-0">🦌</span>
+              <div className="min-w-0">
+                <span className="font-extrabold text-gold-200">神聖馴鹿隊</span>
+                <span className="text-[#f0e0ec]"> — 溫迪哥實為守護結界的馴鹿隊</span>
+              </div>
+            </div>
+            <div className="rounded-xl bg-black/35 border border-white/10 px-3 py-2 flex items-center gap-2.5">
+              <span className="text-lg shrink-0">⚖️</span>
+              <div className="min-w-0">
+                <span className="font-extrabold text-rose-200">紅20 vs 藍10</span>
+                <span className="text-[#f0e0ec]"> — 結界鬆動甦醒，終局佔點對決</span>
               </div>
             </div>
           </div>
 
-          {/* Asymmetric Control Efficiency Table */}
-          <div className="space-y-1.5">
-            <div className="text-xs font-bold text-gold-300">
-              ⚖️ Round 3–4 暗箱封印佔點效率表（初始 +1，範圍 −5 至 +5）
+          {/* Red vs Blue Visual Cards */}
+          <div className="grid grid-cols-2 gap-2">
+            <div className="rounded-xl bg-crimson-900/80 border border-rose-500/55 p-2.5">
+              <div className="text-xs font-extrabold text-rose-200">🔴 紅隊・20人</div>
+              <div className="text-[11px] text-rose-100/90 mt-0.5 leading-snug">拉低結界(−)・搶雪橇逃離</div>
             </div>
-            <div className="space-y-1">
-              {ASYMMETRIC_CONTROL_TABLE.map((row) => (
-                <div key={row.role} className="rounded-lg bg-black/35 border border-white/10 p-2 text-xs">
-                  <div className="flex items-center justify-between font-bold">
-                    <span className="text-gold-200">{row.role}</span>
-                    <span className="font-mono text-emerald-300">{row.effect}</span>
-                  </div>
-                  <div className="text-[11px] text-[#cbb8c6] mt-0.5">
-                    消耗：{row.cost}｜{row.note}
-                  </div>
-                </div>
-              ))}
+            <div className="rounded-xl bg-navy-900/85 border border-sky-400/55 p-2.5">
+              <div className="text-xs font-extrabold text-sky-200">🔵 藍隊・10人</div>
+              <div className="text-[11px] text-sky-100/90 mt-0.5 leading-snug">加固封印(＋)・守≥3點勝</div>
             </div>
           </div>
 
-          {/* Round 4 Sled Seats */}
-          <div className="rounded-xl bg-black/40 border border-gold-500/35 p-3 space-y-1.5 text-xs">
-            <div className="font-bold text-gold-300">🛷 Round 4 大學站「極地雪橇」動態限額座位</div>
-            <div className="text-[#dfd0da]">
-              登車門檻：出示 <strong>2 件雪橇部件</strong>（每缺 1 件以 <strong>8 枚薑餅幣</strong>折抵，全無部件付 16 幣）。
+          {/* Compact Asymmetric Control Table */}
+          <div className="space-y-1">
+            <div className="text-[11px] font-extrabold text-gold-300">⚖️ 暗箱佔點倍率（初值 +1｜−5 至 +5）</div>
+            {ASYMMETRIC_CONTROL_TABLE.map((row) => (
+              <div
+                key={row.role}
+                className="rounded-lg bg-black/35 border border-white/10 px-2.5 py-1.5 flex items-center justify-between gap-2 text-[11px]"
+              >
+                <span className="font-bold text-gold-200 truncate">{row.role}</span>
+                <span className="text-[#cbb8c6] shrink-0">{row.cost}</span>
+                <span className="font-mono font-extrabold text-emerald-300 shrink-0">{row.effect.split('（')[0]}</span>
+              </div>
+            ))}
+          </div>
+
+          {/* Compact R4 Sled Seats */}
+          <div className="rounded-xl bg-black/40 border border-gold-500/35 p-2.5 space-y-1.5">
+            <div className="flex items-center justify-between text-[11px]">
+              <span className="font-extrabold text-gold-300">🛷 雪橇限額</span>
+              <span className="text-[#dfd0da]">2部件（缺1補8幣）</span>
             </div>
-            <div className="grid grid-cols-4 gap-1 text-center font-mono text-[11px] pt-1">
-              <div className="rounded bg-white/5 p-1.5"><div className="text-[#a895a3]">紅0點</div><div className="font-bold text-gold-300">3 席</div></div>
-              <div className="rounded bg-white/5 p-1.5"><div className="text-[#a895a3]">紅1點</div><div className="font-bold text-gold-300">8 席</div></div>
-              <div className="rounded bg-white/5 p-1.5"><div className="text-[#a895a3]">紅2點</div><div className="font-bold text-gold-300">14 席</div></div>
-              <div className="rounded bg-crimson-800/75 p-1.5"><div className="text-rose-200">紅≥3點</div><div className="font-bold text-white">無限</div></div>
+            <div className="grid grid-cols-4 gap-1 text-center font-mono text-[11px]">
+              <div className="rounded bg-white/5 py-1">
+                <div className="text-[#a895a3]">0點</div>
+                <div className="font-extrabold text-gold-300">3席</div>
+              </div>
+              <div className="rounded bg-white/5 py-1">
+                <div className="text-[#a895a3]">1點</div>
+                <div className="font-extrabold text-gold-300">8席</div>
+              </div>
+              <div className="rounded bg-white/5 py-1">
+                <div className="text-[#a895a3]">2點</div>
+                <div className="font-extrabold text-gold-300">14席</div>
+              </div>
+              <div className="rounded bg-crimson-800/75 py-1">
+                <div className="text-rose-200">≥3點</div>
+                <div className="font-extrabold text-white">無限</div>
+              </div>
             </div>
           </div>
         </section>
       )}
 
-      {/* 4. Collapsible Participant Rules Encyclopedia */}
-      <section className={`rounded-2xl ${cardClass} p-4 space-y-2.5`}>
-        <h2 className="text-base font-extrabold text-gold-300 flex items-center gap-2">
+      {/* 4. Collapsible Icon-Stat Rules */}
+      <section className={`rounded-2xl ${cardClass} p-3.5 space-y-2`}>
+        <h2 className="text-sm font-extrabold text-gold-300 flex items-center gap-1.5">
           <BookOpen className="w-4 h-4" />
-          <span>參加者規則百科（點擊展開）</span>
+          <span>規則速查</span>
         </h2>
 
-        {/* Accordion 1: Starter Pack & Cards */}
+        {/* Accordion 1: Starter Equipment & Cards */}
         <div className="rounded-xl bg-black/30 border border-white/10 overflow-hidden">
           <button
             type="button"
             onClick={() => toggleAcc('pack')}
-            className="w-full px-3.5 py-3 flex items-center justify-between text-xs font-extrabold text-gold-200"
+            className="w-full px-3 py-2.5 flex items-center justify-between text-xs font-extrabold text-gold-200"
           >
-            <span className="flex items-center gap-2"><Gift className="w-4 h-4 text-gold-400" /> 起始資源包、組隊與卡牌上限</span>
+            <span className="flex items-center gap-2">
+              <Gift className="w-4 h-4 text-gold-400" />
+              起始裝備與卡牌
+            </span>
             {openAcc === 'pack' ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
           </button>
           {openAcc === 'pack' && (
-            <div className="px-3.5 pb-3.5 space-y-2 text-xs text-[#cfe3da] border-t border-white/10 pt-2.5 leading-relaxed">
-              <div><strong className="text-gold-200">起始資源包：</strong>銀色刮刮身份卡、頸掛證件套、初始 2 枚「薑餅幣」、1 張「押送中」標示證、地圖摺頁與束口袋。</div>
-              <div><strong className="text-gold-200">組隊演變：</strong>Round 1 固定 6 隊×5 人集體行動；Round 2 起全面開放 1–5 人自由拆夥、結盟、跳槽或獨行（免申報），薑餅幣全歸個人自由流通。</div>
-              <div><strong className="text-gold-200">卡牌上限：</strong>技能卡每人上限 <strong>3 張</strong>；商店高階禮物卡<strong>不設上限</strong>；煤炭卡強制佔 1 格技能槽（無法主動丟棄，完場 -5 分）。</div>
-              <div><strong className="text-rose-300">紅黑字閱讀規則：</strong>黑字為劇情線索與伏筆；<strong>紅字 [指令：...]</strong> 為具約束力之正式遊戲規則，必須嚴格遵守！</div>
+            <div className="px-3 pb-3 pt-2 border-t border-white/10 grid grid-cols-3 gap-1.5">
+              {PACK_STAT_TILES.map((t) => (
+                <div
+                  key={t.title}
+                  className="rounded-lg bg-pine-950/80 border border-white/10 p-2 text-center space-y-0.5"
+                >
+                  <div className="text-base leading-none">{t.icon}</div>
+                  <div className="text-[11px] font-extrabold text-gold-200 leading-tight">{t.title}</div>
+                  <div className="text-[10px] text-[#9bb8ab] leading-tight">{t.sub}</div>
+                </div>
+              ))}
             </div>
           )}
         </div>
 
-        {/* Accordion 2: Shop & Chimney & Night */}
+        {/* Accordion 2: Shop & Night Escape */}
         <div className="rounded-xl bg-black/30 border border-white/10 overflow-hidden">
           <button
             type="button"
             onClick={() => toggleAcc('shop')}
-            className="w-full px-3.5 py-3 flex items-center justify-between text-xs font-extrabold text-gold-200"
+            className="w-full px-3 py-2.5 flex items-center justify-between text-xs font-extrabold text-gold-200"
           >
-            <span className="flex items-center gap-2"><ShieldAlert className="w-4 h-4 text-rose-400" /> 商店「炎公雪具」、煙囪屋暗拍與夜逃</span>
+            <span className="flex items-center gap-2">
+              <ShieldAlert className="w-4 h-4 text-rose-400" />
+              商店與夜逃
+            </span>
             {openAcc === 'shop' ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
           </button>
           {openAcc === 'shop' && (
-            <div className="px-3.5 pb-3.5 space-y-2 text-xs text-[#cfe3da] border-t border-white/10 pt-2.5 leading-relaxed">
-              <div><strong className="text-gold-200">炎公雪具（龐萬倫 202）：</strong>僅日間 30m 營業、黃昏即封館。每次 1 隊 1.5–2 分鐘，答店主 3 條直覺二選一問題，依傾向從<strong>搗蛋紅袋</strong>（攻擊干擾）／<strong>暖爐綠袋</strong>（防禦經濟）／<strong>記憶紫袋</strong>（情報探索）抽 3 選 1（6 幣/張）。</div>
-              <div><strong className="text-gold-200">煙囪屋暗拍：</strong>5 屋各 4 床位（全場 20 席），抵步先領排隊籌號，黃昏最後 1 分鐘截止入場，攥幣「3、2、1」同步亮牌；前 4 名付幣留宿（同價比籌號），第 5 名起不扣幣並於 2m 逃生緩衝散入戶外。</div>
-              <div><strong className="text-rose-300">夜間捕獲與監獄：</strong>巡邏採手機 1x 焦距＋閃光燈「拍照＋叫名」上群即判捕獲。被捕即高舉「押送中」步行往大學站 Inno 330 反省室，翌晨破曉起計時 15 分鐘解謎越獄（逾時自動開鎖）。</div>
+            <div className="px-3 pb-3 pt-2 border-t border-white/10 grid grid-cols-3 gap-1.5">
+              {SHOP_NIGHT_TILES.map((t) => (
+                <div
+                  key={t.title}
+                  className="rounded-lg bg-pine-950/80 border border-white/10 p-2 text-center space-y-0.5"
+                >
+                  <div className="text-base leading-none">{t.icon}</div>
+                  <div className="text-[11px] font-extrabold text-gold-200 leading-tight">{t.title}</div>
+                  <div className="text-[10px] text-[#9bb8ab] leading-tight">{t.sub}</div>
+                </div>
+              ))}
             </div>
           )}
         </div>
 
-        {/* Accordion 3: CUHK Map & Shortcuts */}
+        {/* Accordion 3: Village Map */}
         <div className="rounded-xl bg-black/30 border border-white/10 overflow-hidden">
           <button
             type="button"
             onClick={() => toggleAcc('map')}
-            className="w-full px-3.5 py-3 flex items-center justify-between text-xs font-extrabold text-gold-200"
+            className="w-full px-3 py-2.5 flex items-center justify-between text-xs font-extrabold text-gold-200"
           >
-            <span className="flex items-center gap-2"><MapPin className="w-4 h-4 text-emerald-400" /> 極地山村輿圖（中大 5 據點與路線守則）</span>
+            <span className="flex items-center gap-2">
+              <MapPin className="w-4 h-4 text-emerald-400" />
+              山村輿圖
+            </span>
             {openAcc === 'map' ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
           </button>
           {openAcc === 'map' && (
-            <div className="px-3.5 pb-3.5 space-y-2 text-xs border-t border-white/10 pt-2.5">
+            <div className="px-3 pb-3 pt-2 border-t border-white/10 space-y-1.5 text-xs">
               {INITIAL_CHECKPOINTS.map((cp) => (
-                <div key={cp.id} className="rounded-xl bg-pine-950/80 border border-pine-700/80 px-3 py-2 flex items-start justify-between gap-2">
-                  <div>
-                    <div className="font-bold text-[#edf6f2]">{cp.name}</div>
-                    <div className="text-[#9bb8ab] mt-0.5">{cp.location}</div>
+                <div
+                  key={cp.id}
+                  className="rounded-lg bg-pine-950/80 border border-pine-700/70 px-2.5 py-1.5 flex items-center justify-between gap-2"
+                >
+                  <div className="min-w-0">
+                    <div className="font-bold text-[#edf6f2] text-xs">{cp.name}</div>
+                    <div className="text-[11px] text-[#9bb8ab] truncate">{cp.location}</div>
                   </div>
                   {cp.id <= 2 && (
-                    <span className="px-2 py-0.5 rounded bg-gold-500/20 border border-gold-400/50 text-[10px] font-bold text-gold-300 shrink-0">
-                      上山 +1 幣
+                    <span className="px-1.5 py-0.5 rounded bg-gold-500/20 border border-gold-400/45 text-[10px] font-extrabold text-gold-300 shrink-0">
+                      ⛰️ +1幣
                     </span>
                   )}
                 </div>
               ))}
-              {visibleSpecialLocations.map((loc) => (
-                <div key={loc.name} className="rounded-xl bg-pine-900/90 border border-gold-500/35 px-3 py-2">
-                  <div className="font-bold text-gold-200">{loc.name}</div>
-                  <div className="text-[#b5cdc3]">{loc.location}</div>
-                  <div className="text-[11px] text-[#8ea99d] mt-0.5">{loc.note}</div>
+
+              <div className="grid grid-cols-2 gap-1.5 pt-0.5">
+                <div className="rounded-lg bg-pine-900/85 border border-gold-500/35 px-2.5 py-1.5">
+                  <div className="text-[11px] font-extrabold text-gold-200">🛍️ 炎公雪具</div>
+                  <div className="text-[10px] text-[#b5cdc3]">龐萬倫 202・日間開</div>
                 </div>
-              ))}
-              <div className="rounded-xl bg-pine-950/80 border border-pine-800 p-2.5 text-[11px] text-[#b5cdc3] space-y-1">
-                <div><strong className="text-rose-300">嚴禁乘搭校巴</strong>、嚴禁進入非指定課室／圖書館／宿舍、嚴禁樓梯奔跑或躲廁所。</div>
-                <div><strong className="text-gold-300">官方捷徑：</strong>小橋流水、龐萬倫–蒙民偉電梯線、五低–保健梯（日間全開，夜間大雪封山）。</div>
-                <div><strong className="text-emerald-300">主幹道：</strong>1 號校巴途經路段日夜皆可步行使用。</div>
+                <div className="rounded-lg bg-pine-900/85 border border-gold-500/35 px-2.5 py-1.5">
+                  <div className="text-[11px] font-extrabold text-gold-200">
+                    {twistUnlocked ? '🚨 反省室／🛷 雪橇' : '🚨 監獄反省室'}
+                  </div>
+                  <div className="text-[10px] text-[#b5cdc3]">
+                    {twistUnlocked ? '大學站 Inno 330' : 'Inno 330・破曉15m越獄'}
+                  </div>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-3 gap-1.5 pt-0.5 text-center">
+                <div className="rounded-lg bg-rose-950/60 border border-rose-500/35 p-1.5">
+                  <div className="text-[11px] font-extrabold text-rose-200">🚌 嚴禁校巴</div>
+                  <div className="text-[10px] text-rose-200/75">禁躲廁所</div>
+                </div>
+                <div className="rounded-lg bg-emerald-950/55 border border-emerald-500/35 p-1.5">
+                  <div className="text-[11px] font-extrabold text-emerald-200">🌲 日開捷徑</div>
+                  <div className="text-[10px] text-emerald-200/75">小橋/電梯/梯</div>
+                </div>
+                <div className="rounded-lg bg-pine-950/80 border border-gold-500/30 p-1.5">
+                  <div className="text-[11px] font-extrabold text-gold-200">🛣️ 1號幹道</div>
+                  <div className="text-[10px] text-[#9bb8ab]">日夜可步行</div>
+                </div>
               </div>
             </div>
           )}

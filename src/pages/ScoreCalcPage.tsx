@@ -46,27 +46,27 @@ export const ScoreCalcPage: React.FC<ScoreCalcPageProps> = ({ twistUnlocked, onN
   if (!twistUnlocked) {
     return (
       <div className="max-w-lg mx-auto px-4 pt-8 pb-10 space-y-4">
-        <section className="rounded-2xl pv-gold-card p-6 text-center space-y-4">
+        <section className="rounded-2xl pv-gold-card p-6 text-center space-y-3.5">
           <div className="text-3xl">❄️🕯️</div>
-          <h1 className="text-xl font-extrabold text-gold-200">終局積分結算尚未開放</h1>
-          <p className="text-sm leading-relaxed text-[#dceae3]">
-            終局積分結算將於活動尾聲開放，目前請先全力探索山村、解謎並累積薑餅幣與線索！
+          <h1 className="text-xl font-extrabold text-gold-200">終局結算尚未開放</h1>
+          <p className="text-xs leading-relaxed text-[#dceae3]">
+            請先探索山村、解謎並累積薑餅幣與線索。
           </p>
           {onNavigate && (
-            <div className="grid grid-cols-2 gap-2 pt-2">
+            <div className="grid grid-cols-2 gap-2 pt-1">
               <button
                 type="button"
                 onClick={() => onNavigate('#/')}
-                className="min-h-[44px] py-2.5 px-3 rounded-xl font-bold text-xs text-gold-200 bg-pine-900/90 border border-gold-500/45 active:scale-[0.98]"
+                className="min-h-[42px] py-2 px-3 rounded-xl font-bold text-xs text-gold-200 bg-pine-900/90 border border-gold-500/45 active:scale-[0.98]"
               >
-                📖 返回規則手冊
+                📖 手冊
               </button>
               <button
                 type="button"
                 onClick={() => onNavigate('#/puzzles')}
-                className="min-h-[44px] py-2.5 px-3 rounded-xl font-extrabold text-xs text-pine-950 bg-gradient-to-b from-gold-200 via-gold-400 to-gold-500 shadow active:scale-[0.98]"
+                className="min-h-[42px] py-2 px-3 rounded-xl font-extrabold text-xs text-pine-950 bg-gradient-to-b from-gold-200 via-gold-400 to-gold-500 shadow active:scale-[0.98]"
               >
-                🧩 前往網頁謎題
+                🧩 謎題
               </button>
             </div>
           )}
@@ -75,22 +75,22 @@ export const ScoreCalcPage: React.FC<ScoreCalcPageProps> = ({ twistUnlocked, onN
     );
   }
 
-  const Stepper: React.FC<{ label: string; hint: string; value: number; onChange: (v: number) => void }> = ({
+  const Stepper: React.FC<{ label: string; hint?: string; value: number; onChange: (v: number) => void }> = ({
     label,
     hint,
     value,
     onChange,
   }) => (
-    <div className="flex items-center justify-between gap-2 py-2 border-b border-pine-800 last:border-0">
+    <div className="flex items-center justify-between gap-2 py-2 border-b border-pine-800/80 last:border-0">
       <div>
-        <div className="text-xs font-bold text-[#eef6f2]">{label}</div>
-        <div className="text-[11px] text-[#8ea99d]">{hint}</div>
+        <div className="text-xs font-extrabold text-[#eef6f2]">{label}</div>
+        {hint && <div className="text-[10px] text-[#9bb8ab]">{hint}</div>}
       </div>
       <div className="flex items-center gap-2 shrink-0">
         <button
           type="button"
           onClick={() => onChange(Math.max(0, value - 1))}
-          className="w-8 h-8 rounded-lg bg-pine-800 text-white font-bold"
+          className="w-8 h-8 rounded-lg bg-pine-800 text-white font-bold active:scale-95"
         >
           −
         </button>
@@ -98,7 +98,7 @@ export const ScoreCalcPage: React.FC<ScoreCalcPageProps> = ({ twistUnlocked, onN
         <button
           type="button"
           onClick={() => onChange(value + 1)}
-          className="w-8 h-8 rounded-lg bg-pine-800 text-white font-bold"
+          className="w-8 h-8 rounded-lg bg-pine-800 text-white font-bold active:scale-95"
         >
           +
         </button>
@@ -107,20 +107,16 @@ export const ScoreCalcPage: React.FC<ScoreCalcPageProps> = ({ twistUnlocked, onN
   );
 
   return (
-    <div className="max-w-lg mx-auto px-4 pt-5 pb-8 space-y-4">
-      <div className="space-y-1">
-        <div className="text-xs font-bold text-gold-400">貢獻轉化計分法（30人版）</div>
-        <h1 className="text-2xl font-extrabold text-gold-200">終局個人積分試算器</h1>
-      </div>
+    <div className="max-w-lg mx-auto px-3.5 pt-4 pb-8 space-y-3.5">
+      <h1 className="text-2xl font-extrabold text-gold-200">🧮 終局積分試算</h1>
 
       {/* Live Score Result Banner */}
       <section className="rounded-2xl pv-twist-card p-4 text-center space-y-2 border-2 border-gold-400/50">
-        <div className="text-xs text-[#cbb8c6]">個人一般項目預估積分</div>
         <div className="font-mono text-4xl font-extrabold text-gold-200">
           {res.finalScore} <span className="text-base text-gold-400">分</span>
         </div>
         {res.penaltyApplied && (
-          <div className="text-xs font-semibold text-amber-300">原始分 {res.rawScore} × 60%（紅隊未登車扣 40%）</div>
+          <div className="text-xs font-semibold text-amber-300">原始 {res.rawScore} × 60%（未登車 −40%）</div>
         )}
         <div
           className={`inline-block px-3 py-1 rounded-full text-xs font-bold border ${
@@ -133,8 +129,8 @@ export const ScoreCalcPage: React.FC<ScoreCalcPageProps> = ({ twistUnlocked, onN
         </div>
       </section>
 
-      {/* Faction & Outcome Controls */}
-      <section className="rounded-2xl pv-twist-card p-4 space-y-3">
+      {/* Faction & Score Inputs */}
+      <section className="rounded-2xl pv-twist-card p-3.5 space-y-3">
         <div className="grid grid-cols-2 gap-2">
           <button
             type="button"
@@ -143,7 +139,7 @@ export const ScoreCalcPage: React.FC<ScoreCalcPageProps> = ({ twistUnlocked, onN
               faction === 'red' ? 'bg-crimson-800 border-rose-400 text-white' : 'bg-pine-950 border-pine-700 text-[#8ea99d]'
             }`}
           >
-            紅隊・壞細路
+            🔴 紅隊
           </button>
           <button
             type="button"
@@ -152,36 +148,35 @@ export const ScoreCalcPage: React.FC<ScoreCalcPageProps> = ({ twistUnlocked, onN
               faction === 'blue' ? 'bg-navy-800 border-sky-400 text-white' : 'bg-pine-950 border-pine-700 text-[#8ea99d]'
             }`}
           >
-            藍隊・洗心者
+            🔵 藍隊
           </button>
         </div>
 
         <div className="grid grid-cols-2 gap-2 text-xs">
-          <label className="flex items-center gap-2 rounded-xl bg-pine-950/80 border border-pine-700 px-3 py-2 cursor-pointer">
+          <label className="flex items-center gap-2 rounded-xl bg-pine-950/80 border border-pine-700 px-3 py-2 cursor-pointer font-bold">
             <input type="checkbox" checked={teamWon} onChange={(e) => setTeamWon(e.target.checked)} className="accent-[#dfb860]" />
-            <span>所屬陣營團隊勝</span>
+            <span>🏆 團隊勝</span>
           </label>
           {faction === 'red' && (
-            <label className="flex items-center gap-2 rounded-xl bg-pine-950/80 border border-pine-700 px-3 py-2 cursor-pointer">
+            <label className="flex items-center gap-2 rounded-xl bg-pine-950/80 border border-pine-700 px-3 py-2 cursor-pointer font-bold">
               <input type="checkbox" checked={boardedSled} onChange={(e) => setBoardedSled(e.target.checked)} className="accent-[#dfb860]" />
-              <span>成功登乘雪橇 (+8)</span>
+              <span>🛷 登車 +8</span>
             </label>
           )}
         </div>
 
         <div>
-          <Stepper label="金色榮譽貢獻貼紙" hint="每 1 張 = +2 分（投入暗箱 1 幣派 1 張）" value={honorStickers} onChange={setHonorStickers} />
-          <Stepper label="剩餘薑餅幣" hint="每 1 枚 = +1 分" value={remainingCoins} onChange={setRemainingCoins} />
-          <Stepper label="商店高階禮物卡" hint="每 1 張 = +3 分" value={premiumGifts} onChange={setPremiumGifts} />
-          <Stepper label="不同「失落村史」碎片" hint="集齊 ≥3 張：每張 +2 分" value={lostLoreFragments} onChange={setLostLoreFragments} />
-          <Stepper label="負面「煤炭卡」" hint="每 1 張 = −5 分" value={coalCards} onChange={setCoalCards} />
+          <Stepper label="🏅 貼紙 +2" value={honorStickers} onChange={setHonorStickers} />
+          <Stepper label="🍪 薑餅幣 +1" value={remainingCoins} onChange={setRemainingCoins} />
+          <Stepper label="🎁 禮物 +3" value={premiumGifts} onChange={setPremiumGifts} />
+          <Stepper label="📜 村史 +2" hint="≥3 張不同起計" value={lostLoreFragments} onChange={setLostLoreFragments} />
+          <Stepper label="🪨 煤炭 −5" value={coalCards} onChange={setCoalCards} />
         </div>
 
-        <div className="pt-2.5 border-t border-white/10 text-[11px] leading-relaxed text-[#cbb8c6]">
-          📌 註：此試算器僅供個人預估一般項目積分；如有任何經工作人員蓋章核實之額外加分項目，將於終局結算時由大會工作人員統一併入計算。
+        <div className="pt-2 border-t border-white/10 text-[11px] text-[#cbb8c6]">
+          📌 額外蓋章項目由工作人員於結算併計。
         </div>
       </section>
     </div>
   );
 };
-

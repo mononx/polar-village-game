@@ -460,4 +460,49 @@ describe('Zero-Spoiler Participant Guarantees & Twist Auto-Unlock Validation', (
     expect(appTsx).toContain("startsWith('awaken/')");
     expect(appTsx).toContain('verifyTwistCode');
   });
+
+  it('participant UI files contain zero meta labels ("公開版", "失憶探索期", "(R1–R2)") or developer/anti-cheat jargon', () => {
+    const readSrc = (rel: string) => fs.readFileSync(path.resolve(__dirname, '..', rel), 'utf8');
+
+    const participantFiles = [
+      'pages/HomePage.tsx',
+      'pages/PuzzlesHubPage.tsx',
+      'pages/ScoreCalcPage.tsx',
+      'components/NavBar.tsx',
+    ];
+
+    const FORBIDDEN_PARTICIPANT_META = [
+      '公開版',
+      '失憶探索期',
+      '(R1–R2)',
+      '後續回合指引將隨山村進度更新',
+      '貢獻轉化計分法',
+    ];
+
+    for (const rel of participantFiles) {
+      const content = readSrc(rel);
+      for (const forbidden of FORBIDDEN_PARTICIPANT_META) {
+        expect(content, `Forbidden meta copy "${forbidden}" found in ${rel}`).not.toContain(forbidden);
+      }
+    }
+
+    const puzzlesHub = readSrc('pages/PuzzlesHubPage.tsx');
+    for (const jargon of ['四層 Cookie', '防 F5', '零流量 Web Audio', 'UNLOCK! 風格', 'UNLOCK!', '38×38mm']) {
+      expect(puzzlesHub, `Developer/anti-cheat jargon "${jargon}" found in PuzzlesHubPage.tsx`).not.toContain(jargon);
+    }
+
+    const homePage = readSrc('pages/HomePage.tsx');
+    expect(homePage).toContain('❄️ 雪夜求生');
+    expect(homePage).toContain('🦌 感化村決戰');
+    expect(homePage).toContain('onClick={handleTitleTap}');
+  });
+
+  it('every player timeline guide emits 3 compact routeStatus badges matching the 3-column mobile grid', () => {
+    for (const step of TIMELINE_STEPS) {
+      const guide = getPlayerNowGuide(step, step.isTwistOrAfter, 'unknown', 'roaming');
+      expect(guide.routeStatus, `Expected 3 routeStatus items for ${step.id}`).toHaveLength(3);
+      expect(guide.actions.length).toBeGreaterThanOrEqual(2);
+    }
+  });
 });
+
