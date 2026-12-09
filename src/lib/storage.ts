@@ -1,0 +1,271 @@
+/**
+ * 4-Layer Anti-F5 & Cookie Session Persistence for 《聖誕極地山村》.
+ * Mirrors critical timer, cooldown, reloadCount, seed, and puzzle state across:
+ *   1. document.cookie (compact payload < 500 bytes, SameSite=Lax, 24h)
+ *   2. localStorage (full JSON snapshot)
+ *   3. sessionStorage (compact backup)
+ *   4. window.name (restricted-context fallback)
+ *
+ * On load, merges all surviving layers using the STRICTEST anti-cheat values
+ * (earliest startedAtMs, highest reloadCount, latest cooldownUntilMs) and
+ * immediately re-syncs all 4 layers so clearing only Cookie or only localStorage
+ * cannot reset the timer or reroll a seeded board.
+ */
+
+export type PuzzleStatus = 'ready' | 'playing' | 'solved' | 'timeout';
+
+export interface PuzzleSession<TState = unknown> {
+  puzzleId: string;
+  status: PuzzleStatus;
+  startedAtMs: number | null;
+  durationMs: number;
+  solvedAtMs: number | null;
+  cooldownUntilMs: number | null;
+  reloadCount: number;
+  resetCount: number;
+  seedNum: number | null;
+  summaryNote?: string;
+  puzzleState?: TState;
+}
+
+const COOKIE_MAX_AGE = 86400;
+
+function keyFor(puzzleId: string) {
+  const safe = puzzleId.replace(/[^a-zA-Z0-9_-]/g, '_');
+  return {
+    cookie: `pv_p_${safe}`,
+    storage: `polar_puzzle_v1_${safe}`,
+    winPrefix: `PV_SESS_${safe}::`,
+  };
+}
+
+export function encodeCompactMeta(s: PuzzleSession): string {
+  return [
+    'pv1',
+    s.status,
+    s.startedAtMs ?? 0,
+    s.durationMs,
+    s.solvedAtMs ?? 0,
+    s.cooldownUntilMs ?? 0,
+    s.reloadCount ?? 0,
+    s.resetCount ?? 0,
+    s.seedNum ?? 0,
+    encodeURIComponent(s.summaryNote ?? ''),
+  ].join('|');
+}
+
+export function decodeCompactMeta(puzzleId: string, raw: string): PuzzleSession | null {
+  if (typeof raw !== 'string') return null;
+  const p = raw.split('|');
+  if (p.length !== 10 || p[0] !== 'pv1') return null;
+  const status = p[1] as PuzzleStatus;
+  if (!['ready', 'playing', 'solved', 'timeout'].includes(status)) return null;
+  return {
+    puzzleId,
+    status,
+    startedAtMs: Number(p[2]) || null,
+    durationMs: Number(p[3]) || 300_000,
+    solvedAtMs: Number(p[4]) || null,
+    cooldownUntilMs: Number(p[5]) || null,
+    reloadCount: Number(p[6]) || 0,
+    resetCount: Number(p[7]) || 0,
+    seedNum: Number(p[8]) || null,
+    summaryNote: p[9] ? decodeURIComponent(p[9]) : undefined,
+  };
+}
+
+function writeCookie(name: string, value: string, maxAgeSec: number): void {
+  if (typeof document === 'undefined') return;
+  try {
+    document.cookie = `${name}=${encodeURIComponent(value)}; path=/; max-age=${maxAgeSec}; SameSite=Lax`;
+  } catch {
+    // ignore in restricted contexts
+  }
+}
+
+function readCookie(name: string): string | null {
+  if (typeof document === 'undefined') return null;
+  try {
+    const prefix = `${name}=`;
+    for (let part of document.cookie.split(';')) {
+      part = part.trim();
+      if (part.startsWith(prefix)) {
+        return decodeURIComponent(part.slice(prefix.length));
+      }
+    }
+  } catch {
+    // ignore
+  }
+  return null;
+}
+
+export function savePuzzleSession<TState>(session: PuzzleSession<TState>): void {
+  const keys = keyFor(session.puzzleId);
+  const compact = encodeCompactMeta(session);
+  writeCookie(keys.cookie, compact, COOKIE_MAX_AGE);
+  try {
+    localStorage.setItem(keys.storage, JSON.stringify(session));
+  } catch {
+    // ignore
+  }
+  try {
+    sessionStorage.setItem(keys.storage, compact);
+  } catch {
+    // ignore
+  }
+  try {
+    if (typeof window !== 'undefined') {
+      window.name = keys.winPrefix + compact;
+    }
+  } catch {
+    // ignore
+  }
+}
+
+export function clearPuzzleSession(puzzleId: string): void {
+  const keys = keyFor(puzzleId);
+  writeCookie(keys.cookie, '', 0);
+  try {
+    localStorage.removeItem(keys.storage);
+  } catch {
+    // ignore
+  }
+  try {
+    sessionStorage.removeItem(keys.storage);
+  } catch {
+    // ignore
+  }
+  try {
+    if (typeof window !== 'undefined' && typeof window.name === 'string' && window.name.startsWith(keys.winPrefix)) {
+      window.name = '';
+    }
+  } catch {
+    // ignore
+  }
+}
+
+export function createEmptySession<TState>(
+  puzzleId: string,
+  durationSec: number,
+  seedNum: number | null = null,
+): PuzzleSession<TState> {
+  return {
+    puzzleId,
+    status: 'ready',
+    startedAtMs: null,
+    durationMs: durationSec * 1000,
+    solvedAtMs: null,
+    cooldownUntilMs: null,
+    reloadCount: 0,
+    resetCount: 0,
+    seedNum,
+  };
+}
+
+export function mergeStrictestCandidates<TState>(
+  candidates: PuzzleSession<TState>[],
+): PuzzleSession<TState> {
+  const rank: Record<PuzzleStatus, number> = { ready: 0, playing: 1, timeout: 2, solved: 3 };
+  const sorted = [...candidates].sort((a, b) => {
+    const rd = rank[b.status] - rank[a.status];
+    if (rd !== 0) return rd;
+    if (a.startedAtMs && b.startedAtMs && a.startedAtMs !== b.startedAtMs) {
+      return a.startedAtMs - b.startedAtMs;
+    }
+    return (b.reloadCount || 0) - (a.reloadCount || 0);
+  });
+
+  const chosen: PuzzleSession<TState> = { ...sorted[0] };
+  for (const c of sorted) {
+    if (c.startedAtMs && (!chosen.startedAtMs || c.startedAtMs < chosen.startedAtMs)) {
+      chosen.startedAtMs = c.startedAtMs;
+    }
+    if ((c.reloadCount || 0) > (chosen.reloadCount || 0)) {
+      chosen.reloadCount = c.reloadCount;
+    }
+    if (c.cooldownUntilMs && (!chosen.cooldownUntilMs || c.cooldownUntilMs > chosen.cooldownUntilMs)) {
+      chosen.cooldownUntilMs = c.cooldownUntilMs;
+    }
+    if (c.seedNum && !chosen.seedNum) {
+      chosen.seedNum = c.seedNum;
+    }
+    if (c.puzzleState !== undefined && chosen.puzzleState === undefined) {
+      chosen.puzzleState = c.puzzleState;
+    }
+  }
+  return chosen;
+}
+
+export function loadPuzzleSession<TState>(
+  puzzleId: string,
+  durationSec: number,
+  defaultSeed: number | null,
+  countAsReload: boolean,
+): PuzzleSession<TState> {
+  const keys = keyFor(puzzleId);
+  const candidates: PuzzleSession<TState>[] = [];
+
+  const cookieRaw = readCookie(keys.cookie);
+  if (cookieRaw) {
+    const dec = decodeCompactMeta(puzzleId, cookieRaw) as PuzzleSession<TState> | null;
+    if (dec) candidates.push(dec);
+  }
+  try {
+    const lsRaw = localStorage.getItem(keys.storage);
+    if (lsRaw) {
+      const parsed = JSON.parse(lsRaw) as PuzzleSession<TState>;
+      if (parsed && parsed.puzzleId === puzzleId && ['ready', 'playing', 'solved', 'timeout'].includes(parsed.status)) {
+        candidates.push(parsed);
+      }
+    }
+  } catch {
+    // ignore
+  }
+  try {
+    const ssRaw = sessionStorage.getItem(keys.storage);
+    if (ssRaw) {
+      const dec = decodeCompactMeta(puzzleId, ssRaw) as PuzzleSession<TState> | null;
+      if (dec) candidates.push(dec);
+    }
+  } catch {
+    // ignore
+  }
+  try {
+    if (typeof window !== 'undefined' && typeof window.name === 'string' && window.name.startsWith(keys.winPrefix)) {
+      const dec = decodeCompactMeta(puzzleId, window.name.slice(keys.winPrefix.length)) as PuzzleSession<TState> | null;
+      if (dec) candidates.push(dec);
+    }
+  } catch {
+    // ignore
+  }
+
+  if (candidates.length === 0) {
+    return createEmptySession<TState>(puzzleId, durationSec, defaultSeed);
+  }
+
+  const chosen = mergeStrictestCandidates(candidates);
+  if (countAsReload && chosen.status === 'playing') {
+    chosen.reloadCount = (chosen.reloadCount || 0) + 1;
+  }
+  if (chosen.status !== 'ready') {
+    savePuzzleSession(chosen);
+  }
+  return chosen;
+}
+
+export function computeRemainingMs(session: PuzzleSession, now = Date.now()): number {
+  if (!session.startedAtMs) return session.durationMs;
+  const ref = session.status === 'solved' && session.solvedAtMs ? session.solvedAtMs : now;
+  return Math.max(0, session.durationMs - (ref - session.startedAtMs));
+}
+
+export function formatMMSS(ms: number): string {
+  const totalSec = Math.max(0, Math.ceil(ms / 1000));
+  const m = String(Math.floor(totalSec / 60)).padStart(2, '0');
+  const s = String(totalSec % 60).padStart(2, '0');
+  return `${m}:${s}`;
+}
+
+export function formatClock(ms: number): string {
+  return new Date(ms).toTimeString().slice(0, 8);
+}

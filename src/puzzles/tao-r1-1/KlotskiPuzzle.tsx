@@ -1,0 +1,213 @@
+import React, { useEffect, useRef, useState } from 'react';
+import type { PuzzleRenderContext } from '../../components/PuzzleShell';
+import {
+  BOARD_H,
+  BOARD_W,
+  cloneKlotskiBlocks,
+  getDragBounds,
+  isKlotskiSolved,
+  moveBlock,
+  type KlotskiBlock,
+} from './logic';
+import { audioFX } from '../../lib/audio';
+
+export interface KlotskiSavedState {
+  blocks: KlotskiBlock[];
+  moves: number;
+}
+
+interface ActiveDrag {
+  idx: number;
+  pointerId: number;
+  startX: number;
+  startY: number;
+  axis: 'x' | 'y' | null;
+  bounds: { minDx: number; maxDx: number; minDy: number; maxDy: number };
+  dxPx: number;
+  dyPx: number;
+}
+
+export const KlotskiPuzzle: React.FC<{ ctx: PuzzleRenderContext<KlotskiSavedState> }> = ({ ctx }) => {
+  const [blocks, setBlocks] = useState<KlotskiBlock[]>(() =>
+    ctx.session.puzzleState?.blocks ? cloneKlotskiBlocks(ctx.session.puzzleState.blocks) : cloneKlotskiBlocks(),
+  );
+  const [moves, setMoves] = useState<number>(() => ctx.session.puzzleState?.moves ?? 0);
+  const [drag, setDrag] = useState<ActiveDrag | null>(null);
+  const [exiting, setExiting] = useState(false);
+  const boardRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (ctx.resetSignal > 0) {
+      const fresh = cloneKlotskiBlocks();
+      setBlocks(fresh);
+      setMoves(0);
+      setDrag(null);
+      setExiting(false);
+    }
+  }, [ctx.resetSignal]);
+
+  const getCellPx = () => {
+    const rect = boardRef.current?.getBoundingClientRect();
+    return rect ? rect.width / BOARD_W : 76;
+  };
+
+  const handlePointerDown = (idx: number, e: React.PointerEvent<HTMLDivElement>) => {
+    if (exiting || drag) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    const bounds = getDragBounds(blocks, idx);
+    setDrag({
+      idx,
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      axis: null,
+      bounds,
+      dxPx: 0,
+      dyPx: 0,
+    });
+  };
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!drag || e.pointerId !== drag.pointerId) return;
+    const cellPx = getCellPx();
+    const rawDx = e.clientX - drag.startX;
+    const rawDy = e.clientY - drag.startY;
+
+    let axis = drag.axis;
+    const canX = drag.bounds.minDx < 0 || drag.bounds.maxDx > 0;
+    const canY = drag.bounds.minDy < 0 || drag.bounds.maxDy > 0;
+
+    if (!axis && (Math.abs(rawDx) > 6 || Math.abs(rawDy) > 6)) {
+      if (canX && !canY) axis = 'x';
+      else if (canY && !canX) axis = 'y';
+      else if (canX && canY) axis = Math.abs(rawDx) >= Math.abs(rawDy) ? 'x' : 'y';
+    }
+
+    let dxPx = 0;
+    let dyPx = 0;
+    if (axis === 'x') {
+      dxPx = Math.max(drag.bounds.minDx * cellPx, Math.min(drag.bounds.maxDx * cellPx, rawDx));
+    } else if (axis === 'y') {
+      dyPx = Math.max(drag.bounds.minDy * cellPx, Math.min(drag.bounds.maxDy * cellPx, rawDy));
+    }
+    setDrag({ ...drag, axis, dxPx, dyPx });
+  };
+
+  const finishDrag = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!drag || e.pointerId !== drag.pointerId) return;
+    const cellPx = getCellPx();
+    const b = blocks[drag.idx];
+
+    const roundToward = (px: number) => {
+      const cells = px / cellPx;
+      if (Math.abs(cells) < 0.28) return 0;
+      return cells > 0 ? Math.max(1, Math.round(cells)) : Math.min(-1, Math.round(cells));
+    };
+
+    const stepX = drag.axis === 'x' ? Math.max(drag.bounds.minDx, Math.min(drag.bounds.maxDx, roundToward(drag.dxPx))) : 0;
+    const stepY = drag.axis === 'y' ? Math.max(drag.bounds.minDy, Math.min(drag.bounds.maxDy, roundToward(drag.dyPx))) : 0;
+    setDrag(null);
+
+    if (stepX !== 0 || stepY !== 0) {
+      const next = moveBlock(blocks, drag.idx, b.x + stepX, b.y + stepY);
+      if (next) {
+        const nextMoves = moves + 1;
+        setBlocks(next);
+        setMoves(nextMoves);
+        audioFX.playWoodSlide();
+        navigator.vibrate?.(12);
+        ctx.updatePuzzleState({ blocks: next, moves: nextMoves }, `步數 ${nextMoves}`);
+
+        if (isKlotskiSolved(next)) {
+          setExiting(true);
+          setTimeout(() => {
+            ctx.markSolved(`移動 ${nextMoves} 步推出雪橇艙體`);
+          }, 340);
+        }
+      }
+    }
+  };
+
+  return (
+    <div className="flex-1 flex flex-col justify-between px-3.5 py-3 gap-2.5 min-h-0">
+      {/* Telemetry Strip */}
+      <div className="flex items-center justify-between px-3 py-2 rounded-xl bg-pine-900/90 border border-gold-500/25 text-xs">
+        <span className="text-[#a5c1b5]">目標：將「雪橇艙體」滑至底部出口</span>
+        <span className="font-mono font-bold text-gold-300">步數：{moves}</span>
+      </div>
+
+      {/* 4x5 Klotski Warehouse Board */}
+      <div className="flex-1 flex flex-col items-center justify-center min-h-0">
+        <div
+          ref={boardRef}
+          className="relative w-full max-w-[330px] aspect-[4/5] rounded-2xl bg-[#07110d] border-2 border-gold-500/45 shadow-[inset_0_4px_20px_rgba(0,0,0,0.8)] overflow-hidden"
+          style={{ touchAction: 'none' }}
+        >
+          {/* Subtle floor planks grid */}
+          <div className="absolute inset-0 grid grid-cols-4 grid-rows-5 pointer-events-none">
+            {Array.from({ length: BOARD_W * BOARD_H }).map((_, i) => (
+              <div key={i} className="border border-gold-500/10" />
+            ))}
+          </div>
+
+          {/* Blocks */}
+          {blocks.map((b, idx) => {
+            const isDragging = drag?.idx === idx;
+            const translateX = isDragging ? drag.dxPx : 0;
+            const translateY = isDragging ? drag.dyPx : exiting && b.isMain ? 70 : 0;
+
+            return (
+              <div
+                key={b.id}
+                onPointerDown={(e) => handlePointerDown(idx, e)}
+                onPointerMove={handlePointerMove}
+                onPointerUp={finishDrag}
+                onPointerCancel={finishDrag}
+                style={{
+                  left: `${(b.x / BOARD_W) * 100}%`,
+                  top: `${(b.y / BOARD_H) * 100}%`,
+                  width: `${(b.w / BOARD_W) * 100}%`,
+                  height: `${(b.h / BOARD_H) * 100}%`,
+                  transform: `translate3d(${translateX}px, ${translateY}px, 0)`,
+                  transition: isDragging
+                    ? 'none'
+                    : 'left 120ms ease-out, top 120ms ease-out, transform 240ms ease-in',
+                  touchAction: 'none',
+                }}
+                className={`absolute p-1 select-none cursor-grab active:cursor-grabbing ${isDragging ? 'z-20' : 'z-10'}`}
+              >
+                <div
+                  className={`w-full h-full rounded-xl flex flex-col items-center justify-center text-center border-2 shadow-md ${
+                    b.isMain
+                      ? 'bg-gradient-to-br from-[#9e2536] via-[#7b1424] to-[#520a16] border-gold-300 shadow-[0_0_16px_rgba(223,184,96,0.35)] text-gold-200'
+                      : b.w === 2
+                      ? 'bg-gradient-to-r from-[#5a3e22] to-[#3f2a15] border-[#b78a4e] text-[#f3dfb8]'
+                      : b.h === 2
+                      ? 'bg-gradient-to-b from-[#2c463d] to-[#1a2e27] border-[#6b9687] text-[#d4eae1]'
+                      : 'bg-gradient-to-br from-[#34495e] to-[#203040] border-[#6f8ba6] text-[#d6e4f0]'
+                  }`}
+                >
+                  {b.isMain && <span className="text-lg leading-none mb-0.5">🛷</span>}
+                  <span className={`font-extrabold leading-tight px-1 ${b.isMain ? 'text-sm' : 'text-[11px]'}`}>
+                    {b.label}
+                  </span>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+
+        {/* Glowing Bottom Exit Slot (aligned with cols 1-2 = center 50%) */}
+        <div className="w-full max-w-[330px] flex justify-center -mt-1 relative z-20 pointer-events-none">
+          <div className="w-1/2 py-1 rounded-b-xl bg-gradient-to-b from-gold-400/35 to-gold-500/15 border-x-2 border-b-2 border-gold-400 text-center text-xs font-extrabold tracking-widest text-gold-200">
+            ▼ 倉庫出口 ▼
+          </div>
+        </div>
+      </div>
+
+      <p className="text-center text-xs text-[#89a99b]">
+        手指直接拖曳任意木箱滑動；「重置盤面」不重設倒數
+      </p>
+    </div>
+  );
+};

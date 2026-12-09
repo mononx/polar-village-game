@@ -1,0 +1,518 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import type { PuzzleMeta } from '../puzzles/registry';
+import {
+  clearPuzzleSession,
+  computeRemainingMs,
+  createEmptySession,
+  formatClock,
+  formatMMSS,
+  loadPuzzleSession,
+  savePuzzleSession,
+  type PuzzleSession,
+} from '../lib/storage';
+import { audioFX } from '../lib/audio';
+import { randomSeed4 } from '../lib/prng';
+import { useTraumaShake } from '../lib/shake';
+import { GmPinModal } from './GmPinModal';
+
+export interface PuzzleRenderContext<TState> {
+  session: PuzzleSession<TState>;
+  updatePuzzleState: (nextState: TState, summaryNote?: string) => void;
+  triggerCooldown: (durationMs: number) => void;
+  cooldownRemainingMs: number;
+  markSolved: (summaryNote?: string) => void;
+  addTrauma: (amount: number) => void;
+  resetSignal: number;
+}
+
+interface PuzzleShellProps<TState> {
+  meta: PuzzleMeta;
+  onBackHome: () => void;
+  children: (ctx: PuzzleRenderContext<TState>) => React.ReactNode;
+}
+
+const RING_CIRC = 56.55;
+const GM_HOLD_MS = 3000;
+
+export function PuzzleShell<TState>({ meta, onBackHome, children }: PuzzleShellProps<TState>) {
+  const [session, setSession] = useState<PuzzleSession<TState>>(() =>
+    loadPuzzleSession<TState>(
+      meta.slug,
+      meta.durationSec,
+      meta.seeded ? randomSeed4() : null,
+      true,
+    ),
+  );
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  const [muted, setMuted] = useState<boolean>(() => audioFX.isMuted());
+  const [gmOpen, setGmOpen] = useState(false);
+  const [resetSignal, setResetSignal] = useState(0);
+  const [f5Alert, setF5Alert] = useState(false);
+
+  const { pivotRef, addTrauma } = useTraumaShake();
+  const lastWarnSecRef = useRef(-1);
+  const holdRafRef = useRef(0);
+  const holdStartRef = useRef(0);
+  const ringRef = useRef<SVGCircleElement | null>(null);
+
+  // Reload session cleanly if route slug changes
+  useEffect(() => {
+    const loaded = loadPuzzleSession<TState>(
+      meta.slug,
+      meta.durationSec,
+      meta.seeded ? randomSeed4() : null,
+      false,
+    );
+    setSession(loaded);
+    lastWarnSecRef.current = -1;
+  }, [meta.slug, meta.durationSec, meta.seeded]);
+
+  // Wake Lock during active play
+  useEffect(() => {
+    const req = async () => {
+      try {
+        if (session.status === 'playing' && 'wakeLock' in navigator && document.visibilityState === 'visible') {
+          await navigator.wakeLock.request('screen');
+        }
+      } catch {
+        // ignore unsupported browsers
+      }
+    };
+    void req();
+    const onVis = () => {
+      if (document.visibilityState === 'visible') void req();
+    };
+    document.addEventListener('visibilitychange', onVis);
+    return () => document.removeEventListener('visibilitychange', onVis);
+  }, [session.status]);
+
+  // Active F5 / Ctrl+R / Cmd+R intercept & beforeunload guard
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (session.status !== 'playing') return;
+      const k = (e.key || '').toLowerCase();
+      if (e.key === 'F5' || ((e.ctrlKey || e.metaKey) && k === 'r')) {
+        e.preventDefault();
+        addTrauma(0.35);
+        audioFX.playError();
+        setF5Alert(true);
+        setTimeout(() => setF5Alert(false), 3000);
+      }
+    };
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      if (session.status === 'playing') {
+        savePuzzleSession(session);
+        e.preventDefault();
+        e.returnValue = '';
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('beforeunload', onBeforeUnload);
+    };
+  }, [session, addTrauma]);
+
+  // Wall-clock 100ms HUD ticker
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      const now = Date.now();
+      setNowMs(now);
+      setSession((prev) => {
+        if (prev.status !== 'playing') return prev;
+        const rem = computeRemainingMs(prev, now);
+        const secLeft = Math.ceil(rem / 1000);
+        if (secLeft <= 10 && secLeft > 0 && secLeft !== lastWarnSecRef.current) {
+          lastWarnSecRef.current = secLeft;
+          audioFX.playWarningTick();
+        }
+        if (rem <= 0) {
+          const next: PuzzleSession<TState> = { ...prev, status: 'timeout' };
+          savePuzzleSession(next);
+          audioFX.playError();
+          return next;
+        }
+        return prev;
+      });
+    }, 100);
+    return () => window.clearInterval(id);
+  }, []);
+
+  const startChallenge = () => {
+    audioFX.unlock();
+    audioFX.playTick();
+    setSession((prev) => {
+      const next: PuzzleSession<TState> = {
+        ...prev,
+        status: 'playing',
+        startedAtMs: Date.now(),
+        solvedAtMs: null,
+        cooldownUntilMs: null,
+        seedNum: meta.seeded ? prev.seedNum ?? randomSeed4() : null,
+      };
+      savePuzzleSession(next);
+      return next;
+    });
+  };
+
+  const updatePuzzleState = useCallback((nextState: TState, summaryNote?: string) => {
+    setSession((prev) => {
+      const next: PuzzleSession<TState> = {
+        ...prev,
+        puzzleState: nextState,
+        summaryNote: summaryNote ?? prev.summaryNote,
+      };
+      savePuzzleSession(next);
+      return next;
+    });
+  }, []);
+
+  const triggerCooldown = useCallback((durationMs: number) => {
+    setSession((prev) => {
+      const next: PuzzleSession<TState> = {
+        ...prev,
+        cooldownUntilMs: Date.now() + durationMs,
+      };
+      savePuzzleSession(next);
+      return next;
+    });
+  }, []);
+
+  const markSolved = useCallback((summaryNote?: string) => {
+    const now = Date.now();
+    audioFX.playVictory();
+    navigator.vibrate?.([25, 35, 70]);
+    setSession((prev) => {
+      const next: PuzzleSession<TState> = {
+        ...prev,
+        status: 'solved',
+        solvedAtMs: now,
+        summaryNote: summaryNote ?? prev.summaryNote,
+      };
+      savePuzzleSession(next);
+      return next;
+    });
+  }, []);
+
+  const handleBoardReset = () => {
+    if (session.status !== 'playing') return;
+    audioFX.playTick();
+    navigator.vibrate?.(14);
+    setSession((prev) => {
+      const next: PuzzleSession<TState> = {
+        ...prev,
+        resetCount: (prev.resetCount || 0) + 1,
+        puzzleState: undefined,
+      };
+      savePuzzleSession(next);
+      return next;
+    });
+    setResetSignal((n) => n + 1);
+  };
+
+  const handleGmHardReset = () => {
+    const prevSeed = session.seedNum;
+    clearPuzzleSession(meta.slug);
+    const fresh = createEmptySession<TState>(
+      meta.slug,
+      meta.durationSec,
+      meta.seeded ? randomSeed4(prevSeed) : null,
+    );
+    setSession(fresh);
+    setResetSignal((n) => n + 1);
+    lastWarnSecRef.current = -1;
+  };
+
+  // GM 3-second long-press ring
+  const cancelHold = () => {
+    if (holdRafRef.current) cancelAnimationFrame(holdRafRef.current);
+    holdRafRef.current = 0;
+    holdStartRef.current = 0;
+    if (ringRef.current) ringRef.current.style.strokeDashoffset = String(RING_CIRC);
+  };
+
+  const startHold = () => {
+    holdStartRef.current = performance.now();
+    const step = (now: number) => {
+      const pct = Math.min(1, (now - holdStartRef.current) / GM_HOLD_MS);
+      if (ringRef.current) {
+        ringRef.current.style.strokeDashoffset = (RING_CIRC * (1 - pct)).toFixed(2);
+      }
+      if (pct >= 1) {
+        cancelHold();
+        navigator.vibrate?.(40);
+        setGmOpen(true);
+        return;
+      }
+      holdRafRef.current = requestAnimationFrame(step);
+    };
+    holdRafRef.current = requestAnimationFrame(step);
+  };
+
+  const remMs = computeRemainingMs(session, nowMs);
+  const secLeft = Math.ceil(remMs / 1000);
+  const cooldownRemainingMs =
+    session.cooldownUntilMs && nowMs < session.cooldownUntilMs ? session.cooldownUntilMs - nowMs : 0;
+
+  const timerColor =
+    session.status === 'solved'
+      ? 'text-emerald-300'
+      : session.status === 'timeout'
+      ? 'text-rose-400'
+      : session.status === 'playing' && secLeft <= 30
+      ? 'text-rose-400 pv-urgent'
+      : session.status === 'playing' && secLeft <= 60
+      ? 'text-amber-300'
+      : 'text-[#f5f3ea]';
+
+  return (
+    <div className="min-h-[100dvh] w-full pv-bg-grid flex flex-col items-center justify-start sm:justify-center sm:py-4 sm:px-3">
+      <div
+        ref={pivotRef}
+        className="w-full max-w-[440px] sm:rounded-[26px] sm:p-[2px] sm:bg-gradient-to-b sm:from-gold-400/70 sm:via-pine-700 sm:to-pine-900 sm:shadow-2xl"
+      >
+        <div className="relative w-full min-h-[100dvh] sm:min-h-[740px] sm:rounded-[24px] bg-[#081913] flex flex-col justify-between overflow-hidden select-none">
+          {/* Top Instrument HUD */}
+          <header className="px-3 pt-3 pb-2.5 border-b border-gold-500/25 bg-pine-950/95 flex items-center justify-between gap-2 shrink-0">
+            <div className="flex items-center gap-1.5">
+              {session.status === 'ready' && (
+                <button
+                  type="button"
+                  onClick={onBackHome}
+                  aria-label="返回主站"
+                  className="w-9 h-10 rounded-lg bg-pine-900 border border-gold-500/30 flex items-center justify-center text-gold-300 text-sm active:scale-95"
+                >
+                  ‹
+                </button>
+              )}
+              <button
+                type="button"
+                onPointerDown={startHold}
+                onPointerUp={cancelHold}
+                onPointerLeave={cancelHold}
+                onPointerCancel={cancelHold}
+                title="關主隱藏操作：長按 3 秒輸入 PIN 開啟關主控制台"
+                className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-pine-900 border border-gold-500/35 text-left active:scale-95"
+              >
+                <svg className="w-4 h-4 shrink-0 -rotate-90" viewBox="0 0 24 24" aria-hidden="true">
+                  <circle cx="12" cy="12" r="9" fill="none" stroke="#1c4437" strokeWidth="2.5" />
+                  <circle
+                    ref={ringRef}
+                    cx="12"
+                    cy="12"
+                    r="9"
+                    fill="none"
+                    stroke="#dfb860"
+                    strokeWidth="2.5"
+                    strokeDasharray={RING_CIRC}
+                    strokeDashoffset={RING_CIRC}
+                    strokeLinecap="round"
+                  />
+                </svg>
+                <div className="leading-tight">
+                  <div className="text-xs font-extrabold text-gold-300">{meta.code}</div>
+                  <div className="font-mono text-[11px] text-[#96b5a8]">
+                    {meta.seeded && session.seedNum ? `#${session.seedNum}` : meta.category}
+                  </div>
+                </div>
+              </button>
+            </div>
+
+            <div className="flex flex-col items-center">
+              <div className={`font-mono tabular-nums text-2xl font-extrabold tracking-wider ${timerColor}`}>
+                {formatMMSS(remMs)}
+              </div>
+              {session.reloadCount > 0 && session.status !== 'ready' && (
+                <div className="text-[11px] font-semibold text-amber-300">已重整 {session.reloadCount} 次</div>
+              )}
+            </div>
+
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                aria-label="切換音效"
+                onClick={() => setMuted(audioFX.setMuted(!muted))}
+                className="w-10 h-10 rounded-lg bg-pine-900 border border-gold-500/30 flex items-center justify-center text-sm active:scale-95"
+              >
+                {muted ? '🔇' : '🔊'}
+              </button>
+              <button
+                type="button"
+                disabled={session.status !== 'playing'}
+                onClick={handleBoardReset}
+                className="h-10 px-2.5 rounded-lg bg-pine-900 border border-gold-500/30 text-xs font-semibold text-[#d7e8e0] disabled:opacity-35 active:scale-95"
+              >
+                {meta.resetLabel}
+              </button>
+            </div>
+          </header>
+
+          {f5Alert && (
+            <div className="px-3 py-1.5 bg-crimson-800 text-rose-100 text-center text-xs font-bold shrink-0">
+              ⚠ 嚴禁按 F5 重新整理！倒數計時與盤面已由四層 Cookie 鎖定
+            </div>
+          )}
+
+          {/* STATE 1: READY */}
+          {session.status === 'ready' && (
+            <section className="flex-1 flex flex-col justify-between px-5 py-5 gap-4">
+              <div className="space-y-3.5">
+                <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-pine-900 border border-gold-500/45 text-xs text-gold-300">
+                  <span>✦</span>
+                  <span>{meta.category}・{meta.stage}</span>
+                </div>
+                <div className="space-y-2">
+                  <h1 className="text-2xl font-extrabold tracking-tight text-gold-200">{meta.title}</h1>
+                  <p className="text-xs text-[#96b5a8]">{meta.subtitle}</p>
+                  <div className="rounded-xl bg-pine-900/90 border-l-2 border-gold-400 px-3.5 py-2.5 space-y-1">
+                    <div className="text-xs font-bold text-gold-300">{meta.introHeading}</div>
+                    <p className="text-xs leading-relaxed text-[#d7e6df]">{meta.introText}</p>
+                  </div>
+                </div>
+
+                <div className="rounded-xl bg-pine-950/75 border border-gold-500/25 p-3 space-y-1.5 text-xs text-[#bfd6cb]">
+                  {meta.rulesBullets.map((b, i) => (
+                    <div key={i} className="flex items-start gap-2">
+                      <span className="text-gold-400 font-bold">{i + 1}.</span>
+                      <span>{b}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <div className="space-y-2.5">
+                <button
+                  type="button"
+                  onClick={startChallenge}
+                  className="w-full py-4 px-5 rounded-xl font-extrabold text-base tracking-wide text-pine-950 bg-gradient-to-b from-gold-300 to-gold-500 shadow-[0_6px_24px_rgba(223,184,96,0.32)] active:scale-[0.98]"
+                >
+                  開始挑戰 {formatMMSS(meta.durationSec * 1000)}
+                </button>
+                <p className="text-center text-xs text-[#89a99b] leading-relaxed">{meta.rewardText}</p>
+              </div>
+            </section>
+          )}
+
+          {/* STATE 2: PLAYING */}
+          {session.status === 'playing' && (
+            <section className="flex-1 flex flex-col min-h-0">
+              {children({
+                session,
+                updatePuzzleState,
+                triggerCooldown,
+                cooldownRemainingMs,
+                markSolved,
+                addTrauma,
+                resetSignal,
+              })}
+            </section>
+          )}
+
+          {/* STATE 3: SOLVED (GM Verification Screen) */}
+          {session.status === 'solved' && (
+            <section className="flex-1 flex flex-col justify-between px-4 py-5 gap-4">
+              <div className="pv-victory-border rounded-2xl p-[2px]">
+                <div className="rounded-[14px] bg-pine-950 p-5 text-center space-y-4">
+                  <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-950 border border-emerald-400/60 text-xs font-bold text-emerald-300">
+                    <span>✦</span>
+                    <span>極地機關已破解</span>
+                  </div>
+
+                  <div>
+                    <h2 className="text-3xl font-extrabold tracking-wider text-gold-200">通關成功</h2>
+                    <p className="mt-1 text-sm text-[#d2e4dc]">
+                      {meta.code}・{meta.title}
+                      {meta.seeded && session.seedNum ? (
+                        <span className="ml-1.5 font-mono text-xs text-gold-300">#{session.seedNum}</span>
+                      ) : null}
+                    </p>
+                    {session.summaryNote && (
+                      <div className="mt-1.5 inline-block px-3 py-1 rounded-lg bg-pine-900 border border-gold-500/35 font-mono text-xs text-gold-200">
+                        {session.summaryNote}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2.5 text-left">
+                    <div className="rounded-xl bg-pine-900 border border-gold-500/25 p-3">
+                      <div className="text-xs text-[#8eada0]">通關用時</div>
+                      <div className="font-mono tabular-nums text-lg font-bold text-white">
+                        {formatMMSS((session.solvedAtMs ?? nowMs) - (session.startedAtMs ?? nowMs))}
+                      </div>
+                    </div>
+                    <div className="rounded-xl bg-pine-900 border border-gold-500/25 p-3">
+                      <div className="text-xs text-[#8eada0]">剩餘時間</div>
+                      <div className="font-mono tabular-nums text-lg font-bold text-emerald-300">
+                        {formatMMSS(remMs)}
+                      </div>
+                    </div>
+                    <div className="rounded-xl bg-pine-900 border border-gold-500/25 p-3">
+                      <div className="text-xs text-[#8eada0]">開始 / 完成時刻</div>
+                      <div className="font-mono tabular-nums text-xs font-semibold text-[#e6f1ec] mt-1">
+                        {session.startedAtMs ? formatClock(session.startedAtMs) : '--:--'} /{' '}
+                        {session.solvedAtMs ? formatClock(session.solvedAtMs) : '--:--'}
+                      </div>
+                    </div>
+                    <div className="rounded-xl bg-pine-900 border border-gold-500/25 p-3">
+                      <div className="text-xs text-[#8eada0]">防作弊檢核</div>
+                      <div
+                        className={`text-sm font-bold mt-0.5 ${
+                          session.reloadCount === 0 ? 'text-emerald-300' : 'text-amber-300'
+                        }`}
+                      >
+                        {session.reloadCount === 0 ? '未曾重整 ✓' : `重整 ${session.reloadCount} 次 ⚠`}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="rounded-xl bg-[#040d0a] border border-gold-500/25 px-3.5 py-2.5 flex items-center justify-between text-xs">
+                    <span className="flex items-center gap-2 text-[#9ab8ab]">
+                      <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse" />
+                      <span>實時核實碼（防截圖）</span>
+                    </span>
+                    <span className="font-mono tabular-nums font-bold text-sky-300">{formatClock(nowMs)}</span>
+                  </div>
+                </div>
+              </div>
+
+              <div className="rounded-xl bg-pine-900/80 border border-gold-500/25 p-3.5 text-xs leading-relaxed text-[#bfd6cb] space-y-1">
+                <div className="font-bold text-gold-300">請保持此畫面，向現場關主核實領獎</div>
+                <div>{meta.rewardText}</div>
+                <div className="text-[#81a092]">關主重設：長按左上角「{meta.code}」徽章 3 秒並輸入關主 PIN。</div>
+              </div>
+            </section>
+          )}
+
+          {/* STATE 4: TIMEOUT */}
+          {session.status === 'timeout' && (
+            <section className="flex-1 flex flex-col justify-between px-5 py-6 gap-5">
+              <div className="my-auto rounded-2xl bg-pine-900 border border-rose-500/50 p-6 text-center space-y-4">
+                <div className="text-4xl">❄</div>
+                <h2 className="text-2xl font-extrabold text-rose-300">時間已到</h2>
+                <p className="text-sm leading-relaxed text-[#c6dad0]">
+                  機關已重新結霜封閉。本關逾時無懲罰，請向據點關主交還過膠題紙並繼續探索山村。
+                </p>
+                <div className="rounded-xl bg-pine-950 border border-pine-700 p-3 text-xs text-[#9bb8ab] flex items-center justify-between">
+                  <span>重整紀錄</span>
+                  <span className="font-mono font-bold text-white">{session.reloadCount} 次</span>
+                </div>
+              </div>
+              <p className="text-center text-xs text-[#81a092]">
+                關主重設：長按左上角「{meta.code}」徽章 3 秒
+              </p>
+            </section>
+          )}
+        </div>
+      </div>
+
+      <GmPinModal
+        open={gmOpen}
+        onClose={() => setGmOpen(false)}
+        puzzle={meta}
+        currentSeed={session.seedNum}
+        onConfirmReset={handleGmHardReset}
+      />
+    </div>
+  );
+}
