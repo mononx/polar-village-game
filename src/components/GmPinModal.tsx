@@ -130,7 +130,7 @@ export const GmPinModal: React.FC<GmPinModalProps> = ({
         {!unlocked ? (
           <div className="space-y-3">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-bold text-gold-300">🔒 關主身分驗證（{puzzle.code}）</span>
+              <span className="text-xs font-bold text-gold-300">🔒 工作人員驗證（{puzzle.code}）</span>
               <button
                 type="button"
                 onClick={onClose}
@@ -141,7 +141,7 @@ export const GmPinModal: React.FC<GmPinModalProps> = ({
               </button>
             </div>
             <p className="text-xs text-[#b5cdc3] leading-relaxed">
-              請輸入關主密碼以查閱任意題號正解及重設本機四層防作弊紀錄。
+              請輸入工作人員密碼，即可查看此題答案、卡關提示或重設本題紀錄。
             </p>
             <div className="flex gap-2">
               <input
@@ -151,7 +151,7 @@ export const GmPinModal: React.FC<GmPinModalProps> = ({
                 value={pin}
                 onChange={(e) => setPin(e.target.value)}
                 onKeyDown={(e) => e.key === 'Enter' && tryUnlock()}
-                placeholder="輸入關主 PIN"
+                placeholder="輸入工作人員密碼"
                 autoFocus
                 className="flex-1 px-3 py-2.5 rounded-lg bg-pine-950 border border-gold-500/40 font-mono text-sm text-white tracking-widest focus:outline-none focus:border-gold-400"
               />
@@ -163,13 +163,13 @@ export const GmPinModal: React.FC<GmPinModalProps> = ({
                 解鎖
               </button>
             </div>
-            {pinErr && <div className="text-xs font-semibold text-rose-400">密碼錯誤，拒絕進入關主控制台</div>}
+            {pinErr && <div className="text-xs font-semibold text-rose-400">密碼不正確，請重新輸入</div>}
           </div>
         ) : (
           <div className="space-y-3 max-h-[82vh] overflow-y-auto pr-0.5">
             <div className="flex items-center justify-between gap-2 border-b border-gold-500/25 pb-2">
               <div>
-                <div className="text-xs font-bold text-emerald-300">✓ 關主控制台已解鎖</div>
+                <div className="text-xs font-bold text-emerald-300">✓ 已解鎖工作人員檢視</div>
                 <div className="text-xs text-[#9db8ad]">{puzzle.code}・{puzzle.title}</div>
               </div>
               <button
@@ -185,7 +185,7 @@ export const GmPinModal: React.FC<GmPinModalProps> = ({
             {puzzle.seeded ? (
               <div className="space-y-2">
                 <div className="flex gap-2 items-center">
-                  <span className="text-xs text-gold-300 shrink-0">題號 #</span>
+                  <span className="text-xs text-gold-300 shrink-0">玩家題號 #</span>
                   <input
                     type="text"
                     inputMode="numeric"
@@ -204,13 +204,13 @@ export const GmPinModal: React.FC<GmPinModalProps> = ({
               </div>
             ) : (
               <div className="rounded-xl bg-pine-950/90 border border-gold-500/25 p-3 space-y-2 text-xs">
-                <div className="font-bold text-gold-300">關主正解速查</div>
+                <div className="font-bold text-gold-300">📖 本題正確答案</div>
                 <p className="text-[#dceae3] leading-relaxed">{puzzle.gmQuickAnswer}</p>
               </div>
             )}
 
             <div className="rounded-xl bg-pine-950/70 border border-pine-700 p-2.5 space-y-1.5 text-xs">
-              <div className="font-bold text-gold-300">卡關提示句</div>
+              <div className="font-bold text-gold-300">💡 卡關提示句</div>
               {puzzle.gmHints.map((h, i) => (
                 <div key={i} className="text-[#b5cdc3]">
                   <span className="text-[#88a89a]">{h.stuck} ➔ </span>
@@ -231,8 +231,8 @@ export const GmPinModal: React.FC<GmPinModalProps> = ({
                   }`}
                 >
                   {unclaimConfirmPending
-                    ? '⚠️ 再點一次確認撤銷「已核銷領獎」印章'
-                    : '↩️ 僅撤銷誤按之「已核銷領獎」印章（保留通關紀錄）'}
+                    ? '⚠️ 再點一次確認撤銷「已發獎」狀態'
+                    : '↩️ 撤銷誤按之「已發獎」狀態（保留通關紀錄）'}
                 </button>
               )}
 
@@ -247,7 +247,7 @@ export const GmPinModal: React.FC<GmPinModalProps> = ({
               >
                 {resetConfirmPending
                   ? '⚠️ 再點一次確認重設本關'
-                  : '清除四層 Cookie 並重設本關'}
+                  : '🔄 重設此題（清除倒數與作答紀錄）'}
               </button>
             </div>
           </div>

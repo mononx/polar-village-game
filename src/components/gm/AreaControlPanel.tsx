@@ -89,7 +89,7 @@ export const AreaControlPanel: React.FC = () => {
   const [modeSwitchWarning, setModeSwitchWarning] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
 
-  // Meeting-minutes (9/12) group Area Control calculator inputs
+  // Group mode Area Control calculator inputs
   const [meetingCpId, setMeetingCpId] = useState<number>(() => (cpFilter === 'all' ? 1 : cpFilter));
   const [declaredPlayers, setDeclaredPlayers] = useState<number>(3);
   const [groupCoins, setGroupCoins] = useState<number>(6);
@@ -192,7 +192,7 @@ export const AreaControlPanel: React.FC = () => {
     const nextBarrier = clampBarrier(rawNext);
     if (rawNext !== nextBarrier) {
       setClampNotice(
-        `⚠️ 據點 ${cpId} 結界已達${nextBarrier >= 5 ? '上限 +5' : '下限 −5'}，超出格數已自動封頂（仍記錄貼紙）`,
+        `⚠️ 據點 ${cpId} 結界已達${nextBarrier >= 5 ? '上限 +5' : '下限 −5'}，超出格數自動封頂（貼紙照常記入）`,
       );
     }
     setCheckpoints((prev) =>
@@ -243,25 +243,25 @@ export const AreaControlPanel: React.FC = () => {
   const copyBarrierBroadcast = async () => {
     audioFX.playTick();
     const seats = mapEval.sledSeats === 'UNLIMITED' ? '全員無限' : `${mapEval.sledSeats} 席`;
-    const decreeNote = decreeFlipId ? `\n📜（已套用聖誕之父手令逆轉：據點 ${decreeFlipId}）` : '';
+    const decreeNote = decreeFlipId ? `\n📜（聖誕手令已逆轉：據點 ${decreeFlipId}）` : '';
     const text =
-      '⚖️【極地惡童感化村・5 大據點即時結界戰況】\n' +
+      '⚖️【極地惡童感化村・5 大據點即時戰況】\n' +
       checkpoints
         .map((cp) => {
           const valLabel = cp.barrier > 0 ? `+${cp.barrier}` : `${cp.barrier}`;
-          const rawOwner = cp.barrier > 0 ? '🔵藍' : cp.barrier < 0 ? '🔴紅' : '中立';
+          const rawOwner = cp.barrier > 0 ? '🔵藍隊' : cp.barrier < 0 ? '🔴紅隊' : '中立';
           if (decreeFlipId === cp.id) {
-            const flippedOwner = cp.barrier < 0 ? '🔵藍' : '🔴紅';
-            return `• 據點 ${cp.id}：${valLabel}（原${rawOwner} ➔ 📜手令逆轉歸${flippedOwner}）`;
+            const flippedOwner = cp.barrier < 0 ? '🔵藍隊' : '🔴紅隊';
+            return `• 據點 ${cp.id}：${valLabel}（原${rawOwner} ➔ 📜聖誕手令已逆轉，改歸${flippedOwner}）`;
           }
           return `• 據點 ${cp.id}：${valLabel}（${rawOwner}）`;
         })
         .join('\n') +
       decreeNote +
-      `\n🏆 藍 ${mapEval.blueCount} 據點 vs 紅 ${mapEval.redCount} 據點（淨總和 ${mapEval.netBarrierSum > 0 ? `+${mapEval.netBarrierSum}` : mapEval.netBarrierSum}）｜🛷 雪橇座位：${seats}`;
+      `\n🏆 藍隊 ${mapEval.blueCount} 據點 vs 紅隊 ${mapEval.redCount} 據點（總和 ${mapEval.netBarrierSum > 0 ? `+${mapEval.netBarrierSum}` : mapEval.netBarrierSum}）｜🛷 雪橇座位：${seats}`;
     try {
       await navigator.clipboard.writeText(text);
-      setCopiedMsg('已複製結界戰況廣播文字！');
+      setCopiedMsg('已複製據點戰況廣播！');
     } catch {
       setCopiedMsg(text);
     }
@@ -274,31 +274,31 @@ export const AreaControlPanel: React.FC = () => {
       <div className="rounded-2xl pv-gold-card p-3.5 space-y-2.5">
         <div className="grid grid-cols-4 gap-1.5 text-center">
           <div className="rounded-xl bg-navy-900/85 border border-sky-400/50 p-2">
-            <div className="text-[10px] text-sky-300">藍隊據點</div>
+            <div className="text-[11px] text-sky-300">藍隊據點</div>
             <div className="font-mono text-lg font-extrabold text-white">{mapEval.blueCount}</div>
           </div>
           <div className="rounded-xl bg-crimson-900/85 border border-rose-400/50 p-2">
-            <div className="text-[10px] text-rose-300">紅隊據點</div>
+            <div className="text-[11px] text-rose-300">紅隊據點</div>
             <div className="font-mono text-lg font-extrabold text-white">{mapEval.redCount}</div>
           </div>
           <div className="rounded-xl bg-pine-950 border border-gold-400/50 p-2">
-            <div className="text-[10px] text-gold-300">雪橇座位</div>
+            <div className="text-[11px] text-gold-300">雪橇座位</div>
             <div className="font-mono text-base font-extrabold text-gold-200">
               {mapEval.sledSeats === 'UNLIMITED' ? '無限' : `${mapEval.sledSeats}席`}
             </div>
           </div>
           <div className="rounded-xl bg-pine-950 border border-amber-400/40 p-2">
-            <div className="text-[10px] text-amber-300">已派貼紙</div>
+            <div className="text-[11px] text-amber-300">已派貼紙</div>
             <div className="font-mono text-base font-extrabold text-amber-200">{totalStickers}</div>
           </div>
         </div>
 
         <div className="flex items-center justify-between text-xs text-[#b5cdc3]">
           <span>
-            淨結界和：<strong className="font-mono text-white">{mapEval.netBarrierSum > 0 ? `+${mapEval.netBarrierSum}` : mapEval.netBarrierSum}</strong>
+            結界總和：<strong className="font-mono text-white">{mapEval.netBarrierSum > 0 ? `+${mapEval.netBarrierSum}` : mapEval.netBarrierSum}</strong>
           </span>
           <span>
-            領先方：
+            目前領先：
             <strong className={mapEval.winner === 'blue' ? 'text-sky-300' : mapEval.winner === 'red' ? 'text-rose-300' : 'text-gold-300'}>
               {mapEval.winner === 'blue' ? '🔵 藍隊洗心者' : mapEval.winner === 'red' ? '🔴 紅隊壞細路' : '⚖️ 平手比總貼紙'}
             </strong>
@@ -309,46 +309,46 @@ export const AreaControlPanel: React.FC = () => {
           <button
             type="button"
             onClick={() => void copyBarrierBroadcast()}
-            className="min-h-[42px] py-2 rounded-xl bg-gold-400 text-pine-950 text-xs font-extrabold flex items-center justify-center gap-1"
+            className="min-h-[44px] py-2 rounded-xl bg-gold-400 text-pine-950 text-xs font-extrabold flex items-center justify-center gap-1 active:scale-[0.98]"
           >
-            <Copy className="w-3.5 h-3.5" />
-            <span>複製結界廣播</span>
+            <Copy className="w-3.5 h-3.5 shrink-0" />
+            <span>複製戰況廣播</span>
           </button>
           <button
             type="button"
             disabled={logs.length === 0}
             onClick={undoLastAction}
-            className="min-h-[42px] py-2 rounded-xl bg-pine-800 border border-gold-500/35 text-xs font-bold text-gold-200 flex items-center justify-center gap-1 disabled:opacity-40"
+            className="min-h-[44px] py-2 rounded-xl bg-pine-800 border border-gold-500/35 text-xs font-bold text-gold-200 flex items-center justify-center gap-1 disabled:opacity-40 active:scale-[0.98]"
           >
-            <Undo2 className="w-3.5 h-3.5" />
+            <Undo2 className="w-3.5 h-3.5 shrink-0" />
             <span>撤銷上一步 ({logs.length})</span>
           </button>
         </div>
         {copiedMsg && <div className="text-xs text-emerald-300 font-bold text-center">{copiedMsg}</div>}
 
         {/* Rule Mode Switcher */}
-        <div className="grid grid-cols-2 gap-1.5 pt-1 border-t border-white/10">
+        <div className="grid grid-cols-2 gap-1.5 pt-2 border-t border-white/10">
           <button
             type="button"
             onClick={() => handleModeSwitch('rulebook')}
-            className={`min-h-[40px] py-2 rounded-xl text-[11px] font-extrabold border ${
+            className={`min-h-[44px] py-2 px-2 rounded-xl text-[11px] font-extrabold border leading-snug active:scale-[0.98] ${
               mode === 'rulebook'
-                ? 'bg-emerald-500 text-pine-950 border-emerald-300'
+                ? 'bg-emerald-500 text-pine-950 border-emerald-300 shadow'
                 : 'bg-black/35 text-[#b5cdc3] border-white/15'
             }`}
           >
-            Rule Book 暗箱倍率版
+            標準版：各據點暗箱倍率
           </button>
           <button
             type="button"
             onClick={() => handleModeSwitch('meeting')}
-            className={`min-h-[40px] py-2 rounded-xl text-[11px] font-extrabold border ${
+            className={`min-h-[44px] py-2 px-2 rounded-xl text-[11px] font-extrabold border leading-snug active:scale-[0.98] ${
               mode === 'meeting'
-                ? 'bg-emerald-500 text-pine-950 border-emerald-300'
+                ? 'bg-emerald-500 text-pine-950 border-emerald-300 shadow'
                 : 'bg-black/35 text-[#b5cdc3] border-white/15'
             }`}
           >
-            9/12 會議組隊歸藍版
+            組隊版：含 1 藍全歸藍方
           </button>
         </div>
 
@@ -357,13 +357,13 @@ export const AreaControlPanel: React.FC = () => {
             <div className="flex items-start gap-1.5 leading-snug">
               <AlertTriangle className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" />
               <span>
-                已切換規則模式，但本機仍有 <strong>{logs.length} 筆</strong>舊投幣紀錄；請確認全場統一規則，以免兩套算法混計。
+                已切換規則版本，但本機已有 <strong>{logs.length} 筆</strong>舊投幣紀錄；請確認全場統一使用同一版本。
               </span>
             </div>
             <button
               type="button"
               onClick={() => setModeSwitchWarning(false)}
-              className="px-2 py-1 rounded-lg bg-amber-400/20 border border-amber-300/40 text-amber-200 font-bold text-[10px] shrink-0 whitespace-nowrap"
+              className="min-h-[34px] px-2.5 py-1 rounded-lg bg-amber-400/20 border border-amber-300/40 text-amber-200 font-bold text-[11px] shrink-0 whitespace-nowrap"
             >
               知道了
             </button>
@@ -371,23 +371,23 @@ export const AreaControlPanel: React.FC = () => {
         )}
       </div>
 
-      {/* Compact 6-pill Checkpoint Filter Bar ("只看據點") */}
-      <div className="rounded-2xl pv-gold-card p-2.5 space-y-1.5">
-        <div className="flex items-center justify-between px-1 text-[11px]">
-          <span className="font-bold text-gold-300">📍 只看據點（關主 #1–#5 鎖定自己崗位）</span>
-          {cpFilter !== 'all' && (
-            <span className="text-emerald-300 font-bold">僅顯示據點 {cpFilter}</span>
-          )}
+      {/* Clear 6-pill Checkpoint Filter Bar */}
+      <div className="rounded-2xl pv-gold-card p-3 space-y-2">
+        <div className="flex items-center justify-between gap-2 text-xs">
+          <span className="font-extrabold text-gold-300">📍 只看據點</span>
+          <span className="text-[11px] font-bold text-emerald-300">
+            {cpFilter === 'all' ? '顯示全部 5 個據點' : `目前只看據點 ${cpFilter}`}
+          </span>
         </div>
         <div className="grid grid-cols-6 gap-1">
           {(
             [
               { id: 'all', label: '全部' },
-              { id: 1, label: '點1' },
-              { id: 2, label: '點2' },
-              { id: 3, label: '點3' },
-              { id: 4, label: '點4' },
-              { id: 5, label: '點5' },
+              { id: 1, label: '1' },
+              { id: 2, label: '2' },
+              { id: 3, label: '3' },
+              { id: 4, label: '4' },
+              { id: 5, label: '5' },
             ] as const
           ).map((f) => (
             <button
@@ -398,7 +398,7 @@ export const AreaControlPanel: React.FC = () => {
                 setCpFilter(f.id);
                 if (f.id !== 'all') setMeetingCpId(f.id);
               }}
-              className={`min-h-[38px] rounded-xl text-[11px] font-extrabold border whitespace-nowrap flex items-center justify-center ${
+              className={`min-h-[44px] rounded-xl text-xs font-extrabold border whitespace-nowrap flex items-center justify-center active:scale-95 ${
                 cpFilter === f.id
                   ? 'bg-gold-400 text-pine-950 border-gold-200 shadow'
                   : 'bg-pine-950/85 text-[#c7dbd2] border-gold-500/25'
@@ -416,28 +416,31 @@ export const AreaControlPanel: React.FC = () => {
         </div>
       )}
 
-      {/* MODE B: 9/12 Meeting Minutes Group Betting Calculator */}
+      {/* MODE B: Group Betting Calculator */}
       {mode === 'meeting' && (
         <div className="rounded-2xl pv-twist-card p-3.5 space-y-3 text-xs">
           <div className="font-extrabold text-sm text-gold-200">
-            🧾 9/12 會議版：申報組隊投幣計分器
+            🧾 組隊版：組隊投幣計分器
           </div>
-          <div className="text-[11px] text-[#d5c3d1]">
-            3 人以上 <strong>2 幣 : 1 分</strong>｜2 人以下 <strong>3 幣 : 1 分</strong>｜投票者中含至少 1 名藍隊，<strong>所有分數歸藍方！</strong>
+          <div className="text-[11px] text-[#d5c3d1] leading-relaxed">
+            3 人以上 <strong>2 幣換 1 分</strong>｜2 人以下 <strong>3 幣換 1 分</strong>｜只要包含至少 1 位藍隊，<strong>全數分數歸藍方！</strong>
           </div>
 
           {/* Checkpoint picker */}
-          <div className="space-y-1">
-            <div className="text-[11px] text-[#b5cdc3] font-bold">目標據點</div>
+          <div className="space-y-1.5">
+            <div className="text-[11px] text-[#b5cdc3] font-bold">選擇據點</div>
             <div className="grid grid-cols-5 gap-1">
               {[1, 2, 3, 4, 5].map((id) => (
                 <button
                   key={id}
                   type="button"
-                  onClick={() => setMeetingCpId(id)}
-                  className={`min-h-[40px] py-2 rounded-lg font-bold border whitespace-nowrap ${
+                  onClick={() => {
+                    audioFX.playTick();
+                    setMeetingCpId(id);
+                  }}
+                  className={`min-h-[44px] py-2 rounded-lg font-extrabold border whitespace-nowrap ${
                     meetingCpId === id
-                      ? 'bg-gold-400 text-pine-950 border-gold-200'
+                      ? 'bg-gold-400 text-pine-950 border-gold-200 shadow'
                       : 'bg-black/40 text-white border-white/15'
                   }`}
                 >
@@ -450,26 +453,34 @@ export const AreaControlPanel: React.FC = () => {
           <div className="grid grid-cols-2 gap-2">
             {/* Declared Players */}
             <div className="rounded-xl bg-black/40 border border-white/15 p-2 space-y-1.5">
-              <div className="text-[11px] text-center text-[#b5cdc3] font-bold">申報人數 (n)</div>
+              <div className="text-[11px] text-center text-[#b5cdc3] font-bold">組隊人數</div>
               <div className="flex items-center justify-between gap-1">
                 <button
                   type="button"
-                  onClick={() => setDeclaredPlayers((v) => Math.max(1, v - 1))}
-                  className="w-10 h-10 shrink-0 rounded-lg bg-pine-800 text-white font-extrabold text-base"
+                  aria-label="組隊人數減 1"
+                  onClick={() => {
+                    audioFX.playTick();
+                    setDeclaredPlayers((v) => Math.max(1, v - 1));
+                  }}
+                  className="w-11 h-11 shrink-0 rounded-lg bg-pine-800 text-white font-extrabold text-lg active:scale-95 flex items-center justify-center"
                 >
                   −
                 </button>
                 <span className="font-mono text-base font-extrabold text-white whitespace-nowrap">{declaredPlayers} 人</span>
                 <button
                   type="button"
-                  onClick={() => setDeclaredPlayers((v) => Math.min(8, v + 1))}
-                  className="w-10 h-10 shrink-0 rounded-lg bg-gold-400 text-pine-950 font-extrabold text-base"
+                  aria-label="組隊人數加 1"
+                  onClick={() => {
+                    audioFX.playTick();
+                    setDeclaredPlayers((v) => Math.min(8, v + 1));
+                  }}
+                  className="w-11 h-11 shrink-0 rounded-lg bg-gold-400 text-pine-950 font-extrabold text-lg active:scale-95 flex items-center justify-center"
                 >
                   +
                 </button>
               </div>
-              <div className="text-[10px] text-center text-gold-300">
-                匯率：{meetingPreview.coinsPerPoint} 幣 ＝ 1 分
+              <div className="text-[11px] text-center text-gold-300">
+                換算：{meetingPreview.coinsPerPoint} 幣 ＝ 1 分
               </div>
             </div>
 
@@ -480,8 +491,11 @@ export const AreaControlPanel: React.FC = () => {
                 <button
                   type="button"
                   aria-label="投入總薑餅幣減 1"
-                  onClick={() => setGroupCoins((v) => Math.max(0, v - 1))}
-                  className="w-10 h-10 shrink-0 rounded-lg bg-pine-800 text-white font-extrabold text-base"
+                  onClick={() => {
+                    audioFX.playTick();
+                    setGroupCoins((v) => Math.max(0, v - 1));
+                  }}
+                  className="w-11 h-11 shrink-0 rounded-lg bg-pine-800 text-white font-extrabold text-lg active:scale-95 flex items-center justify-center"
                 >
                   −
                 </button>
@@ -496,13 +510,16 @@ export const AreaControlPanel: React.FC = () => {
                     const parsed = e.target.value === '' ? 0 : Math.floor(Number(e.target.value));
                     setGroupCoins(Number.isFinite(parsed) ? Math.max(0, parsed) : 0);
                   }}
-                  className="flex-1 min-w-0 h-10 px-0.5 rounded-lg bg-pine-950/90 border border-white/15 text-center font-mono text-base font-extrabold text-gold-200 focus:outline-none focus:border-gold-400 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                  className="flex-1 min-w-0 h-11 px-0.5 rounded-lg bg-pine-950/90 border border-white/15 text-center font-mono text-base font-extrabold text-gold-200 focus:outline-none focus:border-gold-400 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
                 />
                 <button
                   type="button"
                   aria-label="投入總薑餅幣加 1"
-                  onClick={() => setGroupCoins((v) => v + 1)}
-                  className="w-10 h-10 shrink-0 rounded-lg bg-gold-400 text-pine-950 font-extrabold text-base"
+                  onClick={() => {
+                    audioFX.playTick();
+                    setGroupCoins((v) => v + 1);
+                  }}
+                  className="w-11 h-11 shrink-0 rounded-lg bg-gold-400 text-pine-950 font-extrabold text-lg active:scale-95 flex items-center justify-center"
                 >
                   +
                 </button>
@@ -513,12 +530,12 @@ export const AreaControlPanel: React.FC = () => {
                   audioFX.playTick();
                   setGroupCoins((v) => v + 5);
                 }}
-                className="w-full min-h-[32px] py-1 rounded-lg bg-gold-400/15 border border-gold-400/40 text-gold-200 font-mono text-xs font-extrabold active:scale-95"
+                className="w-full min-h-[36px] py-1 rounded-lg bg-gold-400/15 border border-gold-400/40 text-gold-200 font-mono text-xs font-extrabold active:scale-95"
               >
                 +5 幣
               </button>
-              <div className="text-[10px] text-center text-[#9bb8ab]">
-                餘數不計：{meetingPreview.remainderCoins} 幣
+              <div className="text-[11px] text-center text-[#9bb8ab]">
+                零頭不計：{meetingPreview.remainderCoins} 幣
               </div>
             </div>
           </div>
@@ -537,16 +554,18 @@ export const AreaControlPanel: React.FC = () => {
             }`}
           >
             {hasAnyBlue
-              ? '🔵 投票者含至少 1 名藍隊 → 所有分數歸藍方 (+)'
-              : '🔴 投票者全數為紅隊 → 所有分數歸紅方 (−)'}
+              ? '🔵 這組含至少 1 位藍隊 → 全部分數歸藍方 (+)'
+              : '🔴 這組全數是紅隊 → 全部分數歸紅方 (−)'}
           </button>
 
           <button
             type="button"
             onClick={applyMeetingCommit}
-            className="w-full min-h-[46px] py-2.5 rounded-xl bg-gold-400 text-pine-950 font-extrabold text-sm shadow"
+            className="w-full min-h-[46px] py-2.5 rounded-xl bg-gold-400 text-pine-950 font-extrabold text-sm shadow active:scale-[0.98]"
           >
-            確認入帳：據點 {meetingCpId} {meetingPreview.barrierDelta > 0 ? `+${meetingPreview.barrierDelta}` : meetingPreview.barrierDelta} 格（派 {groupCoins} 張貼紙）
+            確認入帳：據點 {meetingCpId}{' '}
+            {meetingPreview.barrierDelta > 0 ? `+${meetingPreview.barrierDelta}` : meetingPreview.barrierDelta} 格（派{' '}
+            {groupCoins} 張貼紙）
           </button>
         </div>
       )}
@@ -561,7 +580,7 @@ export const AreaControlPanel: React.FC = () => {
             <div className="flex items-center justify-between gap-2">
               <div className="min-w-0">
                 <div className="font-extrabold text-sm text-gold-200 truncate">{cp.name}</div>
-                <div className="text-[11px] text-[#8ea99d] truncate">{cp.location}</div>
+                <div className="text-[11px] text-[#9bb8ab] truncate">{cp.location}</div>
               </div>
               <div className="flex items-center gap-1.5 shrink-0">
                 <button
@@ -570,16 +589,16 @@ export const AreaControlPanel: React.FC = () => {
                     audioFX.playTick();
                     setDecreeFlipId(flipped ? null : cp.id);
                   }}
-                  className={`whitespace-nowrap shrink-0 min-h-[36px] px-2.5 py-1 rounded-lg text-[11px] font-extrabold border ${
+                  className={`whitespace-nowrap shrink-0 min-h-[40px] px-2.5 py-1 rounded-lg text-[11px] font-extrabold border active:scale-95 ${
                     flipped
-                      ? 'bg-gold-400 text-pine-950 border-gold-200'
-                      : 'bg-pine-950 text-[#9bb8ab] border-pine-700'
+                      ? 'bg-gold-400 text-pine-950 border-gold-200 shadow'
+                      : 'bg-pine-950 text-[#b5cdc3] border-pine-700'
                   }`}
                 >
-                  {flipped ? '📜已逆轉' : '📜手令'}
+                  {flipped ? '📜已逆轉' : '📜用手令'}
                 </button>
                 <span
-                  className={`min-h-[36px] min-w-[40px] px-2.5 py-1 rounded-lg font-mono font-extrabold text-sm border flex items-center justify-center shrink-0 ${
+                  className={`min-h-[40px] min-w-[44px] px-2.5 py-1 rounded-lg font-mono font-extrabold text-sm border flex items-center justify-center shrink-0 ${
                     cp.barrier > 0
                       ? 'bg-navy-900 border-sky-400 text-sky-200'
                       : cp.barrier < 0
@@ -592,17 +611,17 @@ export const AreaControlPanel: React.FC = () => {
               </div>
             </div>
 
-            {/* Clear Flipped Effective Ownership Badge when Santa's Decree targets this checkpoint */}
+            {/* Clear Flipped Ownership Banner when Santa's Decree targets this checkpoint */}
             {flipped && (
               <div
-                className={`rounded-xl px-2.5 py-1.5 text-[11px] font-extrabold border flex items-center justify-between gap-2 ${
+                className={`rounded-xl px-3 py-2 text-xs font-extrabold border flex items-center justify-between gap-2 ${
                   flippedOwner === 'blue'
                     ? 'bg-navy-900/90 border-sky-400/70 text-sky-100'
                     : 'bg-crimson-900/90 border-rose-400/70 text-rose-100'
                 }`}
               >
                 <span>
-                  📜 手令逆轉 → 實際歸{flippedOwner === 'blue' ? '🔵 藍隊' : '🔴 紅隊'}
+                  📜 聖誕手令已逆轉 → 改歸{flippedOwner === 'blue' ? '藍隊' : '紅隊'}
                 </span>
                 <span className="text-[10px] font-bold text-gold-300 shrink-0">終局計分生效</span>
               </div>
@@ -616,50 +635,56 @@ export const AreaControlPanel: React.FC = () => {
               />
             </div>
 
-            {/* Rule Book Asymmetric Quick Buttons */}
+            {/* Standard Mode Asymmetric Quick Buttons */}
             {mode === 'rulebook' && (
               <div className="grid grid-cols-3 gap-1.5">
                 <button
                   type="button"
-                  onClick={() => applyBarrierAction(cp.id, -2, 3, '紅多人 3幣')}
-                  className="min-h-[44px] py-1.5 px-1 rounded-lg bg-crimson-700 text-rose-100 font-bold text-[11px] active:scale-95"
+                  onClick={() => applyBarrierAction(cp.id, -2, 3, '紅隊多人 3幣')}
+                  className="min-h-[48px] py-1.5 px-1 rounded-xl bg-crimson-700 text-rose-100 font-bold text-[11px] leading-tight flex flex-col items-center justify-center active:scale-95"
                 >
-                  紅多 3幣 (−2)
+                  <span>紅隊多人</span>
+                  <span> 3幣 (−2)</span>
                 </button>
                 <button
                   type="button"
-                  onClick={() => applyBarrierAction(cp.id, -1, 2, '紅單人 2幣')}
-                  className="min-h-[44px] py-1.5 px-1 rounded-lg bg-crimson-900 border border-rose-500/40 text-rose-200 font-bold text-[11px] active:scale-95"
+                  onClick={() => applyBarrierAction(cp.id, -1, 2, '紅隊單人 2幣')}
+                  className="min-h-[48px] py-1.5 px-1 rounded-xl bg-crimson-900 border border-rose-500/40 text-rose-200 font-bold text-[11px] leading-tight flex flex-col items-center justify-center active:scale-95"
                 >
-                  紅單 2幣 (−1)
+                  <span>紅隊單人</span>
+                  <span> 2幣 (−1)</span>
                 </button>
                 <button
                   type="button"
-                  onClick={() => applyBarrierAction(cp.id, -1, 0, '紅棄煤炭(0貼)')}
-                  className="min-h-[44px] py-1.5 px-1 rounded-lg bg-neutral-800 border border-white/20 text-neutral-200 font-bold text-[11px] active:scale-95"
+                  onClick={() => applyBarrierAction(cp.id, -1, 0, '棄煤炭卡(無貼紙)')}
+                  className="min-h-[48px] py-1.5 px-1 rounded-xl bg-neutral-800 border border-white/20 text-neutral-200 font-bold text-[11px] leading-tight flex flex-col items-center justify-center active:scale-95"
                 >
-                  棄煤炭 (−1)
+                  <span>棄煤炭卡</span>
+                  <span> (−1)</span>
                 </button>
                 <button
                   type="button"
-                  onClick={() => applyBarrierAction(cp.id, 1, 2, '藍多人 2幣')}
-                  className="min-h-[44px] py-1.5 px-1 rounded-lg bg-navy-900 border border-sky-400/40 text-sky-200 font-bold text-[11px] active:scale-95"
+                  onClick={() => applyBarrierAction(cp.id, 1, 2, '藍隊多人 2幣')}
+                  className="min-h-[48px] py-1.5 px-1 rounded-xl bg-navy-900 border border-sky-400/40 text-sky-200 font-bold text-[11px] leading-tight flex flex-col items-center justify-center active:scale-95"
                 >
-                  藍多 2幣 (+1)
+                  <span>藍隊多人</span>
+                  <span> 2幣 (+1)</span>
                 </button>
                 <button
                   type="button"
-                  onClick={() => applyBarrierAction(cp.id, 2, 3, '藍獨狼 3幣')}
-                  className="min-h-[44px] py-1.5 px-1 rounded-lg bg-navy-700 text-sky-100 font-bold text-[11px] active:scale-95"
+                  onClick={() => applyBarrierAction(cp.id, 2, 3, '藍隊獨行 3幣')}
+                  className="min-h-[48px] py-1.5 px-1 rounded-xl bg-navy-700 text-sky-100 font-bold text-[11px] leading-tight flex flex-col items-center justify-center active:scale-95"
                 >
-                  藍獨 3幣 (+2)
+                  <span>藍隊獨行</span>
+                  <span> 3幣 (+2)</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => applyBarrierAction(cp.id, 3, 2, '紅鼻隊長 2幣')}
-                  className="min-h-[44px] py-1.5 px-1 rounded-lg bg-gold-500 text-pine-950 font-extrabold text-[11px] active:scale-95"
+                  className="min-h-[48px] py-1.5 px-1 rounded-xl bg-gold-500 text-pine-950 font-extrabold text-[11px] leading-tight flex flex-col items-center justify-center active:scale-95"
                 >
-                  🦌紅鼻 2幣 (+3)
+                  <span>🦌紅鼻隊長</span>
+                  <span> 2幣 (+3)</span>
                 </button>
               </div>
             )}
@@ -670,7 +695,7 @@ export const AreaControlPanel: React.FC = () => {
       {/* Recent Audit Log */}
       {logs.length > 0 && (
         <div className="rounded-2xl pv-gold-card p-3.5 space-y-1.5">
-          <div className="text-xs font-bold text-gold-300">📜 最近投幣紀錄（防誤按可撤銷）</div>
+          <div className="text-xs font-bold text-gold-300">📜 最近投幣紀錄（誤按可點上方撤銷）</div>
           <div className="max-h-36 overflow-y-auto space-y-1 text-[11px]">
             {logs.slice(0, 12).map((l) => (
               <div key={l.id} className="flex items-center justify-between bg-black/30 rounded-lg px-2.5 py-1.5 text-[#cfe3da]">
@@ -700,7 +725,7 @@ export const AreaControlPanel: React.FC = () => {
         <span>
           {confirmReset
             ? '⚠️ 再點一次確認清空全部據點與紀錄'
-            : '重設 5 據點回 Round 3 初始值（全部 +1）並清空紀錄'}
+            : '重設 5 據點回第三回合初始值（全部 +1）並清空紀錄'}
         </span>
       </button>
     </section>

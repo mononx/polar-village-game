@@ -73,19 +73,19 @@ function loadStoredPreview(twistUnlocked: boolean): StoredPreviewState {
 }
 
 const ROUND_OPTIONS: { id: RoundId; short: string; lockedBeforeTwist: boolean }[] = [
-  { id: 'r1', short: 'R1', lockedBeforeTwist: false },
-  { id: 'r2', short: 'R2', lockedBeforeTwist: false },
+  { id: 'r1', short: '第1回', lockedBeforeTwist: false },
+  { id: 'r2', short: '第2回', lockedBeforeTwist: false },
   { id: 'twist', short: '真相', lockedBeforeTwist: true },
-  { id: 'r3', short: 'R3', lockedBeforeTwist: true },
-  { id: 'r4', short: 'R4', lockedBeforeTwist: true },
+  { id: 'r3', short: '第3回', lockedBeforeTwist: true },
+  { id: 'r4', short: '第4回', lockedBeforeTwist: true },
 ];
 
 const STANDARD_PHASES: { kind: PhaseKind; label: string; emoji: string }[] = [
-  { kind: 'day', label: '日', emoji: '☀️' },
-  { kind: 'dusk1', label: '昏1', emoji: '🌇' },
-  { kind: 'dusk2', label: '昏2', emoji: '🔥' },
-  { kind: 'night', label: '夜', emoji: '🦌' },
-  { kind: 'dawn', label: '曉', emoji: '🌅' },
+  { kind: 'day', label: '日間', emoji: '☀️' },
+  { kind: 'dusk1', label: '報到', emoji: '🌇' },
+  { kind: 'dusk2', label: '暗拍', emoji: '🔥' },
+  { kind: 'night', label: '夜晚', emoji: '🦌' },
+  { kind: 'dawn', label: '破曉', emoji: '🌅' },
 ];
 
 const RULES_STAT_TILES = [
@@ -93,20 +93,20 @@ const RULES_STAT_TILES = [
   { icon: '🃏', title: '技能限 3', sub: '滿額抽新棄舊' },
   { icon: '🎁', title: '禮物無限', sub: '商店高階道具' },
   { icon: '🪨', title: '煤炭 −5分', sub: '強制佔 1 格' },
-  { icon: '🏠', title: '5屋×4席', sub: '全場 20 床位' },
+  { icon: '🏠', title: '5屋×4床位', sub: '全場 20 床位' },
   { icon: '🚌', title: '嚴禁校巴', sub: '全程徒步禁躲廁' },
 ];
 
 function formatLivePhaseBadge(round: RoundId, phase: PhaseKind): string {
-  const roundShort = ROUND_OPTIONS.find((r) => r.id === round)?.short ?? 'R1';
+  const roundShort = ROUND_OPTIONS.find((r) => r.id === round)?.short ?? '第1回';
   if (round === 'twist' || phase === 'twist') return '真相・⚡ 魔法失效';
-  if (phase === 'final1') return 'R4・🛷 0–15m';
-  if (phase === 'final2') return 'R4・⏳ 15–35m';
+  if (phase === 'final1') return '第4回・🛷 前15分鐘';
+  if (phase === 'final2') return '第4回・⏳ 最後20分鐘';
   const phaseLabelMap: Record<string, string> = {
     day: '☀️ 日間',
-    dusk1: '🌇 黃昏 1',
-    dusk2: '🔥 黃昏 2',
-    night: '🦌 夜間',
+    dusk1: '🌇 報到',
+    dusk2: '🔥 暗拍',
+    night: '🦌 夜晚',
     dawn: '🌅 破曉',
   };
   return `${roundShort}・${phaseLabelMap[phase] ?? '☀️ 日間'}`;
@@ -350,7 +350,7 @@ export const HomePage: React.FC<HomePageProps> = ({
       >
         <div className="flex items-center justify-between gap-2">
           <span className="text-[11px] font-bold text-gold-300 tracking-wide">
-            時段預覽（點擊切換）
+            📍 查看各時段玩法（點此切換）
           </span>
           <span className="inline-flex items-center gap-0.5 text-[11px] font-bold text-gold-300 shrink-0">
             <span>切換</span>
@@ -417,8 +417,8 @@ export const HomePage: React.FC<HomePageProps> = ({
             <span className="w-10 h-10 rounded-xl bg-emerald-400/15 border border-emerald-400/40 flex items-center justify-center text-xl shadow-inner">
               🧭
             </span>
-            <span className="text-[11px] font-mono font-bold px-2 py-0.5 rounded-full bg-black/35 border border-emerald-400/35 text-emerald-200">
-              {ROUND_OPTIONS.find((r) => r.id === selectedRound)?.short ?? 'R1'}
+            <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-black/35 border border-emerald-400/35 text-emerald-200">
+              {ROUND_OPTIONS.find((r) => r.id === selectedRound)?.short ?? '第1回'}
             </span>
           </div>
           <div className="space-y-0.5 pt-2">
@@ -488,7 +488,7 @@ export const HomePage: React.FC<HomePageProps> = ({
           onClick={() => onNavigate('#/puzzles')}
           className="min-h-[48px] py-2.5 px-3 rounded-2xl font-extrabold text-sm text-pine-950 bg-gradient-to-b from-gold-200 via-gold-400 to-gold-500 shadow-lg active:scale-[0.98] transition-transform"
         >
-          📷 掃碼／輸入題碼
+          {twistUnlocked ? '📷 掃碼／輸編號' : '📷 掃碼或輸入題目編號'}
         </button>
         {twistUnlocked && (
           <button
@@ -496,7 +496,7 @@ export const HomePage: React.FC<HomePageProps> = ({
             onClick={() => onNavigate('#/score')}
             className="min-h-[48px] py-2.5 px-3 rounded-2xl font-bold text-sm text-gold-200 bg-black/40 border border-gold-500/50 active:scale-[0.98] transition-transform"
           >
-            🧮 積分試算
+            🧮 終局積分試算
           </button>
         )}
       </div>
@@ -617,14 +617,14 @@ export const HomePage: React.FC<HomePageProps> = ({
                         <div className="text-xs font-extrabold text-rose-200">🔴 紅隊「壞細路」</div>
                         <div className="text-xs font-bold text-gold-200">20 名玩家</div>
                         <p className="text-xs text-rose-100/95 leading-relaxed">
-                          拉低據點結界（−）擴充雪橇席位，Round 4 湊齊 2 部件逃離感化村！
+                          拉低據點結界（−）擴充雪橇座位，第 4 回合湊齊 2 件雪橇部件逃離感化村！
                         </p>
                       </div>
                       <div className="rounded-2xl bg-navy-900/85 border border-sky-400/60 p-3 space-y-1">
                         <div className="text-xs font-extrabold text-sky-200">🔵 藍隊「洗心者」</div>
                         <div className="text-xs font-bold text-gold-200">10 名玩家</div>
                         <p className="text-xs text-sky-100/95 leading-relaxed">
-                          憑獨狼高倍率加固封印（＋），終局守住 ≥3 據點（&gt;0）即全員勝利！
+                          各自單獨投幣享高倍率加固封印（＋），終局守住 3 個以上據點（&gt;0）即全員勝利！
                         </p>
                       </div>
                     </div>
@@ -635,7 +635,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                         ⚖️ 下半場新規速覽
                       </div>
                       <p className="text-xs text-[#e2d4df] leading-relaxed">
-                        5 處據點由 +1 起步，紅藍暗箱投幣拔河並即時領取金色榮譽貼紙（+2 分）；Round 4 依紅隊佔點數決定大學站雪橇席位（3／8／14／無限席）。
+                        5 處據點由 +1 起步，紅藍暗箱投幣拔河並即時領取金色榮譽貼紙（+2 分）；第 4 回合依紅隊佔點數決定大學站雪橇座位（3／8／14／無限席）。
                       </p>
                       <button
                         type="button"
@@ -672,7 +672,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                               key={opt.id}
                               type="button"
                               onClick={() => handleSelectRound(opt.id)}
-                              className={`min-h-[44px] py-2 px-2 rounded-xl text-xs font-extrabold border transition-all active:scale-[0.97] ${
+                              className={`min-h-[44px] py-2 px-1 rounded-xl text-[11px] sm:text-xs font-extrabold border whitespace-nowrap transition-all active:scale-[0.97] ${
                                 active
                                   ? twistUnlocked && opt.lockedBeforeTwist
                                     ? 'bg-gradient-to-b from-rose-500 to-crimson-700 text-white border-rose-300 shadow'
@@ -690,8 +690,8 @@ export const HomePage: React.FC<HomePageProps> = ({
                         (selectedRound === 'r4' ? (
                           <div className="grid grid-cols-2 gap-1.5">
                             {[
-                              { kind: 'final1' as PhaseKind, label: '🛷 0–15m' },
-                              { kind: 'final2' as PhaseKind, label: '⏳ 15–35m' },
+                              { kind: 'final1' as PhaseKind, label: '🛷 前 15 分鐘（解封）' },
+                              { kind: 'final2' as PhaseKind, label: '⏳ 最後 20 分鐘（衝刺）' },
                             ].map((p) => (
                               <button
                                 key={p.kind}
@@ -711,28 +711,33 @@ export const HomePage: React.FC<HomePageProps> = ({
                             ))}
                           </div>
                         ) : (
-                          <div className="grid grid-cols-5 gap-1">
-                            {STANDARD_PHASES.map((p) => {
-                              const active = selectedPhase === p.kind;
-                              return (
-                                <button
-                                  key={p.kind}
-                                  type="button"
-                                  onClick={() => {
-                                    audioFX.playTick();
-                                    setSelectedPhase(p.kind);
-                                  }}
-                                  className={`min-h-[46px] py-1.5 px-0.5 rounded-xl text-xs font-extrabold border flex flex-col items-center justify-center leading-tight ${
-                                    active
-                                      ? 'bg-gold-400 text-pine-950 border-gold-200 shadow'
-                                      : 'bg-pine-950/75 text-[#d4e6de] border-gold-500/20'
-                                  }`}
-                                >
-                                  <span className="text-sm leading-none">{p.emoji}</span>
-                                  <span className="mt-0.5">{p.label}</span>
-                                </button>
-                              );
-                            })}
+                          <div className="space-y-1.5">
+                            <div className="grid grid-cols-5 gap-1">
+                              {STANDARD_PHASES.map((p) => {
+                                const active = selectedPhase === p.kind;
+                                return (
+                                  <button
+                                    key={p.kind}
+                                    type="button"
+                                    onClick={() => {
+                                      audioFX.playTick();
+                                      setSelectedPhase(p.kind);
+                                    }}
+                                    className={`min-h-[46px] py-1.5 px-0.5 rounded-xl text-[11px] sm:text-xs font-extrabold border flex flex-col items-center justify-center leading-tight whitespace-nowrap ${
+                                      active
+                                        ? 'bg-gold-400 text-pine-950 border-gold-200 shadow'
+                                        : 'bg-pine-950/75 text-[#d4e6de] border-gold-500/20'
+                                    }`}
+                                  >
+                                    <span className="text-sm leading-none">{p.emoji}</span>
+                                    <span className="mt-0.5">{p.label}</span>
+                                  </button>
+                                );
+                              })}
+                            </div>
+                            <p className="text-[11px] text-[#bfd8ce] text-center leading-snug px-1">
+                              黃昏分兩段：先到煙囪屋領籌號（報到），再出價搶床位（暗拍）
+                            </p>
                           </div>
                         ))}
                     </div>
@@ -741,8 +746,8 @@ export const HomePage: React.FC<HomePageProps> = ({
                     {activeStep.phaseKind === 'night' && (!activeStep.isTwistOrAfter || twistUnlocked) && (
                       <div className="grid grid-cols-3 gap-1.5">
                         {[
-                          { id: 'housed' as const, label: '🔥 留宿' },
-                          { id: 'roaming' as const, label: '🏃 遊蕩' },
+                          { id: 'housed' as const, label: '🔥 屋內留宿' },
+                          { id: 'roaming' as const, label: '🏃 戶外躲避' },
                           { id: 'jailed' as const, label: '🚨 押送中' },
                         ].map((st) => (
                           <button
@@ -752,7 +757,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                               audioFX.playTick();
                               setNightStatus(st.id);
                             }}
-                            className={`min-h-[44px] py-2 px-1.5 rounded-xl text-xs font-extrabold border ${
+                            className={`min-h-[44px] py-2 px-1.5 rounded-xl text-xs font-extrabold border whitespace-nowrap ${
                               nightStatus === st.id
                                 ? 'bg-crimson-700 text-white border-rose-300'
                                 : 'bg-black/35 text-[#d7e8e0] border-white/15'
@@ -871,7 +876,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                                   : 'bg-black/35 text-[#cde2d9] border-white/15'
                               }`}
                             >
-                              ⛰️ 上山+1
+                              ⛰️ 本部上層 (+1幣)
                             </button>
                             {twistUnlocked && (selectedRound === 'r3' || selectedRound === 'r4') && (
                               <button
@@ -883,7 +888,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                                     : 'bg-black/35 text-[#cde2d9] border-white/15'
                                 }`}
                               >
-                                💰 願力題
+                                ✨ 高額題（願力匯聚）
                               </button>
                             )}
                           </div>
@@ -903,7 +908,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                       {/* Compact R4 Sled Boarding Cost Calc */}
                       {(activeStep.phaseKind === 'final1' || activeStep.phaseKind === 'final2') && twistUnlocked && (
                         <div className="rounded-xl bg-black/50 border border-rose-400/40 p-3 space-y-2.5">
-                          <div className="text-xs font-bold text-rose-200">🛷 雪橇登車補幣計算</div>
+                          <div className="text-xs font-bold text-rose-200">🛷 雪橇登車補幣試算</div>
                           <div className="grid grid-cols-3 gap-1.5">
                             {([0, 1, 2] as const).map((cnt) => (
                               <button
@@ -916,12 +921,12 @@ export const HomePage: React.FC<HomePageProps> = ({
                                     : 'bg-black/40 text-[#e0d2dc] border-white/15'
                                 }`}
                               >
-                                🛷 {cnt} 部件
+                                🛷 {cnt} 件部件
                               </button>
                             ))}
                           </div>
                           <div className="text-xs font-extrabold text-gold-200 bg-black/40 rounded-lg px-2.5 py-2 text-center">
-                            {sledCostCoins === 0 ? '✅ 免費驗票領順位籌' : `🍪 補繳 ${sledCostCoins} 幣即可驗票登車`}
+                            {sledCostCoins === 0 ? '✅ 免費驗票領登車順位籌' : `🍪 補繳 ${sledCostCoins} 枚薑餅幣即可驗票登車`}
                           </div>
                         </div>
                       )}
@@ -994,8 +999,8 @@ export const HomePage: React.FC<HomePageProps> = ({
                         </div>
                         <div className="text-xs text-[#d4e6de] leading-relaxed">
                           {twistUnlocked
-                            ? '夜間被捕押送至此，破曉首 15 分鐘開放越獄；Round 4 終局決戰於此驗票登乘極地雪橇！'
-                            : '夜間流落街頭被捕者將被押送至此看管；破曉起首 15 分鐘為越獄空窗期，可解題自救或待同伴營救。'}
+                            ? '夜晚被捕將押送至此，破曉首 15 分鐘開放越獄；第 4 回合終局決戰於此驗票登乘極地雪橇！'
+                            : '夜晚流落街頭被捕者將被押送至此看管；破曉起首 15 分鐘為越獄空窗期，可解題自救或待同伴營救。'}
                         </div>
                       </div>
                     </div>
@@ -1013,13 +1018,13 @@ export const HomePage: React.FC<HomePageProps> = ({
                         <div className="rounded-xl bg-black/35 border border-gold-500/30 px-3 py-2.5">
                           <div className="font-extrabold text-gold-200">🛣️ 1 號主幹道（日夜全天候開放）</div>
                           <div className="text-xs text-[#cfe3da] mt-0.5 leading-snug">
-                            全場日夜皆可合法步行通行；夜間躲避追捕時請留意路面安全。
+                            全場日夜皆可合法步行通行；夜晚躲避追捕時請留意路面安全。
                           </div>
                         </div>
                         <div className="rounded-xl bg-rose-950/60 border border-rose-500/40 px-3 py-2.5">
                           <div className="font-extrabold text-rose-200">🚌 嚴禁乘搭校巴與違規躲藏</div>
                           <div className="text-xs text-rose-100/90 mt-0.5 leading-snug">
-                            活動全程嚴禁乘搭中大校巴或任何交通工具；夜間嚴禁躲進洗手間或未開放建築物內。
+                            活動全程嚴禁乘搭中大校巴或任何交通工具；夜晚嚴禁躲進洗手間或未開放建築物內。
                           </div>
                         </div>
                       </div>
@@ -1027,10 +1032,10 @@ export const HomePage: React.FC<HomePageProps> = ({
                   </div>
                 )}
 
-                {/* MODAL 4: 規則速查 (Post-Twist Area Control & Sled + 3x2 Stat Tiles + Shop / Auction / Night) */}
+                {/* MODAL 4: 規則速查 (Post-Twist Checkpoint Control & Sled + 3x2 Stat Tiles + Shop / Auction / Night) */}
                 {activeModal === 'rules' && (
                   <div className="space-y-3">
-                    {/* Post-Twist Asymmetric Area Control Table & Round 4 Sled Seats */}
+                    {/* Post-Twist Asymmetric Checkpoint Control Table & Round 4 Sled Seats */}
                     {twistUnlocked && (
                       <>
                         <div className="rounded-2xl bg-black/40 border border-gold-500/35 p-3 space-y-2">
@@ -1065,8 +1070,8 @@ export const HomePage: React.FC<HomePageProps> = ({
 
                         <div className="rounded-2xl bg-black/45 border border-gold-400/40 p-3 space-y-2">
                           <div className="flex items-center justify-between gap-2 flex-wrap text-xs">
-                            <span className="font-extrabold text-gold-300">🛷 Round 4 雪橇座位</span>
-                            <span className="text-xs text-[#e6d8e2]">2 部件（缺 1 補 8 幣）</span>
+                            <span className="font-extrabold text-gold-300">🛷 第 4 回合雪橇座位</span>
+                            <span className="text-xs text-[#e6d8e2]">2 件部件（缺 1 補 8 幣）</span>
                           </div>
                           <div className="grid grid-cols-4 gap-1.5 text-center font-mono text-xs">
                             <div className="rounded-lg bg-white/5 py-1.5 px-1 border border-white/10">
@@ -1131,19 +1136,19 @@ export const HomePage: React.FC<HomePageProps> = ({
 
                     {/* Chimney House Dusk Auction */}
                     <div className="rounded-2xl bg-black/35 border border-gold-500/35 p-3 space-y-1.5">
-                      <div className="text-xs font-extrabold text-gold-200">🔥 煙囪屋黃昏暗拍（8m＋2m 緩衝）</div>
+                      <div className="text-xs font-extrabold text-gold-200">🔥 煙囪屋黃昏暗拍（8 分鐘＋2 分鐘逃生緩衝）</div>
                       <ul className="text-xs text-[#d6e8e0] leading-relaxed space-y-1 list-disc pl-4">
-                        <li>全村 5 間煙囪屋、每屋僅 4 個安全床位（共 20 席），最後 1 分鐘截止入場。</li>
-                        <li>採用同步出價暗拍，價高者得；若同價則比較入場先後（小籌號優先）。</li>
+                        <li>全村 5 間煙囪屋、每屋僅 4 個安全床位（共 20 床位），最後 1 分鐘截止入場。</li>
+                        <li>同步握幣亮牌暗拍，價高者得；若同價則比較排隊籌號先後（小號優先）。</li>
                         <li>落選者擁有 2 分鐘逃生緩衝期，須迅速散入 1 號主幹道躲避。</li>
                       </ul>
                     </div>
 
                     {/* Night Capture & Jailbreak */}
                     <div className="rounded-2xl bg-rose-950/45 border border-rose-500/35 p-3 space-y-1.5">
-                      <div className="text-xs font-extrabold text-rose-200">🦌 夜間「拍照＋叫名」與監獄越獄</div>
+                      <div className="text-xs font-extrabold text-rose-200">🦌 夜晚「拍照＋叫名」與監獄越獄</div>
                       <ul className="text-xs text-[#f2e2e6] leading-relaxed space-y-1 list-disc pl-4">
-                        <li>夜間巡邏 10 分鐘：以 1x 焦距閃光燈「拍照＋叫名」即算捕獲，不可奔跑推撞。</li>
+                        <li>夜晚巡邏 10 分鐘：以 1x 焦距閃光燈「拍照＋叫名」即算捕獲，不可奔跑推撞。</li>
                         <li>被捕者須立即步行前往大學站 Inno 330 反省室報到。</li>
                         <li>破曉起首 15 分鐘為越獄空窗期，可於反省室解題自救或等待同伴前來營救！</li>
                       </ul>
@@ -1153,7 +1158,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                     <div className="rounded-2xl bg-black/35 border border-white/15 p-3 space-y-1">
                       <div className="text-xs font-extrabold text-gold-200">👥 組隊規則與紅字指令</div>
                       <p className="text-xs text-[#d4e6de] leading-relaxed">
-                        Round 1 固定 5 人一隊探索；Round 2 起全面開放自由組隊、拆夥與私下交易薑餅幣／道具。凡道具卡上印有「紅字指令」者均具強制約束力。
+                        第 1 回合固定 5 人一隊探索；第 2 回合起全面開放自由組隊、拆夥與私下交易薑餅幣／道具。凡道具卡上印有「紅字指令」者均具強制約束力。
                       </p>
                     </div>
                   </div>

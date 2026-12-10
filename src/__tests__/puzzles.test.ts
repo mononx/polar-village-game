@@ -603,10 +603,10 @@ describe('Zero-Spoiler Participant Guarantees & Twist Auto-Unlock Validation', (
     const puzzleShell = readSrc('components/PuzzleShell.tsx');
     expect(puzzleShell).toContain('關主應發獎勵速查卡');
     expect(puzzleShell).toContain('CLAIM_HOLD_MS = 1500');
-    expect(puzzleShell).toContain('🎅 關主長按 1.5 秒核銷發獎');
-    expect(puzzleShell).toContain('已核銷領獎');
+    expect(puzzleShell).toContain('🎅 關主確認發獎（長按 1.5 秒）');
+    expect(puzzleShell).toContain('關主已發獎');
     expect(puzzleShell).toContain('claimedAtMs');
-    expect(puzzleShell).toContain('🏠 返回規則手冊 / 掃下一題');
+    expect(puzzleShell).toContain('🏠 完成，返回主頁');
 
     const gmPinModal = readSrc('components/GmPinModal.tsx');
     expect(gmPinModal).not.toContain('1225');
@@ -675,6 +675,75 @@ describe('Zero-Spoiler Participant Guarantees & Twist Auto-Unlock Validation', (
     expect(homePage).toContain('❄️ 雪夜求生');
     expect(homePage).toContain('🦌 感化村決戰');
     expect(homePage).toContain('onClick={handleTitleTap}');
+  });
+
+  it('both participant and staff UI files contain zero engineering jargon and share unified clear copy + BottomSheetModal UX', () => {
+    const readSrc = (rel: string) => fs.readFileSync(path.resolve(__dirname, '..', rel), 'utf8');
+
+    const visibleUiFiles = [
+      'pages/HomePage.tsx',
+      'pages/PuzzlesHubPage.tsx',
+      'pages/PhysicalPuzzlePage.tsx',
+      'pages/ScoreCalcPage.tsx',
+      'components/PuzzleShell.tsx',
+      'components/GmPinModal.tsx',
+      'pages/GmDashboardPage.tsx',
+      'components/gm/StaffHandbookPanel.tsx',
+      'components/gm/DuskAuctionPanel.tsx',
+      'components/gm/AreaControlPanel.tsx',
+      'data/handbook.ts',
+    ];
+
+    const FORBIDDEN_ENGINEERING_JARGON = [
+      '四層 Cookie',
+      'Hold Checkpoint',
+      'Tiebreak',
+      'Google Sheet',
+    ];
+
+    for (const rel of visibleUiFiles) {
+      const content = readSrc(rel);
+      for (const jargon of FORBIDDEN_ENGINEERING_JARGON) {
+        expect(content, `Engineering jargon "${jargon}" found in ${rel}`).not.toContain(jargon);
+      }
+    }
+
+    // Clear everyday participant copy
+    const homePage = readSrc('pages/HomePage.tsx');
+    expect(homePage).toContain('日間');
+    expect(homePage).toContain('報到');
+    expect(homePage).toContain('暗拍');
+    expect(homePage).toContain('夜晚');
+    expect(homePage).toContain('破曉');
+    expect(homePage).toContain('📍 查看各時段玩法（點此切換）');
+
+    const scoreCalc = readSrc('pages/ScoreCalcPage.tsx');
+    expect(scoreCalc).toContain('🏆 我方贏得團隊勝利');
+    expect(scoreCalc).toContain('📜 失落村史碎片');
+    expect(scoreCalc).toContain('🛷 成功登上極地雪橇 (+8)');
+
+    const gmPinModal = readSrc('components/GmPinModal.tsx');
+    expect(gmPinModal).toContain('🔄 重設此題（清除倒數與作答紀錄）');
+
+    // Unified Staff Pop-Up Modal UX
+    const bottomSheet = readSrc('components/ui/BottomSheetModal.tsx');
+    expect(bottomSheet).toContain('createPortal');
+    expect(bottomSheet).toContain('z-50');
+
+    const gmDash = readSrc('pages/GmDashboardPage.tsx');
+    expect(gmDash).toContain('BottomSheetModal');
+    expect(gmDash).toContain('我的任務');
+    expect(gmDash).toContain('全場計時');
+    expect(gmDash).toContain('煙囪暗拍');
+    expect(gmDash).toContain('據點佔領');
+    expect(gmDash).toContain('查答案');
+    expect(gmDash).toContain('重設這部手機的測試紀錄');
+
+    const staffHandbook = readSrc('components/gm/StaffHandbookPanel.tsx');
+    expect(staffHandbook).toContain('BottomSheetModal');
+    expect(staffHandbook).toContain('目前跟隨「全場計時」進度');
+    expect(staffHandbook).toContain('開場前物資核對表');
+    expect(staffHandbook).toContain('崗位機密守則與應變');
   });
 
   it('every player timeline guide emits 3 compact routeStatus badges matching the 3-column mobile grid', () => {

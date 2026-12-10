@@ -26,21 +26,21 @@ function toShellMeta(def: PhysicalPuzzleDef): PuzzleShellMeta {
     category: def.category,
     stage: def.stage,
     title: def.title,
-    subtitle: `實體題紙核銷・代碼 ${def.lookupCode}`,
+    subtitle: `實體題紙作答・編號 ${def.lookupCode}`,
     durationSec: def.durationSec,
     resetLabel: '清空輸入',
     seeded: false,
     rewardText: isHighReward
-      ? '高資源題：1–2人 6幣/人｜3–5人 共32幣＋普通技能卡'
-      : '普通線索題：1–2人 3幣/人｜3–5人 共20幣（上山據點1–2 +1幣/人）＋線索卡＋普通技能卡',
-    introHeading: '【請對照現場過膠實體題紙作答】',
+      ? '高額題獎賞：1–2 人每人 6 幣｜3–5 人全隊共 32 幣＋普通技能卡'
+      : '一般題獎賞：1–2 人每人 3 幣｜3–5 人全隊共 20 幣（本部上層 1–2 每人 +1 幣）＋線索卡＋普通技能卡',
+    introHeading: '【請對照現場實體題紙作答】',
     introText: def.prompt,
     rulesBullets: [
-      '按下開始挑戰後即啟動 5 分鐘倒數，請與隊友一同推敲實體題紙答案。',
-      '於手機輸入最終答案並點「提交答案」（不區分大小寫、全半形與空格）。',
-      '答錯將觸發 8 秒冷卻鎖定；通關後請保持畫面交由現場關主核銷領獎。',
+      '按下「開始挑戰」後即啟動 5 分鐘倒數，請與隊友一起看實體題紙解謎。',
+      '解出答案後在手機輸入並按「提交答案」（大小寫、全半形與空格均不影響）。',
+      '若答錯須稍等 8 秒後再試；答對後請保留畫面，直接找關主確認領獎。',
     ],
-    gmQuickAnswer: `接受答案：${def.acceptedAnswers.join(' / ')}（題紙代碼：${def.lookupCode}）`,
+    gmQuickAnswer: `正確答案：${def.acceptedAnswers.join(' / ')}（題紙編號：${def.lookupCode}）`,
     gmHints: [{ stuck: '現場提示', tip: def.hint }],
     featured: false,
   };
@@ -70,7 +70,7 @@ const PhysicalPuzzleBody: React.FC<{
 
     const trimmed = answerInput.trim();
     if (!trimmed) {
-      setErrorText('請先輸入實體題紙的答案再提交。');
+      setErrorText('請先輸入答案再按提交。');
       audioFX.playTick();
       return;
     }
@@ -80,11 +80,11 @@ const PhysicalPuzzleBody: React.FC<{
 
     if (verifyPhysicalAnswer(def, trimmed)) {
       setErrorText(null);
-      ctx.markSolved(`實體核銷：${trimmed}`);
+      ctx.markSolved(`已提交答案：${trimmed}`);
       return;
     }
 
-    setErrorText('答案未吻合，請重新核對實體題紙線索！');
+    setErrorText('答錯了，請再仔細核對實體題紙的線索！');
     audioFX.playError();
     ctx.addTrauma(0.45);
     navigator.vibrate?.([35, 30, 45]);
@@ -117,11 +117,11 @@ const PhysicalPuzzleBody: React.FC<{
         </div>
 
         <form onSubmit={handleSubmit} className="rounded-2xl bg-pine-950/90 border border-gold-500/30 p-3 space-y-2.5">
-          <div className="flex items-center justify-between text-xs">
+          <div className="flex items-center justify-between gap-2 flex-wrap text-xs">
             <label htmlFor="physical-answer-input" className="font-bold text-gold-300">
-              📝 輸入實體題紙答案
+              📝 請看實體題紙作答，輸入答案後按提交
             </label>
-            <span className="text-[11px] text-[#8eada0]">不區分大小寫與空格</span>
+            <span className="text-[11px] text-[#8eada0]">大小寫、空格皆可</span>
           </div>
 
           <div className="relative flex items-center">
@@ -161,7 +161,7 @@ const PhysicalPuzzleBody: React.FC<{
           {inCooldown && (
             <div className="rounded-xl bg-rose-950/85 border border-rose-500/60 p-2.5 space-y-1.5">
               <div className="flex items-center justify-between text-xs font-bold text-rose-200">
-                <span>⏳ 驗證冷卻鎖定中</span>
+                <span>⏳ 答錯了，請稍等 {cooldownSec} 秒後再試</span>
                 <span className="font-mono tabular-nums text-amber-300">{cooldownSec} 秒</span>
               </div>
               <div className="w-full h-2 rounded-full bg-rose-950 overflow-hidden border border-rose-500/40">
@@ -171,7 +171,7 @@ const PhysicalPuzzleBody: React.FC<{
                 />
               </div>
               <p className="text-[11px] text-rose-200/90">
-                答錯會觸發 8 秒防暴猜冷卻，請趁此刻與隊友核對實體題紙細節。
+                趁這幾秒和隊友再核對一下題紙細節吧。
               </p>
             </div>
           )}
@@ -187,13 +187,13 @@ const PhysicalPuzzleBody: React.FC<{
             disabled={inCooldown || !answerInput.trim()}
             className="w-full min-h-[50px] py-3 px-5 rounded-xl font-extrabold text-base tracking-wide text-pine-950 bg-gradient-to-b from-emerald-300 to-emerald-500 shadow-[0_6px_20px_rgba(52,211,153,0.28)] active:scale-[0.98] disabled:opacity-60 disabled:cursor-not-allowed transition-all"
           >
-            {inCooldown ? `⏳ 冷卻中（${cooldownSec}s）` : '✅ 提交答案'}
+            {inCooldown ? `⏳ 請稍等 ${cooldownSec} 秒後再試` : '✅ 提交答案'}
           </button>
         </form>
       </div>
 
-      <div className="rounded-xl bg-pine-900/75 border border-gold-500/20 px-3 py-2 text-[11px] leading-relaxed text-[#9bb8ab] text-center">
-        📄 請使用現場過膠題紙解謎；答對後會立即進入關主核銷領獎畫面。
+      <div className="rounded-xl bg-pine-900/75 border border-gold-500/20 px-3 py-2 text-[11px] leading-relaxed text-[#a6c2b5] text-center">
+        📄 請對照現場實體題紙作答；答對後請保持畫面，交給關主確認領獎。
       </div>
     </div>
   );
@@ -208,16 +208,16 @@ export const PhysicalPuzzlePage: React.FC<PhysicalPuzzlePageProps> = ({ slug, on
       <div className="min-h-[100dvh] pv-bg-grid flex flex-col items-center justify-center p-5 text-center">
         <div className="w-full max-w-[380px] rounded-2xl pv-gold-card p-6 space-y-4">
           <div className="text-4xl">❄️</div>
-          <h1 className="text-xl font-extrabold text-gold-200">找不到指定實體題紙關卡</h1>
-          <p className="text-xs leading-relaxed text-[#a9c3b8]">
-            無法辨識代碼「<span className="font-mono text-gold-300">{slug}</span>」，請重新掃描實體題紙上的 QR Code 或返回輸入正確代碼。
+          <h1 className="text-xl font-extrabold text-gold-200">找不到這道題目</h1>
+          <p className="text-xs leading-relaxed text-[#b4cdc2]">
+            無法辨識題目編號「<span className="font-mono text-gold-300">{slug}</span>」，請重新用手機相機掃描題紙 QR Code，或返回手動輸入正確編號。
           </p>
           <button
             type="button"
             onClick={onBackHome}
             className="w-full min-h-[48px] px-5 py-3 rounded-xl bg-gradient-to-b from-gold-300 to-gold-500 text-pine-950 font-extrabold text-sm active:scale-[0.98]"
           >
-            返回題紙掃碼／輸碼入口
+            返回掃碼或輸入編號
           </button>
         </div>
       </div>

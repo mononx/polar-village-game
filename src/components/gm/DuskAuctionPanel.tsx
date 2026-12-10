@@ -86,7 +86,7 @@ export const DuskAuctionPanel: React.FC = () => {
   const summary = useMemo(() => summarizeDuskAuction(current.houses, 30), [current.houses]);
 
   const nightLabel =
-    activeNight === 'n1' ? '第一晚 (Round 1)' : activeNight === 'n2' ? '第二晚 (Round 2)' : '第三晚 (Round 3 終夜)';
+    activeNight === 'n1' ? '第一晚（第一回合）' : activeNight === 'n2' ? '第二晚（第二回合）' : '第三晚（第三回合）';
   const shortNightLabel = activeNight === 'n1' ? '第1晚' : activeNight === 'n2' ? '第2晚' : '第3晚';
 
   const setBedsPerHouse = (beds: number) => {
@@ -145,15 +145,15 @@ export const DuskAuctionPanel: React.FC = () => {
     audioFX.playTick();
     const lines = current.houses.map(
       (h) =>
-        `• 煙囪屋 ${h.id}：到場 ${h.attendance} 人（入住 ${Math.min(h.attendance, h.beds)}/${h.beds} 席）｜最低成交價 ${h.minBid} 薑餅幣`,
+        `• 煙囪屋 ${h.id}：到場 ${h.attendance} 人（已入住 ${Math.min(h.attendance, h.beds)}/${h.beds} 位）｜最低成交價 ${h.minBid} 薑餅幣`,
     );
     const text =
-      `🌅【極地山村・${nightLabel} 破曉市場透明化廣播】\n` +
+      `🌅【極地山村・${nightLabel} 破曉行情廣播】\n` +
       lines.join('\n') +
-      `\n📊 全場入住 ${summary.totalHoused} 人｜預估夜逃 ${summary.estimatedRoaming} 人｜均價 ${summary.avgMinBid} 幣`;
+      `\n📊 全場已入住 ${summary.totalHoused} 人｜預計夜逃 ${summary.estimatedRoaming} 人｜最低均價 ${summary.avgMinBid} 幣`;
     try {
       await navigator.clipboard.writeText(text);
-      setCopiedMsg('已複製破曉市場行情廣播，可直接貼到群組！');
+      setCopiedMsg('已複製破曉行情廣播，可直接貼到群組！');
     } catch {
       setCopiedMsg(text);
     }
@@ -179,9 +179,9 @@ export const DuskAuctionPanel: React.FC = () => {
                 audioFX.playTick();
                 setActiveNight(n.id);
               }}
-              className={`min-h-[42px] py-2 rounded-xl text-xs font-extrabold border whitespace-nowrap ${
+              className={`min-h-[44px] py-2 rounded-xl text-xs font-extrabold border whitespace-nowrap active:scale-[0.98] ${
                 activeNight === n.id
-                  ? 'bg-gold-400 text-pine-950 border-gold-200'
+                  ? 'bg-gold-400 text-pine-950 border-gold-200 shadow'
                   : 'bg-pine-950/80 text-[#c7dbd2] border-gold-500/25'
               }`}
             >
@@ -190,22 +190,22 @@ export const DuskAuctionPanel: React.FC = () => {
           ))}
         </div>
 
-        {/* Beds per house toggle (Standard 4 vs Omen "結界搖動" 3) */}
+        {/* Beds per house toggle */}
         <div className="flex items-center justify-between gap-2 text-xs">
-          <span className="text-[#a5c1b5] font-bold whitespace-nowrap">每屋床位上限：</span>
+          <span className="text-[#b5cdc3] font-bold whitespace-nowrap">每間煙囪屋床位：</span>
           <div className="flex gap-1.5">
             {[4, 3].map((b) => (
               <button
                 key={b}
                 type="button"
                 onClick={() => setBedsPerHouse(b)}
-                className={`min-h-[40px] px-3 py-1.5 rounded-xl text-xs font-extrabold border whitespace-nowrap ${
+                className={`min-h-[40px] px-2.5 py-1.5 rounded-xl text-xs font-extrabold border whitespace-nowrap active:scale-95 ${
                   current.bedsPerHouse === b
-                    ? 'bg-emerald-500 text-pine-950 border-emerald-300'
-                    : 'bg-pine-950 text-[#9bb8ab] border-white/15'
+                    ? 'bg-emerald-500 text-pine-950 border-emerald-300 shadow'
+                    : 'bg-pine-950 text-[#a5c1b5] border-white/15'
                 }`}
               >
-                {b === 4 ? '標準 4 席' : '噩兆 3 席'}
+                {b === 4 ? '正常 4 位' : '減床事件 3 位'}
               </button>
             ))}
           </div>
@@ -214,19 +214,19 @@ export const DuskAuctionPanel: React.FC = () => {
         {/* Summary KPI Strip */}
         <div className="grid grid-cols-4 gap-1.5 text-center">
           <div className="rounded-xl bg-black/40 border border-white/10 p-2">
-            <div className="text-[10px] text-[#9bb8ab]">總到場</div>
+            <div className="text-[11px] text-[#9bb8ab]">總到場</div>
             <div className="font-mono text-base font-extrabold text-white">{summary.totalAttendance}</div>
           </div>
           <div className="rounded-xl bg-emerald-950/60 border border-emerald-500/35 p-2">
-            <div className="text-[10px] text-emerald-300">成功入住</div>
+            <div className="text-[11px] text-emerald-300">已入住</div>
             <div className="font-mono text-base font-extrabold text-emerald-200">{summary.totalHoused}</div>
           </div>
           <div className="rounded-xl bg-crimson-900/65 border border-rose-500/40 p-2">
-            <div className="text-[10px] text-rose-200">預估夜逃</div>
+            <div className="text-[11px] text-rose-200">預計夜逃</div>
             <div className="font-mono text-base font-extrabold text-rose-100">{summary.estimatedRoaming}</div>
           </div>
           <div className="rounded-xl bg-black/40 border border-gold-500/35 p-2">
-            <div className="text-[10px] text-gold-300">最低均價</div>
+            <div className="text-[11px] text-gold-300">最低均價</div>
             <div className="font-mono text-base font-extrabold text-gold-200">{summary.avgMinBid}</div>
           </div>
         </div>
@@ -234,7 +234,7 @@ export const DuskAuctionPanel: React.FC = () => {
         <button
           type="button"
           onClick={() => void copyMarketBroadcast()}
-          className="w-full min-h-[44px] py-2.5 px-3 rounded-xl bg-gradient-to-b from-gold-300 to-gold-500 text-pine-950 font-extrabold text-xs flex items-center justify-center gap-1.5 shadow whitespace-nowrap"
+          className="w-full min-h-[44px] py-2.5 px-3 rounded-xl bg-gradient-to-b from-gold-300 to-gold-500 text-pine-950 font-extrabold text-xs flex items-center justify-center gap-1.5 shadow whitespace-nowrap active:scale-[0.98]"
         >
           <Copy className="w-4 h-4 shrink-0" />
           <span>複製【{shortNightLabel}】破曉行情廣播</span>
@@ -251,7 +251,7 @@ export const DuskAuctionPanel: React.FC = () => {
             <div className="flex items-center justify-between gap-2">
               <div className="min-w-0">
                 <div className="font-extrabold text-sm text-gold-200 truncate">🏠 {h.name}</div>
-                <div className="text-[11px] text-[#8ea99d] truncate">
+                <div className="text-[11px] text-[#9bb8ab] truncate">
                   {INITIAL_CHECKPOINTS[h.id - 1]?.location}
                 </div>
               </div>
@@ -262,7 +262,7 @@ export const DuskAuctionPanel: React.FC = () => {
                     : 'bg-emerald-950/60 border-emerald-500/40 text-emerald-200'
                 }`}
               >
-                入住 {housed}/{h.beds}｜落選 {rejected}
+                已入住 {housed}/{h.beds}｜落選 {rejected}
               </span>
             </div>
 
@@ -301,7 +301,7 @@ export const DuskAuctionPanel: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => adjustHouse(h.id, 'attendance', 5)}
-                  className="w-full min-h-[34px] py-1 rounded-lg bg-gold-400/15 border border-gold-400/35 text-gold-200 font-mono text-xs font-extrabold active:scale-95"
+                  className="w-full min-h-[36px] py-1 rounded-lg bg-gold-400/15 border border-gold-400/35 text-gold-200 font-mono text-xs font-extrabold active:scale-95"
                 >
                   +5 人
                 </button>
@@ -309,7 +309,7 @@ export const DuskAuctionPanel: React.FC = () => {
 
               {/* Min Bid Stepper */}
               <div className="rounded-xl bg-black/35 border border-white/10 p-1.5 space-y-1.5">
-                <div className="text-[11px] font-bold text-gold-300 text-center">最低成交價 (幣)</div>
+                <div className="text-[11px] font-bold text-gold-300 text-center">最低成交價（幣）</div>
                 <div className="flex items-center gap-1">
                   <button
                     type="button"
@@ -341,7 +341,7 @@ export const DuskAuctionPanel: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => adjustHouse(h.id, 'minBid', 5)}
-                  className="w-full min-h-[34px] py-1 rounded-lg bg-gold-400/15 border border-gold-400/35 text-gold-200 font-mono text-xs font-extrabold active:scale-95"
+                  className="w-full min-h-[36px] py-1 rounded-lg bg-gold-400/15 border border-gold-400/35 text-gold-200 font-mono text-xs font-extrabold active:scale-95"
                 >
                   +5 幣
                 </button>

@@ -104,14 +104,14 @@ export const ScoreCalcPage: React.FC<ScoreCalcPageProps> = ({ twistUnlocked, onN
                 onClick={() => onNavigate('#/')}
                 className="min-h-[44px] py-2 px-3 rounded-xl font-bold text-xs text-gold-200 bg-pine-900/90 border border-gold-500/45 active:scale-[0.98]"
               >
-                📖 手冊
+                📖 返回手冊
               </button>
               <button
                 type="button"
                 onClick={() => onNavigate('#/puzzles')}
                 className="min-h-[44px] py-2 px-3 rounded-xl font-extrabold text-xs text-pine-950 bg-gradient-to-b from-gold-200 via-gold-400 to-gold-500 shadow active:scale-[0.98]"
               >
-                📷 掃碼解謎
+                📷 掃碼或輸編號
               </button>
             </div>
           )}
@@ -122,11 +122,11 @@ export const ScoreCalcPage: React.FC<ScoreCalcPageProps> = ({ twistUnlocked, onN
 
   const loreHint =
     lostLoreFragments === 0 ? (
-      <span>≥3 張不同起計（每張 +2 分）</span>
+      <span>集齊 3 張起每張 +2 分</span>
     ) : lostLoreFragments < 3 ? (
-      <span className="text-amber-300 font-semibold">未滿 3 張：+0 分</span>
+      <span className="text-amber-300 font-semibold">集齊 3 張起每張 +2 分（未滿 3 張：+0 分）</span>
     ) : (
-      <span className="text-emerald-300 font-semibold">{`已達標：+${lostLoreFragments * 2} 分`}</span>
+      <span className="text-emerald-300 font-semibold">{`集齊 3 張起每張 +2 分（已達標：+${lostLoreFragments * 2} 分）`}</span>
     );
 
   return (
@@ -148,7 +148,7 @@ export const ScoreCalcPage: React.FC<ScoreCalcPageProps> = ({ twistUnlocked, onN
           {res.finalScore} <span className="text-base text-gold-400">分</span>
         </div>
         {res.penaltyApplied && (
-          <div className="text-xs font-semibold text-amber-300">原始 {res.rawScore} × 60%（未登車 −40%）</div>
+          <div className="text-xs font-semibold text-amber-300">原始 {res.rawScore} 分 × 60%（未登車總分扣 40%）</div>
         )}
         <div
           className={`inline-block px-3 py-1 rounded-full text-xs font-bold border ${
@@ -171,7 +171,7 @@ export const ScoreCalcPage: React.FC<ScoreCalcPageProps> = ({ twistUnlocked, onN
               faction === 'red' ? 'bg-crimson-800 border-rose-400 text-white' : 'bg-pine-950 border-pine-700 text-[#b4ccc2]'
             }`}
           >
-            🔴 紅隊
+            🔴 紅隊（壞細路）
           </button>
           <button
             type="button"
@@ -180,22 +180,25 @@ export const ScoreCalcPage: React.FC<ScoreCalcPageProps> = ({ twistUnlocked, onN
               faction === 'blue' ? 'bg-navy-800 border-sky-400 text-white' : 'bg-pine-950 border-pine-700 text-[#b4ccc2]'
             }`}
           >
-            🔵 藍隊
+            🔵 藍隊（洗心者）
           </button>
         </div>
 
-        <div className="grid grid-cols-2 gap-2 text-xs">
-          <label className="min-h-[44px] flex items-center gap-2 rounded-xl bg-pine-950/80 border border-pine-700 px-3 py-2 cursor-pointer font-bold">
+        <div className="space-y-2 text-xs">
+          <label className="min-h-[48px] flex items-center gap-2.5 rounded-xl bg-pine-950/80 border border-pine-700 px-3 py-2 cursor-pointer font-bold">
             <input type="checkbox" checked={teamWon} onChange={(e) => setTeamWon(e.target.checked)} className="w-4 h-4 accent-[#dfb860] shrink-0" />
-            <span>🏆 團隊勝</span>
+            <span className="flex flex-col leading-tight">
+              <span className="text-[#eef6f2]">🏆 我方贏得團隊勝利</span>
+              <span className="text-[11px] font-medium text-[#b9cfc5]">決定是否進入主排行榜</span>
+            </span>
           </label>
           {faction === 'red' && (
-            <label className="min-h-[44px] flex items-center gap-2 rounded-xl bg-pine-950/80 border border-pine-700 px-3 py-2 cursor-pointer font-bold">
+            <label className="min-h-[48px] flex items-center gap-2.5 rounded-xl bg-pine-950/80 border border-pine-700 px-3 py-2 cursor-pointer font-bold">
               <input type="checkbox" checked={boardedSled} onChange={(e) => setBoardedSled(e.target.checked)} className="w-4 h-4 accent-[#dfb860] shrink-0" />
               <span className="flex flex-col leading-tight">
-                <span>🛷 登車 +8</span>
-                <span className={`text-[10px] font-semibold ${boardedSled ? 'text-[#c9b7c4]' : 'text-amber-300'}`}>
-                  未登車 −40%
+                <span className="text-[#eef6f2]">🛷 成功登上極地雪橇 (+8)</span>
+                <span className={`text-[11px] font-semibold ${boardedSled ? 'text-[#c9b7c4]' : 'text-amber-300'}`}>
+                  未登車總分扣 40%
                 </span>
               </span>
             </label>
@@ -203,15 +206,15 @@ export const ScoreCalcPage: React.FC<ScoreCalcPageProps> = ({ twistUnlocked, onN
         </div>
 
         <div>
-          <Stepper label="🏅 貼紙 +2" value={honorStickers} onChange={setHonorStickers} />
-          <Stepper label="🍪 薑餅幣 +1" value={remainingCoins} onChange={setRemainingCoins} />
-          <Stepper label="🎁 禮物 +3" value={premiumGifts} onChange={setPremiumGifts} />
-          <Stepper label="📜 村史 +2" hint={loreHint} value={lostLoreFragments} onChange={setLostLoreFragments} />
-          <Stepper label="🪨 煤炭 −5" value={coalCards} onChange={setCoalCards} />
+          <Stepper label="🏅 金色榮譽貼紙" hint="每張 +2 分" value={honorStickers} onChange={setHonorStickers} />
+          <Stepper label="🍪 剩餘薑餅幣" hint="每枚 +1 分" value={remainingCoins} onChange={setRemainingCoins} />
+          <Stepper label="🎁 高階禮物卡" hint="每張 +3 分" value={premiumGifts} onChange={setPremiumGifts} />
+          <Stepper label="📜 失落村史碎片" hint={loreHint} value={lostLoreFragments} onChange={setLostLoreFragments} />
+          <Stepper label="🪨 煤炭卡" hint="每張 −5 分" value={coalCards} onChange={setCoalCards} />
         </div>
 
         <div className="pt-2 border-t border-white/10 text-xs text-[#d8c7d4]">
-          📌 額外蓋章項目由工作人員於結算併計。
+          📌 其他現場蓋章項目，將於終局結算時由工作人員一併計入。
         </div>
       </section>
     </div>

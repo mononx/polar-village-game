@@ -343,8 +343,12 @@ export function PuzzleShell<TState>({
 
   const isHighReward = meta.category === '願力匯聚';
   const gmRewardSummary = isHighReward
-    ? '👥 1–2人 🍪6幣/人｜3–5人 🍪共32幣 ＋ 🃏普通技能卡'
-    : '👥 1–2人 🍪3幣/人｜3–5人 🍪共20幣（上山據點1–2 +1幣/人）＋ 📜線索卡 ＋ 🃏普通技能卡';
+    ? '👥 1–2人：每人 🍪6 幣｜3–5人：全隊共 🍪32 幣 ＋ 🃏普通技能卡'
+    : '👥 1–2人：每人 🍪3 幣｜3–5人：全隊共 🍪20 幣（本部上層 1–2 每人 +1 幣）＋ 📜線索卡 ＋ 🃏普通技能卡';
+
+  const displaySummaryNote = session.summaryNote
+    ? session.summaryNote.replace(/^實體核銷：/, '已提交答案：')
+    : null;
 
   const showTopBackButton = !hideBackButton && session.status !== 'playing';
 
@@ -362,7 +366,7 @@ export function PuzzleShell<TState>({
                 <button
                   type="button"
                   onClick={onBackHome}
-                  aria-label="返回規則手冊或掃碼頁"
+                  aria-label="返回主頁"
                   className="min-w-[44px] min-h-[44px] rounded-lg bg-pine-900 border border-gold-500/30 flex items-center justify-center text-gold-300 text-lg font-bold active:scale-95 shrink-0"
                 >
                   ‹
@@ -409,7 +413,7 @@ export function PuzzleShell<TState>({
               </div>
               {session.reloadCount > 0 && session.status !== 'ready' && (
                 <div className="text-[10px] font-semibold text-amber-300 whitespace-nowrap">
-                  已重整 {session.reloadCount} 次
+                  曾重新整理 {session.reloadCount} 次
                 </div>
               )}
             </div>
@@ -436,7 +440,7 @@ export function PuzzleShell<TState>({
 
           {f5Alert && (
             <div className="px-3 py-1.5 bg-crimson-800 text-rose-100 text-center text-xs font-bold shrink-0">
-              ⚠ 嚴禁按 F5 重新整理！倒數計時與盤面已由四層 Cookie 鎖定
+              ⚠ 請勿重新整理畫面，倒數計時與目前進度已自動鎖定
             </div>
           )}
 
@@ -469,7 +473,7 @@ export function PuzzleShell<TState>({
 
               <div className="space-y-2">
                 <p className="text-center text-xs font-medium text-amber-200/90">
-                  請確認已領取題紙並集齊隊友後再按，開始後無法暫停。
+                  請確認已領取題紙並與隊友準備好再按，開始後無法暫停。
                 </p>
                 <button
                   type="button"
@@ -478,7 +482,7 @@ export function PuzzleShell<TState>({
                 >
                   開始挑戰 {formatMMSS(meta.durationSec * 1000)}
                 </button>
-                <p className="text-center text-xs text-[#89a99b] leading-relaxed">{meta.rewardText}</p>
+                <p className="text-center text-xs text-[#9cb8ab] leading-relaxed">{meta.rewardText}</p>
               </div>
             </section>
           )}
@@ -511,7 +515,7 @@ export function PuzzleShell<TState>({
                     }`}
                   >
                     <span>✦</span>
-                    <span>{session.claimedAtMs ? '已完成關主核銷領獎' : '極地機關已破解・待核銷'}</span>
+                    <span>{session.claimedAtMs ? '關主已完成發獎' : '答對了！請交給關主確認領獎'}</span>
                   </div>
 
                   <div>
@@ -522,16 +526,16 @@ export function PuzzleShell<TState>({
                         <span className="ml-1.5 font-mono text-xs text-gold-300">#{session.seedNum}</span>
                       ) : null}
                     </p>
-                    {session.summaryNote && (
+                    {displaySummaryNote && (
                       <div className="mt-1.5 inline-block px-3 py-1 rounded-lg bg-pine-900 border border-gold-500/35 font-mono text-xs text-gold-200">
-                        {session.summaryNote}
+                        {displaySummaryNote}
                       </div>
                     )}
                   </div>
 
                   <div className="grid grid-cols-2 gap-2 text-left">
                     <div className="rounded-xl bg-pine-900 border border-gold-500/25 p-2.5">
-                      <div className="text-[11px] text-[#8eada0]">通關用時</div>
+                      <div className="text-[11px] text-[#8eada0]">作答用時</div>
                       <div className="font-mono tabular-nums text-base font-bold text-white">
                         {formatMMSS((session.solvedAtMs ?? nowMs) - (session.startedAtMs ?? nowMs))}
                       </div>
@@ -543,20 +547,20 @@ export function PuzzleShell<TState>({
                       </div>
                     </div>
                     <div className="rounded-xl bg-pine-900 border border-gold-500/25 p-2.5">
-                      <div className="text-[11px] text-[#8eada0]">開始 / 完成時刻</div>
+                      <div className="text-[11px] text-[#8eada0]">開始／完成時間</div>
                       <div className="font-mono tabular-nums text-xs font-semibold text-[#e6f1ec] mt-0.5">
                         {session.startedAtMs ? formatClock(session.startedAtMs) : '--:--'} /{' '}
                         {session.solvedAtMs ? formatClock(session.solvedAtMs) : '--:--'}
                       </div>
                     </div>
                     <div className="rounded-xl bg-pine-900 border border-gold-500/25 p-2.5">
-                      <div className="text-[11px] text-[#8eada0]">防作弊檢核</div>
+                      <div className="text-[11px] text-[#8eada0]">畫面狀態</div>
                       <div
                         className={`text-xs font-bold mt-0.5 ${
                           session.reloadCount === 0 ? 'text-emerald-300' : 'text-amber-300'
                         }`}
                       >
-                        {session.reloadCount === 0 ? '未曾重整 ✓' : `重整 ${session.reloadCount} 次 ⚠`}
+                        {session.reloadCount === 0 ? '畫面正常 ✓' : `曾重新整理 ${session.reloadCount} 次 ⚠`}
                       </div>
                     </div>
                   </div>
@@ -564,7 +568,7 @@ export function PuzzleShell<TState>({
                   <div className="rounded-xl bg-[#040d0a] border border-gold-500/25 px-3 py-2 flex items-center justify-between text-xs">
                     <span className="flex items-center gap-2 text-[#9ab8ab]">
                       <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse" />
-                      <span>實時核實碼（防截圖）</span>
+                      <span>即時對時（現場確認用）</span>
                     </span>
                     <span className="font-mono tabular-nums font-bold text-sky-300">{formatClock(nowMs)}</span>
                   </div>
@@ -584,7 +588,7 @@ export function PuzzleShell<TState>({
                         : 'bg-pine-950 border-gold-500/40 text-gold-300'
                     }`}
                   >
-                    {isHighReward ? '願力高資源題' : '普通線索題'}
+                    {isHighReward ? '高額題（願力匯聚）' : '一般線索題'}
                   </span>
                 </div>
 
@@ -602,7 +606,7 @@ export function PuzzleShell<TState>({
                 }`}
               >
                 <div className="text-center text-xs font-extrabold tracking-wide text-rose-300">
-                  ⛔ 玩家切勿點擊・交由現場關主操作
+                  ⛔ 玩家請勿點擊・交由現場關主操作
                 </div>
 
                 {!session.claimedAtMs ? (
@@ -625,7 +629,7 @@ export function PuzzleShell<TState>({
                       className="pointer-events-none absolute inset-y-0 left-0 bg-gradient-to-r from-amber-400/80 via-amber-300/85 to-emerald-400/90"
                     />
                     <span className="relative z-10 drop-shadow-[0_1px_2px_rgba(0,0,0,0.75)]">
-                      {isClaimHolding ? '長按核銷中…' : '🎅 關主長按 1.5 秒核銷發獎'}
+                      {isClaimHolding ? '持續長按確認中…' : '🎅 關主確認發獎（長按 1.5 秒）'}
                     </span>
                   </button>
                 ) : (
@@ -634,10 +638,10 @@ export function PuzzleShell<TState>({
                     className="rounded-xl bg-emerald-900/95 border-2 border-emerald-300 px-3.5 py-3 text-center space-y-1 shadow-inner"
                   >
                     <div className="text-sm font-extrabold tracking-wide text-white">
-                      ✅ 已核銷領獎（{formatClock(session.claimedAtMs)}）— 不可重複兌換
+                      ✅ 關主已發獎（{formatClock(session.claimedAtMs)}）— 不可重複領取
                     </div>
                     <div className="text-[11px] font-semibold text-emerald-200">
-                      核銷印章已鎖定，重新整理亦無法取消
+                      此題已完成發獎紀錄，重新整理亦不會清除
                     </div>
                   </div>
                 )}
@@ -653,7 +657,7 @@ export function PuzzleShell<TState>({
                     : 'w-full min-h-[48px] px-4 py-3 rounded-xl bg-pine-900/70 border border-gold-500/25 text-[#a9c3b8] hover:text-white font-bold text-sm active:scale-[0.98]'
                 }
               >
-                🏠 返回規則手冊 / 掃下一題
+                🏠 完成，返回主頁
               </button>
             </section>
           )}
@@ -665,11 +669,13 @@ export function PuzzleShell<TState>({
                 <div className="text-4xl">❄</div>
                 <h2 className="text-2xl font-extrabold text-rose-300">時間已到</h2>
                 <p className="text-sm leading-relaxed text-[#c6dad0]">
-                  機關已重新結霜封閉。本關逾時無懲罰，請向據點關主交還過膠題紙並繼續探索山村。
+                  這題已結束。逾時不會扣分或領取煤炭卡，請把題紙交還給據點關主，繼續探索山村吧！
                 </p>
                 <div className="rounded-xl bg-pine-950 border border-pine-700 p-3 text-xs text-[#9bb8ab] flex items-center justify-between">
-                  <span>重整紀錄</span>
-                  <span className="font-mono font-bold text-white">{session.reloadCount} 次</span>
+                  <span>畫面狀態</span>
+                  <span className="font-bold text-white">
+                    {session.reloadCount === 0 ? '畫面正常 ✓' : `曾重新整理 ${session.reloadCount} 次`}
+                  </span>
                 </div>
               </div>
 
@@ -678,7 +684,7 @@ export function PuzzleShell<TState>({
                 onClick={onBackHome}
                 className="w-full min-h-[48px] px-4 py-3 rounded-xl bg-gradient-to-b from-gold-300 to-gold-500 text-pine-950 font-extrabold text-sm tracking-wide shadow-[0_6px_20px_rgba(223,184,96,0.28)] active:scale-[0.98]"
               >
-                🏠 返回規則手冊 / 掃下一題
+                🏠 完成，返回主頁
               </button>
             </section>
           )}
