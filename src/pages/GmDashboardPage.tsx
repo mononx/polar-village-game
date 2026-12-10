@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 // @ts-expect-error qrcode has no bundled TypeScript declaration file
 import QRCode from 'qrcode';
 import { OMEN_CARDS } from '../data/lore';
-import { TIMELINE_STEPS, type TimelineStep } from '../data/handbook';
+import { STAFF_ROLES, TIMELINE_STEPS, type StaffRoleId, type TimelineStep } from '../data/handbook';
 import { verifyGmPin } from '../lib/prng';
 import {
   computeRemainingSec,
@@ -50,12 +50,23 @@ import {
 const GM_SESSION_KEY = 'polar_gm_unlocked_v1';
 const GM_UNLOCKED_UNTIL_KEY = 'polar_gm_unlocked_until_v1';
 const GM_ACTIVE_TAB_KEY = 'polar_gm_active_tab_v1';
+const STAFF_ROLE_STORAGE_KEY = 'polar_staff_selected_role_v1';
+const STAFF_SHOW_ALL_TABS_KEY = 'polar_staff_show_all_tabs_v1';
 const GM_SESSION_TTL_MS = 12 * 60 * 60 * 1000; // 12 hours
 const SECRET_CLAIMS_STORAGE_KEY = 'polar_staff_secret_claims_v1';
+const ANSWER_VEIL_AUTO_HIDE_SEC = 25;
 
 type GmTab = 'handbook' | 'clock' | 'dusk' | 'area' | 'tools';
 type DirectPuzzleKind = 'all' | 'web' | 'physical';
 type GmModalId = 'steps' | 'omen' | 'twist' | 'puzzleQr' | 'settlement' | 'verify' | 'settings' | null;
+
+const ALL_GM_TABS: readonly { id: GmTab; label: string; emoji: string }[] = [
+  { id: 'handbook', label: '我的任務', emoji: '🎯' },
+  { id: 'clock', label: '全場計時', emoji: '⏱️' },
+  { id: 'dusk', label: '煙囪暗拍', emoji: '🏠' },
+  { id: 'area', label: '據點佔領', emoji: '⚖️' },
+  { id: 'tools', label: '查答案', emoji: '🔍' },
+];
 
 interface DirectPuzzleEntry {
   key: string;
@@ -148,6 +159,24 @@ function loadSavedGmTab(): GmTab {
     // ignore
   }
   return 'handbook';
+}
+
+function loadSavedStaffRole(): StaffRoleId {
+  try {
+    const saved = localStorage.getItem(STAFF_ROLE_STORAGE_KEY) as StaffRoleId | null;
+    if (saved && STAFF_ROLES.some((r) => r.id === saved)) return saved;
+  } catch {
+    // ignore
+  }
+  return 'command';
+}
+
+function loadShowAllTabs(): boolean {
+  try {
+    return localStorage.getItem(STAFF_SHOW_ALL_TABS_KEY) === '1';
+  } catch {
+    return false;
+  }
 }
 
 function buildBaseUrl(): string {
@@ -250,6 +279,8 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
   const [unlocked, setUnlocked] = useState<boolean>(isGmSessionUnlocked);
   const [pinErr, setPinErr] = useState(false);
   const [tab, setTab] = useState<GmTab>(loadSavedGmTab);
+  const [roleId, setRoleId] = useState<StaffRoleId>(loadSavedStaffRole);
+  const [showAllTabs, setShowAllTabs] = useState<boolean>(loadShowAllTabs);
   const [activeModal, setActiveModal] = useState<GmModalId>(null);
 
   // Persistent Wall-Clock Global Round/Phase Timer
@@ -271,12 +302,15 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
   const prevRemRef = useRef<number>(remainingSec);
   const warnedStepKeyRef = useRef<string>('');
 
-  // Unified Puzzle Answer / Seeded Reverse-Lookup / Instant QR state
+  // Unified Puzzle Answer / Seeded Reverse-Lookup / Instant QR + Privacy Veil state
   const [answerSeed, setAnswerSeed] = useState('4829');
   const [wipeNotice, setWipeNotice] = useState('');
   const [directFilter, setDirectFilter] = useState<DirectPuzzleKind>('all');
   const [directKey, setDirectKey] = useState<string>(() => `web:${PUZZLE_REGISTRY[0]?.slug ?? 'tao-r1-1'}`);
   const [directQrUrl, setDirectQrUrl] = useState<string>('');
+  const [answerRevealed, setAnswerRevealed] = useState(false);
+  const [answerPinned, setAnswerPinned] = useState(false);
+  const [answerHideLeftSec, setAnswerHideLeftSec] = useState(ANSWER_VEIL_AUTO_HIDE_SEC);
 
   // Staff-only secret bonus tracker (event-day 1-of-1 claim log)
   const [secretClaims, setSecretClaims] = useState<SecretClaimState>(() => {
@@ -306,6 +340,21 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
   const awakenUrl = useMemo(() => `${baseUrl}#/awaken/AWAKEN`, [baseUrl]);
   const verifyUrl = useMemo(() => `${baseUrl}#/verify`, [baseUrl]);
   const twistBroadcastText = useMemo(() => buildTwistBroadcast(awakenUrl), [awakenUrl]);
+
+  const visibleTabs = useMemo(() => {
+    if (roleId === 'command' || showAllTabs) {
+      return ALL_GM_TABS;
+    }
+    const tabMap = new Map(ALL_GM_TABS.map((t) => [t.id, t]));
+    if (roleId === 'cp_upper' || roleId === 'cp_lower') {
+      const ids: GmTab[] =
+        twistUnlocked || clock.stepIdx >= 10
+          ? ['handbook', 'tools', 'dusk', 'area']
+          : ['handbook', 'tools', 'dusk'];
+      return ids.map((id) => tabMap.get(id)!);
+    }
+    return (['handbook', 'tools'] as const).map((id) => tabMap.get(id)!);
+  }, [roleId, showAllTabs, twistUnlocked, clock.stepIdx]);
 
   const allDirectPuzzles = useMemo<DirectPuzzleEntry[]>(
     () => [
@@ -394,7 +443,28 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
     ],
   );
 
-  // Persist active tab across navigation (#/verify, puzzle links, Back)
+  const hideAnswerVeil = () => {
+    setAnswerRevealed(false);
+    setAnswerPinned(false);
+    setAnswerHideLeftSec(ANSWER_VEIL_AUTO_HIDE_SEC);
+  };
+
+  const revealAnswerVeil = () => {
+    audioFX.playTick();
+    setAnswerRevealed(true);
+    setAnswerPinned(false);
+    setAnswerHideLeftSec(ANSWER_VEIL_AUTO_HIDE_SEC);
+  };
+
+  const handleJumpToClock = () => {
+    audioFX.playTick();
+    if (roleId !== 'command' && !showAllTabs) {
+      setShowAllTabs(true);
+    }
+    setTab('clock');
+  };
+
+  // Persist active tab, selected role, and showAllTabs across navigation
   useEffect(() => {
     try {
       localStorage.setItem(GM_ACTIVE_TAB_KEY, tab);
@@ -402,6 +472,53 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
       // ignore
     }
   }, [tab]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STAFF_ROLE_STORAGE_KEY, roleId);
+    } catch {
+      // ignore
+    }
+  }, [roleId]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STAFF_SHOW_ALL_TABS_KEY, showAllTabs ? '1' : '0');
+    } catch {
+      // ignore
+    }
+  }, [showAllTabs]);
+
+  // Gracefully switch to 'handbook' if current tab is not in the visible subset
+  useEffect(() => {
+    if (!visibleTabs.some((t) => t.id === tab)) {
+      setTab('handbook');
+    }
+  }, [visibleTabs, tab]);
+
+  // Auto-re-veil answer when leaving the 查答案 tab
+  useEffect(() => {
+    if (tab !== 'tools') {
+      setAnswerRevealed(false);
+      setAnswerPinned(false);
+      setAnswerHideLeftSec(ANSWER_VEIL_AUTO_HIDE_SEC);
+    }
+  }, [tab]);
+
+  // 25-second auto-re-veil countdown while revealed and unpinned
+  useEffect(() => {
+    if (!answerRevealed || answerPinned) return;
+    if (answerHideLeftSec <= 0) {
+      setAnswerRevealed(false);
+      setAnswerPinned(false);
+      setAnswerHideLeftSec(ANSWER_VEIL_AUTO_HIDE_SEC);
+      return;
+    }
+    const id = window.setTimeout(() => {
+      setAnswerHideLeftSec((prev) => prev - 1);
+    }, 1000);
+    return () => window.clearTimeout(id);
+  }, [answerRevealed, answerPinned, answerHideLeftSec]);
 
   // Auto-cancel 2-tap confirmations after 4 seconds
   useEffect(() => {
@@ -816,10 +933,7 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
 
         <button
           type="button"
-          onClick={() => {
-            audioFX.playTick();
-            setTab('clock');
-          }}
+          onClick={handleJumpToClock}
           aria-label="前往全場計時"
           className={`min-h-[40px] px-3 py-1.5 rounded-xl font-mono text-xs font-extrabold border shrink-0 whitespace-nowrap active:scale-95 ${
             clock.running
@@ -833,35 +947,70 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
         </button>
       </header>
 
-      {/* 2. 5 Crystal-Clear Staff Tabs */}
-      <nav aria-label="工作人員功能分頁" className="grid grid-cols-5 gap-1">
-        {(
-          [
-            { id: 'handbook', label: '我的任務', emoji: '🎯' },
-            { id: 'clock', label: '全場計時', emoji: '⏱️' },
-            { id: 'dusk', label: '煙囪暗拍', emoji: '🏠' },
-            { id: 'area', label: '據點佔領', emoji: '⚖️' },
-            { id: 'tools', label: '查答案', emoji: '🔍' },
-          ] as const
-        ).map((t) => (
-          <button
-            key={t.id}
-            type="button"
-            onClick={() => {
-              audioFX.playTick();
-              setTab(t.id);
-            }}
-            className={`min-h-[48px] py-1.5 px-0.5 rounded-xl text-[11px] font-extrabold border flex flex-col items-center justify-center leading-tight whitespace-nowrap transition-all active:scale-95 ${
-              tab === t.id
-                ? 'bg-gold-400 text-pine-950 border-gold-200 shadow'
-                : 'bg-pine-900/90 text-[#c3dad0] border-gold-500/25'
+      {/* 2. Role & Phase-Aware Staff Tabs + Optional All-Tools Toggle */}
+      <div className="space-y-1.5">
+        <div className="flex items-stretch gap-1">
+          <nav
+            aria-label="工作人員功能分頁"
+            className={`flex-1 grid gap-1 ${
+              visibleTabs.length === 5
+                ? 'grid-cols-5'
+                : visibleTabs.length === 4
+                ? 'grid-cols-4'
+                : visibleTabs.length === 3
+                ? 'grid-cols-3'
+                : 'grid-cols-2'
             }`}
           >
-            <span className="text-sm leading-none">{t.emoji}</span>
-            <span className="mt-0.5">{t.label}</span>
-          </button>
-        ))}
-      </nav>
+            {visibleTabs.map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => {
+                  audioFX.playTick();
+                  setTab(t.id);
+                }}
+                className={`min-h-[48px] py-1.5 px-0.5 rounded-xl text-[11px] font-extrabold border flex flex-col items-center justify-center leading-tight whitespace-nowrap transition-all active:scale-95 ${
+                  tab === t.id
+                    ? 'bg-gold-400 text-pine-950 border-gold-200 shadow'
+                    : 'bg-pine-900/90 text-[#c3dad0] border-gold-500/25'
+                }`}
+              >
+                <span className="text-sm leading-none">{t.emoji}</span>
+                <span className="mt-0.5">{t.label}</span>
+              </button>
+            ))}
+          </nav>
+
+          {roleId !== 'command' && !showAllTabs && (
+            <button
+              type="button"
+              onClick={() => {
+                audioFX.playTick();
+                setShowAllTabs(true);
+              }}
+              className="min-h-[36px] px-2.5 py-1.5 rounded-xl bg-pine-900/90 border border-gold-500/35 text-[11px] font-extrabold text-gold-300 shrink-0 flex items-center justify-center whitespace-nowrap active:scale-95"
+            >
+              ＋ 全部工具
+            </button>
+          )}
+        </div>
+
+        {roleId !== 'command' && showAllTabs && (
+          <div className="flex justify-end">
+            <button
+              type="button"
+              onClick={() => {
+                audioFX.playTick();
+                setShowAllTabs(false);
+              }}
+              className="min-h-[36px] px-3 py-1 rounded-xl bg-pine-950/90 border border-gold-500/30 text-[11px] font-bold text-[#b8d3c7] active:scale-95"
+            >
+              ↺ 收合為本崗位常用分頁
+            </button>
+          </div>
+        )}
+      </div>
 
       {/* Global Copy Feedback Toast */}
       {copyToast && (
@@ -873,10 +1022,12 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
       {/* TAB 1: 我的任務 */}
       {tab === 'handbook' && (
         <StaffHandbookPanel
+          roleId={roleId}
+          onChangeRole={setRoleId}
           liveStepIdx={clock.stepIdx}
           liveRemainingSec={remainingSec}
           liveClockRunning={clock.running}
-          onJumpToClock={() => setTab('clock')}
+          onJumpToClock={handleJumpToClock}
           onOpenTwistModal={() => openModal('twist')}
           twistBroadcastText={twistBroadcastText}
         />
@@ -1157,6 +1308,7 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
                     type="button"
                     onClick={() => {
                       audioFX.playTick();
+                      hideAnswerVeil();
                       setDirectFilter(flt.id);
                       const nextList =
                         flt.id === 'all'
@@ -1183,6 +1335,7 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
                 value={selectedDirectPuzzle.key}
                 onChange={(e) => {
                   audioFX.playTick();
+                  hideAnswerVeil();
                   setDirectKey(e.target.value);
                 }}
                 className="w-full min-h-[44px] px-3 py-2.5 rounded-xl bg-pine-950 border border-gold-500/40 text-xs font-bold text-white"
@@ -1226,78 +1379,130 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
                   </button>
                 </div>
 
-                {/* Seeded 4-digit Lookup OR Fixed Answer */}
-                {selectedDirectPuzzle.seeded ? (
-                  <div className="rounded-xl bg-pine-950/90 border border-emerald-500/40 p-2.5 space-y-2">
-                    <div className="text-xs font-extrabold text-emerald-300">
-                      🔑 輸入玩家畫面 4 位題號查答案
-                    </div>
-                    <div className="flex items-center gap-1.5">
-                      <span className="text-xs text-gold-300 font-bold shrink-0">題號 #</span>
-                      <input
-                        type="text"
-                        inputMode="numeric"
-                        maxLength={4}
-                        value={answerSeed}
-                        onChange={(e) => setAnswerSeed(e.target.value.replace(/[^0-9]/g, '').slice(0, 4))}
-                        placeholder="輸入 4 位數字"
-                        className="flex-1 min-w-0 min-h-[44px] px-3 py-1.5 rounded-lg bg-black/50 border border-gold-500/45 font-mono text-base font-bold text-gold-200 tracking-widest focus:outline-none focus:border-gold-300"
-                      />
-                      {answerSeed.length > 0 && (
+                {/* Privacy Veil for Answers & Hints (Prevents Over-Shoulder Spoilers) */}
+                {!answerRevealed ? (
+                  <button
+                    type="button"
+                    onClick={revealAnswerVeil}
+                    className="w-full min-h-[48px] px-3 py-3 rounded-xl bg-pine-950/95 border-2 border-dashed border-amber-400/75 text-amber-200 font-extrabold text-xs flex items-center justify-center gap-1.5 shadow active:scale-[0.98]"
+                  >
+                    <span>👁️ 點擊顯示正解與提示（防旁人偷看）</span>
+                  </button>
+                ) : (
+                  <div className="space-y-2.5 pv-pop-in">
+                    {/* Revealed Top Control Bar */}
+                    <div className="rounded-xl bg-amber-950/75 border border-amber-400/55 px-2.5 py-2 flex flex-wrap items-center justify-between gap-1.5">
+                      <span className="text-[11px] font-extrabold text-amber-200 leading-snug">
+                        {answerPinned
+                          ? '📌 已保持顯示（已暫停自動遮蔽）'
+                          : `已顯示（${answerHideLeftSec}秒後自動遮蔽）`}
+                      </span>
+                      <div className="flex items-center gap-1.5 shrink-0">
                         <button
                           type="button"
-                          aria-label="清除 4 位題號"
+                          aria-pressed={answerPinned}
                           onClick={() => {
                             audioFX.playTick();
-                            setAnswerSeed('');
+                            setAnswerPinned((v) => !v);
                           }}
-                          className="w-11 h-11 shrink-0 rounded-lg bg-pine-800 border border-white/15 text-[#cfe2d9] flex items-center justify-center active:scale-95"
+                          className={`min-h-[36px] px-2.5 py-1 rounded-lg border text-[11px] font-extrabold whitespace-nowrap active:scale-95 ${
+                            answerPinned
+                              ? 'bg-gold-400 text-pine-950 border-gold-200 shadow'
+                              : 'bg-black/45 text-gold-200 border-gold-500/40'
+                          }`}
                         >
-                          <X className="w-4 h-4" />
+                          📌 保持顯示
                         </button>
-                      )}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            audioFX.playTick();
+                            hideAnswerVeil();
+                          }}
+                          className="min-h-[36px] px-2.5 py-1 rounded-lg bg-crimson-800 border border-rose-400/60 text-rose-100 text-[11px] font-extrabold whitespace-nowrap active:scale-95"
+                        >
+                          🙈 立即遮蔽
+                        </button>
+                      </div>
                     </div>
-                    {parsedSeed >= 1000 && parsedSeed <= 9999 ? (
-                      <SeededAnswerPreview slug={selectedDirectPuzzle.slug} seed={parsedSeed} />
+
+                    {/* Seeded 4-digit Lookup OR Fixed Answer */}
+                    {selectedDirectPuzzle.seeded ? (
+                      <div className="rounded-xl bg-pine-950/90 border border-emerald-500/40 p-2.5 space-y-2">
+                        <div className="text-xs font-extrabold text-emerald-300">
+                          🔑 輸入玩家畫面 4 位題號查答案
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          <span className="text-xs text-gold-300 font-bold shrink-0">題號 #</span>
+                          <input
+                            type="text"
+                            inputMode="numeric"
+                            maxLength={4}
+                            value={answerSeed}
+                            onChange={(e) => setAnswerSeed(e.target.value.replace(/[^0-9]/g, '').slice(0, 4))}
+                            placeholder="輸入 4 位數字"
+                            className="flex-1 min-w-0 min-h-[44px] px-3 py-1.5 rounded-lg bg-black/50 border border-gold-500/45 font-mono text-base font-bold text-gold-200 tracking-widest focus:outline-none focus:border-gold-300"
+                          />
+                          {answerSeed.length > 0 && (
+                            <button
+                              type="button"
+                              aria-label="清除 4 位題號"
+                              onClick={() => {
+                                audioFX.playTick();
+                                setAnswerSeed('');
+                              }}
+                              className="w-11 h-11 shrink-0 rounded-lg bg-pine-800 border border-white/15 text-[#cfe2d9] flex items-center justify-center active:scale-95"
+                            >
+                              <X className="w-4 h-4" />
+                            </button>
+                          )}
+                        </div>
+                        {parsedSeed >= 1000 && parsedSeed <= 9999 ? (
+                          <SeededAnswerPreview slug={selectedDirectPuzzle.slug} seed={parsedSeed} />
+                        ) : (
+                          <div className="text-xs text-rose-300 font-semibold">請輸入玩家畫面上的 4 位數字（1000–9999）</div>
+                        )}
+                      </div>
                     ) : (
-                      <div className="text-xs text-rose-300 font-semibold">請輸入玩家畫面上的 4 位數字（1000–9999）</div>
+                      <div className="rounded-xl bg-pine-950/85 border border-emerald-500/35 p-2.5 space-y-1">
+                        <div className="text-[11px] font-extrabold text-emerald-300">
+                          {selectedDirectPuzzle.kind === 'physical' ? '✅ 接受答案（不分大小寫）' : '🔑 標準答案'}
+                        </div>
+                        <div className="text-sm font-extrabold text-white leading-relaxed break-words">
+                          {selectedDirectPuzzle.answersText}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Compact Stuck Hints */}
+                    {selectedDirectPuzzle.gmHints.length > 0 ? (
+                      <div className="rounded-xl bg-pine-950/75 border border-pine-800 p-2.5 space-y-1 text-xs">
+                        <div className="font-bold text-gold-300">💡 玩家卡關時可給的提示</div>
+                        {selectedDirectPuzzle.gmHints.map((h, i) => (
+                          <div key={i} className="text-[#c5dcd2] leading-snug">
+                            <span className="text-[#9bb8ab]">{h.stuck} ➔ </span>
+                            <span className="text-white">{h.tip}</span>
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      selectedDirectPuzzle.hintText && (
+                        <div className="rounded-xl bg-pine-950/75 border border-pine-800 p-2.5 text-xs text-[#c5dcd2] leading-snug">
+                          <span className="font-bold text-gold-300">💡 提示：</span>
+                          <span className="text-white">{selectedDirectPuzzle.hintText}</span>
+                        </div>
+                      )
                     )}
                   </div>
-                ) : (
-                  <div className="rounded-xl bg-pine-950/85 border border-emerald-500/35 p-2.5 space-y-1">
-                    <div className="text-[11px] font-extrabold text-emerald-300">
-                      {selectedDirectPuzzle.kind === 'physical' ? '✅ 接受答案（不分大小寫）' : '🔑 標準答案'}
-                    </div>
-                    <div className="text-sm font-extrabold text-white leading-relaxed break-words">
-                      {selectedDirectPuzzle.answersText}
-                    </div>
-                  </div>
                 )}
 
-                {/* Compact Stuck Hints */}
-                {selectedDirectPuzzle.gmHints.length > 0 ? (
-                  <div className="rounded-xl bg-pine-950/75 border border-pine-800 p-2.5 space-y-1 text-xs">
-                    <div className="font-bold text-gold-300">💡 玩家卡關時可給的提示</div>
-                    {selectedDirectPuzzle.gmHints.map((h, i) => (
-                      <div key={i} className="text-[#c5dcd2] leading-snug">
-                        <span className="text-[#9bb8ab]">{h.stuck} ➔ </span>
-                        <span className="text-white">{h.tip}</span>
-                      </div>
-                    ))}
-                  </div>
-                ) : (
-                  selectedDirectPuzzle.hintText && (
-                    <div className="rounded-xl bg-pine-950/75 border border-pine-800 p-2.5 text-xs text-[#c5dcd2] leading-snug">
-                      <span className="font-bold text-gold-300">💡 提示：</span>
-                      <span className="text-white">{selectedDirectPuzzle.hintText}</span>
-                    </div>
-                  )
-                )}
-
-                {/* Actions: Big QR Popup + Open + Copy Link */}
+                {/* Actions: Big QR Popup (always 1-tap, auto-re-veils answer!) + Open + Copy Link */}
                 <button
                   type="button"
-                  onClick={() => openModal('puzzleQr')}
+                  onClick={() => {
+                    hideAnswerVeil();
+                    openModal('puzzleQr');
+                  }}
                   className="w-full min-h-[44px] py-2.5 px-3 rounded-xl bg-gold-400 text-pine-950 font-extrabold text-xs flex items-center justify-center gap-1.5 shadow active:scale-[0.98]"
                 >
                   <QrCode className="w-4 h-4 shrink-0" />

@@ -40,6 +40,15 @@ interface PuzzleShellProps<TState> {
 const RING_CIRC = 56.55;
 const GM_HOLD_MS = 3000;
 const CLAIM_HOLD_MS = 1500;
+const SEEN_RULES_STORAGE_KEY = 'polar_puzzle_seen_rules_v1';
+
+function hasSeenPuzzleRules(): boolean {
+  try {
+    return localStorage.getItem(SEEN_RULES_STORAGE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
 
 export function PuzzleShell<TState>({
   meta,
@@ -61,6 +70,8 @@ export function PuzzleShell<TState>({
   const [resetSignal, setResetSignal] = useState(0);
   const [f5Alert, setF5Alert] = useState(false);
   const [isClaimHolding, setIsClaimHolding] = useState(false);
+  const [rulesExpanded, setRulesExpanded] = useState<boolean>(() => !hasSeenPuzzleRules());
+  const [solvedStatsExpanded, setSolvedStatsExpanded] = useState<boolean>(false);
 
   const { pivotRef, addTrauma } = useTraumaShake();
   const lastWarnSecRef = useRef(-1);
@@ -88,6 +99,8 @@ export function PuzzleShell<TState>({
       false,
     );
     setSession(loaded);
+    setRulesExpanded(!hasSeenPuzzleRules());
+    setSolvedStatsExpanded(false);
     cancelClaimHold();
     lastWarnSecRef.current = -1;
   }, [meta.slug, meta.durationSec, meta.seeded, cancelClaimHold]);
@@ -175,6 +188,11 @@ export function PuzzleShell<TState>({
   const startChallenge = () => {
     audioFX.unlock();
     audioFX.playTick();
+    try {
+      localStorage.setItem(SEEN_RULES_STORAGE_KEY, '1');
+    } catch {
+      // ignore storage quota / private mode
+    }
     setSession((prev) => {
       const next: PuzzleSession<TState> = {
         ...prev,
@@ -461,14 +479,44 @@ export function PuzzleShell<TState>({
                   </div>
                 </div>
 
-                <div className="rounded-xl bg-pine-950/75 border border-gold-500/25 p-3 space-y-1.5 text-xs text-[#bfd6cb]">
-                  {meta.rulesBullets.map((b, i) => (
-                    <div key={i} className="flex items-start gap-2">
-                      <span className="text-gold-400 font-bold">{i + 1}.</span>
-                      <span>{b}</span>
+                {!rulesExpanded ? (
+                  <button
+                    type="button"
+                    aria-expanded={false}
+                    onClick={() => {
+                      audioFX.unlock();
+                      audioFX.playTick();
+                      setRulesExpanded(true);
+                    }}
+                    className="w-full min-h-[40px] rounded-xl bg-pine-950/75 border border-gold-500/25 px-3 py-2 text-xs font-bold text-gold-200 flex items-center justify-center gap-1.5 active:scale-[0.98]"
+                  >
+                    <span>ℹ️ 作答規則（點擊展開）▾</span>
+                  </button>
+                ) : (
+                  <div className="rounded-xl bg-pine-950/75 border border-gold-500/25 overflow-hidden">
+                    <button
+                      type="button"
+                      aria-expanded={true}
+                      onClick={() => {
+                        audioFX.unlock();
+                        audioFX.playTick();
+                        setRulesExpanded(false);
+                      }}
+                      className="w-full min-h-[40px] px-3 py-2 border-b border-gold-500/15 text-xs font-bold text-gold-200 flex items-center justify-between gap-2 active:bg-white/5"
+                    >
+                      <span>ℹ️ 作答規則</span>
+                      <span className="text-[11px] text-[#9ab8ab]">收合 ▴</span>
+                    </button>
+                    <div className="p-3 space-y-1.5 text-xs text-[#bfd6cb]">
+                      {meta.rulesBullets.map((b, i) => (
+                        <div key={i} className="flex items-start gap-2">
+                          <span className="text-gold-400 font-bold">{i + 1}.</span>
+                          <span>{b}</span>
+                        </div>
+                      ))}
                     </div>
-                  ))}
-                </div>
+                  </div>
+                )}
               </div>
 
               <div className="space-y-2">
@@ -503,7 +551,14 @@ export function PuzzleShell<TState>({
           )}
 
           {/* STATE 3: SOLVED (Unified GM Verification & Reward Redemption Screen) */}
-          {session.status === 'solved' && (
+          {session.status === 'solved' && (() => {
+            const elapsedText = formatMMSS(
+              Math.max(0, (session.solvedAtMs ?? nowMs) - (session.startedAtMs ?? nowMs)),
+            );
+            const hasReloadWarning = session.reloadCount > 0;
+            const showFullStats = hasReloadWarning || solvedStatsExpanded;
+
+            return (
             <section className="flex-1 flex flex-col justify-between px-4 py-4 gap-3 overflow-y-auto">
               <div className="pv-victory-border rounded-2xl p-[2px]">
                 <div className="rounded-[14px] bg-pine-950 p-4 text-center space-y-3">
@@ -533,37 +588,72 @@ export function PuzzleShell<TState>({
                     )}
                   </div>
 
-                  <div className="grid grid-cols-2 gap-2 text-left">
-                    <div className="rounded-xl bg-pine-900 border border-gold-500/25 p-2.5">
-                      <div className="text-[11px] text-[#8eada0]">作答用時</div>
-                      <div className="font-mono tabular-nums text-base font-bold text-white">
-                        {formatMMSS((session.solvedAtMs ?? nowMs) - (session.startedAtMs ?? nowMs))}
-                      </div>
+                  {!hasReloadWarning ? (
+                    <button
+                      type="button"
+                      aria-expanded={solvedStatsExpanded}
+                      onClick={() => {
+                        audioFX.unlock();
+                        audioFX.playTick();
+                        setSolvedStatsExpanded((v) => !v);
+                      }}
+                      className="w-full min-h-[40px] rounded-xl bg-pine-900/90 border border-gold-500/30 px-3 py-2 text-xs font-bold text-emerald-200 flex items-center justify-center gap-1.5 active:scale-[0.98]"
+                    >
+                      <span>
+                        {solvedStatsExpanded
+                          ? `📊 用時 ${elapsedText}・畫面正常 ✓（收合 ▴）`
+                          : `📊 用時 ${elapsedText}・畫面正常 ✓（詳情 ▾）`}
+                      </span>
+                    </button>
+                  ) : (
+                    <div className="rounded-xl bg-rose-950/80 border border-amber-400/70 px-3 py-2 text-xs font-extrabold text-amber-200">
+                      ⚠️ 曾重新整理 {session.reloadCount} 次，請關主核對時間紀錄
                     </div>
-                    <div className="rounded-xl bg-pine-900 border border-gold-500/25 p-2.5">
-                      <div className="text-[11px] text-[#8eada0]">剩餘時間</div>
-                      <div className="font-mono tabular-nums text-base font-bold text-emerald-300">
-                        {formatMMSS(remMs)}
+                  )}
+
+                  {showFullStats && (
+                    <div
+                      className={`grid grid-cols-2 gap-2 text-left ${
+                        hasReloadWarning ? 'rounded-xl p-1.5 bg-rose-950/35 border border-rose-500/45' : ''
+                      }`}
+                    >
+                      <div className="rounded-xl bg-pine-900 border border-gold-500/25 p-2.5">
+                        <div className="text-[11px] text-[#8eada0]">作答用時</div>
+                        <div className="font-mono tabular-nums text-base font-bold text-white">
+                          {elapsedText}
+                        </div>
                       </div>
-                    </div>
-                    <div className="rounded-xl bg-pine-900 border border-gold-500/25 p-2.5">
-                      <div className="text-[11px] text-[#8eada0]">開始／完成時間</div>
-                      <div className="font-mono tabular-nums text-xs font-semibold text-[#e6f1ec] mt-0.5">
-                        {session.startedAtMs ? formatClock(session.startedAtMs) : '--:--'} /{' '}
-                        {session.solvedAtMs ? formatClock(session.solvedAtMs) : '--:--'}
+                      <div className="rounded-xl bg-pine-900 border border-gold-500/25 p-2.5">
+                        <div className="text-[11px] text-[#8eada0]">剩餘時間</div>
+                        <div className="font-mono tabular-nums text-base font-bold text-emerald-300">
+                          {formatMMSS(remMs)}
+                        </div>
                       </div>
-                    </div>
-                    <div className="rounded-xl bg-pine-900 border border-gold-500/25 p-2.5">
-                      <div className="text-[11px] text-[#8eada0]">畫面狀態</div>
+                      <div className="rounded-xl bg-pine-900 border border-gold-500/25 p-2.5">
+                        <div className="text-[11px] text-[#8eada0]">開始／完成時間</div>
+                        <div className="font-mono tabular-nums text-xs font-semibold text-[#e6f1ec] mt-0.5">
+                          {session.startedAtMs ? formatClock(session.startedAtMs) : '--:--'} /{' '}
+                          {session.solvedAtMs ? formatClock(session.solvedAtMs) : '--:--'}
+                        </div>
+                      </div>
                       <div
-                        className={`text-xs font-bold mt-0.5 ${
-                          session.reloadCount === 0 ? 'text-emerald-300' : 'text-amber-300'
+                        className={`rounded-xl p-2.5 border ${
+                          hasReloadWarning
+                            ? 'bg-rose-950/75 border-amber-400/60'
+                            : 'bg-pine-900 border-gold-500/25'
                         }`}
                       >
-                        {session.reloadCount === 0 ? '畫面正常 ✓' : `曾重新整理 ${session.reloadCount} 次 ⚠`}
+                        <div className="text-[11px] text-[#8eada0]">畫面狀態</div>
+                        <div
+                          className={`text-xs font-bold mt-0.5 ${
+                            session.reloadCount === 0 ? 'text-emerald-300' : 'text-amber-300'
+                          }`}
+                        >
+                          {session.reloadCount === 0 ? '畫面正常 ✓' : `曾重新整理 ${session.reloadCount} 次 ⚠`}
+                        </div>
                       </div>
                     </div>
-                  </div>
+                  )}
 
                   <div className="rounded-xl bg-[#040d0a] border border-gold-500/25 px-3 py-2 flex items-center justify-between text-xs">
                     <span className="flex items-center gap-2 text-[#9ab8ab]">
@@ -660,7 +750,8 @@ export function PuzzleShell<TState>({
                 🏠 完成，返回主頁
               </button>
             </section>
-          )}
+            );
+          })()}
 
           {/* STATE 4: TIMEOUT */}
           {session.status === 'timeout' && (

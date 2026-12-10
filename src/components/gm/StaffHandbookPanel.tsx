@@ -20,7 +20,6 @@ import {
   Square,
 } from 'lucide-react';
 
-const ROLE_STORAGE_KEY = 'polar_staff_selected_role_v1';
 const CHECKLIST_STORAGE_KEY = 'polar_staff_checklists_v1';
 const GEAR_STORAGE_KEY = 'polar_staff_gear_checks_v1';
 const PREVIEW_STEP_STORAGE_KEY = 'polar_staff_preview_step_v1';
@@ -34,6 +33,8 @@ const ROLE_BUTTONS: Record<StaffRoleId, { emoji: string; label: string }> = {
 };
 
 interface StaffHandbookPanelProps {
+  roleId: StaffRoleId;
+  onChangeRole: (roleId: StaffRoleId) => void;
   liveStepIdx: number;
   liveRemainingSec: number;
   liveClockRunning: boolean;
@@ -55,6 +56,8 @@ function loadPreviewStepIdx(): number | null {
 }
 
 export const StaffHandbookPanel: React.FC<StaffHandbookPanelProps> = ({
+  roleId,
+  onChangeRole,
   liveStepIdx,
   liveRemainingSec,
   liveClockRunning,
@@ -62,15 +65,8 @@ export const StaffHandbookPanel: React.FC<StaffHandbookPanelProps> = ({
   onOpenTwistModal,
   twistBroadcastText,
 }) => {
-  const [roleId, setRoleId] = useState<StaffRoleId>(() => {
-    try {
-      const saved = localStorage.getItem(ROLE_STORAGE_KEY) as StaffRoleId | null;
-      if (saved && STAFF_ROLES.some((r) => r.id === saved)) return saved;
-    } catch {
-      // ignore
-    }
-    return 'command';
-  });
+  const [rolePickerOpen, setRolePickerOpen] = useState(false);
+  const [scriptExpanded, setScriptExpanded] = useState(false);
 
   // null = following live clock tab; number = manually persisted phase preview
   const [previewStepIdx, setPreviewStepIdx] = useState<number | null>(loadPreviewStepIdx);
@@ -94,14 +90,6 @@ export const StaffHandbookPanel: React.FC<StaffHandbookPanelProps> = ({
   });
   const [activeModal, setActiveModal] = useState<'gear' | 'secrets' | null>(null);
   const [copiedNotice, setCopiedNotice] = useState('');
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(ROLE_STORAGE_KEY, roleId);
-    } catch {
-      // ignore
-    }
-  }, [roleId]);
 
   useEffect(() => {
     try {
@@ -134,6 +122,10 @@ export const StaffHandbookPanel: React.FC<StaffHandbookPanelProps> = ({
   const activeIdx = previewStepIdx ?? liveStepIdx;
   const activeStep = TIMELINE_STEPS[activeIdx] ?? TIMELINE_STEPS[0];
   const roleMeta = STAFF_ROLES.find((r) => r.id === roleId) ?? STAFF_ROLES[0];
+
+  useEffect(() => {
+    setScriptExpanded(false);
+  }, [roleId, activeStep.id]);
 
   const guide = useMemo(() => {
     const base = getStaffNowGuide(roleId, activeStep);
@@ -183,7 +175,7 @@ export const StaffHandbookPanel: React.FC<StaffHandbookPanelProps> = ({
       await navigator.clipboard.writeText(text);
       setCopiedNotice(customNotice);
     } catch {
-      setCopiedNotice('複製失敗，請長按下方文字手動複製');
+      setCopiedNotice('複製失敗，請展開台詞長按手動複製');
     }
     setTimeout(() => setCopiedNotice(''), 2500);
   };
@@ -193,43 +185,69 @@ export const StaffHandbookPanel: React.FC<StaffHandbookPanelProps> = ({
 
   return (
     <section className="space-y-3">
-      {/* 1. Role Selector (5 crisp buttons + clear role banner) */}
-      <div className="rounded-2xl pv-gold-card p-3 space-y-2.5">
+      {/* 1. Compact 1-Line Role Capsule + Collapsible 5-Role Picker */}
+      <div className="rounded-2xl pv-gold-card p-2.5 space-y-2.5">
         <div className="flex items-center justify-between gap-2">
-          <div className="text-xs font-extrabold text-gold-300">🎅 選擇你的工作人員崗位</div>
-          <span className="text-[11px] font-bold text-[#9bb8ab] shrink-0">{roleMeta.count}</span>
+          <div className="min-w-0 flex-1 text-xs font-extrabold text-gold-200 truncate">
+            🎅 崗位：{roleMeta.shortTag}（{roleMeta.title}）
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              audioFX.playTick();
+              setRolePickerOpen((v) => !v);
+            }}
+            aria-expanded={rolePickerOpen}
+            className={`min-h-[40px] px-3 py-1 rounded-xl border text-xs font-extrabold shrink-0 whitespace-nowrap active:scale-95 transition-colors ${
+              rolePickerOpen
+                ? 'bg-gold-400 text-pine-950 border-gold-200'
+                : 'bg-pine-950/85 text-gold-200 border-gold-500/40'
+            }`}
+          >
+            {rolePickerOpen ? '收合' : '切換'}
+          </button>
         </div>
 
-        <div className="grid grid-cols-5 gap-1">
-          {STAFF_ROLES.map((r) => {
-            const btn = ROLE_BUTTONS[r.id];
-            const active = roleId === r.id;
-            return (
-              <button
-                key={r.id}
-                type="button"
-                onClick={() => {
-                  audioFX.playTick();
-                  setRoleId(r.id);
-                }}
-                className={`min-h-[48px] py-1.5 px-0.5 rounded-xl border flex flex-col items-center justify-center leading-tight whitespace-nowrap transition-all active:scale-95 ${
-                  active
-                    ? 'bg-gold-400 text-pine-950 border-gold-200 shadow font-extrabold'
-                    : 'bg-pine-950/80 text-[#cfe3da] border-gold-500/25 font-bold'
-                }`}
-              >
-                <span className="text-sm leading-none">{btn.emoji}</span>
-                <span className="text-[11px] mt-0.5">{btn.label}</span>
-              </button>
-            );
-          })}
-        </div>
+        {rolePickerOpen && (
+          <div className="space-y-2 pt-2 border-t border-white/10 pv-pop-in">
+            <div className="flex items-center justify-between gap-2">
+              <div className="text-xs font-extrabold text-gold-300">🎅 選擇你的工作人員崗位</div>
+              <span className="text-[11px] font-bold text-[#9bb8ab] shrink-0">{roleMeta.count}</span>
+            </div>
 
-        <div className="rounded-xl bg-black/35 border border-white/10 px-3 py-2 text-xs leading-snug text-[#d6e8e0]">
-          <span className="font-extrabold text-gold-200">目前崗位：{roleMeta.title}</span>
-          <span className="text-gold-500/70 mx-1">｜</span>
-          <span className="text-[#b8d3c7]">駐守位置：{roleMeta.location}</span>
-        </div>
+            <div className="grid grid-cols-5 gap-1">
+              {STAFF_ROLES.map((r) => {
+                const btn = ROLE_BUTTONS[r.id];
+                const active = roleId === r.id;
+                return (
+                  <button
+                    key={r.id}
+                    type="button"
+                    onClick={() => {
+                      audioFX.playTick();
+                      onChangeRole(r.id);
+                      setRolePickerOpen(false);
+                    }}
+                    className={`min-h-[48px] py-1.5 px-0.5 rounded-xl border flex flex-col items-center justify-center leading-tight whitespace-nowrap transition-all active:scale-95 ${
+                      active
+                        ? 'bg-gold-400 text-pine-950 border-gold-200 shadow font-extrabold'
+                        : 'bg-pine-950/80 text-[#cfe3da] border-gold-500/25 font-bold'
+                    }`}
+                  >
+                    <span className="text-sm leading-none">{btn.emoji}</span>
+                    <span className="text-[11px] mt-0.5">{btn.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="rounded-xl bg-black/35 border border-white/10 px-3 py-2 text-xs leading-snug text-[#d6e8e0]">
+              <span className="font-extrabold text-gold-200">目前崗位：{roleMeta.title}</span>
+              <span className="text-gold-500/70 mx-1">｜</span>
+              <span className="text-[#b8d3c7]">駐守位置：{roleMeta.location}</span>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* 2. Clear Phase Indicator + Optional Preview Picker */}
@@ -359,22 +377,39 @@ export const StaffHandbookPanel: React.FC<StaffHandbookPanelProps> = ({
 
         {guide.scriptText && (
           <div className="rounded-xl bg-pine-950/90 border border-gold-500/40 p-3 space-y-2">
-            <div className="text-xs font-extrabold text-gold-300">
-              📢 {guide.scriptLabel ?? '廣播／NPC 台詞'}
+            <div className="flex items-center justify-between gap-2">
+              <div className="text-xs font-extrabold text-gold-300 min-w-0 leading-snug">
+                📢 {guide.scriptLabel ?? '廣播／NPC 台詞'}
+              </div>
+              <button
+                type="button"
+                onClick={() => void copyScript(guide.scriptText!)}
+                className="min-h-[44px] px-3 py-1.5 rounded-xl bg-gold-400 text-pine-950 text-xs font-extrabold flex items-center justify-center gap-1.5 shadow shrink-0 whitespace-nowrap active:scale-[0.98]"
+              >
+                <Copy className="w-3.5 h-3.5 shrink-0" />
+                <span>📋 複製</span>
+              </button>
             </div>
-            <pre className="whitespace-pre-wrap font-sans text-xs leading-relaxed text-[#dceae3] bg-black/35 rounded-lg p-2.5 break-words">
-              {guide.scriptText}
-            </pre>
-            <button
-              type="button"
-              onClick={() => void copyScript(guide.scriptText!)}
-              className="w-full min-h-[44px] py-2 px-3 rounded-xl bg-gold-400 text-pine-950 text-xs font-extrabold flex items-center justify-center gap-1.5 shadow active:scale-[0.98]"
-            >
-              <Copy className="w-3.5 h-3.5 shrink-0" />
-              <span>一鍵複製廣播／NPC 台詞</span>
-            </button>
             {copiedNotice && (
               <div className="text-xs font-bold text-emerald-300 text-center">{copiedNotice}</div>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                audioFX.playTick();
+                setScriptExpanded((v) => !v);
+              }}
+              aria-expanded={scriptExpanded}
+              className="w-full min-h-[40px] px-3 py-1.5 rounded-xl bg-black/35 border border-gold-500/25 text-xs font-bold text-[#d6e8e0] flex items-center justify-center gap-1.5 active:scale-[0.99]"
+            >
+              <span>
+                {scriptExpanded ? '🙈 收合完整台詞／廣播稿 ▴' : '👁️ 展開完整台詞／廣播稿 ▾'}
+              </span>
+            </button>
+            {scriptExpanded && (
+              <pre className="whitespace-pre-wrap font-sans text-xs leading-relaxed text-[#dceae3] bg-black/45 border border-white/10 rounded-lg p-2.5 break-words pv-pop-in">
+                {guide.scriptText}
+              </pre>
             )}
           </div>
         )}

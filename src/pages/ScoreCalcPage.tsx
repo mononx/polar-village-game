@@ -50,6 +50,7 @@ export const ScoreCalcPage: React.FC<ScoreCalcPageProps> = ({ twistUnlocked, onN
   const [premiumGifts, setPremiumGifts] = useState(0);
   const [coalCards, setCoalCards] = useState(0);
   const [boardedSled, setBoardedSled] = useState(false);
+  const [showBreakdown, setShowBreakdown] = useState(false);
 
   const handleReset = () => {
     setHonorStickers(0);
@@ -87,6 +88,60 @@ export const ScoreCalcPage: React.FC<ScoreCalcPageProps> = ({ twistUnlocked, onN
       boardedSled,
     ],
   );
+
+  const breakdownItems = useMemo(() => {
+    const items: { label: string; detail: string; deltaText: string; tone: 'pos' | 'neg' | 'muted' }[] = [];
+    if (honorStickers > 0) {
+      items.push({
+        label: '🏅 榮譽貼紙',
+        detail: `${honorStickers} 張 × 2`,
+        deltaText: `+${honorStickers * 2} 分`,
+        tone: 'pos',
+      });
+    }
+    if (remainingCoins > 0) {
+      items.push({
+        label: '🍪 剩餘薑餅幣',
+        detail: `${remainingCoins} 枚 × 1`,
+        deltaText: `+${remainingCoins} 分`,
+        tone: 'pos',
+      });
+    }
+    if (premiumGifts > 0) {
+      items.push({
+        label: '🎁 高階禮物卡',
+        detail: `${premiumGifts} 張 × 3`,
+        deltaText: `+${premiumGifts * 3} 分`,
+        tone: 'pos',
+      });
+    }
+    if (lostLoreFragments > 0) {
+      const lorePts = lostLoreFragments >= 3 ? lostLoreFragments * 2 : 0;
+      items.push({
+        label: '📜 失落村史',
+        detail: lostLoreFragments >= 3 ? `${lostLoreFragments} 張 × 2` : `${lostLoreFragments} 張（未滿 3 張）`,
+        deltaText: `+${lorePts} 分`,
+        tone: lorePts > 0 ? 'pos' : 'muted',
+      });
+    }
+    if (faction === 'red' && boardedSled) {
+      items.push({
+        label: '🛷 登上雪橇',
+        detail: '紅隊登車加成',
+        deltaText: '+8 分',
+        tone: 'pos',
+      });
+    }
+    if (coalCards > 0) {
+      items.push({
+        label: '🪨 煤炭卡',
+        detail: `${coalCards} 張 × −5`,
+        deltaText: `−${coalCards * 5} 分`,
+        tone: 'neg',
+      });
+    }
+    return items;
+  }, [faction, honorStickers, remainingCoins, premiumGifts, lostLoreFragments, boardedSled, coalCards]);
 
   if (!twistUnlocked) {
     return (
@@ -142,9 +197,9 @@ export const ScoreCalcPage: React.FC<ScoreCalcPageProps> = ({ twistUnlocked, onN
         </button>
       </div>
 
-      {/* Live Score Result Banner */}
-      <section className="rounded-2xl pv-twist-card p-4 text-center space-y-2 border-2 border-gold-400/50">
-        <div className="font-mono text-4xl font-extrabold text-gold-200">
+      {/* Sticky Live Score Result Banner + Expandable Breakdown */}
+      <section className="sticky top-2 z-20 backdrop-blur-md rounded-2xl pv-twist-card bg-[#1c0f22]/90 p-3.5 text-center space-y-2 border-2 border-gold-400/55 shadow-[0_8px_24px_rgba(0,0,0,0.5)]">
+        <div className="font-mono text-4xl font-extrabold text-gold-200 leading-none">
           {res.finalScore} <span className="text-base text-gold-400">分</span>
         </div>
         {res.penaltyApplied && (
@@ -158,6 +213,59 @@ export const ScoreCalcPage: React.FC<ScoreCalcPageProps> = ({ twistUnlocked, onN
           }`}
         >
           {res.personalOutcome}
+        </div>
+
+        <div className="pt-1 border-t border-white/10">
+          <button
+            type="button"
+            aria-expanded={showBreakdown}
+            onClick={() => setShowBreakdown((v) => !v)}
+            className="w-full min-h-[40px] px-3 py-1.5 rounded-xl bg-black/35 hover:bg-black/45 border border-gold-500/30 text-xs font-bold text-gold-200 flex items-center justify-center gap-1.5 active:scale-[0.98]"
+          >
+            <span>{showBreakdown ? '📋 收合計分明細 ▴' : '📋 查看計分明細 ▾'}</span>
+          </button>
+
+          {showBreakdown && (
+            <div className="mt-2 rounded-xl bg-black/45 border border-white/10 px-3 py-2.5 text-left space-y-1.5 text-xs">
+              {breakdownItems.length === 0 ? (
+                <div className="text-center text-[#c9b7c4] py-0.5">尚未輸入計分項目（目前 0 分）</div>
+              ) : (
+                breakdownItems.map((item) => (
+                  <div key={item.label} className="flex items-center justify-between gap-2">
+                    <span className="text-[#eef6f2] font-semibold truncate">
+                      {item.label}{' '}
+                      <span className="text-[11px] font-normal text-[#c2b2be]">({item.detail})</span>
+                    </span>
+                    <span
+                      className={`font-mono font-extrabold shrink-0 ${
+                        item.tone === 'pos'
+                          ? 'text-emerald-300'
+                          : item.tone === 'neg'
+                            ? 'text-rose-300'
+                            : 'text-amber-300'
+                      }`}
+                    >
+                      {item.deltaText}
+                    </span>
+                  </div>
+                ))
+              )}
+
+              {res.penaltyApplied && (
+                <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-white/10 text-amber-300 font-bold">
+                  <span>× 60% 未登車扣減</span>
+                  <span className="font-mono shrink-0">
+                    {res.rawScore} → {res.finalScore} 分
+                  </span>
+                </div>
+              )}
+
+              <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-gold-500/30 font-extrabold text-gold-200">
+                <span>最終總分</span>
+                <span className="font-mono text-sm">{res.finalScore} 分</span>
+              </div>
+            </div>
+          )}
         </div>
       </section>
 

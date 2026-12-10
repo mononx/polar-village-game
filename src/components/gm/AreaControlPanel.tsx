@@ -3,7 +3,8 @@ import { INITIAL_CHECKPOINTS } from '../../data/lore';
 import { calculateGroupAreaControl } from '../../data/handbook';
 import { clampBarrier, evaluateMapControl, type CheckpointState } from '../../lib/scoring';
 import { audioFX } from '../../lib/audio';
-import { AlertTriangle, Copy, RotateCcw, Undo2 } from 'lucide-react';
+import { BottomSheetModal } from '../ui/BottomSheetModal';
+import { AlertTriangle, ChevronRight, Copy, RotateCcw, Undo2 } from 'lucide-react';
 
 const GM_CP_STORAGE = 'polar_gm_checkpoints_v1';
 const GM_LOG_STORAGE = 'polar_gm_area_log_v1';
@@ -88,6 +89,8 @@ export const AreaControlPanel: React.FC = () => {
   const [clampNotice, setClampNotice] = useState('');
   const [modeSwitchWarning, setModeSwitchWarning] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
+  const [settingsModalOpen, setSettingsModalOpen] = useState(false);
+  const [logsExpanded, setLogsExpanded] = useState(false);
 
   // Group mode Area Control calculator inputs
   const [meetingCpId, setMeetingCpId] = useState<number>(() => (cpFilter === 'all' ? 1 : cpFilter));
@@ -326,29 +329,25 @@ export const AreaControlPanel: React.FC = () => {
         </div>
         {copiedMsg && <div className="text-xs text-emerald-300 font-bold text-center">{copiedMsg}</div>}
 
-        {/* Rule Mode Switcher */}
-        <div className="grid grid-cols-2 gap-1.5 pt-2 border-t border-white/10">
+        {/* Compact Status Button for Low-Frequency Settings (Rule Mode & Santa's Decree) */}
+        <div className="pt-2 border-t border-white/10">
           <button
             type="button"
-            onClick={() => handleModeSwitch('rulebook')}
-            className={`min-h-[44px] py-2 px-2 rounded-xl text-[11px] font-extrabold border leading-snug active:scale-[0.98] ${
-              mode === 'rulebook'
-                ? 'bg-emerald-500 text-pine-950 border-emerald-300 shadow'
-                : 'bg-black/35 text-[#b5cdc3] border-white/15'
+            onClick={() => {
+              audioFX.playTick();
+              setSettingsModalOpen(true);
+            }}
+            className={`w-full min-h-[42px] px-3 py-2 rounded-xl border text-xs font-extrabold flex items-center justify-between gap-2 active:scale-[0.98] transition-colors ${
+              decreeFlipId !== null
+                ? 'bg-crimson-900/70 border-gold-400/70 text-gold-200'
+                : 'bg-pine-950/90 border-gold-500/35 text-[#dceae3]'
             }`}
           >
-            標準版：各據點暗箱倍率
-          </button>
-          <button
-            type="button"
-            onClick={() => handleModeSwitch('meeting')}
-            className={`min-h-[44px] py-2 px-2 rounded-xl text-[11px] font-extrabold border leading-snug active:scale-[0.98] ${
-              mode === 'meeting'
-                ? 'bg-emerald-500 text-pine-950 border-emerald-300 shadow'
-                : 'bg-black/35 text-[#b5cdc3] border-white/15'
-            }`}
-          >
-            組隊版：含 1 藍全歸藍方
+            <span className="truncate">
+              ⚙️ 據點設定（{mode === 'rulebook' ? '標準版' : '組隊版'}・
+              {decreeFlipId !== null ? `手令逆轉據點 ${decreeFlipId}` : '未用手令'}）
+            </span>
+            <ChevronRight className="w-4 h-4 text-gold-300 shrink-0" />
           </button>
         </div>
 
@@ -582,33 +581,17 @@ export const AreaControlPanel: React.FC = () => {
                 <div className="font-extrabold text-sm text-gold-200 truncate">{cp.name}</div>
                 <div className="text-[11px] text-[#9bb8ab] truncate">{cp.location}</div>
               </div>
-              <div className="flex items-center gap-1.5 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => {
-                    audioFX.playTick();
-                    setDecreeFlipId(flipped ? null : cp.id);
-                  }}
-                  className={`whitespace-nowrap shrink-0 min-h-[40px] px-2.5 py-1 rounded-lg text-[11px] font-extrabold border active:scale-95 ${
-                    flipped
-                      ? 'bg-gold-400 text-pine-950 border-gold-200 shadow'
-                      : 'bg-pine-950 text-[#b5cdc3] border-pine-700'
-                  }`}
-                >
-                  {flipped ? '📜已逆轉' : '📜用手令'}
-                </button>
-                <span
-                  className={`min-h-[40px] min-w-[44px] px-2.5 py-1 rounded-lg font-mono font-extrabold text-sm border flex items-center justify-center shrink-0 ${
-                    cp.barrier > 0
-                      ? 'bg-navy-900 border-sky-400 text-sky-200'
-                      : cp.barrier < 0
-                      ? 'bg-crimson-900 border-rose-400 text-rose-200'
-                      : 'bg-pine-950 border-pine-600 text-[#9bb8ab]'
-                  }`}
-                >
-                  {cp.barrier > 0 ? `+${cp.barrier}` : cp.barrier}
-                </span>
-              </div>
+              <span
+                className={`min-h-[40px] min-w-[44px] px-2.5 py-1 rounded-lg font-mono font-extrabold text-sm border flex items-center justify-center shrink-0 ${
+                  cp.barrier > 0
+                    ? 'bg-navy-900 border-sky-400 text-sky-200'
+                    : cp.barrier < 0
+                    ? 'bg-crimson-900 border-rose-400 text-rose-200'
+                    : 'bg-pine-950 border-pine-600 text-[#9bb8ab]'
+                }`}
+              >
+                {cp.barrier > 0 ? `+${cp.barrier}` : cp.barrier}
+              </span>
             </div>
 
             {/* Clear Flipped Ownership Banner when Santa's Decree targets this checkpoint */}
@@ -621,7 +604,7 @@ export const AreaControlPanel: React.FC = () => {
                 }`}
               >
                 <span>
-                  📜 聖誕手令已逆轉 → 改歸{flippedOwner === 'blue' ? '藍隊' : '紅隊'}
+                  📜 聖誕手令已逆轉 → 實際歸{flippedOwner === 'blue' ? '藍隊' : '紅隊'}
                 </span>
                 <span className="text-[10px] font-bold text-gold-300 shrink-0">終局計分生效</span>
               </div>
@@ -692,23 +675,40 @@ export const AreaControlPanel: React.FC = () => {
         );
       })}
 
-      {/* Recent Audit Log */}
+      {/* Collapsible Recent Audit Log */}
       {logs.length > 0 && (
-        <div className="rounded-2xl pv-gold-card p-3.5 space-y-1.5">
-          <div className="text-xs font-bold text-gold-300">📜 最近投幣紀錄（誤按可點上方撤銷）</div>
-          <div className="max-h-36 overflow-y-auto space-y-1 text-[11px]">
-            {logs.slice(0, 12).map((l) => (
-              <div key={l.id} className="flex items-center justify-between bg-black/30 rounded-lg px-2.5 py-1.5 text-[#cfe3da]">
-                <span>
-                  <span className="font-mono text-[#8ea99d] mr-1.5">{l.ts}</span>
-                  據點{l.cpId}・{l.label}
-                </span>
-                <span className={`font-mono font-bold ${l.delta > 0 ? 'text-sky-300' : 'text-rose-300'}`}>
-                  {l.delta > 0 ? `+${l.delta}` : l.delta}｜貼+{l.stickersAdded}
-                </span>
-              </div>
-            ))}
-          </div>
+        <div className="rounded-2xl pv-gold-card p-3 space-y-2">
+          <button
+            type="button"
+            onClick={() => {
+              audioFX.playTick();
+              setLogsExpanded((v) => !v);
+            }}
+            aria-expanded={logsExpanded}
+            className="w-full min-h-[42px] px-3 py-2 rounded-xl bg-black/30 border border-gold-500/30 text-xs font-extrabold text-gold-200 flex items-center justify-between gap-2 active:scale-[0.99]"
+          >
+            <span>
+              📜 最近投幣紀錄（{logs.length} 筆）{logsExpanded ? '▴' : '▾'}
+            </span>
+            <span className="text-[11px] font-bold text-[#9bb8ab] shrink-0">
+              {logsExpanded ? '收合' : '展開'}
+            </span>
+          </button>
+          {logsExpanded && (
+            <div className="max-h-40 overflow-y-auto space-y-1 text-[11px] pv-pop-in">
+              {logs.slice(0, 12).map((l) => (
+                <div key={l.id} className="flex items-center justify-between bg-black/30 rounded-lg px-2.5 py-1.5 text-[#cfe3da]">
+                  <span>
+                    <span className="font-mono text-[#8ea99d] mr-1.5">{l.ts}</span>
+                    據點{l.cpId}・{l.label}
+                  </span>
+                  <span className={`font-mono font-bold ${l.delta > 0 ? 'text-sky-300' : 'text-rose-300'}`}>
+                    {l.delta > 0 ? `+${l.delta}` : l.delta}｜貼+{l.stickersAdded}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
 
@@ -728,6 +728,125 @@ export const AreaControlPanel: React.FC = () => {
             : '重設 5 據點回第三回合初始值（全部 +1）並清空紀錄'}
         </span>
       </button>
+
+      {/* Low-Frequency High-Risk Settings Modal (Rule Version + Santa's Decree) */}
+      <BottomSheetModal
+        open={settingsModalOpen}
+        onClose={() => setSettingsModalOpen(false)}
+        variant="twist"
+        emoji="⚙️"
+        title="據點設定與聖誕手令"
+        subtitle="規則版本切換・發動或取消聖誕之父手令"
+      >
+        <div className="space-y-4 text-xs">
+          {/* 1. Rule Version Switcher */}
+          <div className="rounded-xl bg-black/40 border border-white/15 p-3 space-y-2.5">
+            <div className="font-extrabold text-gold-200">⚖️ 規則版本切換</div>
+            <p className="text-[11px] text-[#cbbec6] leading-relaxed">
+              開場前請由總控確認本場採用的投幣計分方式，並確保全場統一使用同一版本：
+            </p>
+            <div className="grid grid-cols-2 gap-1.5">
+              <button
+                type="button"
+                onClick={() => handleModeSwitch('rulebook')}
+                className={`min-h-[44px] py-2 px-2 rounded-xl text-[11px] font-extrabold border leading-snug active:scale-[0.98] ${
+                  mode === 'rulebook'
+                    ? 'bg-emerald-500 text-pine-950 border-emerald-300 shadow'
+                    : 'bg-black/35 text-[#b5cdc3] border-white/15'
+                }`}
+              >
+                標準版：各據點暗箱倍率
+              </button>
+              <button
+                type="button"
+                onClick={() => handleModeSwitch('meeting')}
+                className={`min-h-[44px] py-2 px-2 rounded-xl text-[11px] font-extrabold border leading-snug active:scale-[0.98] ${
+                  mode === 'meeting'
+                    ? 'bg-emerald-500 text-pine-950 border-emerald-300 shadow'
+                    : 'bg-black/35 text-[#b5cdc3] border-white/15'
+                }`}
+              >
+                組隊版：含 1 藍全歸藍方
+              </button>
+            </div>
+            {modeSwitchWarning && logs.length > 0 && (
+              <div className="rounded-xl bg-amber-950/80 border border-amber-400/55 px-3 py-2 text-[11px] text-amber-100 flex items-start gap-1.5 leading-snug">
+                <AlertTriangle className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" />
+                <span>
+                  本機已有 <strong>{logs.length} 筆</strong>舊投幣紀錄，切換規則後請留意核對。
+                </span>
+              </div>
+            )}
+          </div>
+
+          {/* 2. Santa's Decree Target Selector */}
+          <div className="rounded-xl bg-black/40 border border-gold-500/35 p-3 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="font-extrabold text-gold-200">📜 發動聖誕之父手令</div>
+              <span
+                className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold border ${
+                  decreeFlipId !== null
+                    ? 'bg-gold-400/20 border-gold-300 text-gold-200'
+                    : 'bg-black/40 border-white/15 text-[#9bb8ab]'
+                }`}
+              >
+                {decreeFlipId !== null ? `已逆轉據點 ${decreeFlipId}` : '未發動'}
+              </span>
+            </div>
+            <p className="text-[11px] text-[#cbbec6] leading-relaxed">
+              僅於玩家憑唯一道具卡「聖誕之父的手令」發動時使用：擇一逆轉該據點終局歸屬（為防誤觸已集中於此設定）。
+            </p>
+
+            <div className="space-y-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  audioFX.playTick();
+                  setDecreeFlipId(null);
+                }}
+                className={`w-full min-h-[44px] px-3 py-2 rounded-xl border text-xs font-extrabold flex items-center justify-between gap-2 active:scale-[0.98] ${
+                  decreeFlipId === null
+                    ? 'bg-emerald-500 text-pine-950 border-emerald-300 shadow'
+                    : 'bg-pine-950/90 text-[#cfe3da] border-white/15'
+                }`}
+              >
+                <span>取消手令／尚未發動</span>
+                <span className="text-[11px]">{decreeFlipId === null ? '✓ 使用中' : ''}</span>
+              </button>
+
+              {checkpoints.map((cp) => {
+                const isSelected = decreeFlipId === cp.id;
+                const flippedOwner: 'blue' | 'red' = cp.barrier < 0 ? 'blue' : 'red';
+                const valLabel = cp.barrier > 0 ? `+${cp.barrier}` : `${cp.barrier}`;
+                return (
+                  <button
+                    key={cp.id}
+                    type="button"
+                    onClick={() => {
+                      audioFX.playTick();
+                      setDecreeFlipId(isSelected ? null : cp.id);
+                    }}
+                    className={`w-full min-h-[44px] px-3 py-2 rounded-xl border text-xs font-extrabold flex items-center justify-between gap-2 active:scale-[0.98] ${
+                      isSelected
+                        ? 'bg-gold-400 text-pine-950 border-gold-200 shadow'
+                        : 'bg-pine-950/85 text-[#dceae3] border-gold-500/25'
+                    }`}
+                  >
+                    <span className="truncate">
+                      逆轉 {cp.name}（目前 {valLabel}）
+                    </span>
+                    <span className="text-[11px] shrink-0 whitespace-nowrap">
+                      {isSelected
+                        ? `✓ 改歸${flippedOwner === 'blue' ? '藍隊' : '紅隊'}`
+                        : `→ 歸${flippedOwner === 'blue' ? '藍隊' : '紅隊'}`}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      </BottomSheetModal>
     </section>
   );
 };

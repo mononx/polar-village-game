@@ -15,6 +15,7 @@ import {
   AlertTriangle,
   Backpack,
   BookOpen,
+  ChevronDown,
   ChevronRight,
   Compass,
   MapPin,
@@ -29,6 +30,7 @@ interface HomePageProps {
 }
 
 type HomeModalId = 'story' | 'now' | 'map' | 'rules' | null;
+type RulesAccordionId = 'control' | 'sled' | 'shop' | 'dusk' | 'night' | 'team';
 
 const PREVIEW_STORAGE_KEY = 'polar_player_preview_v1';
 
@@ -70,6 +72,24 @@ function loadStoredPreview(twistUnlocked: boolean): StoredPreviewState {
   } catch {
     return fallback;
   }
+}
+
+function getDefaultRulesSection(
+  selectedRound: RoundId,
+  selectedPhase: PhaseKind,
+  twistUnlocked: boolean,
+): RulesAccordionId {
+  if (twistUnlocked && selectedRound === 'r4') return 'sled';
+  if (
+    twistUnlocked &&
+    ((selectedRound === 'r3' && selectedPhase === 'day') ||
+      (selectedRound === 'twist' && (selectedPhase === 'day' || selectedPhase === 'twist')))
+  ) {
+    return 'control';
+  }
+  if (selectedPhase === 'dusk1' || selectedPhase === 'dusk2') return 'dusk';
+  if (selectedPhase === 'night' || selectedPhase === 'dawn') return 'night';
+  return 'shop';
 }
 
 const ROUND_OPTIONS: { id: RoundId; short: string; lockedBeforeTwist: boolean }[] = [
@@ -128,6 +148,11 @@ export const HomePage: React.FC<HomePageProps> = ({
   const [selectedPhase, setSelectedPhase] = useState<PhaseKind>(() => initialPreview.selectedPhase);
   const [factionView, setFactionView] = useState<PlayerFactionView>(() => initialPreview.factionView);
   const [nightStatus, setNightStatus] = useState<PlayerNightStatus>('roaming');
+  const [openRuleSection, setOpenRuleSection] = useState<RulesAccordionId | null>(() =>
+    getDefaultRulesSection(initialPreview.selectedRound, initialPreview.selectedPhase, twistUnlocked),
+  );
+  const [showInlineCalc, setShowInlineCalc] = useState(false);
+  const [showAdvancedTips, setShowAdvancedTips] = useState(false);
 
   // Compact inline calculators inside "當刻行動" modal
   const [calcTeamBig, setCalcTeamBig] = useState(true);
@@ -142,7 +167,10 @@ export const HomePage: React.FC<HomePageProps> = ({
       setFactionView('unknown');
       setCalcWishPuzzle(false);
     }
-  }, [twistUnlocked, selectedRound]);
+    if (!twistUnlocked && (openRuleSection === 'control' || openRuleSection === 'sled')) {
+      setOpenRuleSection('shop');
+    }
+  }, [twistUnlocked, selectedRound, openRuleSection]);
 
   useEffect(() => {
     try {
@@ -201,12 +229,24 @@ export const HomePage: React.FC<HomePageProps> = ({
   const openModal = (id: Exclude<HomeModalId, null>) => {
     audioFX.unlock();
     audioFX.playTick();
+    if (id === 'rules') {
+      setOpenRuleSection(getDefaultRulesSection(selectedRound, selectedPhase, twistUnlocked));
+    } else if (id === 'now') {
+      setShowInlineCalc(false);
+      setShowAdvancedTips(false);
+    }
     setActiveModal(id);
   };
 
   const closeModal = () => {
     audioFX.playTick();
     setActiveModal(null);
+  };
+
+  const toggleRuleSection = (id: RulesAccordionId) => {
+    audioFX.unlock();
+    audioFX.playTick();
+    setOpenRuleSection((prev) => (prev === id ? null : id));
   };
 
   const activeStep = useMemo(() => {
@@ -545,6 +585,17 @@ export const HomePage: React.FC<HomePageProps> = ({
                 {/* MODAL 1: 遊戲背景 (Detailed Immersive Story) */}
                 {activeModal === 'story' && !twistUnlocked && (
                   <div className="space-y-3">
+                    <div className="rounded-2xl bg-gold-500/12 border border-gold-400/45 p-3 space-y-1.5">
+                      <div className="text-xs font-extrabold text-gold-200 tracking-wide">
+                        ⚡ 30 秒速覽
+                      </div>
+                      <ul className="text-xs text-[#e8f4ee] leading-snug space-y-1 list-disc pl-4">
+                        <li>日間探索 5 處據點解謎賺薑餅幣、技能卡與線索，到炎公雪具補裝備。</li>
+                        <li>黃昏趕往 5 間煙囪屋暗拍 20 張安全床位，落選者享 2 分鐘逃生緩衝。</li>
+                        <li>入夜避開溫迪哥夜巡；被捕押送大學站反省室，破曉首 15 分鐘可越獄。</li>
+                      </ul>
+                    </div>
+
                     <div className="rounded-2xl bg-black/35 border border-gold-500/35 p-3.5 space-y-2">
                       <div className="text-xs font-extrabold text-gold-300 tracking-wide">
                         ❄️ 序章・暴雪孤村與失去的記憶
@@ -593,6 +644,17 @@ export const HomePage: React.FC<HomePageProps> = ({
 
                 {activeModal === 'story' && twistUnlocked && (
                   <div className="space-y-3">
+                    <div className="rounded-2xl bg-gold-500/15 border border-gold-400/50 p-3 space-y-1.5">
+                      <div className="text-xs font-extrabold text-gold-200 tracking-wide">
+                        ⚡ 30 秒速覽
+                      </div>
+                      <ul className="text-xs text-[#f4eaf2] leading-snug space-y-1 list-disc pl-4">
+                        <li>忘憂魔法失效：這裡是聖誕老人的「極地惡童感化村」，立即刮卡確認紅／藍陣營。</li>
+                        <li>5 處據點由 +1 起步：紅隊拉低結界（−）擴充座位，藍隊單人高倍加固（＋）守 ≥3 點即勝。</li>
+                        <li>第 4 回合決戰大學站 Inno 330，紅隊憑 2 件部件（缺 1 補 8 幣）搶奪限額雪橇逃離！</li>
+                      </ul>
+                    </div>
+
                     <div className="rounded-2xl bg-black/40 border border-gold-400/45 p-3.5 space-y-2">
                       <div className="text-xs font-extrabold text-gold-300 tracking-wide">
                         🎄 真相揭曉・極地惡童感化村
@@ -840,98 +902,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                         ))}
                       </div>
 
-                      {/* Compact Daytime Reward Calc */}
-                      {activeStep.phaseKind === 'day' && (!activeStep.isTwistOrAfter || twistUnlocked) && (
-                        <div className="rounded-xl bg-pine-950/90 border border-gold-500/30 p-3 space-y-2.5">
-                          <div className="text-xs font-bold text-gold-300">🪙 解謎通關獎賞試算</div>
-                          <div className="flex flex-wrap gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => setCalcTeamBig(false)}
-                              className={`min-h-[40px] py-2 px-3 rounded-xl text-xs font-extrabold border active:scale-95 ${
-                                !calcTeamBig
-                                  ? 'bg-gold-400 text-pine-950 border-gold-200'
-                                  : 'bg-black/35 text-[#cde2d9] border-white/15'
-                              }`}
-                            >
-                              👥 1–2人
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setCalcTeamBig(true)}
-                              className={`min-h-[40px] py-2 px-3 rounded-xl text-xs font-extrabold border active:scale-95 ${
-                                calcTeamBig
-                                  ? 'bg-gold-400 text-pine-950 border-gold-200'
-                                  : 'bg-black/35 text-[#cde2d9] border-white/15'
-                              }`}
-                            >
-                              👥 3–5人
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setCalcUpperBonus((v) => !v)}
-                              className={`min-h-[40px] py-2 px-3 rounded-xl text-xs font-extrabold border active:scale-95 ${
-                                calcUpperBonus
-                                  ? 'bg-emerald-400 text-pine-950 border-emerald-200'
-                                  : 'bg-black/35 text-[#cde2d9] border-white/15'
-                              }`}
-                            >
-                              ⛰️ 本部上層 (+1幣)
-                            </button>
-                            {twistUnlocked && (selectedRound === 'r3' || selectedRound === 'r4') && (
-                              <button
-                                type="button"
-                                onClick={() => setCalcWishPuzzle((v) => !v)}
-                                className={`min-h-[40px] py-2 px-3 rounded-xl text-xs font-extrabold border active:scale-95 ${
-                                  calcWishPuzzle
-                                    ? 'bg-amber-400 text-pine-950 border-amber-200'
-                                    : 'bg-black/35 text-[#cde2d9] border-white/15'
-                                }`}
-                              >
-                                ✨ 高額題（願力匯聚）
-                              </button>
-                            )}
-                          </div>
-                          <div className="flex flex-wrap gap-1.5">
-                            {rewardChips.map((chip) => (
-                              <span
-                                key={chip}
-                                className="px-2.5 py-1 rounded-lg bg-black/45 border border-gold-500/30 text-xs font-extrabold text-gold-200"
-                              >
-                                {chip}
-                              </span>
-                            ))}
-                          </div>
-                        </div>
-                      )}
-
-                      {/* Compact R4 Sled Boarding Cost Calc */}
-                      {(activeStep.phaseKind === 'final1' || activeStep.phaseKind === 'final2') && twistUnlocked && (
-                        <div className="rounded-xl bg-black/50 border border-rose-400/40 p-3 space-y-2.5">
-                          <div className="text-xs font-bold text-rose-200">🛷 雪橇登車補幣試算</div>
-                          <div className="grid grid-cols-3 gap-1.5">
-                            {([0, 1, 2] as const).map((cnt) => (
-                              <button
-                                key={cnt}
-                                type="button"
-                                onClick={() => setCalcPartsOwned(cnt)}
-                                className={`min-h-[40px] py-2 px-3 rounded-xl text-xs font-extrabold border active:scale-95 ${
-                                  calcPartsOwned === cnt
-                                    ? 'bg-crimson-700 text-white border-rose-300'
-                                    : 'bg-black/40 text-[#e0d2dc] border-white/15'
-                                }`}
-                              >
-                                🛷 {cnt} 件部件
-                              </button>
-                            ))}
-                          </div>
-                          <div className="text-xs font-extrabold text-gold-200 bg-black/40 rounded-lg px-2.5 py-2 text-center">
-                            {sledCostCoins === 0 ? '✅ 免費驗票領登車順位籌' : `🍪 補繳 ${sledCostCoins} 枚薑餅幣即可驗票登車`}
-                          </div>
-                        </div>
-                      )}
-
-                      {/* Warnings */}
+                      {/* Warnings (Always visible on first screen) */}
                       {nowGuide.warnings.length > 0 && (
                         <div className="rounded-lg bg-rose-950/60 border border-rose-500/35 px-2.5 py-2 space-y-1">
                           {nowGuide.warnings.map((w, i) => (
@@ -943,12 +914,154 @@ export const HomePage: React.FC<HomePageProps> = ({
                         </div>
                       )}
 
-                      {/* Tips & Quick Fact */}
-                      <div className="text-xs text-[#cde2d9] space-y-1 pt-1.5 border-t border-white/10">
-                        {nowGuide.tips.map((t, i) => (
-                          <div key={i}>{t}</div>
-                        ))}
-                        <div className="text-gold-300 font-bold">{nowGuide.quickFact}</div>
+                      {/* Collapsible Daytime Reward Calc */}
+                      {activeStep.phaseKind === 'day' && (!activeStep.isTwistOrAfter || twistUnlocked) && (
+                        <div className="space-y-2">
+                          <button
+                            type="button"
+                            aria-expanded={showInlineCalc}
+                            onClick={() => {
+                              audioFX.unlock();
+                              audioFX.playTick();
+                              setShowInlineCalc((v) => !v);
+                            }}
+                            className="w-full min-h-[42px] px-3 py-2 rounded-xl bg-pine-950/85 hover:bg-pine-900/90 border border-gold-500/35 text-xs font-extrabold text-gold-200 flex items-center justify-center gap-1.5 active:scale-[0.98]"
+                          >
+                            <span>{showInlineCalc ? '🧮 收合獎勵試算 ▴' : '🧮 展開獎勵試算 ▾'}</span>
+                          </button>
+
+                          {showInlineCalc && (
+                            <div className="rounded-xl bg-pine-950/90 border border-gold-500/30 p-3 space-y-2.5">
+                              <div className="text-xs font-bold text-gold-300">🪙 解謎通關獎賞試算</div>
+                              <div className="flex flex-wrap gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => setCalcTeamBig(false)}
+                                  className={`min-h-[40px] py-2 px-3 rounded-xl text-xs font-extrabold border active:scale-95 ${
+                                    !calcTeamBig
+                                      ? 'bg-gold-400 text-pine-950 border-gold-200'
+                                      : 'bg-black/35 text-[#cde2d9] border-white/15'
+                                  }`}
+                                >
+                                  👥 1–2人
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setCalcTeamBig(true)}
+                                  className={`min-h-[40px] py-2 px-3 rounded-xl text-xs font-extrabold border active:scale-95 ${
+                                    calcTeamBig
+                                      ? 'bg-gold-400 text-pine-950 border-gold-200'
+                                      : 'bg-black/35 text-[#cde2d9] border-white/15'
+                                  }`}
+                                >
+                                  👥 3–5人
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setCalcUpperBonus((v) => !v)}
+                                  className={`min-h-[40px] py-2 px-3 rounded-xl text-xs font-extrabold border active:scale-95 ${
+                                    calcUpperBonus
+                                      ? 'bg-emerald-400 text-pine-950 border-emerald-200'
+                                      : 'bg-black/35 text-[#cde2d9] border-white/15'
+                                  }`}
+                                >
+                                  ⛰️ 本部上層 (+1幣)
+                                </button>
+                                {twistUnlocked && (selectedRound === 'r3' || selectedRound === 'r4') && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setCalcWishPuzzle((v) => !v)}
+                                    className={`min-h-[40px] py-2 px-3 rounded-xl text-xs font-extrabold border active:scale-95 ${
+                                      calcWishPuzzle
+                                        ? 'bg-amber-400 text-pine-950 border-amber-200'
+                                        : 'bg-black/35 text-[#cde2d9] border-white/15'
+                                    }`}
+                                  >
+                                    ✨ 高額題（願力匯聚）
+                                  </button>
+                                )}
+                              </div>
+                              <div className="flex flex-wrap gap-1.5">
+                                {rewardChips.map((chip) => (
+                                  <span
+                                    key={chip}
+                                    className="px-2.5 py-1 rounded-lg bg-black/45 border border-gold-500/30 text-xs font-extrabold text-gold-200"
+                                  >
+                                    {chip}
+                                  </span>
+                                ))}
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      {/* Collapsible R4 Sled Boarding Cost Calc */}
+                      {(activeStep.phaseKind === 'final1' || activeStep.phaseKind === 'final2') && twistUnlocked && (
+                        <div className="space-y-2">
+                          <button
+                            type="button"
+                            aria-expanded={showInlineCalc}
+                            onClick={() => {
+                              audioFX.unlock();
+                              audioFX.playTick();
+                              setShowInlineCalc((v) => !v);
+                            }}
+                            className="w-full min-h-[42px] px-3 py-2 rounded-xl bg-black/50 hover:bg-black/60 border border-rose-400/45 text-xs font-extrabold text-rose-200 flex items-center justify-center gap-1.5 active:scale-[0.98]"
+                          >
+                            <span>{showInlineCalc ? '🧮 收合雪橇補幣試算 ▴' : '🧮 展開雪橇補幣試算 ▾'}</span>
+                          </button>
+
+                          {showInlineCalc && (
+                            <div className="rounded-xl bg-black/50 border border-rose-400/40 p-3 space-y-2.5">
+                              <div className="text-xs font-bold text-rose-200">🛷 雪橇登車補幣試算</div>
+                              <div className="grid grid-cols-3 gap-1.5">
+                                {([0, 1, 2] as const).map((cnt) => (
+                                  <button
+                                    key={cnt}
+                                    type="button"
+                                    onClick={() => setCalcPartsOwned(cnt)}
+                                    className={`min-h-[40px] py-2 px-3 rounded-xl text-xs font-extrabold border active:scale-95 ${
+                                      calcPartsOwned === cnt
+                                        ? 'bg-crimson-700 text-white border-rose-300'
+                                        : 'bg-black/40 text-[#e0d2dc] border-white/15'
+                                    }`}
+                                  >
+                                    🛷 {cnt} 件部件
+                                  </button>
+                                ))}
+                              </div>
+                              <div className="text-xs font-extrabold text-gold-200 bg-black/40 rounded-lg px-2.5 py-2 text-center">
+                                {sledCostCoins === 0 ? '✅ 免費驗票領登車順位籌' : `🍪 補繳 ${sledCostCoins} 枚薑餅幣即可驗票登車`}
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      {/* Collapsible Tips & Quick Fact */}
+                      <div className="pt-1 border-t border-white/10 space-y-2">
+                        <button
+                          type="button"
+                          aria-expanded={showAdvancedTips}
+                          onClick={() => {
+                            audioFX.unlock();
+                            audioFX.playTick();
+                            setShowAdvancedTips((v) => !v);
+                          }}
+                          className="w-full min-h-[40px] px-3 py-1.5 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] border border-white/12 text-xs font-bold text-[#d4e8df] flex items-center justify-center gap-1.5 active:scale-[0.98]"
+                        >
+                          <span>{showAdvancedTips ? '💡 收合進階策略 ▴' : '💡 展開進階策略 ▾'}</span>
+                        </button>
+
+                        {showAdvancedTips && (
+                          <div className="rounded-xl bg-black/30 border border-white/10 px-3 py-2.5 text-xs text-[#cde2d9] space-y-1.5">
+                            {nowGuide.tips.map((t, i) => (
+                              <div key={i} className="leading-relaxed">{t}</div>
+                            ))}
+                            <div className="text-gold-300 font-bold leading-relaxed">{nowGuide.quickFact}</div>
+                          </div>
+                        )}
                       </div>
                     </div>
                   </div>
@@ -1032,70 +1145,10 @@ export const HomePage: React.FC<HomePageProps> = ({
                   </div>
                 )}
 
-                {/* MODAL 4: 規則速查 (Post-Twist Checkpoint Control & Sled + 3x2 Stat Tiles + Shop / Auction / Night) */}
+                {/* MODAL 4: 規則速查 (Always-Visible Top 3x2 Stat Grid + Phase-Aware Single-Open Accordion) */}
                 {activeModal === 'rules' && (
                   <div className="space-y-3">
-                    {/* Post-Twist Asymmetric Checkpoint Control Table & Round 4 Sled Seats */}
-                    {twistUnlocked && (
-                      <>
-                        <div className="rounded-2xl bg-black/40 border border-gold-500/35 p-3 space-y-2">
-                          <div className="text-xs font-extrabold text-gold-300">
-                            ⚖️ 暗箱佔點效率表（各點初值 +1｜範圍 −5 至 +5）
-                          </div>
-                          <div className="space-y-1.5">
-                            {ASYMMETRIC_CONTROL_TABLE.map((row) => {
-                              const effectColorClass = row.effect.startsWith('-')
-                                ? 'text-rose-300'
-                                : row.effect.includes('+3')
-                                  ? 'text-gold-300'
-                                  : 'text-sky-300';
-                              return (
-                                <div
-                                  key={row.role}
-                                  className="rounded-xl bg-white/[0.04] border border-white/10 px-2.5 py-2 space-y-0.5 text-xs"
-                                >
-                                  <div className="flex items-center justify-between gap-2">
-                                    <span className="font-extrabold text-gold-200">{row.role}</span>
-                                    <span className={`font-mono font-extrabold shrink-0 ${effectColorClass}`}>
-                                      {row.effect}
-                                    </span>
-                                  </div>
-                                  <div className="text-xs text-[#e2d4df]">代價：{row.cost}</div>
-                                  <div className="text-[11px] text-[#cbb8c6] leading-snug">{row.note}</div>
-                                </div>
-                              );
-                            })}
-                          </div>
-                        </div>
-
-                        <div className="rounded-2xl bg-black/45 border border-gold-400/40 p-3 space-y-2">
-                          <div className="flex items-center justify-between gap-2 flex-wrap text-xs">
-                            <span className="font-extrabold text-gold-300">🛷 第 4 回合雪橇座位</span>
-                            <span className="text-xs text-[#e6d8e2]">2 件部件（缺 1 補 8 幣）</span>
-                          </div>
-                          <div className="grid grid-cols-4 gap-1.5 text-center font-mono text-xs">
-                            <div className="rounded-lg bg-white/5 py-1.5 px-1 border border-white/10">
-                              <div className="text-[11px] text-[#cbb8c6]">紅佔 0 點</div>
-                              <div className="font-extrabold text-gold-300">3 席</div>
-                            </div>
-                            <div className="rounded-lg bg-white/5 py-1.5 px-1 border border-white/10">
-                              <div className="text-[11px] text-[#cbb8c6]">紅佔 1 點</div>
-                              <div className="font-extrabold text-gold-300">8 席</div>
-                            </div>
-                            <div className="rounded-lg bg-white/5 py-1.5 px-1 border border-white/10">
-                              <div className="text-[11px] text-[#cbb8c6]">紅佔 2 點</div>
-                              <div className="font-extrabold text-gold-300">14 席</div>
-                            </div>
-                            <div className="rounded-lg bg-crimson-800/80 py-1.5 px-1 border border-rose-400/50">
-                              <div className="text-[11px] text-rose-100">紅佔 ≥3 點</div>
-                              <div className="font-extrabold text-white">無限席</div>
-                            </div>
-                          </div>
-                        </div>
-                      </>
-                    )}
-
-                    {/* 3x2 Icon Stat Tiles */}
+                    {/* Layer 1: Always-visible 3x2 Icon Stat Tiles (safety & core numbers) */}
                     <div className="grid grid-cols-3 gap-1.5">
                       {RULES_STAT_TILES.map((t) => (
                         <div
@@ -1109,57 +1162,243 @@ export const HomePage: React.FC<HomePageProps> = ({
                       ))}
                     </div>
 
-                    {/* Shop: 炎公雪具 三色袋 */}
-                    <div className="rounded-2xl bg-black/35 border border-gold-500/35 p-3 space-y-2">
-                      <div className="text-xs font-extrabold text-gold-200 flex items-center justify-between gap-2">
-                        <span>🛍️ 龐萬倫 202「炎公雪具」三色禮物袋</span>
-                        <span className="font-mono text-xs text-gold-300 shrink-0">6 幣／袋</span>
+                    {/* Layer 2: Single-Open Phase-Aware Accordion */}
+                    <div className="space-y-2">
+                      {twistUnlocked && (
+                        <>
+                          {/* control: ⚖️ 暗箱佔點效率表 */}
+                          <div className="rounded-2xl bg-black/40 border border-gold-500/35 overflow-hidden">
+                            <button
+                              type="button"
+                              aria-expanded={openRuleSection === 'control'}
+                              onClick={() => toggleRuleSection('control')}
+                              className="w-full min-h-[44px] px-3.5 py-2.5 flex items-center justify-between gap-2 text-left active:bg-white/5"
+                            >
+                              <span className="text-xs font-extrabold text-gold-300">
+                                ⚖️ 暗箱佔點效率表
+                              </span>
+                              <span className="inline-flex items-center gap-1.5 shrink-0">
+                                <span className="text-[11px] text-[#cbb8c6] font-mono">初值 +1</span>
+                                <ChevronDown
+                                  className={`w-4 h-4 text-gold-300 transition-transform ${
+                                    openRuleSection === 'control' ? 'rotate-180' : ''
+                                  }`}
+                                />
+                              </span>
+                            </button>
+                            {openRuleSection === 'control' && (
+                              <div className="px-3 pb-3 pt-1 border-t border-white/10 space-y-1.5">
+                                <div className="text-[11px] text-[#d8c7d4]">
+                                  各據點初值 +1｜結界範圍 −5 至 +5
+                                </div>
+                                {ASYMMETRIC_CONTROL_TABLE.map((row) => {
+                                  const effectColorClass = row.effect.startsWith('-')
+                                    ? 'text-rose-300'
+                                    : row.effect.includes('+3')
+                                      ? 'text-gold-300'
+                                      : 'text-sky-300';
+                                  return (
+                                    <div
+                                      key={row.role}
+                                      className="rounded-xl bg-white/[0.04] border border-white/10 px-2.5 py-2 space-y-0.5 text-xs"
+                                    >
+                                      <div className="flex items-center justify-between gap-2">
+                                        <span className="font-extrabold text-gold-200">{row.role}</span>
+                                        <span className={`font-mono font-extrabold shrink-0 ${effectColorClass}`}>
+                                          {row.effect}
+                                        </span>
+                                      </div>
+                                      <div className="text-xs text-[#e2d4df]">代價：{row.cost}</div>
+                                      <div className="text-[11px] text-[#cbb8c6] leading-snug">{row.note}</div>
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            )}
+                          </div>
+
+                          {/* sled: 🛷 Round 4 雪橇座位 */}
+                          <div className="rounded-2xl bg-black/45 border border-gold-400/40 overflow-hidden">
+                            <button
+                              type="button"
+                              aria-expanded={openRuleSection === 'sled'}
+                              onClick={() => toggleRuleSection('sled')}
+                              className="w-full min-h-[44px] px-3.5 py-2.5 flex items-center justify-between gap-2 text-left active:bg-white/5"
+                            >
+                              <span className="text-xs font-extrabold text-gold-300">
+                                🛷 Round 4 雪橇座位
+                              </span>
+                              <span className="inline-flex items-center gap-1.5 shrink-0">
+                                <span className="text-[11px] text-[#e6d8e2]">2 部件／補 8 幣</span>
+                                <ChevronDown
+                                  className={`w-4 h-4 text-gold-300 transition-transform ${
+                                    openRuleSection === 'sled' ? 'rotate-180' : ''
+                                  }`}
+                                />
+                              </span>
+                            </button>
+                            {openRuleSection === 'sled' && (
+                              <div className="px-3 pb-3 pt-2 border-t border-white/10 space-y-2">
+                                <div className="text-xs text-[#e6d8e2]">
+                                  驗票需 2 件雪橇部件（每缺 1 件補繳 8 枚薑餅幣）：
+                                </div>
+                                <div className="grid grid-cols-4 gap-1.5 text-center font-mono text-xs">
+                                  <div className="rounded-lg bg-white/5 py-1.5 px-1 border border-white/10">
+                                    <div className="text-[11px] text-[#cbb8c6]">紅佔 0 點</div>
+                                    <div className="font-extrabold text-gold-300">3 席</div>
+                                  </div>
+                                  <div className="rounded-lg bg-white/5 py-1.5 px-1 border border-white/10">
+                                    <div className="text-[11px] text-[#cbb8c6]">紅佔 1 點</div>
+                                    <div className="font-extrabold text-gold-300">8 席</div>
+                                  </div>
+                                  <div className="rounded-lg bg-white/5 py-1.5 px-1 border border-white/10">
+                                    <div className="text-[11px] text-[#cbb8c6]">紅佔 2 點</div>
+                                    <div className="font-extrabold text-gold-300">14 席</div>
+                                  </div>
+                                  <div className="rounded-lg bg-crimson-800/80 py-1.5 px-1 border border-rose-400/50">
+                                    <div className="text-[11px] text-rose-100">紅佔 ≥3 點</div>
+                                    <div className="font-extrabold text-white">無限席</div>
+                                  </div>
+                                </div>
+                              </div>
+                            )}
+                          </div>
+                        </>
+                      )}
+
+                      {/* shop: 🛍️ 商店「炎公雪具」 */}
+                      <div className="rounded-2xl bg-black/35 border border-gold-500/35 overflow-hidden">
+                        <button
+                          type="button"
+                          aria-expanded={openRuleSection === 'shop'}
+                          onClick={() => toggleRuleSection('shop')}
+                          className="w-full min-h-[44px] px-3.5 py-2.5 flex items-center justify-between gap-2 text-left active:bg-white/5"
+                        >
+                          <span className="text-xs font-extrabold text-gold-200">
+                            🛍️ 商店「炎公雪具」
+                          </span>
+                          <span className="inline-flex items-center gap-1.5 shrink-0">
+                            <span className="font-mono text-[11px] text-gold-300">6 幣／袋</span>
+                            <ChevronDown
+                              className={`w-4 h-4 text-gold-300 transition-transform ${
+                                openRuleSection === 'shop' ? 'rotate-180' : ''
+                              }`}
+                            />
+                          </span>
+                        </button>
+                        {openRuleSection === 'shop' && (
+                          <div className="px-3 pb-3 pt-2 border-t border-white/10 space-y-2">
+                            <p className="text-xs text-[#d6e8e0] leading-relaxed">
+                              龐萬倫 202 室・僅於日間營業、黃昏準時封館。高階禮物卡不佔手牌上限：
+                            </p>
+                            <div className="grid grid-cols-3 gap-1.5 text-center">
+                              <div className="rounded-xl bg-rose-950/60 border border-rose-500/40 py-2 px-1 text-rose-200 flex flex-col items-center justify-center gap-0.5 leading-tight">
+                                <span className="text-xs font-extrabold">🔴 紅袋</span>
+                                <span className="text-[11px] font-semibold text-rose-100/95">進攻干擾</span>
+                              </div>
+                              <div className="rounded-xl bg-emerald-950/60 border border-emerald-500/40 py-2 px-1 text-emerald-200 flex flex-col items-center justify-center gap-0.5 leading-tight">
+                                <span className="text-xs font-extrabold">🟢 綠袋</span>
+                                <span className="text-[11px] font-semibold text-emerald-100/95">防禦保命</span>
+                              </div>
+                              <div className="rounded-xl bg-purple-950/60 border border-purple-400/40 py-2 px-1 text-purple-200 flex flex-col items-center justify-center gap-0.5 leading-tight">
+                                <span className="text-xs font-extrabold">🟣 紫袋</span>
+                                <span className="text-[11px] font-semibold text-purple-100/95">情報特殊</span>
+                              </div>
+                            </div>
+                          </div>
+                        )}
                       </div>
-                      <p className="text-xs text-[#d6e8e0] leading-relaxed">
-                        僅於日間營業、黃昏準時封館。高階禮物卡不佔手牌上限：
-                      </p>
-                      <div className="grid grid-cols-3 gap-1.5 text-center">
-                        <div className="rounded-xl bg-rose-950/60 border border-rose-500/40 py-2 px-1 text-rose-200 flex flex-col items-center justify-center gap-0.5 leading-tight">
-                          <span className="text-xs font-extrabold">🔴 紅袋</span>
-                          <span className="text-[11px] font-semibold text-rose-100/95">進攻干擾</span>
-                        </div>
-                        <div className="rounded-xl bg-emerald-950/60 border border-emerald-500/40 py-2 px-1 text-emerald-200 flex flex-col items-center justify-center gap-0.5 leading-tight">
-                          <span className="text-xs font-extrabold">🟢 綠袋</span>
-                          <span className="text-[11px] font-semibold text-emerald-100/95">防禦保命</span>
-                        </div>
-                        <div className="rounded-xl bg-purple-950/60 border border-purple-400/40 py-2 px-1 text-purple-200 flex flex-col items-center justify-center gap-0.5 leading-tight">
-                          <span className="text-xs font-extrabold">🟣 紫袋</span>
-                          <span className="text-[11px] font-semibold text-purple-100/95">情報特殊</span>
-                        </div>
+
+                      {/* dusk: 🏠 煙囪屋暗拍 */}
+                      <div className="rounded-2xl bg-black/35 border border-gold-500/35 overflow-hidden">
+                        <button
+                          type="button"
+                          aria-expanded={openRuleSection === 'dusk'}
+                          onClick={() => toggleRuleSection('dusk')}
+                          className="w-full min-h-[44px] px-3.5 py-2.5 flex items-center justify-between gap-2 text-left active:bg-white/5"
+                        >
+                          <span className="text-xs font-extrabold text-gold-200">
+                            🏠 煙囪屋暗拍
+                          </span>
+                          <span className="inline-flex items-center gap-1.5 shrink-0">
+                            <span className="text-[11px] text-[#c2dad0]">8 分＋2 分逃生</span>
+                            <ChevronDown
+                              className={`w-4 h-4 text-gold-300 transition-transform ${
+                                openRuleSection === 'dusk' ? 'rotate-180' : ''
+                              }`}
+                            />
+                          </span>
+                        </button>
+                        {openRuleSection === 'dusk' && (
+                          <div className="px-3 pb-3 pt-2 border-t border-white/10">
+                            <ul className="text-xs text-[#d6e8e0] leading-relaxed space-y-1 list-disc pl-4">
+                              <li>全村 5 間煙囪屋、每屋僅 4 個安全床位（共 20 床位），最後 1 分鐘截止入場。</li>
+                              <li>同步握幣亮牌暗拍，價高者得；若同價則比較排隊籌號先後（小號優先）。</li>
+                              <li>落選者擁有 2 分鐘逃生緩衝期，須迅速散入 1 號主幹道躲避。</li>
+                            </ul>
+                          </div>
+                        )}
                       </div>
-                    </div>
 
-                    {/* Chimney House Dusk Auction */}
-                    <div className="rounded-2xl bg-black/35 border border-gold-500/35 p-3 space-y-1.5">
-                      <div className="text-xs font-extrabold text-gold-200">🔥 煙囪屋黃昏暗拍（8 分鐘＋2 分鐘逃生緩衝）</div>
-                      <ul className="text-xs text-[#d6e8e0] leading-relaxed space-y-1 list-disc pl-4">
-                        <li>全村 5 間煙囪屋、每屋僅 4 個安全床位（共 20 床位），最後 1 分鐘截止入場。</li>
-                        <li>同步握幣亮牌暗拍，價高者得；若同價則比較排隊籌號先後（小號優先）。</li>
-                        <li>落選者擁有 2 分鐘逃生緩衝期，須迅速散入 1 號主幹道躲避。</li>
-                      </ul>
-                    </div>
+                      {/* night: 🦌 夜間追捕與監獄越獄 */}
+                      <div className="rounded-2xl bg-rose-950/45 border border-rose-500/35 overflow-hidden">
+                        <button
+                          type="button"
+                          aria-expanded={openRuleSection === 'night'}
+                          onClick={() => toggleRuleSection('night')}
+                          className="w-full min-h-[44px] px-3.5 py-2.5 flex items-center justify-between gap-2 text-left active:bg-white/5"
+                        >
+                          <span className="text-xs font-extrabold text-rose-200">
+                            🦌 夜間追捕與監獄越獄
+                          </span>
+                          <span className="inline-flex items-center gap-1.5 shrink-0">
+                            <span className="text-[11px] text-rose-200/85">拍照＋叫名</span>
+                            <ChevronDown
+                              className={`w-4 h-4 text-rose-300 transition-transform ${
+                                openRuleSection === 'night' ? 'rotate-180' : ''
+                              }`}
+                            />
+                          </span>
+                        </button>
+                        {openRuleSection === 'night' && (
+                          <div className="px-3 pb-3 pt-2 border-t border-rose-500/20">
+                            <ul className="text-xs text-[#f2e2e6] leading-relaxed space-y-1 list-disc pl-4">
+                              <li>夜晚巡邏 10 分鐘：以 1x 焦距閃光燈「拍照＋叫名」即算捕獲，不可奔跑推撞。</li>
+                              <li>被捕者須立即步行前往大學站 Inno 330 反省室報到。</li>
+                              <li>破曉起首 15 分鐘為越獄空窗期，可於反省室解題自救或等待同伴前來營救！</li>
+                            </ul>
+                          </div>
+                        )}
+                      </div>
 
-                    {/* Night Capture & Jailbreak */}
-                    <div className="rounded-2xl bg-rose-950/45 border border-rose-500/35 p-3 space-y-1.5">
-                      <div className="text-xs font-extrabold text-rose-200">🦌 夜晚「拍照＋叫名」與監獄越獄</div>
-                      <ul className="text-xs text-[#f2e2e6] leading-relaxed space-y-1 list-disc pl-4">
-                        <li>夜晚巡邏 10 分鐘：以 1x 焦距閃光燈「拍照＋叫名」即算捕獲，不可奔跑推撞。</li>
-                        <li>被捕者須立即步行前往大學站 Inno 330 反省室報到。</li>
-                        <li>破曉起首 15 分鐘為越獄空窗期，可於反省室解題自救或等待同伴前來營救！</li>
-                      </ul>
-                    </div>
-
-                    {/* Teaming & Red Text Rules */}
-                    <div className="rounded-2xl bg-black/35 border border-white/15 p-3 space-y-1">
-                      <div className="text-xs font-extrabold text-gold-200">👥 組隊規則與紅字指令</div>
-                      <p className="text-xs text-[#d4e6de] leading-relaxed">
-                        第 1 回合固定 5 人一隊探索；第 2 回合起全面開放自由組隊、拆夥與私下交易薑餅幣／道具。凡道具卡上印有「紅字指令」者均具強制約束力。
-                      </p>
+                      {/* team: 👥 組隊與紅黑字規則 */}
+                      <div className="rounded-2xl bg-black/35 border border-white/15 overflow-hidden">
+                        <button
+                          type="button"
+                          aria-expanded={openRuleSection === 'team'}
+                          onClick={() => toggleRuleSection('team')}
+                          className="w-full min-h-[44px] px-3.5 py-2.5 flex items-center justify-between gap-2 text-left active:bg-white/5"
+                        >
+                          <span className="text-xs font-extrabold text-gold-200">
+                            👥 組隊與紅黑字規則
+                          </span>
+                          <span className="inline-flex items-center gap-1.5 shrink-0">
+                            <span className="text-[11px] text-[#c2dad0]">第 2 回合起自由</span>
+                            <ChevronDown
+                              className={`w-4 h-4 text-gold-300 transition-transform ${
+                                openRuleSection === 'team' ? 'rotate-180' : ''
+                              }`}
+                            />
+                          </span>
+                        </button>
+                        {openRuleSection === 'team' && (
+                          <div className="px-3 pb-3 pt-2 border-t border-white/10">
+                            <p className="text-xs text-[#d4e6de] leading-relaxed">
+                              第 1 回合固定 5 人一隊探索；第 2 回合起全面開放自由組隊、拆夥與私下交易薑餅幣／道具。凡道具卡上印有「紅字指令」者均具強制約束力，黑字敘述則可依現場協議運用。
+                            </p>
+                          </div>
+                        )}
+                      </div>
                     </div>
                   </div>
                 )}

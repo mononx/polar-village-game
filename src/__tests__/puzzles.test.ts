@@ -845,4 +845,116 @@ describe('Physical Puzzles, Answer Normalization & Unified Code Routing', () => 
   });
 });
 
+describe('Progressive Disclosure UX Contracts (Participant & Staff)', () => {
+  const readSrc = (rel: string) => fs.readFileSync(path.resolve(__dirname, '..', rel), 'utf8');
 
+  it('HomePage.tsx implements phase-aware single-open rules accordion, 30s story strip, and collapsible calculators/tips', () => {
+    const home = readSrc('pages/HomePage.tsx');
+    // Story 30-second quick summary strip
+    expect(home).toContain('⚡ 30 秒速覽');
+
+    // Rules modal: always-visible 3x2 stat grid + phase-aware single-open accordion
+    expect(home).toContain('RULES_STAT_TILES');
+    expect(home).toContain('function getDefaultRulesSection');
+    expect(home).toContain('const [openRuleSection, setOpenRuleSection]');
+    expect(home).toContain('const toggleRuleSection');
+    expect(home).toContain("if (twistUnlocked && selectedRound === 'r4') return 'sled'");
+    expect(home).toContain('⚖️ 暗箱佔點效率表');
+    expect(home).toContain('🛷 Round 4 雪橇座位');
+    expect(home).toContain('🛍️ 商店「炎公雪具」');
+    expect(home).toContain('🏠 煙囪屋暗拍');
+    expect(home).toContain('🦌 夜間追捕與監獄越獄');
+    expect(home).toContain('👥 組隊與紅黑字規則');
+
+    // Now-action modal: collapsible calculators & advanced tips (default false)
+    expect(home).toContain('const [showInlineCalc, setShowInlineCalc] = useState(false)');
+    expect(home).toContain('const [showAdvancedTips, setShowAdvancedTips] = useState(false)');
+    expect(home).toContain('🧮 展開獎勵試算 ▾');
+    expect(home).toContain('🧮 展開雪橇補幣試算 ▾');
+    expect(home).toContain('💡 展開進階策略 ▾');
+  });
+
+  it('PuzzleShell.tsx auto-collapses common rules after first puzzle and collapses clean solved stats unless reloaded', () => {
+    const shell = readSrc('components/PuzzleShell.tsx');
+    // Veteran READY rule collapse
+    expect(shell).toContain("const SEEN_RULES_STORAGE_KEY = 'polar_puzzle_seen_rules_v1'");
+    expect(shell).toContain('localStorage.setItem(SEEN_RULES_STORAGE_KEY');
+    expect(shell).toContain('ℹ️ 作答規則（點擊展開）▾');
+
+    // SOLVED clean stats collapse + force-expand on reloadCount > 0
+    expect(shell).toContain('const hasReloadWarning = session.reloadCount > 0');
+    expect(shell).toContain('const showFullStats = hasReloadWarning || solvedStatsExpanded');
+    expect(shell).toContain('畫面正常 ✓（詳情 ▾）');
+    expect(shell).toContain('請關主核對時間紀錄');
+  });
+
+  it('ScoreCalcPage.tsx provides a sticky live score card with expandable itemized score breakdown', () => {
+    const scoreCalc = readSrc('pages/ScoreCalcPage.tsx');
+    expect(scoreCalc).toContain('sticky top-2 z-20 backdrop-blur-md');
+    expect(scoreCalc).toContain('const [showBreakdown, setShowBreakdown] = useState(false)');
+    expect(scoreCalc).toContain('📋 查看計分明細 ▾');
+    expect(scoreCalc).toContain('📋 收合計分明細 ▴');
+    expect(scoreCalc).toContain('🏅 榮譽貼紙');
+    expect(scoreCalc).toContain('🍪 剩餘薑餅幣');
+    expect(scoreCalc).toContain('🎁 高階禮物卡');
+    expect(scoreCalc).toContain('📜 失落村史');
+    expect(scoreCalc).toContain('🛷 登上雪橇');
+    expect(scoreCalc).toContain('🪨 煤炭卡');
+    expect(scoreCalc).toContain('× 60% 未登車扣減');
+    expect(scoreCalc).toContain('最終總分');
+  });
+
+  it('GmDashboardPage.tsx enforces Privacy Veil on answers and lifted role-aware smart staff tabs', () => {
+    const gmDash = readSrc('pages/GmDashboardPage.tsx');
+    // Privacy Veil defaults & controls
+    expect(gmDash).toContain('const ANSWER_VEIL_AUTO_HIDE_SEC = 25');
+    expect(gmDash).toContain('const [answerRevealed, setAnswerRevealed] = useState(false)');
+    expect(gmDash).toContain('👁️ 點擊顯示正解與提示（防旁人偷看）');
+    expect(gmDash).toContain('秒後自動遮蔽');
+    expect(gmDash).toContain('📌 保持顯示');
+    expect(gmDash).toContain('🙈 立即遮蔽');
+    // Auto-re-veil on switch, QR, and tab change while QR stays 1-tap
+    expect(gmDash).toContain('hideAnswerVeil()');
+    expect(gmDash).toContain('📱 顯示此題 QR（大圖給玩家掃）');
+    expect(gmDash).toContain("if (tab !== 'tools')");
+
+    // Lifted roleId + smart role/phase-aware tab bar + 1-tap all-tools toggle
+    expect(gmDash).toContain("const STAFF_ROLE_STORAGE_KEY = 'polar_staff_selected_role_v1'");
+    expect(gmDash).toContain("const STAFF_SHOW_ALL_TABS_KEY = 'polar_staff_show_all_tabs_v1'");
+    expect(gmDash).toContain('roleId={roleId}');
+    expect(gmDash).toContain('onChangeRole={setRoleId}');
+    expect(gmDash).toContain('twistUnlocked || clock.stepIdx >= 10');
+    expect(gmDash).toContain('＋ 全部工具');
+    expect(gmDash).not.toContain('1225');
+  });
+
+  it('StaffHandbookPanel.tsx uses a compact 1-line role capsule and default-collapsed scripts with 1-tap copy', () => {
+    const handbook = readSrc('components/gm/StaffHandbookPanel.tsx');
+    expect(handbook).toContain('roleId: StaffRoleId');
+    expect(handbook).toContain('onChangeRole: (roleId: StaffRoleId) => void');
+    expect(handbook).toContain('🎅 崗位：{roleMeta.shortTag}（{roleMeta.title}）');
+    expect(handbook).toContain("rolePickerOpen ? '收合' : '切換'");
+    expect(handbook).toContain('const [scriptExpanded, setScriptExpanded] = useState(false)');
+    expect(handbook).toContain('📋 複製');
+    expect(handbook).toContain('👁️ 展開完整台詞／廣播稿 ▾');
+  });
+
+  it('AreaControlPanel.tsx moves mode & Santa decree to BottomSheetModal, removes per-card decree button, and collapses audit log', () => {
+    const area = readSrc('components/gm/AreaControlPanel.tsx');
+    expect(area).toContain('BottomSheetModal');
+    expect(area).toContain('⚙️ 據點設定（');
+    expect(area).toContain('title="據點設定與聖誕手令"');
+    expect(area).toContain('⚖️ 規則版本切換');
+    expect(area).toContain('📜 發動聖誕之父手令');
+    expect(area).toContain('取消手令／尚未發動');
+    expect(area).not.toContain('📜用手令');
+    expect(area).toContain('📜 聖誕手令已逆轉 → 實際歸');
+    expect(area).toContain('const [logsExpanded, setLogsExpanded] = useState(false)');
+    expect(area).toContain('📜 最近投幣紀錄（');
+    // 1-tap high-frequency controls preserved
+    expect(area).toContain('撤銷上一步');
+    expect(area).toContain('📍 只看據點');
+    expect(area).toContain('紅隊多人');
+    expect(area).toContain('🦌紅鼻隊長');
+  });
+});
