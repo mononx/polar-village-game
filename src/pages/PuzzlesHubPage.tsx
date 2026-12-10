@@ -5,11 +5,16 @@ import { verifyTwistCode } from '../lib/prng';
 import { audioFX } from '../lib/audio';
 
 interface PuzzlesHubPageProps {
-  twistUnlocked: boolean;
   onNavigate: (hash: string) => void;
+  twistUnlocked?: boolean;
 }
 
-export const PuzzlesHubPage: React.FC<PuzzlesHubPageProps> = ({ twistUnlocked, onNavigate }) => {
+const POST_TWIST_YUAN_ROUTE_RE = /^#\/(?:p|q)\/yuan-r[34]-/i;
+
+export const PuzzlesHubPage: React.FC<PuzzlesHubPageProps> = ({
+  onNavigate,
+  twistUnlocked = false,
+}) => {
   const [codeInput, setCodeInput] = useState('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -27,6 +32,12 @@ export const PuzzlesHubPage: React.FC<PuzzlesHubPageProps> = ({ twistUnlocked, o
 
     const match = findPuzzleRouteByCode(trimmed);
     if (match) {
+      if (!twistUnlocked && POST_TWIST_YUAN_ROUTE_RE.test(match.route)) {
+        setErrorMsg('⏳ 此題目尚未開放，請核對目前回合的題紙編號！');
+        audioFX.playError();
+        navigator.vibrate?.(35);
+        return;
+      }
       setErrorMsg(null);
       audioFX.playTick();
       onNavigate(match.route);
@@ -123,7 +134,7 @@ export const PuzzlesHubPage: React.FC<PuzzlesHubPageProps> = ({ twistUnlocked, o
 
             {errorMsg && (
               <div className="rounded-xl bg-rose-950/80 border border-rose-500/50 px-3 py-2 text-xs font-semibold text-rose-200">
-                ⚠ {errorMsg}
+                {errorMsg.startsWith('⏳') ? errorMsg : `⚠ ${errorMsg}`}
               </div>
             )}
           </form>

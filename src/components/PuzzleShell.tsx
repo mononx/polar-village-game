@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import type { PuzzleMeta } from '../puzzles/registry';
 import {
   clearPuzzleSession,
@@ -14,7 +14,10 @@ import {
 import { audioFX } from '../lib/audio';
 import { randomSeed4 } from '../lib/prng';
 import { useTraumaShake } from '../lib/shake';
-import { GmPinModal } from './GmPinModal';
+
+const GmPinModal = lazy(() =>
+  import('./GmPinModal').then((m) => ({ default: m.GmPinModal })),
+);
 
 export type PuzzleShellMeta = Omit<PuzzleMeta, 'category'> & {
   category: PuzzleMeta['category'] | '失落村史';
@@ -782,15 +785,19 @@ export function PuzzleShell<TState>({
         </div>
       </div>
 
-      <GmPinModal
-        open={gmOpen}
-        onClose={() => setGmOpen(false)}
-        puzzle={meta as PuzzleMeta}
-        currentSeed={session.seedNum}
-        onConfirmReset={handleGmHardReset}
-        hasClaimedReward={Boolean(session.claimedAtMs)}
-        onUnclaimReward={handleGmUnclaimReward}
-      />
+      {gmOpen && (
+        <Suspense fallback={null}>
+          <GmPinModal
+            open={gmOpen}
+            onClose={() => setGmOpen(false)}
+            puzzle={meta as PuzzleMeta}
+            currentSeed={session.seedNum}
+            onConfirmReset={handleGmHardReset}
+            hasClaimedReward={Boolean(session.claimedAtMs)}
+            onUnclaimReward={handleGmUnclaimReward}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }

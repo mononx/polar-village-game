@@ -24,25 +24,22 @@ export function fnv1aHash(input: string): string {
 }
 
 const GM_SALT = 'POLAR_GM_2026:';
-// Default Demo GM PIN = 1225 (replace hash before event day)
-export const GM_PIN_HASH = fnv1aHash(`${GM_SALT}1225`);
+// Precomputed salted FNV-1a hash of the production staff PIN (zero plaintext in source)
+export const GM_PIN_HASH = '9f39e2b2';
 
 export function verifyGmPin(pin: string): boolean {
   return fnv1aHash(`${GM_SALT}${pin.trim()}`) === GM_PIN_HASH;
 }
 
 const TWIST_SALT = 'POLAR_TWIST_2026:';
-const VALID_TWIST_HASHES = new Set([
-  fnv1aHash(`${TWIST_SALT}AWAKEN`),
-  fnv1aHash(`${TWIST_SALT}SANTA`),
-  fnv1aHash(`${TWIST_SALT}1225`),
-  fnv1aHash(`${TWIST_SALT}感化村`),
-  fnv1aHash(`${TWIST_SALT}反轉`),
+// Precomputed salted FNV-1a hash of the production midgame twist token
+export const TWIST_CODE_HASHES = new Set<string>([
+  'e996a783',
 ]);
 
 export function verifyTwistCode(code: string): boolean {
   const normalized = code.trim().toUpperCase();
-  return VALID_TWIST_HASHES.has(fnv1aHash(`${TWIST_SALT}${normalized}`));
+  return TWIST_CODE_HASHES.has(fnv1aHash(`${TWIST_SALT}${normalized}`));
 }
 
 export function randomSeed4(avoidSeed?: number | null): number {

@@ -50,9 +50,9 @@ export const INITIAL_XIANGQI_PIECES: XiangqiPiece[] = [
   // Black (Deep Green) pieces
   { id: 'b_king', side: 'green', label: '將', r: 0, c: 4 },
   { id: 'b_adv1', side: 'green', label: '士', r: 0, c: 5 },
-  { id: 'b_adv2', side: 'green', label: '士', r: 1, c: 4 },
+  { id: 'b_adv2', side: 'green', label: '士', r: 2, c: 3 },
   { id: 'b_ele',  side: 'green', label: '象', r: 2, c: 4 },
-  { id: 'b_rook', side: 'green', label: '車', r: 8, c: 2 },
+  { id: 'b_rook', side: 'green', label: '車', r: 8, c: 0 },
   // Red (Player) pieces
   { id: 'r_king', side: 'red', label: '帥', r: 9, c: 5 },
   { id: 'r_can',  side: 'red', label: '炮', r: 6, c: 6 }, // File 3 -> 炮3進6 -> (0,6)

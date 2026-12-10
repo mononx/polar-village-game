@@ -89,7 +89,7 @@ export const TIMELINE_STEPS: TimelineStep[] = [
     roundLabel: '第一回合',
     phaseKind: 'dawn',
     phaseLabel: '破曉・行情公佈與噩兆',
-    meetingClock: '14:50–15:00',
+    meetingClock: '14:50–14:53',
     defaultMinutes: 3,
     isTwistOrAfter: false,
     summary: '巡邏結束！司令台公佈 5 屋最低成交價與異星噩兆；反省室囚犯展開 15 分鐘越獄倒數。',
@@ -181,7 +181,7 @@ export const TIMELINE_STEPS: TimelineStep[] = [
     roundLabel: '第三回合',
     phaseKind: 'day',
     phaseLabel: '日間・高額題與投幣佔點',
-    meetingClock: '16:00–16:30',
+    meetingClock: '16:03–16:33',
     defaultMinutes: 30,
     extendedDayMinutes: 40,
     isTwistOrAfter: true,
@@ -195,7 +195,7 @@ export const TIMELINE_STEPS: TimelineStep[] = [
     roundLabel: '第三回合',
     phaseKind: 'dusk1',
     phaseLabel: '黃昏報到・最後一夜領籌',
-    meetingClock: '16:30–16:35',
+    meetingClock: '16:33–16:38',
     defaultMinutes: 5,
     isTwistOrAfter: true,
     summary: '全場最後一次煙囪屋入住機會（第 4 回合不設夜晚）！商店封館，趕赴煙囪屋領籌號。',
@@ -208,7 +208,7 @@ export const TIMELINE_STEPS: TimelineStep[] = [
     roundLabel: '第三回合',
     phaseKind: 'dusk2',
     phaseLabel: '黃昏暗拍・最後出價與緩衝',
-    meetingClock: '16:35–16:40',
+    meetingClock: '16:38–16:43',
     defaultMinutes: 5,
     isTwistOrAfter: true,
     summary: '第 3 晚暗拍開標！落選者把握 2 分鐘逃生緩衝撤到戶外主幹道。',
@@ -221,7 +221,7 @@ export const TIMELINE_STEPS: TimelineStep[] = [
     roundLabel: '第三回合',
     phaseKind: 'night',
     phaseLabel: '夜晚・終夜神聖巡邏',
-    meetingClock: '16:40–16:50',
+    meetingClock: '16:43–16:53',
     defaultMinutes: 10,
     isTwistOrAfter: true,
     summary: '最後一夜！紅藍最後密謀；紅鼻子隊長可亮信物行使夜行、親手逮捕或特赦！',
@@ -234,7 +234,7 @@ export const TIMELINE_STEPS: TimelineStep[] = [
     roundLabel: '第三回合',
     phaseKind: 'dawn',
     phaseLabel: '破曉・結界公佈迎終局',
-    meetingClock: '16:50–16:53',
+    meetingClock: '16:53–16:56',
     defaultMinutes: 3,
     isTwistOrAfter: true,
     summary: '公佈 5 據點即時結界值與最後噩兆！大學站極地雪橇即將解封！',
@@ -826,9 +826,14 @@ export function getStaffNowGuide(role: StaffRoleId, step: TimelineStep): StaffNo
           ...(isR3
             ? [
                 '暗箱投幣佔點：以遮擋板掩護玩家秘密投幣與手勢（藍+／紅-），即場寫入本系統「據點佔領」並派發統一金色榮譽貼紙（1 幣＝1 張；煤炭卡無貼紙）',
+                '（如採組隊投幣版）要求玩家事前申報人數，並於本系統「據點佔領 → 組隊版」即時入帳',
                 '控管本據點限量 3 件雪橇部件發放，核對轉點／10 分鐘投幣冷卻及紅鼻子信物（2 幣 +3 格）',
               ]
-            : ['（如採組隊投幣版）要求玩家事前申報人數，並於本系統「據點佔領 → 組隊版」即時入帳']),
+            : [
+                step.roundId === 'r1'
+                  ? '第 1 回合須以固定 5 人小隊集體解題（通關全隊共得 20 幣）；收妥暗箱與下半場題袋切勿提前外露'
+                  : '第 2 回合開放 1–5 人自由組隊，核對實際人數派幣；收妥暗箱與下半場題袋待中場再啟用',
+              ]),
         ],
         alert: step.roundId === 'r2' ? '第 2 回合起開放自由組隊，務必核對實際參與解謎人數（1–2 人每人 3 幣 vs 3–5 人全隊共 20 幣）！' : undefined,
       };

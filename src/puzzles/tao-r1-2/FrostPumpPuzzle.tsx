@@ -53,8 +53,17 @@ export const FrostPumpPuzzle: React.FC<{ ctx: PuzzleRenderContext<FrostPumpSaved
     } else if (res.underflowed) {
       setBanner('油箱已見底，無法再抽出燃料（僅剩空罐皮重）。');
       setBannerType('warn');
+    } else if (action === 'fill') {
+      setBanner(`已啟動紅閥加注，請觀察磅秤讀數變化（目前 ${weightStr}）`);
+      setBannerType('info');
+    } else if (action === 'drain') {
+      setBanner(`已開啟洩壓閥排放，讀數已更新（目前 ${weightStr}）`);
+      setBannerType('info');
+    } else if (action === 'split') {
+      setBanner(`已啟動分流閥，讀數已更新（目前 ${weightStr}）`);
+      setBannerType('info');
     } else {
-      setBanner(`已操作「${res.actionLabel}」，當前機械磅讀數：${weightStr}`);
+      setBanner(`已排空油箱，讀數已更新（目前 ${weightStr}）`);
       setBannerType('info');
     }
   };

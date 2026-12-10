@@ -34,20 +34,20 @@ export function applyPumpAction(currentQuarterL: number, action: PumpAction): Pu
   if (action === 'fill') {
     const next = currentQuarterL + 16; // +4 L
     if (next > MAX_FUEL_QUARTER_L) {
-      return { fuelQuarterL: MAX_FUEL_QUARTER_L, overflowed: true, underflowed: false, actionLabel: '灌注閥 (+4L・已滿溢截斷)' };
+      return { fuelQuarterL: MAX_FUEL_QUARTER_L, overflowed: true, underflowed: false, actionLabel: '灌注閥（已滿溢截斷）' };
     }
-    return { fuelQuarterL: next, overflowed: false, underflowed: false, actionLabel: '灌注閥 (+4L)' };
+    return { fuelQuarterL: next, overflowed: false, underflowed: false, actionLabel: '灌注閥' };
   }
   if (action === 'drain') {
     const next = currentQuarterL - 8; // -2 L
     if (next < 0) {
-      return { fuelQuarterL: 0, overflowed: false, underflowed: true, actionLabel: '抽回閥 (-2L・已見底)' };
+      return { fuelQuarterL: 0, overflowed: false, underflowed: true, actionLabel: '抽回閥（已見底）' };
     }
-    return { fuelQuarterL: next, overflowed: false, underflowed: false, actionLabel: '抽回閥 (-2L)' };
+    return { fuelQuarterL: next, overflowed: false, underflowed: false, actionLabel: '抽回閥' };
   }
   // split: fuel / 2 (integer quarter-liter division; e.g., 6L=24 -> 3L=12; 3L=12 -> 1.5L=6; 1.5L=6 -> 0.75L=3)
   const halved = Math.floor(currentQuarterL / 2);
-  return { fuelQuarterL: halved, overflowed: false, underflowed: false, actionLabel: '分流閥 (燃料 ÷ 2)' };
+  return { fuelQuarterL: halved, overflowed: false, underflowed: false, actionLabel: '分流閥' };
 }
 
 /** Exact total scale weight in kg = 4.0 + (fuelQuarterL / 4) * 1.5 */

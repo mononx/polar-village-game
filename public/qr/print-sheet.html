@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>《聖誕極地山村》38×38mm A4 題紙貼紙 QR 總表</title>
+  <title>《聖誕極地山村》38×38mm A4 玩家題紙貼紙 QR 總表</title>
   <style>
     @page {
       size: A4 portrait;
@@ -39,6 +39,21 @@
       margin: 0;
       font-size: 12px;
       color: #c8d7ce;
+    }
+    .staff-warn {
+      max-width: 210mm;
+      margin: 0 auto 14px;
+      padding: 10px 14px;
+      border: 1px solid #f43f5e;
+      border-radius: 10px;
+      background: #4c0d1b;
+      color: #ffe4e6;
+      font-size: 12px;
+      font-weight: 700;
+      line-height: 1.5;
+    }
+    .staff-warn a {
+      color: #fde68a;
     }
     .actions {
       display: flex;
@@ -122,6 +137,7 @@
       font-size: 7.5pt;
     }
     .qr-frame {
+      box-sizing: content-box;
       width: 38mm;
       height: 38mm;
       border: 0.5mm solid #081913;
@@ -130,10 +146,11 @@
       align-items: center;
       justify-content: center;
       background: #ffffff;
+      overflow: hidden;
     }
     .qr-frame img {
-      width: 38mm;
-      height: 38mm;
+      width: 100%;
+      height: 100%;
       display: block;
     }
     .card-meta {
@@ -165,7 +182,7 @@
     }
     @media print {
       body { background: #ffffff; padding: 0; }
-      header { display: none; }
+      header, .staff-warn { display: none; }
       .sheet {
         max-width: none;
         padding: 0;
@@ -179,14 +196,15 @@
 <body>
   <header>
     <div>
-      <h1>《聖誕極地山村》38×38mm A4 過膠題紙 QR 總表</h1>
-      <p>目標網址：https://mononx.github.io/polar-village-game/｜共 11 組（容錯等級 Q，列印時請選「實際大小 100%」）</p>
+      <h1>《聖誕極地山村》38×38mm A4 玩家題紙 QR 總表</h1>
+      <p>目標網址：https://mononx.github.io/polar-village-game/｜共 18 組（主站＋7 網頁題＋10 實體題｜容錯等級 Q，列印請選「實際大小 100%」）</p>
     </div>
     <div class="actions">
       <button class="btn" onclick="window.print()">列印 A4（100% 實寸）</button>
       <a class="btn secondary" href="../#/">返回遊戲主站</a>
     </div>
   </header>
+  
   <main class="sheet">
     
       <article class="qr-card ">
@@ -199,24 +217,8 @@
         </div>
         <div class="card-meta">
           <h2>極地山村・玩家主站</h2>
-          <p class="sub">規則總覽・行程・據點地圖・中場反轉暗號</p>
+          <p class="sub">規則總覽・行程・據點地圖・題目入口</p>
           <p class="url">https://mononx.github.io/polar-village-game/#/</p>
-          <p class="spec">實寸 38×38mm｜EC-Q｜SVG（另附 600px PNG）</p>
-        </div>
-      </article>
-
-      <article class="qr-card ">
-        <div class="card-head">
-          <span class="badge">防偽</span>
-          <span class="cat">特殊道具</span>
-        </div>
-        <div class="qr-frame">
-          <img src="./verifier.svg" alt="證件防偽檢測器 QR Code" />
-        </div>
-        <div class="card-meta">
-          <h2>證件防偽檢測器</h2>
-          <p class="sub">身份真偽查驗・技能授權查陣營</p>
-          <p class="url">https://mononx.github.io/polar-village-game/#/verify</p>
           <p class="spec">實寸 38×38mm｜EC-Q｜SVG（另附 600px PNG）</p>
         </div>
       </article>
@@ -231,7 +233,7 @@
         </div>
         <div class="card-meta">
           <h2>塵封倉庫</h2>
-          <p class="sub">4×5 滑塊華容道・5 分鐘限時</p>
+          <p class="sub">網頁互動・4×5 滑塊華容道・5 分鐘限時</p>
           <p class="url">https://mononx.github.io/polar-village-game/#/p/tao-r1-1</p>
           <p class="spec">實寸 38×38mm｜EC-Q｜SVG（另附 600px PNG）</p>
         </div>
@@ -247,8 +249,24 @@
         </div>
         <div class="card-meta">
           <h2>結霜油泵</h2>
-          <p class="sub">盲測機械磅・火精靈燃料控制台</p>
+          <p class="sub">網頁互動・盲測機械磅燃料控制台</p>
           <p class="url">https://mononx.github.io/polar-village-game/#/p/tao-r1-2</p>
+          <p class="spec">實寸 38×38mm｜EC-Q｜SVG（另附 600px PNG）</p>
+        </div>
+      </article>
+
+      <article class="qr-card ">
+        <div class="card-head">
+          <span class="badge">憶 R1.1</span>
+          <span class="cat">憶念迴響</span>
+        </div>
+        <div class="qr-frame">
+          <img src="./yi-r1-1.svg" alt="千里奔襲 QR Code" />
+        </div>
+        <div class="card-meta">
+          <h2>千里奔襲</h2>
+          <p class="sub">網頁互動・中國象棋《雙馬飲泉》3 步殺</p>
+          <p class="url">https://mononx.github.io/polar-village-game/#/p/yi-r1-1</p>
           <p class="spec">實寸 38×38mm｜EC-Q｜SVG（另附 600px PNG）</p>
         </div>
       </article>
@@ -263,7 +281,7 @@
         </div>
         <div class="card-meta">
           <h2>星願圖靈機</h2>
-          <p class="sub">致敬 Turing Machine・4 位題號唯一解</p>
+          <p class="sub">網頁互動・4 位題號唯一解推理算機</p>
           <p class="url">https://mononx.github.io/polar-village-game/#/p/yuan-r3-1</p>
           <p class="spec">實寸 38×38mm｜EC-Q｜SVG（另附 600px PNG）</p>
         </div>
@@ -279,7 +297,7 @@
         </div>
         <div class="card-meta">
           <h2>星環雙願陣</h2>
-          <p class="sub">極難・無邊界紅藍盲測星環</p>
+          <p class="sub">網頁互動・無邊界紅藍盲測星環</p>
           <p class="url">https://mononx.github.io/polar-village-game/#/p/yuan-r3-2</p>
           <p class="spec">實寸 38×38mm｜EC-Q｜SVG（另附 600px PNG）</p>
         </div>
@@ -295,7 +313,7 @@
         </div>
         <div class="card-meta">
           <h2>願力彩繪窗</h2>
-          <p class="sub">致敬 Sagrada・4×4 彩窗骰子陣</p>
+          <p class="sub">網頁互動・4×4 彩繪玻璃骰子陣</p>
           <p class="url">https://mononx.github.io/polar-village-game/#/p/yuan-r3-3</p>
           <p class="spec">實寸 38×38mm｜EC-Q｜SVG（另附 600px PNG）</p>
         </div>
@@ -311,7 +329,7 @@
         </div>
         <div class="card-meta">
           <h2>冰盤孤騎</h2>
-          <p class="sub">西洋棋 Solitaire Chess・5×5 清盤</p>
+          <p class="sub">網頁互動・西洋棋 5×5 連鎖清盤</p>
           <p class="url">https://mononx.github.io/polar-village-game/#/p/yuan-r4-1</p>
           <p class="spec">實寸 38×38mm｜EC-Q｜SVG（另附 600px PNG）</p>
         </div>
@@ -319,48 +337,160 @@
 
       <article class="qr-card ">
         <div class="card-head">
-          <span class="badge">憶 R1.1</span>
-          <span class="cat">憶念迴響</span>
+          <span class="badge">史 R1.1</span>
+          <span class="cat">失落村史</span>
         </div>
         <div class="qr-frame">
-          <img src="./yi-r1-1.svg" alt="千里奔襲 QR Code" />
+          <img src="./shi-r1-1.svg" alt="炎公畫中字 QR Code" />
         </div>
         <div class="card-meta">
-          <h2>千里奔襲</h2>
-          <p class="sub">中國象棋《雙馬飲泉》3 步殺互動版</p>
-          <p class="url">https://mononx.github.io/polar-village-game/#/p/yi-r1-1</p>
+          <h2>炎公畫中字</h2>
+          <p class="sub">實體題紙・題碼 S101・5 分鐘核銷</p>
+          <p class="url">https://mononx.github.io/polar-village-game/#/q/shi-r1-1</p>
           <p class="spec">實寸 38×38mm｜EC-Q｜SVG（另附 600px PNG）</p>
         </div>
       </article>
 
       <article class="qr-card ">
         <div class="card-head">
-          <span class="badge">計分</span>
-          <span class="cat">輔助工具</span>
+          <span class="badge">史 R2.1</span>
+          <span class="cat">失落村史</span>
         </div>
         <div class="qr-frame">
-          <img src="./score.svg" alt="結界與雪橇計分器 QR Code" />
+          <img src="./shi-r2-1.svg" alt="鐘樓古碑 QR Code" />
         </div>
         <div class="card-meta">
-          <h2>結界與雪橇計分器</h2>
-          <p class="sub">5 據點推算・雪橇座位・終局結算</p>
-          <p class="url">https://mononx.github.io/polar-village-game/#/score</p>
+          <h2>鐘樓古碑</h2>
+          <p class="sub">實體題紙・題碼 S201・5 分鐘核銷</p>
+          <p class="url">https://mononx.github.io/polar-village-game/#/q/shi-r2-1</p>
           <p class="spec">實寸 38×38mm｜EC-Q｜SVG（另附 600px PNG）</p>
         </div>
       </article>
 
-      <article class="qr-card staff">
+      <article class="qr-card ">
         <div class="card-head">
-          <span class="badge">GM 專用</span>
-          <span class="cat">工作人員</span>
+          <span class="badge">史 R3.1</span>
+          <span class="cat">失落村史</span>
         </div>
         <div class="qr-frame">
-          <img src="./gm.svg" alt="關主 PIN 控制台 QR Code" />
+          <img src="./shi-r3-1.svg" alt="封雪村誌 QR Code" />
         </div>
         <div class="card-meta">
-          <h2>關主 PIN 控制台</h2>
-          <p class="sub">5 據點結界調控・題號正解速查（請勿派給玩家）</p>
-          <p class="url">https://mononx.github.io/polar-village-game/#/gm</p>
+          <h2>封雪村誌</h2>
+          <p class="sub">實體題紙・題碼 S301・5 分鐘核銷</p>
+          <p class="url">https://mononx.github.io/polar-village-game/#/q/shi-r3-1</p>
+          <p class="spec">實寸 38×38mm｜EC-Q｜SVG（另附 600px PNG）</p>
+        </div>
+      </article>
+
+      <article class="qr-card ">
+        <div class="card-head">
+          <span class="badge">史 R4.1</span>
+          <span class="cat">失落村史</span>
+        </div>
+        <div class="qr-frame">
+          <img src="./shi-r4-1.svg" alt="星門密錄 QR Code" />
+        </div>
+        <div class="card-meta">
+          <h2>星門密錄</h2>
+          <p class="sub">實體題紙・題碼 S401・5 分鐘核銷</p>
+          <p class="url">https://mononx.github.io/polar-village-game/#/q/shi-r4-1</p>
+          <p class="spec">實寸 38×38mm｜EC-Q｜SVG（另附 600px PNG）</p>
+        </div>
+      </article>
+
+      <article class="qr-card ">
+        <div class="card-head">
+          <span class="badge">憶 R1.2</span>
+          <span class="cat">憶念迴響</span>
+        </div>
+        <div class="qr-frame">
+          <img src="./yi-r1-2.svg" alt="雪地殘印 QR Code" />
+        </div>
+        <div class="card-meta">
+          <h2>雪地殘印</h2>
+          <p class="sub">實體題紙・題碼 Y102・5 分鐘核銷</p>
+          <p class="url">https://mononx.github.io/polar-village-game/#/q/yi-r1-2</p>
+          <p class="spec">實寸 38×38mm｜EC-Q｜SVG（另附 600px PNG）</p>
+        </div>
+      </article>
+
+      <article class="qr-card ">
+        <div class="card-head">
+          <span class="badge">憶 R2.1</span>
+          <span class="cat">憶念迴響</span>
+        </div>
+        <div class="qr-frame">
+          <img src="./yi-r2-1.svg" alt="鐘響回聲 QR Code" />
+        </div>
+        <div class="card-meta">
+          <h2>鐘響回聲</h2>
+          <p class="sub">實體題紙・題碼 Y201・5 分鐘核銷</p>
+          <p class="url">https://mononx.github.io/polar-village-game/#/q/yi-r2-1</p>
+          <p class="spec">實寸 38×38mm｜EC-Q｜SVG（另附 600px PNG）</p>
+        </div>
+      </article>
+
+      <article class="qr-card ">
+        <div class="card-head">
+          <span class="badge">逃 R2.1</span>
+          <span class="cat">遁逃構想</span>
+        </div>
+        <div class="qr-frame">
+          <img src="./tao-r2-1.svg" alt="索道齒輪 QR Code" />
+        </div>
+        <div class="card-meta">
+          <h2>索道齒輪</h2>
+          <p class="sub">實體題紙・題碼 T201・5 分鐘核銷</p>
+          <p class="url">https://mononx.github.io/polar-village-game/#/q/tao-r2-1</p>
+          <p class="spec">實寸 38×38mm｜EC-Q｜SVG（另附 600px PNG）</p>
+        </div>
+      </article>
+
+      <article class="qr-card ">
+        <div class="card-head">
+          <span class="badge">逃 R3.1</span>
+          <span class="cat">遁逃構想</span>
+        </div>
+        <div class="qr-frame">
+          <img src="./tao-r3-1.svg" alt="風雪航向 QR Code" />
+        </div>
+        <div class="card-meta">
+          <h2>風雪航向</h2>
+          <p class="sub">實體題紙・題碼 T301・5 分鐘核銷</p>
+          <p class="url">https://mononx.github.io/polar-village-game/#/q/tao-r3-1</p>
+          <p class="spec">實寸 38×38mm｜EC-Q｜SVG（另附 600px PNG）</p>
+        </div>
+      </article>
+
+      <article class="qr-card ">
+        <div class="card-head">
+          <span class="badge">願 R4.2</span>
+          <span class="cat">願力匯聚</span>
+        </div>
+        <div class="qr-frame">
+          <img src="./yuan-r4-2.svg" alt="極光星陣 QR Code" />
+        </div>
+        <div class="card-meta">
+          <h2>極光星陣</h2>
+          <p class="sub">實體題紙・題碼 W402・高額題 5 分鐘核銷</p>
+          <p class="url">https://mononx.github.io/polar-village-game/#/q/yuan-r4-2</p>
+          <p class="spec">實寸 38×38mm｜EC-Q｜SVG（另附 600px PNG）</p>
+        </div>
+      </article>
+
+      <article class="qr-card ">
+        <div class="card-head">
+          <span class="badge">願 R4.3</span>
+          <span class="cat">願力匯聚</span>
+        </div>
+        <div class="qr-frame">
+          <img src="./yuan-r4-3.svg" alt="終焉鐘聲 QR Code" />
+        </div>
+        <div class="card-meta">
+          <h2>終焉鐘聲</h2>
+          <p class="sub">實體題紙・題碼 W403・高額題 5 分鐘核銷</p>
+          <p class="url">https://mononx.github.io/polar-village-game/#/q/yuan-r4-3</p>
           <p class="spec">實寸 38×38mm｜EC-Q｜SVG（另附 600px PNG）</p>
         </div>
       </article>

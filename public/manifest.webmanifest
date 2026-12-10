@@ -1,9 +1,25 @@
 {
+  "id": "./",
+  "scope": "./",
   "name": "聖誕極地山村・解謎平台",
   "short_name": "極地山村",
   "start_url": "./",
   "display": "standalone",
   "background_color": "#06130e",
   "theme_color": "#091b15",
-  "description": "香港中文大學棋會《聖誕極地山村》戶外實境解謎與關主控制台"
+  "description": "香港中文大學棋會《聖誕極地山村》戶外實境解謎與關主控制台",
+  "icons": [
+    {
+      "src": "./icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
 }

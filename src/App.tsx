@@ -1,15 +1,42 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useState } from 'react';
 import { NavBar, type AppRoute } from './components/NavBar';
 import { ChristmasSnowOverlay } from './components/ChristmasAtmosphere';
 import { HomePage } from './pages/HomePage';
-import { PuzzlesHubPage } from './pages/PuzzlesHubPage';
-import { PuzzlePage } from './pages/PuzzlePage';
-import { PhysicalPuzzlePage } from './pages/PhysicalPuzzlePage';
-import { VerifierPage } from './pages/VerifierPage';
-import { ScoreCalcPage } from './pages/ScoreCalcPage';
-import { GmDashboardPage } from './pages/GmDashboardPage';
 import { verifyTwistCode } from './lib/prng';
 import { audioFX } from './lib/audio';
+
+const PuzzlesHubPage = lazy(() =>
+  import('./pages/PuzzlesHubPage').then((m) => ({ default: m.PuzzlesHubPage })),
+);
+const PuzzlePage = lazy(() =>
+  import('./pages/PuzzlePage').then((m) => ({ default: m.PuzzlePage })),
+);
+const PhysicalPuzzlePage = lazy(() =>
+  import('./pages/PhysicalPuzzlePage').then((m) => ({ default: m.PhysicalPuzzlePage })),
+);
+const VerifierPage = lazy(() =>
+  import('./pages/VerifierPage').then((m) => ({ default: m.VerifierPage })),
+);
+const ScoreCalcPage = lazy(() =>
+  import('./pages/ScoreCalcPage').then((m) => ({ default: m.ScoreCalcPage })),
+);
+const GmDashboardPage = lazy(() =>
+  import('./pages/GmDashboardPage').then((m) => ({ default: m.GmDashboardPage })),
+);
+
+const RouteLoadingFallback: React.FC<{ fullscreen?: boolean }> = ({ fullscreen = false }) => (
+  <div
+    className={`${
+      fullscreen ? 'min-h-[100dvh] pv-bg-grid' : 'min-h-[55dvh]'
+    } flex flex-col items-center justify-center p-6 text-center`}
+  >
+    <div className="rounded-2xl pv-gold-card px-6 py-5 flex flex-col items-center gap-2.5 max-w-xs w-full">
+      <div className="w-10 h-10 rounded-full border-2 border-gold-400/30 border-t-gold-300 animate-spin" />
+      <div className="text-sm font-extrabold text-gold-200 tracking-wide">❄ 載入極地山村模組中…</div>
+      <div className="text-[11px] text-[#9bb8ab]">請稍候片刻</div>
+    </div>
+  </div>
+);
 
 const TWIST_STORAGE_KEY = 'polar_village_twist_unlocked';
 
@@ -131,10 +158,18 @@ export const App: React.FC = () => {
 
   // Fullscreen distraction-free 100dvh console when playing a web or physical puzzle
   if (route.view === 'puzzle') {
-    return <PuzzlePage slug={route.slug} onBackHome={() => navigate('#/puzzles')} />;
+    return (
+      <Suspense fallback={<RouteLoadingFallback fullscreen />}>
+        <PuzzlePage slug={route.slug} onBackHome={() => navigate('#/puzzles')} />
+      </Suspense>
+    );
   }
   if (route.view === 'physical') {
-    return <PhysicalPuzzlePage slug={route.slug} onBackHome={() => navigate('#/puzzles')} />;
+    return (
+      <Suspense fallback={<RouteLoadingFallback fullscreen />}>
+        <PhysicalPuzzlePage slug={route.slug} onBackHome={() => navigate('#/puzzles')} />
+      </Suspense>
+    );
   }
 
   return (
@@ -149,20 +184,22 @@ export const App: React.FC = () => {
             onNavigate={navigate}
           />
         )}
-        {route.view === 'puzzles' && (
-          <PuzzlesHubPage twistUnlocked={twistUnlocked} onNavigate={navigate} />
-        )}
-        {route.view === 'verify' && <VerifierPage />}
-        {route.view === 'score' && (
-          <ScoreCalcPage twistUnlocked={twistUnlocked} onNavigate={navigate} />
-        )}
-        {route.view === 'gm' && (
-          <GmDashboardPage
-            twistUnlocked={twistUnlocked}
-            onUnlockTwist={unlockTwist}
-            onRelockTwist={relockTwist}
-          />
-        )}
+        <Suspense fallback={<RouteLoadingFallback />}>
+          {route.view === 'puzzles' && (
+            <PuzzlesHubPage onNavigate={navigate} twistUnlocked={twistUnlocked} />
+          )}
+          {route.view === 'verify' && <VerifierPage twistUnlocked={twistUnlocked} />}
+          {route.view === 'score' && (
+            <ScoreCalcPage twistUnlocked={twistUnlocked} onNavigate={navigate} />
+          )}
+          {route.view === 'gm' && (
+            <GmDashboardPage
+              twistUnlocked={twistUnlocked}
+              onUnlockTwist={unlockTwist}
+              onRelockTwist={relockTwist}
+            />
+          )}
+        </Suspense>
       </div>
       <NavBar activeView={route.view} onNavigate={navigate} twistUnlocked={twistUnlocked} />
     </div>

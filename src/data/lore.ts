@@ -66,6 +66,7 @@ export const SCHEDULE_PHASES = [
   { id: 'r2-dusk', round: 'Round 2', label: '黃昏・暮雪逢魔（暗拍）', minutes: 8, desc: '第 2 晚煙囪屋暗拍入住。' },
   { id: 'r2-buf', round: 'Round 2', label: '逃生緩衝', minutes: 2, desc: '2 分鐘轉場緩衝。' },
   { id: 'r2-night', round: 'Round 2', label: '夜間・巡邏追捕', minutes: 10, desc: '第 2 晚夜間追捕。' },
+  { id: 'r2-dawn', round: 'Round 2', label: '破曉・第二夜行情與噩兆', minutes: 3, desc: '公佈第 2 晚各煙囪屋成交價與本輪異星噩兆，留意司令台廣播指示。' },
   { id: 'twist', round: '㊙️ 中場反轉', label: '真相揭曉與同步刮卡', minutes: 10, desc: '全場廣播揭露「極地惡童感化村」真相，刮開紅藍身份卡並重組隊伍！' },
   { id: 'r3-day', round: 'Round 3', label: '日間・願力匯聚＋暗箱佔點', minutes: 30, desc: '藍紅陣營正式拔河佔點（各據點 +1 起步）；願力匯聚高資源題解封。' },
   { id: 'r3-dusk', round: 'Round 3', label: '黃昏・最終入住暗拍', minutes: 8, desc: '第 3 晚煙囪屋暗拍。' },

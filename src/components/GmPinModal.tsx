@@ -24,6 +24,33 @@ const DIE_BG: Record<string, string> = {
   emerald: 'bg-[#0c4a34] border-[#34d399] text-[#d1fae5]',
 };
 
+const GM_PIN_CD_KEY = 'polar_gmpin_cd_until_v1';
+const MAX_WRONG_PIN_ATTEMPTS = 3;
+const PIN_LOCKOUT_MS = 5000;
+
+function readGmPinCooldown(): number {
+  try {
+    const raw = localStorage.getItem(GM_PIN_CD_KEY);
+    if (!raw) return 0;
+    const parsed = Number(raw);
+    return Number.isFinite(parsed) && parsed > Date.now() ? parsed : 0;
+  } catch {
+    return 0;
+  }
+}
+
+function writeGmPinCooldown(untilMs: number): void {
+  try {
+    if (untilMs > Date.now()) {
+      localStorage.setItem(GM_PIN_CD_KEY, String(untilMs));
+    } else {
+      localStorage.removeItem(GM_PIN_CD_KEY);
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
 export const GmPinModal: React.FC<GmPinModalProps> = ({
   open,
   onClose,
@@ -36,6 +63,9 @@ export const GmPinModal: React.FC<GmPinModalProps> = ({
   const [pin, setPin] = useState('');
   const [unlocked, setUnlocked] = useState(false);
   const [pinErr, setPinErr] = useState(false);
+  const [wrongAttempts, setWrongAttempts] = useState(0);
+  const [cooldownUntil, setCooldownUntil] = useState<number>(() => readGmPinCooldown());
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [lookupSeed, setLookupSeed] = useState('');
   const [resetConfirmPending, setResetConfirmPending] = useState(false);
   const [unclaimConfirmPending, setUnclaimConfirmPending] = useState(false);
@@ -48,8 +78,22 @@ export const GmPinModal: React.FC<GmPinModalProps> = ({
       setResetConfirmPending(false);
       setUnclaimConfirmPending(false);
       setLookupSeed(currentSeed ? String(currentSeed) : '1001');
+      setCooldownUntil(readGmPinCooldown());
+      setNowMs(Date.now());
     }
   }, [open, currentSeed]);
+
+  useEffect(() => {
+    if (!open || cooldownUntil <= Date.now()) return;
+    const id = window.setInterval(() => {
+      const now = Date.now();
+      setNowMs(now);
+      if (now >= cooldownUntil) {
+        window.clearInterval(id);
+      }
+    }, 100);
+    return () => window.clearInterval(id);
+  }, [open, cooldownUntil]);
 
   useEffect(() => {
     if (!open) return;
@@ -76,14 +120,33 @@ export const GmPinModal: React.FC<GmPinModalProps> = ({
 
   if (!open) return null;
 
+  const lockoutRemMs = cooldownUntil > nowMs ? cooldownUntil - nowMs : 0;
+  const isLockedOut = lockoutRemMs > 0;
+
   const tryUnlock = () => {
+    if (isLockedOut) return;
     if (verifyGmPin(pin)) {
       setPinErr(false);
+      setWrongAttempts(0);
+      setCooldownUntil(0);
+      writeGmPinCooldown(0);
       setUnlocked(true);
       audioFX.playTick();
     } else {
+      const nextAttempts = wrongAttempts + 1;
       setPinErr(true);
       audioFX.playError();
+      navigator.vibrate?.([30, 40, 30]);
+      if (nextAttempts >= MAX_WRONG_PIN_ATTEMPTS) {
+        const until = Date.now() + PIN_LOCKOUT_MS;
+        writeGmPinCooldown(until);
+        setCooldownUntil(until);
+        setNowMs(Date.now());
+        setWrongAttempts(0);
+        setPin('');
+      } else {
+        setWrongAttempts(nextAttempts);
+      }
     }
   };
 
@@ -148,22 +211,34 @@ export const GmPinModal: React.FC<GmPinModalProps> = ({
                 type="password"
                 inputMode="numeric"
                 maxLength={6}
+                disabled={isLockedOut}
                 value={pin}
                 onChange={(e) => setPin(e.target.value)}
                 onKeyDown={(e) => e.key === 'Enter' && tryUnlock()}
                 placeholder="輸入工作人員密碼"
                 autoFocus
-                className="flex-1 px-3 py-2.5 rounded-lg bg-pine-950 border border-gold-500/40 font-mono text-sm text-white tracking-widest focus:outline-none focus:border-gold-400"
+                className="flex-1 px-3 py-2.5 rounded-lg bg-pine-950 border border-gold-500/40 font-mono text-sm text-white tracking-widest focus:outline-none focus:border-gold-400 disabled:opacity-45"
               />
               <button
                 type="button"
+                disabled={isLockedOut}
                 onClick={tryUnlock}
-                className="px-4 py-2.5 rounded-lg bg-gold-400 text-pine-950 text-xs font-extrabold shrink-0"
+                className="px-4 py-2.5 rounded-lg bg-gold-400 text-pine-950 text-xs font-extrabold shrink-0 disabled:opacity-45"
               >
-                解鎖
+                {isLockedOut ? `冷卻 ${(lockoutRemMs / 1000).toFixed(1)}s` : '解鎖'}
               </button>
             </div>
-            {pinErr && <div className="text-xs font-semibold text-rose-400">密碼不正確，請重新輸入</div>}
+            {isLockedOut ? (
+              <div className="text-xs font-semibold text-amber-300">
+                連續錯誤達 3 次，防窮舉鎖定中（{(lockoutRemMs / 1000).toFixed(1)}s）
+              </div>
+            ) : (
+              pinErr && (
+                <div className="text-xs font-semibold text-rose-400">
+                  密碼不正確，請重新輸入（剩餘 {MAX_WRONG_PIN_ATTEMPTS - wrongAttempts} 次機會）
+                </div>
+              )
+            )}
           </div>
         ) : (
           <div className="space-y-3 max-h-[82vh] overflow-y-auto pr-0.5">

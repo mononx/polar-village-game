@@ -110,6 +110,13 @@ export const TuringPuzzle: React.FC<{ ctx: PuzzleRenderContext<TuringSavedState>
     persist({ marks: next });
   };
 
+  const clearMarksOnly = () => {
+    setMarks({});
+    audioFX.playTick();
+    setBanner('已清除條件筆記（倒數計時、檢驗日誌與冷卻不變）');
+    persist({ marks: {} });
+  };
+
   const submitFinal = () => {
     setSubmitModalOpen(false);
     if (
@@ -140,20 +147,20 @@ export const TuringPuzzle: React.FC<{ ctx: PuzzleRenderContext<TuringSavedState>
           </span>
           <span className="font-mono text-sky-300">本輪可問 {remQueries} / {MAX_QUERIES} 部機</span>
         </div>
-        <div className="grid grid-cols-3 gap-2">
+        <div className="grid grid-cols-3 gap-1.5">
           {[
             { idx: 0 as const, label: '▲ 緋紅', box: 'bg-crimson-900/70 border-rose-500/55', btn: 'bg-crimson-800 text-rose-100', title: 'text-rose-300' },
             { idx: 1 as const, label: '■ 熾金', box: 'bg-[#2a200c] border-gold-400/55', btn: 'bg-[#4d3914] text-gold-200', title: 'text-gold-300' },
             { idx: 2 as const, label: '● 蒼藍', box: 'bg-navy-900/80 border-sky-400/55', btn: 'bg-navy-800 text-sky-100', title: 'text-sky-300' },
           ].map((d) => (
-            <div key={d.idx} className={`rounded-lg border p-1.5 flex flex-col items-center gap-1 ${d.box}`}>
+            <div key={d.idx} className={`rounded-lg border px-1 py-1.5 flex flex-col items-center gap-1 ${d.box}`}>
               <span className={`text-[11px] font-bold ${d.title}`}>{d.label}</span>
-              <div className="flex items-center justify-between w-full">
+              <div className="flex items-center justify-between w-full gap-0.5">
                 <button
                   type="button"
                   disabled={lockedRound}
                   onClick={() => stepDial(d.idx, -1)}
-                  className={`w-7 h-7 rounded font-bold disabled:opacity-30 ${d.btn}`}
+                  className={`w-9 h-9 shrink-0 rounded font-bold text-base disabled:opacity-30 ${d.btn}`}
                 >
                   −
                 </button>
@@ -162,7 +169,7 @@ export const TuringPuzzle: React.FC<{ ctx: PuzzleRenderContext<TuringSavedState>
                   type="button"
                   disabled={lockedRound}
                   onClick={() => stepDial(d.idx, 1)}
-                  className={`w-7 h-7 rounded font-bold disabled:opacity-30 ${d.btn}`}
+                  className={`w-9 h-9 shrink-0 rounded font-bold text-base disabled:opacity-30 ${d.btn}`}
                 >
                   +
                 </button>
@@ -174,6 +181,19 @@ export const TuringPuzzle: React.FC<{ ctx: PuzzleRenderContext<TuringSavedState>
 
       {/* 5 Verifier Machines + History Log */}
       <div className="flex-1 overflow-y-auto space-y-1.5 pr-0.5 min-h-0">
+        <div className="flex items-center justify-between gap-2 px-1">
+          <span className="text-[11px] font-semibold text-[#9db8ad]">
+            點擊條件標籤可劃掉（✗）／確認（✓）
+          </span>
+          <button
+            type="button"
+            disabled={Object.keys(marks).length === 0}
+            onClick={clearMarksOnly}
+            className="min-h-[36px] px-2.5 py-1 rounded-lg bg-pine-800 border border-gold-500/35 text-xs font-bold text-gold-200 disabled:opacity-35 active:scale-95 shrink-0"
+          >
+            清除筆記
+          </button>
+        </div>
         {puzzle.machines.map((m, mi) => {
           const queried = currentQueries.find((q) => q.mi === mi);
           return (
@@ -321,11 +341,11 @@ export const TuringPuzzle: React.FC<{ ctx: PuzzleRenderContext<TuringSavedState>
               <h3 className="text-lg font-extrabold text-white">輸入推理出的三色密碼</h3>
               <p className="text-xs text-[#a5c1b5]">答錯會觸發 8 秒鎖定冷卻！</p>
             </div>
-            <div className="grid grid-cols-3 gap-2">
+            <div className="grid grid-cols-3 gap-1.5">
               {([0, 1, 2] as const).map((i) => (
-                <div key={i} className="rounded-lg bg-pine-950 border border-gold-500/40 p-2 flex flex-col items-center gap-1">
+                <div key={i} className="rounded-lg bg-pine-950 border border-gold-500/40 px-1 py-2 flex flex-col items-center gap-1">
                   <span className="text-xs font-bold text-gold-300">{['▲ 緋紅', '■ 熾金', '● 蒼藍'][i]}</span>
-                  <div className="flex items-center justify-between w-full">
+                  <div className="flex items-center justify-between w-full gap-0.5">
                     <button
                       type="button"
                       onClick={() => {
@@ -334,11 +354,11 @@ export const TuringPuzzle: React.FC<{ ctx: PuzzleRenderContext<TuringSavedState>
                         setAnswerDraft(next);
                         audioFX.playTick();
                       }}
-                      className="w-7 h-7 rounded bg-pine-800 text-white font-bold"
+                      className="w-9 h-9 shrink-0 rounded bg-pine-800 text-white font-bold text-base"
                     >
                       −
                     </button>
-                    <span className="font-mono text-2xl font-extrabold text-white">{answerDraft[i]}</span>
+                    <span className="font-mono text-xl font-extrabold text-white">{answerDraft[i]}</span>
                     <button
                       type="button"
                       onClick={() => {
@@ -347,7 +367,7 @@ export const TuringPuzzle: React.FC<{ ctx: PuzzleRenderContext<TuringSavedState>
                         setAnswerDraft(next);
                         audioFX.playTick();
                       }}
-                      className="w-7 h-7 rounded bg-pine-800 text-white font-bold"
+                      className="w-9 h-9 shrink-0 rounded bg-pine-800 text-white font-bold text-base"
                     >
                       +
                     </button>

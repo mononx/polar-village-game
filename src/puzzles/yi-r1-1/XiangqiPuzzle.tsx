@@ -84,7 +84,7 @@ export const XiangqiPuzzle: React.FC<{ ctx: PuzzleRenderContext<XiangqiSavedStat
       <div className="flex-1 flex items-center justify-center min-h-0">
         <div className="relative w-full max-w-[348px] aspect-[9/10] rounded-xl bg-[#e7d4ab] border-2 border-gold-500 p-2 shadow-2xl">
           {/* SVG Board Lines */}
-          <svg viewBox="0 0 800 900" className="w-full h-full pointer-events-none" aria-hidden="true">
+          <svg viewBox="-50 -50 900 1000" className="w-full h-full pointer-events-none" aria-hidden="true">
             {/* Horizontal lines */}
             {Array.from({ length: 10 }).map((_, r) => (
               <line key={`h${r}`} x1="0" y1={r * 100} x2="800" y2={r * 100} stroke="#4a3519" strokeWidth="4" />

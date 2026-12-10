@@ -66,8 +66,8 @@ export function calculatePlayerScore(input: PlayerScoreInput): PlayerScoreResult
       eligibleForMainRanking = true;
     } else if (input.teamWon && !input.boardedSled) {
       personalOutcome = '被遺棄者（團隊勝但未登雪橇，最終分 −40%）';
-      penaltyApplied = true;
-      finalScore = Math.round(rawScore * 0.6 * 10) / 10;
+      penaltyApplied = rawScore > 0;
+      finalScore = rawScore > 0 ? Math.round(rawScore * 6) / 10 : rawScore;
       eligibleForMainRanking = true;
     } else if (!input.teamWon && input.boardedSled) {
       personalOutcome = '奇蹟逃亡（團隊敗但搶得限額雪橇座位！）';
@@ -103,7 +103,8 @@ export function getSledSeatsForRedCount(redControlledCount: number): number | 'U
 
 export function evaluateMapControl(
   checkpoints: CheckpointState[],
-  decreeFlippedCheckpointId: number | null = null,
+  santaDecreeFlipId: number | null = null,
+  decreeTargetTeam?: 'blue' | 'red',
 ): {
   blueCount: number;
   redCount: number;
@@ -121,8 +122,14 @@ export function evaluateMapControl(
     netBarrierSum += cp.barrier;
     let owner: 'blue' | 'red' | 'neutral' = cp.barrier > 0 ? 'blue' : cp.barrier < 0 ? 'red' : 'neutral';
     // Santa's Decree forcefully flips 1 chosen checkpoint ownership at settlement
-    if (decreeFlippedCheckpointId === cp.id) {
-      owner = owner === 'red' ? 'blue' : 'red';
+    if (santaDecreeFlipId === cp.id) {
+      if (cp.barrier > 0) {
+        owner = 'red';
+      } else if (cp.barrier < 0) {
+        owner = 'blue';
+      } else {
+        owner = decreeTargetTeam ?? 'blue';
+      }
     }
     if (owner === 'blue') blueCount++;
     else if (owner === 'red') redCount++;
@@ -130,8 +137,8 @@ export function evaluateMapControl(
   }
 
   let winner: 'blue' | 'red' | 'tie' = 'tie';
-  if (blueCount >= 3) winner = 'blue';
-  else if (redCount >= 3) winner = 'red';
+  if (blueCount > redCount) winner = 'blue';
+  else if (redCount > blueCount) winner = 'red';
   else if (netBarrierSum > 0) winner = 'blue';
   else if (netBarrierSum < 0) winner = 'red';
 

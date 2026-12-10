@@ -115,7 +115,7 @@ export const SolitaireChessPuzzle: React.FC<{ ctx: PuzzleRenderContext<Solitaire
           type="button"
           disabled={stack.length <= 1}
           onClick={handleUndo}
-          className="px-3 py-1 rounded-lg bg-pine-800 border border-gold-500/35 text-gold-200 font-bold disabled:opacity-35 active:scale-95"
+          className="min-h-[38px] px-3 py-1.5 rounded-lg bg-pine-800 border border-gold-500/35 text-gold-200 font-bold disabled:opacity-35 active:scale-95"
         >
           ↶ 撤銷上步
         </button>

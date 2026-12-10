@@ -4,6 +4,7 @@ import QRCode from 'qrcode';
 import { OMEN_CARDS } from '../data/lore';
 import { STAFF_ROLES, TIMELINE_STEPS, type StaffRoleId, type TimelineStep } from '../data/handbook';
 import { verifyGmPin } from '../lib/prng';
+import { buildTwistUnlockUrl } from '../lib/staffSecrets';
 import {
   computeRemainingSec,
   getStepDurationSec,
@@ -49,12 +50,30 @@ import {
 
 const GM_SESSION_KEY = 'polar_gm_unlocked_v1';
 const GM_UNLOCKED_UNTIL_KEY = 'polar_gm_unlocked_until_v1';
+const GM_LOGIN_CD_UNTIL_KEY = 'polar_gm_login_cd_until_v1';
+const GM_DRAWN_OMEN_KEY = 'polar_gm_drawn_omen_v1';
 const GM_ACTIVE_TAB_KEY = 'polar_gm_active_tab_v1';
 const STAFF_ROLE_STORAGE_KEY = 'polar_staff_selected_role_v1';
 const STAFF_SHOW_ALL_TABS_KEY = 'polar_staff_show_all_tabs_v1';
 const GM_SESSION_TTL_MS = 12 * 60 * 60 * 1000; // 12 hours
+const GM_LOGIN_MAX_ATTEMPTS = 3;
+const GM_LOGIN_LOCKOUT_MS = 5000;
 const SECRET_CLAIMS_STORAGE_KEY = 'polar_staff_secret_claims_v1';
 const ANSWER_VEIL_AUTO_HIDE_SEC = 25;
+
+const GM_BACKUP_KEYS = [
+  'polar_village_live_clock_v1',
+  'polar_gm_dusk_auctions_v2',
+  'polar_gm_dusk_active_night_v1',
+  'polar_gm_checkpoints_v1',
+  'polar_gm_area_log_v1',
+  'polar_gm_total_stickers_v1',
+  'polar_gm_drawn_omen_v1',
+  'polar_staff_secret_claims_v1',
+  'polar_gm_area_mode_v1',
+  'polar_gm_area_decree_v1',
+  'polar_gm_area_decree_target_v1',
+] as const;
 
 type GmTab = 'handbook' | 'clock' | 'dusk' | 'area' | 'tools';
 type DirectPuzzleKind = 'all' | 'web' | 'physical';
@@ -171,6 +190,49 @@ function loadSavedStaffRole(): StaffRoleId {
   return 'command';
 }
 
+function loadLoginCdUntil(): number {
+  try {
+    const raw = localStorage.getItem(GM_LOGIN_CD_UNTIL_KEY);
+    if (raw) {
+      const until = Number(raw);
+      if (Number.isFinite(until) && until > Date.now()) {
+        return until;
+      }
+      localStorage.removeItem(GM_LOGIN_CD_UNTIL_KEY);
+    }
+  } catch {
+    // ignore
+  }
+  return 0;
+}
+
+function loadSavedOmen(): (typeof OMEN_CARDS)[number] | null {
+  try {
+    const raw = localStorage.getItem(GM_DRAWN_OMEN_KEY);
+    if (!raw) return null;
+    const directMatch = OMEN_CARDS.find((c) => c.id === raw);
+    if (directMatch) return directMatch;
+    const parsed = JSON.parse(raw) as Partial<(typeof OMEN_CARDS)[number]>;
+    if (parsed && typeof parsed === 'object') {
+      const matched = OMEN_CARDS.find((c) => c.id === parsed.id || c.title === parsed.title);
+      if (matched) return matched;
+    }
+  } catch {
+    // ignore
+  }
+  return null;
+}
+
+function loadSecretClaims(): SecretClaimState {
+  try {
+    const raw = localStorage.getItem(SECRET_CLAIMS_STORAGE_KEY);
+    if (raw) return { ...DEFAULT_SECRET_CLAIMS, ...(JSON.parse(raw) as Partial<SecretClaimState>) };
+  } catch {
+    // ignore
+  }
+  return DEFAULT_SECRET_CLAIMS;
+}
+
 function loadShowAllTabs(): boolean {
   try {
     return localStorage.getItem(STAFF_SHOW_ALL_TABS_KEY) === '1';
@@ -278,6 +340,9 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
   const [pin, setPin] = useState('');
   const [unlocked, setUnlocked] = useState<boolean>(isGmSessionUnlocked);
   const [pinErr, setPinErr] = useState(false);
+  const [wrongPinCount, setWrongPinCount] = useState(0);
+  const [loginCdUntil, setLoginCdUntil] = useState<number>(loadLoginCdUntil);
+  const [loginNowMs, setLoginNowMs] = useState<number>(() => Date.now());
   const [tab, setTab] = useState<GmTab>(loadSavedGmTab);
   const [roleId, setRoleId] = useState<StaffRoleId>(loadSavedStaffRole);
   const [showAllTabs, setShowAllTabs] = useState<boolean>(loadShowAllTabs);
@@ -286,7 +351,7 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
   // Persistent Wall-Clock Global Round/Phase Timer
   const [clock, setClock] = useState<LiveClockState>(() => loadLiveClock());
   const [remainingSec, setRemainingSec] = useState<number>(() => computeRemainingSec(loadLiveClock()));
-  const [drawnOmen, setDrawnOmen] = useState<(typeof OMEN_CARDS)[number] | null>(null);
+  const [drawnOmen, setDrawnOmen] = useState<(typeof OMEN_CARDS)[number] | null>(loadSavedOmen);
   const [copyToast, setCopyToast] = useState('');
   const [qrDataUrl, setQrDataUrl] = useState('');
   const [showTwistPreview, setShowTwistPreview] = useState(false);
@@ -296,6 +361,13 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
   const [confirmClockReset, setConfirmClockReset] = useState(false);
   const [pendingClockAction, setPendingClockAction] = useState<PendingClockAction | null>(null);
   const [confirmWipe, setConfirmWipe] = useState(false);
+  const [confirmRestore, setConfirmRestore] = useState(false);
+
+  // JSON Backup & Restore state
+  const [backupJsonInput, setBackupJsonInput] = useState('');
+  const [backupNotice, setBackupNotice] = useState('');
+  const [backupError, setBackupError] = useState('');
+  const [restoreRevision, setRestoreRevision] = useState(0);
 
   // Wake Lock & single-fire 60s warning chime refs
   const wakeLockRef = useRef<{ release: () => Promise<void> } | null>(null);
@@ -313,15 +385,7 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
   const [answerHideLeftSec, setAnswerHideLeftSec] = useState(ANSWER_VEIL_AUTO_HIDE_SEC);
 
   // Staff-only secret bonus tracker (event-day 1-of-1 claim log)
-  const [secretClaims, setSecretClaims] = useState<SecretClaimState>(() => {
-    try {
-      const raw = localStorage.getItem(SECRET_CLAIMS_STORAGE_KEY);
-      if (raw) return { ...DEFAULT_SECRET_CLAIMS, ...(JSON.parse(raw) as Partial<SecretClaimState>) };
-    } catch {
-      // ignore
-    }
-    return DEFAULT_SECRET_CLAIMS;
-  });
+  const [secretClaims, setSecretClaims] = useState<SecretClaimState>(loadSecretClaims);
 
   // Staff-only full final settlement calculator (includes secret stamped bonuses)
   const [calcFaction, setCalcFaction] = useState<TeamFaction>('red');
@@ -337,7 +401,7 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
   const [calcRedNoseBlue, setCalcRedNoseBlue] = useState(false);
 
   const baseUrl = useMemo(() => buildBaseUrl(), []);
-  const awakenUrl = useMemo(() => `${baseUrl}#/awaken/AWAKEN`, [baseUrl]);
+  const awakenUrl = useMemo(() => buildTwistUnlockUrl(), []);
   const verifyUrl = useMemo(() => `${baseUrl}#/verify`, [baseUrl]);
   const twistBroadcastText = useMemo(() => buildTwistBroadcast(awakenUrl), [awakenUrl]);
 
@@ -546,6 +610,52 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
   }, [confirmWipe]);
 
   useEffect(() => {
+    if (!confirmRestore) return;
+    const id = window.setTimeout(() => setConfirmRestore(false), 4000);
+    return () => window.clearTimeout(id);
+  }, [confirmRestore]);
+
+  useEffect(() => {
+    if (loginCdUntil <= 0) return;
+    const now = Date.now();
+    setLoginNowMs(now);
+    if (loginCdUntil <= now) {
+      setLoginCdUntil(0);
+      try {
+        localStorage.removeItem(GM_LOGIN_CD_UNTIL_KEY);
+      } catch {
+        // ignore
+      }
+      return;
+    }
+    const id = window.setInterval(() => {
+      const tickNow = Date.now();
+      setLoginNowMs(tickNow);
+      if (tickNow >= loginCdUntil) {
+        setLoginCdUntil(0);
+        try {
+          localStorage.removeItem(GM_LOGIN_CD_UNTIL_KEY);
+        } catch {
+          // ignore
+        }
+      }
+    }, 250);
+    return () => window.clearInterval(id);
+  }, [loginCdUntil]);
+
+  useEffect(() => {
+    try {
+      if (drawnOmen) {
+        localStorage.setItem(GM_DRAWN_OMEN_KEY, JSON.stringify(drawnOmen));
+      } else {
+        localStorage.removeItem(GM_DRAWN_OMEN_KEY);
+      }
+    } catch {
+      // ignore
+    }
+  }, [drawnOmen]);
+
+  useEffect(() => {
     let active = true;
     generateQrDataUrl(awakenUrl)
       .then((url) => {
@@ -687,23 +797,51 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
     setActiveModal(null);
     setConfirmLogout(false);
     setConfirmWipe(false);
+    setConfirmRestore(false);
+    setBackupError('');
   };
+
+  const loginCdLeftSec = loginCdUntil > loginNowMs ? Math.ceil((loginCdUntil - loginNowMs) / 1000) : 0;
 
   const tryLogin = () => {
     audioFX.unlock();
+    const now = Date.now();
+    if (loginCdUntil > now) {
+      setLoginNowMs(now);
+      audioFX.playError();
+      return;
+    }
     if (verifyGmPin(pin)) {
       setPinErr(false);
+      setWrongPinCount(0);
+      setLoginCdUntil(0);
       setUnlocked(true);
       try {
+        localStorage.removeItem(GM_LOGIN_CD_UNTIL_KEY);
         sessionStorage.setItem(GM_SESSION_KEY, '1');
-        localStorage.setItem(GM_UNLOCKED_UNTIL_KEY, String(Date.now() + GM_SESSION_TTL_MS));
+        localStorage.setItem(GM_UNLOCKED_UNTIL_KEY, String(now + GM_SESSION_TTL_MS));
       } catch {
         // ignore
       }
       audioFX.playTick();
     } else {
+      const nextWrong = wrongPinCount + 1;
       setPinErr(true);
       audioFX.playError();
+      if (nextWrong >= GM_LOGIN_MAX_ATTEMPTS) {
+        const until = now + GM_LOGIN_LOCKOUT_MS;
+        setWrongPinCount(0);
+        setLoginCdUntil(until);
+        setLoginNowMs(now);
+        setPin('');
+        try {
+          localStorage.setItem(GM_LOGIN_CD_UNTIL_KEY, String(until));
+        } catch {
+          // ignore
+        }
+      } else {
+        setWrongPinCount(nextWrong);
+      }
     }
   };
 
@@ -867,6 +1005,109 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
     audioFX.playTick();
   };
 
+  const handleCopyBackupSnapshot = async () => {
+    audioFX.playTick();
+    setBackupError('');
+    const data: Record<string, string | null> = {};
+    try {
+      for (const key of GM_BACKUP_KEYS) {
+        data[key] = localStorage.getItem(key);
+      }
+    } catch {
+      // ignore
+    }
+    const payload = JSON.stringify(
+      {
+        version: 1,
+        exportedAt: new Date().toISOString(),
+        data,
+      },
+      null,
+      2,
+    );
+    try {
+      await navigator.clipboard.writeText(payload);
+      setBackupNotice('已複製全部控場資料 JSON 快照！可直接貼到備用工作人員手機還原。');
+    } catch {
+      setBackupJsonInput(payload);
+      setBackupNotice('瀏覽器未授權剪貼簿，已將快照填入下方文字框，請全選複製。');
+    }
+  };
+
+  const handleRestoreBackupTap = () => {
+    setBackupError('');
+    const trimmed = backupJsonInput.trim();
+    if (!trimmed) {
+      audioFX.playError();
+      setBackupError('請先貼上備份 JSON 快照再進行還原。');
+      return;
+    }
+
+    let parsedMap: Record<string, unknown> | null = null;
+    try {
+      const parsed = JSON.parse(trimmed) as unknown;
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        const obj = parsed as Record<string, unknown>;
+        if (obj.data && typeof obj.data === 'object' && !Array.isArray(obj.data)) {
+          parsedMap = obj.data as Record<string, unknown>;
+        } else {
+          parsedMap = obj;
+        }
+      }
+    } catch {
+      parsedMap = null;
+    }
+
+    const matchedKeys = parsedMap
+      ? GM_BACKUP_KEYS.filter((k) => Object.prototype.hasOwnProperty.call(parsedMap, k))
+      : [];
+
+    if (!parsedMap || matchedKeys.length === 0) {
+      audioFX.playError();
+      setConfirmRestore(false);
+      setBackupError('JSON 格式無效或不含任何控場備份欄位，請確認貼上完整快照。');
+      return;
+    }
+
+    if (!confirmRestore) {
+      audioFX.playWarningTick();
+      setConfirmRestore(true);
+      return;
+    }
+
+    setConfirmRestore(false);
+    let restoredCount = 0;
+    try {
+      for (const key of GM_BACKUP_KEYS) {
+        if (!Object.prototype.hasOwnProperty.call(parsedMap, key)) continue;
+        const val = parsedMap[key];
+        if (val === null || val === undefined) {
+          localStorage.removeItem(key);
+        } else if (typeof val === 'string') {
+          localStorage.setItem(key, val);
+          restoredCount += 1;
+        } else {
+          localStorage.setItem(key, JSON.stringify(val));
+          restoredCount += 1;
+        }
+      }
+    } catch {
+      audioFX.playError();
+      setBackupError('寫入本機儲存空間失敗，請確認未開啟無痕模式或空間足夠。');
+      return;
+    }
+
+    const nextClock = loadLiveClock();
+    setClock(nextClock);
+    setRemainingSec(computeRemainingSec(nextClock));
+    setDrawnOmen(loadSavedOmen());
+    setSecretClaims(loadSecretClaims());
+    setRestoreRevision((n) => n + 1);
+    setBackupJsonInput('');
+    setBackupNotice(`✅ 已還原 ${restoredCount} 項控場資料（計時、暗拍、據點、貼紙、事件卡與加分備忘均已同步）！`);
+    audioFX.playVictory();
+  };
+
   if (!unlocked) {
     return (
       <div className="relative z-10 max-w-md mx-auto px-4 pt-10 pb-10">
@@ -886,21 +1127,33 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
               type="password"
               inputMode="numeric"
               maxLength={6}
+              disabled={loginCdLeftSec > 0}
               value={pin}
               onChange={(e) => setPin(e.target.value)}
               onKeyDown={(e) => e.key === 'Enter' && tryLogin()}
-              placeholder="請輸入工作人員密碼"
-              className="flex-1 min-w-0 min-h-[46px] px-3.5 py-2.5 rounded-xl bg-pine-950 border border-gold-500/40 font-mono text-base text-white tracking-widest focus:outline-none focus:border-gold-300"
+              placeholder={loginCdLeftSec > 0 ? `請等待 ${loginCdLeftSec} 秒…` : '請輸入工作人員密碼'}
+              className="flex-1 min-w-0 min-h-[46px] px-3.5 py-2.5 rounded-xl bg-pine-950 border border-gold-500/40 font-mono text-base text-white tracking-widest focus:outline-none focus:border-gold-300 disabled:opacity-50"
             />
             <button
               type="button"
+              disabled={loginCdLeftSec > 0}
               onClick={tryLogin}
-              className="min-h-[46px] px-5 py-2.5 rounded-xl bg-gold-400 text-pine-950 font-extrabold text-sm whitespace-nowrap shrink-0 active:scale-95"
+              className="min-h-[46px] px-5 py-2.5 rounded-xl bg-gold-400 text-pine-950 font-extrabold text-sm whitespace-nowrap shrink-0 active:scale-95 disabled:opacity-45"
             >
-              登入
+              {loginCdLeftSec > 0 ? `${loginCdLeftSec}s` : '登入'}
             </button>
           </div>
-          {pinErr && <div className="text-xs font-semibold text-rose-400 text-center">密碼錯誤，請向總控確認工作人員密碼</div>}
+          {loginCdLeftSec > 0 ? (
+            <div className="text-xs font-bold text-amber-300 text-center">
+              ⏳ 密碼連續錯誤已達 3 次，請等待 {loginCdLeftSec} 秒後再試
+            </div>
+          ) : (
+            pinErr && (
+              <div className="text-xs font-semibold text-rose-400 text-center">
+                密碼錯誤，請向總控確認工作人員密碼
+              </div>
+            )
+          )}
         </div>
       </div>
     );
@@ -1274,10 +1527,10 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
       )}
 
       {/* TAB 3: 煙囪暗拍 */}
-      {tab === 'dusk' && <DuskAuctionPanel />}
+      {tab === 'dusk' && <DuskAuctionPanel key={restoreRevision} />}
 
       {/* TAB 4: 據點佔領 */}
-      {tab === 'area' && <AreaControlPanel />}
+      {tab === 'area' && <AreaControlPanel key={restoreRevision} />}
 
       {/* TAB 5: 查答案 (Clean Single-Screen Lookup + 2x2 Tactile Pop-Up Tool Grid) */}
       {tab === 'tools' && (
@@ -2167,35 +2420,78 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
         </div>
       </BottomSheetModal>
 
-      {/* MODAL G: Field Ops, Print QR Sheet, Reset & Logout */}
+      {/* MODAL G: Field Ops, Print QR Sheet, Backup/Restore, Reset & Logout */}
       <BottomSheetModal
         open={activeModal === 'settings'}
         onClose={closeModal}
         emoji="⚙️"
         title="場務與重設"
-        subtitle="列印 QR 總表・入口備忘・重設・登出"
+        subtitle="列印 QR 總表・JSON 備份還原・重設・登出"
       >
         <div className="space-y-3.5 text-xs">
-          {/* 1. Print 38x38mm QR Sheet */}
+          {/* 1. Print 38x38mm QR Sheet (Staff Complete Sheet) */}
           <div className="rounded-xl bg-black/35 border border-gold-500/30 p-3 space-y-2.5">
             <div className="font-extrabold text-gold-200 flex items-center gap-1.5">
               <Printer className="w-4 h-4 text-gold-300 shrink-0" />
-              <span>🖨️ 38×38mm 題紙列印 QR 總表</span>
+              <span>🖨️ 38×38mm 工作人員完整 QR 總表</span>
             </div>
             <p className="text-[#b5cdc3] leading-relaxed">
-              可直接開啟 A4 實寸列印頁，方便貼在各據點與題紙上。
+              開啟工作人員專用 A4 實寸列印頁（含控場台、中場反轉解鎖碼、防偽器與全部 17 題）；如需單獨印玩家題紙可於頁內切換玩家安全版。
             </p>
             <a
-              href="./qr/print-sheet.html"
+              href="./qr/staff-print-sheet.html"
               target="_blank"
               rel="noreferrer"
               className="w-full min-h-[44px] py-2.5 px-3 rounded-xl bg-gold-400 text-pine-950 font-extrabold text-xs flex items-center justify-center gap-1.5 shadow"
             >
-              <span>打開 38×38mm 列印總表 ↗</span>
+              <span>打開 38×38mm 工作人員完整列印總表 ↗</span>
             </a>
           </div>
 
-          {/* 2. Secret Entry Reminder (ZERO PIN!) */}
+          {/* 2. JSON Backup & Restore for Backup Staff Phones */}
+          <div className="rounded-xl bg-black/35 border border-sky-400/35 p-3 space-y-2.5">
+            <div className="font-extrabold text-sky-200">💾 備份／還原控場資料 (JSON)</div>
+            <p className="text-[#b5cdc3] leading-relaxed">
+              一鍵複製本機全部控場狀態（全場計時、煙囪暗拍、5 據點結界與紀錄、累計貼紙數、已抽事件卡與唯一得主備忘），10 秒內可轉移至備用工作人員手機。
+            </p>
+            <button
+              type="button"
+              onClick={() => void handleCopyBackupSnapshot()}
+              className="w-full min-h-[44px] py-2.5 px-3 rounded-xl bg-sky-400 text-pine-950 font-extrabold text-xs flex items-center justify-center gap-1.5 shadow active:scale-[0.98]"
+            >
+              <Copy className="w-3.5 h-3.5 shrink-0" />
+              <span>📋 一鍵複製控場 JSON 快照</span>
+            </button>
+            <textarea
+              rows={3}
+              value={backupJsonInput}
+              onChange={(e) => {
+                setBackupJsonInput(e.target.value);
+                setBackupError('');
+                setConfirmRestore(false);
+              }}
+              placeholder="在此貼上備份 JSON 快照，再點擊下方還原按鈕…"
+              aria-label="備份 JSON 快照"
+              className="w-full px-3 py-2 rounded-xl bg-pine-950/95 border border-white/15 font-mono text-[11px] text-[#e4f2eb] placeholder:text-[#7c9b8d] focus:outline-none focus:border-sky-300"
+            />
+            <button
+              type="button"
+              onClick={handleRestoreBackupTap}
+              className={`w-full min-h-[44px] py-2.5 px-3 rounded-xl font-extrabold border transition-colors active:scale-[0.98] ${
+                confirmRestore
+                  ? 'bg-amber-500 border-amber-200 text-pine-950 shadow'
+                  : 'bg-pine-900 border-sky-400/45 text-sky-200'
+              }`}
+            >
+              {confirmRestore
+                ? '⚠️ 再點一次確認覆寫並還原控場資料'
+                : '🔄 還原貼上的 JSON 快照（雙擊確認）'}
+            </button>
+            {backupError && <div className="text-rose-300 font-bold text-center">{backupError}</div>}
+            {backupNotice && <div className="text-emerald-300 font-bold text-center">{backupNotice}</div>}
+          </div>
+
+          {/* 3. Secret Entry Reminder (ZERO PIN!) */}
           <div className="rounded-xl bg-black/35 border border-white/15 p-3 space-y-1.5 text-[#cfe2d9]">
             <div className="font-extrabold text-gold-300 flex items-center gap-1.5">
               <KeyRound className="w-4 h-4 shrink-0" />
@@ -2210,7 +2506,7 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
             </div>
           </div>
 
-          {/* 3. 2-Tap Reset Test Records (Zero Jargon!) */}
+          {/* 4. 2-Tap Reset Test Records (Zero Jargon!) */}
           <div className="rounded-xl bg-black/35 border border-rose-500/30 p-3 space-y-2">
             <div className="font-extrabold text-rose-200">🧹 測試紀錄重設</div>
             <p className="text-[#c5dcd2] leading-relaxed">
@@ -2230,7 +2526,7 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
             {wipeNotice && <div className="text-emerald-300 font-bold text-center">{wipeNotice}</div>}
           </div>
 
-          {/* 4. 2-Tap Logout */}
+          {/* 5. 2-Tap Logout */}
           <div className="pt-1 border-t border-white/10">
             <button
               type="button"

@@ -82,6 +82,31 @@ describe('逃 R1.2《結霜油泵》盲測控制台', () => {
     expect(over.overflowed).toBe(true);
     expect(computeScaleWeightKg(over.fuelQuarterL)).toBe(28.0);
   });
+
+  it('keeps blind-test feedback free of (+4L), (-2L), and (燃料 ÷ 2) parameter spoilers', () => {
+    const samples = [
+      applyPumpAction(0, 'fill'),
+      applyPumpAction(60, 'fill'),
+      applyPumpAction(16, 'drain'),
+      applyPumpAction(0, 'drain'),
+      applyPumpAction(24, 'split'),
+      applyPumpAction(16, 'empty'),
+    ];
+    for (const s of samples) {
+      expect(s.actionLabel).not.toContain('(+4L)');
+      expect(s.actionLabel).not.toContain('(-2L)');
+      expect(s.actionLabel).not.toContain('燃料 ÷ 2');
+      expect(s.actionLabel).not.toContain('÷ 2');
+    }
+
+    const uiSource = fs.readFileSync(
+      path.resolve(__dirname, '..', 'puzzles/tao-r1-2/FrostPumpPuzzle.tsx'),
+      'utf8',
+    );
+    expect(uiSource).not.toContain('(+4L)');
+    expect(uiSource).not.toContain('(-2L)');
+    expect(uiSource).not.toContain('燃料 ÷ 2');
+  });
 });
 
 describe('願 R3.1《星願圖靈機》', () => {
@@ -157,15 +182,31 @@ describe('願 R4.1《冰盤孤騎》（西洋棋 Solitaire Chess）', () => {
 });
 
 describe('憶 R1.1《千里奔襲》中國象棋《雙馬飲泉》', () => {
-  it('executes exact official 3-move checkmate sequence', () => {
+  it('executes exact official 3-move checkmate sequence with sound advisor/rook geometry and zero collisions', () => {
     let pieces = cloneXiangqiPieces();
+    const adv1 = pieces.find((p) => p.id === 'b_adv1');
+    const adv2 = pieces.find((p) => p.id === 'b_adv2');
+    const rook = pieces.find((p) => p.id === 'b_rook');
+    expect(adv1).toMatchObject({ r: 0, c: 5 });
+    expect(adv2).toMatchObject({ r: 2, c: 3 });
+    expect(rook).toMatchObject({ r: 8, c: 0 });
+
     for (let i = 0; i < DOUBLE_KNIGHT_SOLUTION.length; i++) {
       const step = DOUBLE_KNIGHT_SOLUTION[i];
       const res = applyXiangqiStep(pieces, i, step.playerPieceId, step.toR, step.toC);
       expect(res.ok).toBe(true);
       pieces = res.nextPieces;
+      // Guarantee zero overlapping piece coordinates after every move & reply
+      const coords = new Set(pieces.map((p) => `${p.r},${p.c}`));
+      expect(coords.size).toBe(pieces.length);
       expect(res.solved).toBe(i === 2);
     }
+
+    const xiangqiUi = fs.readFileSync(
+      path.resolve(__dirname, '..', 'puzzles/yi-r1-1/XiangqiPuzzle.tsx'),
+      'utf8',
+    );
+    expect(xiangqiUi).toContain('viewBox="-50 -50 900 1000"');
   });
 });
 
@@ -326,28 +367,55 @@ describe('Core Shell: 4-Layer Anti-F5 Storage, GM PIN, Cards & Official Scoring'
     }
   });
 
-  it('verifies GM PIN, Midgame Twist codes, authentic vs fake cards, and early faction checks', () => {
-    expect(verifyGmPin('1225')).toBe(true);
+  it('verifies production GM PIN, Midgame Twist token, shuffled Red/Blue cards, and skill auth keys (rejecting legacy demo secrets)', () => {
+    expect(verifyGmPin('849206')).toBe(true);
+    expect(verifyGmPin(' 849206 ')).toBe(true);
+    expect(verifyGmPin('1225')).toBe(false);
     expect(verifyGmPin('0000')).toBe(false);
-    expect(verifyTwistCode('AWAKEN')).toBe(true);
-    expect(verifyTwistCode('santa')).toBe(true);
-    expect(verifyTwistCode('WRONG')).toBe(false);
 
-    expect(verifyCardAuthenticity('PV-01').authentic).toBe(true);
+    expect(verifyTwistCode('NORTHSTAR-9206')).toBe(true);
+    expect(verifyTwistCode('  northstar-9206  ')).toBe(true);
+    for (const legacy of ['AWAKEN', 'SANTA', 'santa', '1225', '感化村', '反轉', 'WRONG']) {
+      expect(verifyTwistCode(legacy), `Legacy/invalid twist token "${legacy}" must be rejected`).toBe(false);
+    }
+
+    const EXPECTED_BLUE_NUMS = new Set([3, 6, 9, 12, 14, 18, 21, 24, 27, 29]);
+    let redTotal = 0;
+    let blueTotal = 0;
+
+    for (let n = 1; n <= 30; n++) {
+      const serial = `PV-${String(n).padStart(2, '0')}`;
+      const authCheck = verifyCardAuthenticity(serial);
+      expect(authCheck.authentic, `${serial} should be authentic`).toBe(true);
+      expect(authCheck.message).not.toContain('惡魔');
+      expect(authCheck.message).not.toContain('洗心');
+
+      const authKey = n % 2 === 0 ? 'AURORA-SEAL-839' : 'FROST-EYE-741';
+      const idCheck = verifyIdentityWithSkill(serial, authKey);
+      expect(idCheck.authentic).toBe(true);
+      expect(idCheck.authValid).toBe(true);
+      const expectedFaction = EXPECTED_BLUE_NUMS.has(n) ? 'BLUE' : 'RED';
+      expect(idCheck.faction, `${serial} should be ${expectedFaction}`).toBe(expectedFaction);
+      if (idCheck.faction === 'BLUE') blueTotal++;
+      else redTotal++;
+    }
+
+    expect(redTotal).toBe(20);
+    expect(blueTotal).toBe(10);
+
+    // Fake serial rejected
     expect(verifyCardAuthenticity('PV-99').authentic).toBe(false);
+    expect(verifyIdentityWithSkill('PV-99', 'FROST-EYE-741').authentic).toBe(false);
 
-    const redCheck = verifyIdentityWithSkill('PV-05', 'SCAN-2026');
-    expect(redCheck.authentic).toBe(true);
-    expect(redCheck.faction).toBe('RED');
-
-    const blueCheck = verifyIdentityWithSkill('PV-25', 'EYE-SANTA');
-    expect(blueCheck.authentic).toBe(true);
-    expect(blueCheck.faction).toBe('BLUE');
-
-    expect(verifyIdentityWithSkill('PV-05', 'BADKEY').authValid).toBe(false);
+    // Legacy / invalid skill auth keys rejected
+    for (const badKey of ['SCAN-2026', 'EYE-SANTA', '1225', 'VERIFY-01', 'BADKEY']) {
+      const res = verifyIdentityWithSkill('PV-03', badKey);
+      expect(res.authValid, `Skill key "${badKey}" must fail`).toBe(false);
+      expect(res.authentic).toBe(false);
+    }
   });
 
-  it('computes official 30-player scoring, sled seats, and Santa Decree flip accurately', () => {
+  it('computes official 30-player scoring, sled seats, majority-first map control, neutral-0 decree, and negative-score guard accurately', () => {
     expect(getSledSeatsForRedCount(0)).toBe(3);
     expect(getSledSeatsForRedCount(1)).toBe(8);
     expect(getSledSeatsForRedCount(2)).toBe(14);
@@ -363,7 +431,35 @@ describe('Core Shell: 4-Layer Anti-F5 Storage, GM PIN, Cards & Official Scoring'
     expect(evaluateMapControl(redLead).winner).toBe('red');
     expect(evaluateMapControl(redLead, 1).winner).toBe('blue');
 
-    // Red team won but unboarded => -40% penalty
+    // Majority-first check: Blue 2 vs Red 1 with 2 Neutral (+1, +1, -5, 0, 0) => Blue MUST win despite netBarrierSum = -3!
+    const barriersBlueMajority = [1, 1, -5, 0, 0];
+    const blueMajorityCps = INITIAL_CHECKPOINTS.map((cp, idx) => ({ ...cp, barrier: barriersBlueMajority[idx] }));
+    const blueMajorityEval = evaluateMapControl(blueMajorityCps);
+    expect(blueMajorityEval.blueCount).toBe(2);
+    expect(blueMajorityEval.redCount).toBe(1);
+    expect(blueMajorityEval.neutralCount).toBe(2);
+    expect(blueMajorityEval.netBarrierSum).toBe(-3);
+    expect(blueMajorityEval.winner).toBe('blue');
+
+    // Neutral-0 Santa Decree respects decreeTargetTeam ('blue' vs 'red', defaulting to 'blue' rather than unconditional Red)
+    const tiedNeutralBarriers = [1, -1, 0, 0, 0];
+    const tiedNeutralCps = INITIAL_CHECKPOINTS.map((cp, idx) => ({ ...cp, barrier: tiedNeutralBarriers[idx] }));
+    expect(evaluateMapControl(tiedNeutralCps).winner).toBe('tie');
+
+    const decreeNeutralToBlue = evaluateMapControl(tiedNeutralCps, 3, 'blue');
+    expect(decreeNeutralToBlue.blueCount).toBe(2);
+    expect(decreeNeutralToBlue.redCount).toBe(1);
+    expect(decreeNeutralToBlue.winner).toBe('blue');
+
+    const decreeNeutralToRed = evaluateMapControl(tiedNeutralCps, 3, 'red');
+    expect(decreeNeutralToRed.blueCount).toBe(1);
+    expect(decreeNeutralToRed.redCount).toBe(2);
+    expect(decreeNeutralToRed.winner).toBe('red');
+
+    const decreeNeutralDefault = evaluateMapControl(tiedNeutralCps, 3);
+    expect(decreeNeutralDefault.winner).toBe('blue');
+
+    // Red team won but unboarded with positive rawScore => -40% penalty
     const score = calculatePlayerScore({
       faction: 'red',
       honorStickers: 10, // 20
@@ -380,6 +476,24 @@ describe('Core Shell: 4-Layer Anti-F5 Storage, GM PIN, Cards & Official Scoring'
     expect(score.rawScore).toBe(29);
     expect(score.finalScore).toBe(17.4);
     expect(score.penaltyApplied).toBe(true);
+
+    // Red team won but unboarded with NEGATIVE rawScore => must NOT shrink negative penalty via * 0.6!
+    const negRedScore = calculatePlayerScore({
+      faction: 'red',
+      honorStickers: 0,
+      remainingCoins: 0,
+      wokeSanta: false,
+      redNoseFromRed: false,
+      redNoseFromBlue: false,
+      lostLoreFragments: 0,
+      boardedSled: false,
+      premiumGifts: 0,
+      coalCards: 3, // -15
+      teamWon: true,
+    });
+    expect(negRedScore.rawScore).toBe(-15);
+    expect(negRedScore.finalScore).toBe(-15);
+    expect(negRedScore.penaltyApplied).toBe(false);
   });
 });
 
@@ -548,11 +662,25 @@ describe('Zero-Spoiler Participant Guarantees & Twist Auto-Unlock Validation', (
     }
   });
 
-  it('validates twist auto-unlock tokens cleanly (case-insensitive & trimmed, rejects invalid tokens)', () => {
-    for (const valid of ['AWAKEN', 'awaken', '  AWAKEN  ', 'SANTA', 'santa', '感化村']) {
+  it('validates twist auto-unlock tokens cleanly (case-insensitive & trimmed, rejects legacy & invalid tokens)', () => {
+    for (const valid of ['NORTHSTAR-9206', 'northstar-9206', '  NORTHSTAR-9206  ']) {
       expect(verifyTwistCode(valid), `Expected token "${valid}" to unlock twist`).toBe(true);
     }
-    for (const invalid of ['', '   ', 'WRONG', 'R3', 'TWIST', '0000', 'SANTA2026']) {
+    for (const invalid of [
+      '',
+      '   ',
+      'AWAKEN',
+      'SANTA',
+      'santa',
+      '1225',
+      '感化村',
+      '反轉',
+      'WRONG',
+      'R3',
+      'TWIST',
+      '0000',
+      'SANTA2026',
+    ]) {
       expect(verifyTwistCode(invalid), `Expected token "${invalid}" to be rejected`).toBe(false);
     }
   });
@@ -621,7 +749,9 @@ describe('Zero-Spoiler Participant Guarantees & Twist Auto-Unlock Validation', (
 
     const gmDash = readSrc('pages/GmDashboardPage.tsx');
     expect(gmDash).not.toContain('1225');
-    expect(gmDash).toContain('#/awaken/AWAKEN');
+    expect(gmDash).not.toContain('#/awaken/AWAKEN');
+    expect(gmDash).toContain('buildTwistUnlockUrl');
+    expect(gmDash).toContain('./qr/staff-print-sheet.html');
     expect(gmDash).toContain('PHYSICAL_PUZZLES');
     expect(gmDash).toContain('#/p/');
     expect(gmDash).toContain('#/q/');
@@ -634,6 +764,69 @@ describe('Zero-Spoiler Participant Guarantees & Twist Auto-Unlock Validation', (
     expect(appTsx).toContain("startsWith('q/')");
     expect(appTsx).toContain("startsWith('claim/')");
     expect(appTsx).toContain('PhysicalPuzzlePage');
+  });
+
+  it('enforces zero secret leaks in verifier/auth files, clean player vs staff QR sheets, PWA assets, and R1–R2 vs R3 staff guides', () => {
+    const readSrc = (rel: string) => fs.readFileSync(path.resolve(__dirname, '..', rel), 'utf8');
+    const readPublic = (rel: string) => fs.readFileSync(path.resolve(__dirname, '..', '..', 'public', rel), 'utf8');
+
+    const hardenedFiles = [
+      'pages/VerifierPage.tsx',
+      'data/cards.ts',
+      'lib/prng.ts',
+      'components/GmPinModal.tsx',
+      'pages/GmDashboardPage.tsx',
+    ];
+    const forbiddenSecrets = [
+      '1225',
+      'SCAN-2026',
+      'EYE-SANTA',
+      'PV-01~PV-20',
+      'PV-21~PV-30',
+      'PV-01',
+      'PV-20',
+      'PV-99',
+      '849206',
+      'FROST-EYE-741',
+      'AURORA-SEAL-839',
+    ];
+    for (const rel of hardenedFiles) {
+      const content = readSrc(rel);
+      for (const secret of forbiddenSecrets) {
+        expect(content, `Secret/demo leak "${secret}" found in ${rel}`).not.toContain(secret);
+      }
+    }
+
+    // Player-safe print-sheet.html: all 17 puzzles, ZERO staff/twist/score/verifier leaks
+    const playerPrintSheet = readPublic('qr/print-sheet.html');
+    for (const forbiddenRoute of ['#/gm', '#/score', '#/awaken', '#/verify', 'NORTHSTAR-9206']) {
+      expect(playerPrintSheet, `Staff route "${forbiddenRoute}" leaked in public/qr/print-sheet.html`).not.toContain(
+        forbiddenRoute,
+      );
+    }
+    const puzzleQrMatches = playerPrintSheet.match(/#\/(?:p|q)\/[a-z0-9-]+/g) ?? [];
+    expect(new Set(puzzleQrMatches).size).toBe(17);
+
+    // Staff complete print sheet: includes staff routes + all 17 puzzles
+    const staffPrintSheet = readPublic('qr/staff-print-sheet.html');
+    expect(staffPrintSheet).toContain('#/gm');
+    expect(staffPrintSheet).toContain('#/awaken/NORTHSTAR-9206');
+    expect(staffPrintSheet).toContain('#/verify');
+    const staffPuzzleMatches = staffPrintSheet.match(/#\/(?:p|q)\/[a-z0-9-]+/g) ?? [];
+    expect(new Set(staffPuzzleMatches).size).toBe(17);
+
+    // Offline Service Worker & PNG icons exist
+    expect(fs.existsSync(path.resolve(__dirname, '..', '..', 'public', 'sw.js'))).toBe(true);
+    expect(fs.existsSync(path.resolve(__dirname, '..', '..', 'public', 'icons', 'icon-192.png'))).toBe(true);
+    expect(fs.existsSync(path.resolve(__dirname, '..', '..', 'public', 'icons', 'icon-512.png'))).toBe(true);
+
+    // Handbook R1–R2 vs R3 daytime branch integrity
+    const r1Day = TIMELINE_STEPS.find((s) => s.id === 'r1-day')!;
+    const r3Day = TIMELINE_STEPS.find((s) => s.id === 'r3-day')!;
+    const cpR1Guide = getStaffNowGuide('cp_upper', r1Day);
+    const cpR3Guide = getStaffNowGuide('cp_upper', r3Day);
+    expect(cpR1Guide.checklist.join('\n')).not.toContain('據點佔領 → 組隊版');
+    expect(cpR3Guide.checklist.join('\n')).toContain('據點佔領 → 組隊版');
   });
 
   it('participant UI files contain zero meta labels ("公開版", "失憶探索期", "(R1–R2)") or developer/anti-cheat jargon', () => {

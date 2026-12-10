@@ -8,12 +8,16 @@ import { AlertTriangle, ChevronRight, Copy, RotateCcw, Undo2 } from 'lucide-reac
 
 const GM_CP_STORAGE = 'polar_gm_checkpoints_v1';
 const GM_LOG_STORAGE = 'polar_gm_area_log_v1';
+const GM_TOTAL_STICKERS_STORAGE = 'polar_gm_total_stickers_v1';
 const GM_AREA_MODE_STORAGE = 'polar_gm_area_mode_v1';
 const GM_AREA_DECREE_STORAGE = 'polar_gm_area_decree_v1';
+const GM_AREA_DECREE_TARGET_STORAGE = 'polar_gm_area_decree_target_v1';
 const GM_AREA_FILTER_STORAGE = 'polar_gm_area_filter_v1';
+const MAX_LOG_RETENTION = 200;
 
 type AreaMode = 'rulebook' | 'meeting';
 type CheckpointFilter = 'all' | 1 | 2 | 3 | 4 | 5;
+type DecreeTargetTeam = 'blue' | 'red';
 
 interface AreaActionLog {
   id: string;
@@ -48,6 +52,16 @@ function loadDecreeFlipId(): number | null {
   return null;
 }
 
+function loadDecreeTargetTeam(): DecreeTargetTeam {
+  try {
+    const saved = localStorage.getItem(GM_AREA_DECREE_TARGET_STORAGE);
+    if (saved === 'blue' || saved === 'red') return saved;
+  } catch {
+    // ignore
+  }
+  return 'blue';
+}
+
 function loadCpFilter(): CheckpointFilter {
   try {
     const saved = localStorage.getItem(GM_AREA_FILTER_STORAGE);
@@ -77,14 +91,35 @@ export const AreaControlPanel: React.FC = () => {
   const [logs, setLogs] = useState<AreaActionLog[]>(() => {
     try {
       const raw = localStorage.getItem(GM_LOG_STORAGE);
-      if (raw) return JSON.parse(raw) as AreaActionLog[];
+      if (raw) return (JSON.parse(raw) as AreaActionLog[]).slice(0, MAX_LOG_RETENTION);
     } catch {
       // ignore
     }
     return [];
   });
 
+  const [totalStickers, setTotalStickers] = useState<number>(() => {
+    try {
+      const saved = localStorage.getItem(GM_TOTAL_STICKERS_STORAGE);
+      if (saved !== null) {
+        const parsed = Number(saved);
+        if (Number.isFinite(parsed) && parsed >= 0) {
+          return Math.floor(parsed);
+        }
+      }
+      const rawLogs = localStorage.getItem(GM_LOG_STORAGE);
+      if (rawLogs) {
+        const parsedLogs = JSON.parse(rawLogs) as AreaActionLog[];
+        return parsedLogs.reduce((acc, item) => acc + (item.stickersAdded || 0), 0);
+      }
+    } catch {
+      // ignore
+    }
+    return 0;
+  });
+
   const [decreeFlipId, setDecreeFlipId] = useState<number | null>(loadDecreeFlipId);
+  const [decreeTargetTeam, setDecreeTargetTeam] = useState<DecreeTargetTeam>(loadDecreeTargetTeam);
   const [copiedMsg, setCopiedMsg] = useState('');
   const [clampNotice, setClampNotice] = useState('');
   const [modeSwitchWarning, setModeSwitchWarning] = useState(false);
@@ -128,6 +163,14 @@ export const AreaControlPanel: React.FC = () => {
 
   useEffect(() => {
     try {
+      localStorage.setItem(GM_AREA_DECREE_TARGET_STORAGE, decreeTargetTeam);
+    } catch {
+      // ignore
+    }
+  }, [decreeTargetTeam]);
+
+  useEffect(() => {
+    try {
       localStorage.setItem(GM_CP_STORAGE, JSON.stringify(checkpoints));
     } catch {
       // ignore
@@ -136,7 +179,7 @@ export const AreaControlPanel: React.FC = () => {
 
   useEffect(() => {
     try {
-      localStorage.setItem(GM_LOG_STORAGE, JSON.stringify(logs.slice(0, 40)));
+      localStorage.setItem(GM_LOG_STORAGE, JSON.stringify(logs.slice(0, MAX_LOG_RETENTION)));
     } catch {
       // ignore
     }
@@ -144,6 +187,14 @@ export const AreaControlPanel: React.FC = () => {
       setModeSwitchWarning(false);
     }
   }, [logs]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(GM_TOTAL_STICKERS_STORAGE, String(totalStickers));
+    } catch {
+      // ignore
+    }
+  }, [totalStickers]);
 
   useEffect(() => {
     if (!confirmReset) return;
@@ -158,13 +209,16 @@ export const AreaControlPanel: React.FC = () => {
   }, [clampNotice]);
 
   const mapEval = useMemo(
-    () => evaluateMapControl(checkpoints, decreeFlipId),
-    [checkpoints, decreeFlipId],
+    () => evaluateMapControl(checkpoints, decreeFlipId, decreeTargetTeam),
+    [checkpoints, decreeFlipId, decreeTargetTeam],
   );
 
-  const totalStickers = useMemo(
-    () => logs.reduce((acc, item) => acc + item.stickersAdded, 0),
-    [logs],
+  const resolveDecreeOwner = (barrier: number): 'blue' | 'red' =>
+    barrier < 0 ? 'blue' : barrier > 0 ? 'red' : decreeTargetTeam;
+
+  const selectedDecreeCp = useMemo(
+    () => (decreeFlipId !== null ? checkpoints.find((c) => c.id === decreeFlipId) ?? null : null),
+    [checkpoints, decreeFlipId],
   );
 
   const meetingPreview = useMemo(
@@ -201,11 +255,12 @@ export const AreaControlPanel: React.FC = () => {
     setCheckpoints((prev) =>
       prev.map((cp) => (cp.id === cpId ? { ...cp, barrier: nextBarrier } : cp)),
     );
+    setTotalStickers((prev) => prev + stickersAdded);
     const now = new Date();
     const ts = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}:${String(now.getSeconds()).padStart(2, '0')}`;
     setLogs((prev) => [
       { id: `${Date.now()}-${Math.random()}`, ts, cpId, label, delta, stickersAdded, prevBarrier },
-      ...prev,
+      ...prev.slice(0, MAX_LOG_RETENTION - 1),
     ]);
   };
 
@@ -216,6 +271,7 @@ export const AreaControlPanel: React.FC = () => {
     setCheckpoints((prev) =>
       prev.map((cp) => (cp.id === last.cpId ? { ...cp, barrier: last.prevBarrier } : cp)),
     );
+    setTotalStickers((prev) => Math.max(0, prev - last.stickersAdded));
     setLogs(rest);
   };
 
@@ -240,6 +296,8 @@ export const AreaControlPanel: React.FC = () => {
     setClampNotice('');
     setCheckpoints(INITIAL_CHECKPOINTS.map((c) => ({ ...c })));
     setDecreeFlipId(null);
+    setDecreeTargetTeam('blue');
+    setTotalStickers(0);
     setLogs([]);
   };
 
@@ -254,7 +312,7 @@ export const AreaControlPanel: React.FC = () => {
           const valLabel = cp.barrier > 0 ? `+${cp.barrier}` : `${cp.barrier}`;
           const rawOwner = cp.barrier > 0 ? '🔵藍隊' : cp.barrier < 0 ? '🔴紅隊' : '中立';
           if (decreeFlipId === cp.id) {
-            const flippedOwner = cp.barrier < 0 ? '🔵藍隊' : '🔴紅隊';
+            const flippedOwner = resolveDecreeOwner(cp.barrier) === 'blue' ? '🔵藍隊' : '🔴紅隊';
             return `• 據點 ${cp.id}：${valLabel}（原${rawOwner} ➔ 📜聖誕手令已逆轉，改歸${flippedOwner}）`;
           }
           return `• 據點 ${cp.id}：${valLabel}（${rawOwner}）`;
@@ -573,7 +631,7 @@ export const AreaControlPanel: React.FC = () => {
       {visibleCheckpoints.map((cp) => {
         const pct = ((cp.barrier + 5) / 10) * 100;
         const flipped = decreeFlipId === cp.id;
-        const flippedOwner: 'blue' | 'red' = cp.barrier < 0 ? 'blue' : 'red';
+        const flippedOwner: 'blue' | 'red' = resolveDecreeOwner(cp.barrier);
         return (
           <div key={cp.id} className="rounded-2xl pv-gold-card p-3.5 space-y-2.5 text-xs">
             <div className="flex items-center justify-between gap-2">
@@ -816,7 +874,7 @@ export const AreaControlPanel: React.FC = () => {
 
               {checkpoints.map((cp) => {
                 const isSelected = decreeFlipId === cp.id;
-                const flippedOwner: 'blue' | 'red' = cp.barrier < 0 ? 'blue' : 'red';
+                const flippedOwner: 'blue' | 'red' = resolveDecreeOwner(cp.barrier);
                 const valLabel = cp.barrier > 0 ? `+${cp.barrier}` : `${cp.barrier}`;
                 return (
                   <button
@@ -844,6 +902,44 @@ export const AreaControlPanel: React.FC = () => {
                 );
               })}
             </div>
+
+            {selectedDecreeCp && selectedDecreeCp.barrier === 0 && (
+              <div className="rounded-xl bg-pine-950/90 border border-gold-400/50 p-2.5 space-y-2">
+                <div className="text-[11px] font-extrabold text-gold-200">
+                  ⚖️ {selectedDecreeCp.name} 目前為中立（0），請指定手令歸屬方：
+                </div>
+                <div className="grid grid-cols-2 gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      audioFX.playTick();
+                      setDecreeTargetTeam('blue');
+                    }}
+                    className={`min-h-[42px] py-2 px-2 rounded-xl text-xs font-extrabold border active:scale-[0.98] ${
+                      decreeTargetTeam === 'blue'
+                        ? 'bg-navy-700 text-sky-100 border-sky-300 shadow'
+                        : 'bg-black/35 text-[#b5cdc3] border-white/15'
+                    }`}
+                  >
+                    🔵 改歸藍隊
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      audioFX.playTick();
+                      setDecreeTargetTeam('red');
+                    }}
+                    className={`min-h-[42px] py-2 px-2 rounded-xl text-xs font-extrabold border active:scale-[0.98] ${
+                      decreeTargetTeam === 'red'
+                        ? 'bg-crimson-800 text-rose-100 border-rose-300 shadow'
+                        : 'bg-black/35 text-[#b5cdc3] border-white/15'
+                    }`}
+                  >
+                    🔴 改歸紅隊
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         </div>
       </BottomSheetModal>
