@@ -27,7 +27,7 @@ const Stepper: React.FC<StepperProps> = ({ label, hint, value, onChange }) => (
         aria-label={`減少 ${label}`}
         onClick={() => onChange(Math.max(0, value - 1))}
         disabled={value === 0}
-        className="w-11 h-11 rounded-xl bg-white/[0.06] hover:bg-white/[0.11] disabled:opacity-35 border border-white/12 text-white flex items-center justify-center active:scale-95 transition-transform"
+        className="w-11 h-11 rounded-xl bg-white/[0.06] hover:bg-white/[0.11] disabled:opacity-35 border border-white/15 text-white flex items-center justify-center active:scale-95 transition-transform"
       >
         <Minus className="w-4 h-4" strokeWidth={2.5} />
       </button>
@@ -38,7 +38,7 @@ const Stepper: React.FC<StepperProps> = ({ label, hint, value, onChange }) => (
         type="button"
         aria-label={`增加 ${label}`}
         onClick={() => onChange(value + 1)}
-        className="w-11 h-11 rounded-xl bg-gold-400/18 hover:bg-gold-400/28 border border-gold-400/40 text-gold-200 flex items-center justify-center active:scale-95 transition-transform"
+        className="w-11 h-11 rounded-xl bg-gold-400/20 hover:bg-gold-400/30 border border-gold-400/40 text-gold-200 flex items-center justify-center active:scale-95 transition-transform"
       >
         <Plus className="w-4 h-4" strokeWidth={2.5} />
       </button>
@@ -212,14 +212,14 @@ export const ScoreCalcPage: React.FC<ScoreCalcPageProps> = ({ twistUnlocked, onN
         <button
           type="button"
           onClick={handleReset}
-          className="min-h-[42px] px-3.5 py-2 rounded-xl pv-btn-ghost text-xs font-extrabold shrink-0"
+          className="min-h-[44px] px-3.5 py-2 rounded-xl pv-btn-ghost text-xs font-extrabold shrink-0"
         >
           ↺ 歸零重算
         </button>
       </header>
 
       {/* Sticky Live Score Result Banner + Expandable Breakdown */}
-      <section className="sticky top-2 z-20 backdrop-blur-md rounded-2xl pv-twist-card pv-hero-plaque bg-[#1b0e23]/92 p-4 text-center space-y-2.5 border border-gold-400/50 shadow-[0_12px_32px_rgba(0,0,0,0.58)]">
+      <section className="sticky top-2 z-20 backdrop-blur-md rounded-2xl pv-twist-card pv-hero-plaque bg-[#1b0e23]/95 p-4 text-center space-y-2.5 border border-gold-400/50 shadow-[0_12px_32px_rgba(0,0,0,0.58)]">
         <div className="flex items-baseline justify-center gap-1.5">
           <span className="font-mono tabular-nums text-[44px] font-extrabold text-gold-200 leading-none tracking-tight">
             {res.finalScore}
@@ -256,13 +256,13 @@ export const ScoreCalcPage: React.FC<ScoreCalcPageProps> = ({ twistUnlocked, onN
             type="button"
             aria-expanded={showBreakdown}
             onClick={() => setShowBreakdown((v) => !v)}
-            className="w-full min-h-[42px] px-3 py-1.5 rounded-xl bg-black/35 hover:bg-black/50 border border-gold-500/30 text-xs font-bold text-gold-200 flex items-center justify-center gap-1.5 active:scale-[0.98] transition-colors"
+            className="w-full min-h-[44px] px-3 py-1.5 rounded-xl bg-black/35 hover:bg-black/50 border border-gold-500/30 text-xs font-bold text-gold-200 flex items-center justify-center gap-1.5 active:scale-[0.98] transition-colors"
           >
             <span>{showBreakdown ? '📋 收合計分明細 ▴' : '📋 查看計分明細 ▾'}</span>
           </button>
 
           {showBreakdown && (
-            <div className="mt-2.5 pv-pop-in rounded-xl pv-twist-well px-3.5 py-3 text-left space-y-2 text-xs">
+            <div className="mt-2.5 pv-pop-in rounded-xl pv-twist-well px-3.5 py-3 text-left space-y-2 text-xs max-h-[40dvh] overflow-y-auto">
               {breakdownItems.length === 0 ? (
                 <div className="text-center text-[#c9b7c4] py-1">尚未輸入計分項目（目前 0 分）</div>
               ) : (
@@ -311,6 +311,7 @@ export const ScoreCalcPage: React.FC<ScoreCalcPageProps> = ({ twistUnlocked, onN
         <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl pv-twist-well">
           <button
             type="button"
+            aria-pressed={faction === 'red'}
             onClick={() => setFaction('red')}
             className={`min-h-[44px] py-2 rounded-lg text-xs font-extrabold border transition-all active:scale-[0.98] ${
               faction === 'red'
@@ -322,6 +323,7 @@ export const ScoreCalcPage: React.FC<ScoreCalcPageProps> = ({ twistUnlocked, onN
           </button>
           <button
             type="button"
+            aria-pressed={faction === 'blue'}
             onClick={() => setFaction('blue')}
             className={`min-h-[44px] py-2 rounded-lg text-xs font-extrabold border transition-all active:scale-[0.98] ${
               faction === 'blue'
@@ -336,9 +338,9 @@ export const ScoreCalcPage: React.FC<ScoreCalcPageProps> = ({ twistUnlocked, onN
         {/* Custom Tactile Check Rows */}
         <div className="space-y-2 text-xs">
           <label
-            className={`min-h-[52px] flex items-center justify-between gap-3 rounded-xl px-3.5 py-2.5 cursor-pointer border transition-colors ${
+            className={`min-h-[52px] flex items-center justify-between gap-3 rounded-xl px-3.5 py-2.5 cursor-pointer border transition-colors focus-within:outline focus-within:outline-2 focus-within:outline-gold-300/85 focus-within:outline-offset-2 ${
               teamWon
-                ? 'bg-gold-500/12 border-gold-400/45'
+                ? 'bg-gold-500/15 border-gold-400/45'
                 : 'pv-twist-well border-white/10'
             }`}
           >
@@ -366,9 +368,9 @@ export const ScoreCalcPage: React.FC<ScoreCalcPageProps> = ({ twistUnlocked, onN
 
           {faction === 'red' && (
             <label
-              className={`min-h-[52px] flex items-center justify-between gap-3 rounded-xl px-3.5 py-2.5 cursor-pointer border transition-colors ${
+              className={`min-h-[52px] flex items-center justify-between gap-3 rounded-xl px-3.5 py-2.5 cursor-pointer border transition-colors focus-within:outline focus-within:outline-2 focus-within:outline-gold-300/85 focus-within:outline-offset-2 ${
                 boardedSled
-                  ? 'bg-emerald-500/12 border-emerald-400/45'
+                  ? 'bg-emerald-500/15 border-emerald-400/45'
                   : 'bg-amber-950/35 border-amber-400/35'
               }`}
             >

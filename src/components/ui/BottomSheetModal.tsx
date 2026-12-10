@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 import { audioFX } from '../../lib/audio';
@@ -24,22 +24,33 @@ export const BottomSheetModal: React.FC<BottomSheetModalProps> = ({
   closeLabel = '關閉',
   children,
 }) => {
+  const sheetRef = useRef<HTMLDivElement | null>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
   useEffect(() => {
     if (!open) return;
     const prevOverflow = document.body.style.overflow;
+    const prevActive = document.activeElement as HTMLElement | null;
     document.body.style.overflow = 'hidden';
+    if (sheetRef.current && !sheetRef.current.contains(document.activeElement)) {
+      sheetRef.current.focus();
+    }
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         audioFX.playTick();
-        onClose();
+        onCloseRef.current();
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => {
       document.body.style.overflow = prevOverflow;
       window.removeEventListener('keydown', onKeyDown);
+      if (prevActive && typeof prevActive.focus === 'function') {
+        prevActive.focus();
+      }
     };
-  }, [open, onClose]);
+  }, [open]);
 
   if (!open || typeof document === 'undefined') return null;
 
@@ -50,8 +61,8 @@ export const BottomSheetModal: React.FC<BottomSheetModalProps> = ({
 
   const surfaceClass =
     variant === 'twist'
-      ? 'pv-twist-card bg-gradient-to-b from-[#1e1024] to-[#100916] border-t sm:border border-rose-400/45'
-      : 'pv-gold-card bg-gradient-to-b from-[#112c22] to-[#071711] border-t sm:border border-gold-400/45';
+      ? 'pv-twist-card bg-gradient-to-b from-[#1e1024] to-[#100916] border-t border-x-0 border-b-0 sm:border border-rose-400/45'
+      : 'pv-gold-card bg-gradient-to-b from-[#112c22] to-[#071711] border-t border-x-0 border-b-0 sm:border border-gold-400/45';
 
   return createPortal(
     <div
@@ -59,11 +70,13 @@ export const BottomSheetModal: React.FC<BottomSheetModalProps> = ({
       aria-modal="true"
       aria-label={title}
       onClick={handleClose}
-      className="fixed inset-0 z-50 bg-black/78 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+      className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
     >
       <div
+        ref={sheetRef}
+        tabIndex={-1}
         onClick={(e) => e.stopPropagation()}
-        className={`w-full max-w-lg max-h-[89dvh] rounded-t-[26px] sm:rounded-3xl overflow-hidden flex flex-col shadow-[0_24px_64px_rgba(0,0,0,0.65)] pv-sheet-in ${surfaceClass}`}
+        className={`w-full max-w-lg max-h-[89dvh] rounded-t-[26px] sm:rounded-3xl overflow-hidden flex flex-col shadow-[0_24px_64px_rgba(0,0,0,0.65)] pv-sheet-in focus:outline-none ${surfaceClass}`}
       >
         {/* Mobile grab-handle indicator */}
         <div className="sm:hidden flex justify-center pt-2 pb-0.5 bg-black/25 shrink-0" aria-hidden="true">

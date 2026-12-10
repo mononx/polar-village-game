@@ -12,7 +12,8 @@ import {
   AlertTriangle,
   Backpack,
   CheckSquare,
-  Copy,
+  Clock,
+  Eye,
   KeyRound,
   RotateCcw,
   ShieldAlert,
@@ -122,6 +123,10 @@ export const StaffHandbookPanel: React.FC<StaffHandbookPanelProps> = ({
   const activeIdx = previewStepIdx ?? liveStepIdx;
   const activeStep = TIMELINE_STEPS[activeIdx] ?? TIMELINE_STEPS[0];
   const roleMeta = STAFF_ROLES.find((r) => r.id === roleId) ?? STAFF_ROLES[0];
+  const isTwistStep = activeStep.isTwistOrAfter;
+  const stepCardClass = isTwistStep ? 'pv-twist-card' : 'pv-gold-card';
+  const stepWellClass = isTwistStep ? 'pv-twist-well' : 'pv-well';
+  const stepChecklistKey = `${roleId}:${activeStep.id}`;
 
   useEffect(() => {
     setScriptExpanded(false);
@@ -156,12 +161,25 @@ export const StaffHandbookPanel: React.FC<StaffHandbookPanelProps> = ({
     return base;
   }, [roleId, activeStep, twistBroadcastText]);
 
-  const doneTaskCount = guide.checklist.filter((_, idx) => Boolean(checkedTasks[`${roleId}_${activeStep.id}_${idx}`])).length;
+  const isTaskChecked = (idx: number): boolean =>
+    Boolean(checkedTasks[`${stepChecklistKey}:${idx}`] ?? checkedTasks[`${roleId}_${activeStep.id}_${idx}`]);
+
+  const doneTaskCount = guide.checklist.filter((_, idx) => isTaskChecked(idx)).length;
+  const allTasksDone = guide.checklist.length > 0 && doneTaskCount === guide.checklist.length;
+  const taskProgressPct =
+    guide.checklist.length > 0 ? Math.round((doneTaskCount / guide.checklist.length) * 100) : 0;
   const doneGearCount = roleMeta.gearChecklist.filter((_, idx) => Boolean(checkedGear[`${roleId}_gear_${idx}`])).length;
 
-  const toggleTask = (key: string) => {
+  const toggleTask = (idx: number) => {
     audioFX.playTick();
-    setCheckedTasks((prev) => ({ ...prev, [key]: !prev[key] }));
+    const key = `${stepChecklistKey}:${idx}`;
+    const legacyKey = `${roleId}_${activeStep.id}_${idx}`;
+    setCheckedTasks((prev) => {
+      const nextVal = !(prev[key] ?? prev[legacyKey]);
+      const next = { ...prev, [key]: nextVal };
+      if (legacyKey in next) delete next[legacyKey];
+      return next;
+    });
   };
 
   const toggleGear = (key: string) => {
@@ -186,9 +204,9 @@ export const StaffHandbookPanel: React.FC<StaffHandbookPanelProps> = ({
   return (
     <section className="space-y-3">
       {/* 1. Compact 1-Line Role Capsule + Collapsible 5-Role Picker */}
-      <div className="rounded-2xl pv-gold-card p-2.5 space-y-2.5">
+      <div className="rounded-2xl pv-gold-card p-3 space-y-2.5">
         <div className="flex items-center justify-between gap-2">
-          <div className="min-w-0 flex-1 text-xs font-extrabold text-gold-200 truncate">
+          <div className="min-w-0 flex-1 font-serif text-sm font-extrabold text-gold-200 tracking-wide truncate">
             🎅 崗位：{roleMeta.shortTag}（{roleMeta.title}）
           </div>
           <button
@@ -198,10 +216,8 @@ export const StaffHandbookPanel: React.FC<StaffHandbookPanelProps> = ({
               setRolePickerOpen((v) => !v);
             }}
             aria-expanded={rolePickerOpen}
-            className={`min-h-[40px] px-3 py-1 rounded-xl border text-xs font-extrabold shrink-0 whitespace-nowrap active:scale-95 transition-colors ${
-              rolePickerOpen
-                ? 'bg-gold-400 text-pine-950 border-gold-200'
-                : 'bg-pine-950/85 text-gold-200 border-gold-500/40'
+            className={`min-h-[44px] px-3.5 py-1.5 rounded-xl text-xs font-extrabold shrink-0 whitespace-nowrap ${
+              rolePickerOpen ? 'pv-btn-brass' : 'pv-btn-ghost'
             }`}
           >
             {rolePickerOpen ? '收合' : '切換'}
@@ -209,13 +225,17 @@ export const StaffHandbookPanel: React.FC<StaffHandbookPanelProps> = ({
         </div>
 
         {rolePickerOpen && (
-          <div className="space-y-2 pt-2 border-t border-white/10 pv-pop-in">
+          <div className="space-y-2.5 pt-2.5 border-t border-gold-500/20 pv-pop-in">
             <div className="flex items-center justify-between gap-2">
-              <div className="text-xs font-extrabold text-gold-300">🎅 選擇你的工作人員崗位</div>
-              <span className="text-[11px] font-bold text-[#9bb8ab] shrink-0">{roleMeta.count}</span>
+              <div className="font-serif text-xs font-extrabold text-gold-300 tracking-wide">
+                選擇你的工作人員崗位
+              </div>
+              <span className="text-[11px] font-mono tabular-nums font-bold text-[#b4cec2] shrink-0">
+                {roleMeta.count}
+              </span>
             </div>
 
-            <div className="grid grid-cols-5 gap-1">
+            <div className="grid grid-cols-5 gap-1 p-1 rounded-xl pv-well">
               {STAFF_ROLES.map((r) => {
                 const btn = ROLE_BUTTONS[r.id];
                 const active = roleId === r.id;
@@ -223,57 +243,69 @@ export const StaffHandbookPanel: React.FC<StaffHandbookPanelProps> = ({
                   <button
                     key={r.id}
                     type="button"
+                    aria-pressed={active}
                     onClick={() => {
                       audioFX.playTick();
                       onChangeRole(r.id);
                       setRolePickerOpen(false);
                     }}
-                    className={`min-h-[48px] py-1.5 px-0.5 rounded-xl border flex flex-col items-center justify-center leading-tight whitespace-nowrap transition-all active:scale-95 ${
+                    className={`min-h-[48px] py-1.5 px-0.5 rounded-lg border flex flex-col items-center justify-center leading-tight whitespace-nowrap transition-all active:scale-95 ${
                       active
-                        ? 'bg-gold-400 text-pine-950 border-gold-200 shadow font-extrabold'
-                        : 'bg-pine-950/80 text-[#cfe3da] border-gold-500/25 font-bold'
+                        ? 'pv-btn-brass font-extrabold'
+                        : 'bg-transparent text-[#cfe3da] border-transparent hover:bg-white/[0.05] hover:text-white font-bold'
                     }`}
                   >
-                    <span className="text-sm leading-none">{btn.emoji}</span>
-                    <span className="text-[11px] mt-0.5">{btn.label}</span>
+                    <span className="text-sm leading-none" aria-hidden="true">
+                      {btn.emoji}
+                    </span>
+                    <span className="text-[11px] mt-1">{btn.label}</span>
                   </button>
                 );
               })}
             </div>
 
-            <div className="rounded-xl bg-black/35 border border-white/10 px-3 py-2 text-xs leading-snug text-[#d6e8e0]">
+            <div className="rounded-xl pv-well px-3 py-2.5 text-xs leading-snug text-[#f5f3ea]">
               <span className="font-extrabold text-gold-200">目前崗位：{roleMeta.title}</span>
-              <span className="text-gold-500/70 mx-1">｜</span>
-              <span className="text-[#b8d3c7]">駐守位置：{roleMeta.location}</span>
+              <span className="text-gold-500/60 mx-1.5" aria-hidden="true">
+                ｜
+              </span>
+              <span className="text-[#b4cec2]">駐守位置：{roleMeta.location}</span>
             </div>
           </div>
         )}
       </div>
 
       {/* 2. Clear Phase Indicator + Optional Preview Picker */}
-      <div className="rounded-2xl pv-gold-card p-3 space-y-2">
+      <div className="rounded-2xl pv-gold-card p-3 space-y-2.5">
         <div className="flex items-center justify-between gap-2">
-          <div className="text-xs font-extrabold text-emerald-300 leading-snug min-w-0">
+          <div className="text-xs font-extrabold leading-snug min-w-0 flex items-center gap-1.5">
             {previewStepIdx === null ? (
-              <span>⏱ 目前跟隨「全場計時」進度</span>
+              <>
+                <Clock className="w-4 h-4 text-emerald-400 shrink-0" aria-hidden="true" />
+                <span className="text-emerald-300">目前跟隨「全場計時」進度</span>
+              </>
             ) : (
-              <span className="text-amber-300">👀 正在預覽其他時段</span>
+              <>
+                <Eye className="w-4 h-4 text-amber-300 shrink-0" aria-hidden="true" />
+                <span className="text-amber-300">正在預覽其他時段</span>
+              </>
             )}
           </div>
           <button
             type="button"
             onClick={onJumpToClock}
-            className={`min-h-[38px] px-2.5 py-1 rounded-xl border font-mono text-xs font-extrabold shrink-0 whitespace-nowrap active:scale-95 ${
+            aria-label="跳轉至全場計時控制"
+            className={`min-h-[44px] px-3 py-1.5 rounded-xl font-mono tabular-nums text-xs font-extrabold shrink-0 whitespace-nowrap active:scale-95 transition-colors ${
               liveClockRunning
-                ? 'bg-emerald-950/80 border-emerald-400/60 text-emerald-200'
-                : 'bg-pine-900 border-gold-500/40 text-gold-200'
+                ? 'bg-emerald-950/85 border border-emerald-400/60 text-emerald-200'
+                : 'pv-btn-ghost'
             }`}
           >
             {liveClockRunning ? '▶' : '⏸'} {formatMMSS(liveRemainingSec * 1000)}
           </button>
         </div>
 
-        <div className="space-y-1.5">
+        <div className="space-y-2">
           <select
             aria-label="切換預覽時段"
             value={activeIdx}
@@ -282,10 +314,10 @@ export const StaffHandbookPanel: React.FC<StaffHandbookPanelProps> = ({
               const idx = Number(e.target.value);
               setPreviewStepIdx(idx === liveStepIdx ? null : idx);
             }}
-            className="w-full min-h-[44px] px-3 py-2 rounded-xl bg-pine-950 border border-gold-500/40 text-xs font-bold text-white"
+            className="w-full min-h-[44px] px-3 py-2 rounded-xl pv-well border-gold-500/40 text-xs font-bold text-[#f5f3ea] focus:border-gold-300 focus:outline-none"
           >
             {TIMELINE_STEPS.map((st, idx) => (
-              <option key={st.id} value={idx}>
+              <option key={st.id} value={idx} className="bg-[#06130e] text-[#f5f3ea]">
                 {idx === liveStepIdx ? '● [目前進度] ' : ''}
                 {st.roundLabel}｜{st.phaseLabel}（{st.meetingClock}）
               </option>
@@ -299,56 +331,99 @@ export const StaffHandbookPanel: React.FC<StaffHandbookPanelProps> = ({
                 audioFX.playTick();
                 setPreviewStepIdx(null);
               }}
-              className="w-full min-h-[42px] py-2 px-3 rounded-xl bg-emerald-500 text-pine-950 text-xs font-extrabold flex items-center justify-center gap-1.5 shadow active:scale-[0.98]"
+              className="w-full min-h-[44px] py-2 px-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-pine-950 border border-emerald-300/70 text-xs font-extrabold flex items-center justify-center gap-1.5 shadow active:scale-[0.98] transition-colors"
             >
-              <RotateCcw className="w-3.5 h-3.5 shrink-0" />
+              <RotateCcw className="w-4 h-4 shrink-0" aria-hidden="true" />
               <span>切回目前進度（{TIMELINE_STEPS[liveStepIdx]?.phaseLabel}）</span>
             </button>
           )}
         </div>
       </div>
 
-      {/* 3. Main Focus: Checklist + One-Tap Broadcast / NPC Script */}
-      <div className="rounded-2xl pv-twist-card p-3.5 space-y-3 pv-pop-in" key={`${roleId}-${activeStep.id}`}>
-        <div className="flex items-start justify-between gap-2">
-          <div className="min-w-0">
-            <div className="text-[11px] font-bold text-rose-300">
-              {activeStep.roundLabel}・{activeStep.phaseLabel}
+      {/* 3. Main Focus: Interactive Checklist + One-Tap Broadcast / NPC Script */}
+      <div
+        className={`rounded-2xl ${stepCardClass} pv-hero-plaque p-4 space-y-3.5 pv-pop-in`}
+        key={`${roleId}-${activeStep.id}`}
+      >
+        <div className="space-y-2.5">
+          <div className="flex items-start justify-between gap-2.5">
+            <div className="min-w-0">
+              <div
+                className={`text-[11px] font-bold tracking-wider ${
+                  isTwistStep ? 'text-rose-300' : 'text-gold-300/90'
+                }`}
+              >
+                {activeStep.roundLabel}・{activeStep.phaseLabel}
+              </div>
+              <h3 className="font-serif text-base font-extrabold text-gold-200 tracking-wide mt-0.5 leading-snug">
+                此刻必做清單（點選打勾）
+              </h3>
+              <p className={`text-xs mt-1 leading-relaxed ${isTwistStep ? 'text-[#e3d2df]' : 'text-[#b4cec2]'}`}>
+                {guide.focus}
+              </p>
             </div>
-            <h3 className="text-sm font-extrabold text-gold-200 mt-0.5 leading-snug">
-              🎯 此刻必做清單（點一下打勾）
-            </h3>
-            <p className="text-xs text-[#dfd1dc] mt-0.5 leading-snug">{guide.focus}</p>
+            <div className="flex flex-col items-end gap-1 shrink-0">
+              <span
+                className={`text-[11px] font-mono tabular-nums font-extrabold px-2.5 py-1 rounded-full border whitespace-nowrap ${
+                  allTasksDone
+                    ? 'bg-emerald-950/80 border-emerald-400/60 text-emerald-200'
+                    : 'bg-gold-400/15 border-gold-400/50 text-gold-200'
+                }`}
+              >
+                已完成 {doneTaskCount} / {guide.checklist.length} 項
+              </span>
+              <span
+                className={`text-[11px] font-mono tabular-nums ${
+                  isTwistStep ? 'text-[#d3c1cf]' : 'text-[#9bb8ab]'
+                }`}
+              >
+                {activeStep.meetingClock}
+              </span>
+            </div>
           </div>
-          <div className="flex flex-col items-end gap-1 shrink-0">
-            <span className="text-[11px] font-mono font-extrabold px-2 py-0.5 rounded-full bg-gold-400/20 border border-gold-400/50 text-gold-200">
-              {doneTaskCount}/{guide.checklist.length}
-            </span>
-            <span className="text-[10px] font-mono text-[#c5b3c1]">{activeStep.meetingClock}</span>
+
+          {/* Hairline completion progress bar */}
+          <div
+            aria-hidden="true"
+            className={`h-1.5 w-full rounded-full overflow-hidden ${stepWellClass}`}
+          >
+            <div
+              style={{ width: `${taskProgressPct}%` }}
+              className={`h-full rounded-full transition-all duration-200 ${
+                allTasksDone ? 'bg-emerald-400' : 'bg-gold-400'
+              }`}
+            />
           </div>
         </div>
 
-        <div className="space-y-2">
+        <div className="space-y-2" role="group" aria-label="此刻必做任務清單">
           {guide.checklist.map((item, idx) => {
-            const key = `${roleId}_${activeStep.id}_${idx}`;
-            const done = Boolean(checkedTasks[key]);
+            const done = isTaskChecked(idx);
             return (
               <button
-                key={key}
+                key={`${stepChecklistKey}:${idx}`}
                 type="button"
-                onClick={() => toggleTask(key)}
-                className={`w-full min-h-[44px] text-left p-2.5 rounded-xl border flex items-start gap-2.5 transition-colors active:scale-[0.99] ${
+                role="checkbox"
+                aria-checked={done}
+                onClick={() => toggleTask(idx)}
+                className={`w-full min-h-[48px] text-left p-3 rounded-xl border flex items-start gap-3 transition-all active:scale-[0.99] ${
                   done
-                    ? 'bg-emerald-950/50 border-emerald-500/40 text-emerald-200/80 line-through'
-                    : 'bg-black/40 border-white/15 text-[#f0f7f4]'
+                    ? 'bg-emerald-950/55 border-emerald-400/45 text-emerald-100/75'
+                    : `${stepWellClass} border-gold-500/25 hover:border-gold-400/45 text-[#f5f3ea]`
                 }`}
               >
                 {done ? (
-                  <CheckSquare className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+                  <CheckSquare className="w-5 h-5 text-emerald-400 shrink-0 mt-0.5" aria-hidden="true" />
                 ) : (
-                  <Square className="w-4 h-4 text-gold-400 shrink-0 mt-0.5" />
+                  <Square className="w-5 h-5 text-gold-400 shrink-0 mt-0.5" aria-hidden="true" />
                 )}
-                <span className="text-xs leading-relaxed">{item}</span>
+                <span
+                  className={`text-[13px] leading-relaxed ${
+                    done ? 'line-through decoration-emerald-400/70' : 'font-medium'
+                  }`}
+                >
+                  {item}
+                </span>
               </button>
             );
           })}
@@ -361,37 +436,41 @@ export const StaffHandbookPanel: React.FC<StaffHandbookPanelProps> = ({
               audioFX.playTick();
               onOpenTwistModal();
             }}
-            className="w-full min-h-[44px] py-2.5 px-3 rounded-xl bg-gradient-to-r from-[#dfb860] via-[#f0cf80] to-[#dfb860] text-pine-950 font-extrabold text-xs flex items-center justify-center gap-1.5 shadow active:scale-[0.98]"
+            className="w-full min-h-[48px] py-2.5 px-3.5 rounded-xl pv-btn-brass font-extrabold text-xs sm:text-sm flex items-center justify-center gap-2"
           >
-            <Sparkles className="w-4 h-4 shrink-0" />
-            <span>⚡ 開啟第三回合真相（廣播連結與 QR）</span>
+            <Sparkles className="w-4 h-4 shrink-0" aria-hidden="true" />
+            <span>開啟第三回合真相（廣播連結與 QR）</span>
           </button>
         )}
 
         {guide.alert && (
-          <div className="rounded-xl bg-rose-950/75 border border-rose-500/50 p-2.5 flex items-start gap-2 text-xs text-rose-100 leading-relaxed">
-            <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+          <div
+            role="note"
+            className="rounded-xl bg-crimson-900/75 border border-rose-400/50 p-3 flex items-start gap-2.5 text-xs text-rose-100 leading-relaxed"
+          >
+            <AlertTriangle className="w-4 h-4 text-rose-300 shrink-0 mt-0.5" aria-hidden="true" />
             <span>{guide.alert}</span>
           </div>
         )}
 
         {guide.scriptText && (
-          <div className="rounded-xl bg-pine-950/90 border border-gold-500/40 p-3 space-y-2">
+          <div className={`rounded-xl ${stepWellClass} border-gold-500/35 p-3 space-y-2.5`}>
             <div className="flex items-center justify-between gap-2">
-              <div className="text-xs font-extrabold text-gold-300 min-w-0 leading-snug">
-                📢 {guide.scriptLabel ?? '廣播／NPC 台詞'}
+              <div className="font-serif text-xs font-extrabold text-gold-200 min-w-0 leading-snug">
+                {guide.scriptLabel ?? '廣播／NPC 台詞'}
               </div>
               <button
                 type="button"
                 onClick={() => void copyScript(guide.scriptText!)}
-                className="min-h-[44px] px-3 py-1.5 rounded-xl bg-gold-400 text-pine-950 text-xs font-extrabold flex items-center justify-center gap-1.5 shadow shrink-0 whitespace-nowrap active:scale-[0.98]"
+                className="min-h-[44px] px-3.5 py-1.5 rounded-xl pv-btn-brass text-xs font-extrabold flex items-center justify-center gap-1 shrink-0 whitespace-nowrap"
               >
-                <Copy className="w-3.5 h-3.5 shrink-0" />
                 <span>📋 複製</span>
               </button>
             </div>
             {copiedNotice && (
-              <div className="text-xs font-bold text-emerald-300 text-center">{copiedNotice}</div>
+              <div role="status" aria-live="polite" className="text-xs font-bold text-emerald-300 text-center">
+                {copiedNotice}
+              </div>
             )}
             <button
               type="button"
@@ -400,14 +479,14 @@ export const StaffHandbookPanel: React.FC<StaffHandbookPanelProps> = ({
                 setScriptExpanded((v) => !v);
               }}
               aria-expanded={scriptExpanded}
-              className="w-full min-h-[40px] px-3 py-1.5 rounded-xl bg-black/35 border border-gold-500/25 text-xs font-bold text-[#d6e8e0] flex items-center justify-center gap-1.5 active:scale-[0.99]"
+              className="w-full min-h-[44px] px-3 py-2 rounded-xl pv-btn-ghost text-xs font-bold flex items-center justify-center gap-1.5"
             >
               <span>
                 {scriptExpanded ? '🙈 收合完整台詞／廣播稿 ▴' : '👁️ 展開完整台詞／廣播稿 ▾'}
               </span>
             </button>
             {scriptExpanded && (
-              <pre className="whitespace-pre-wrap font-sans text-xs leading-relaxed text-[#dceae3] bg-black/45 border border-white/10 rounded-lg p-2.5 break-words pv-pop-in">
+              <pre className="whitespace-pre-wrap font-sans text-xs leading-relaxed text-[#f5f3ea] bg-[#040d0a]/90 border border-gold-500/20 rounded-xl p-3 break-words select-text pv-pop-in">
                 {guide.scriptText}
               </pre>
             )}
@@ -415,7 +494,7 @@ export const StaffHandbookPanel: React.FC<StaffHandbookPanelProps> = ({
         )}
       </div>
 
-      {/* 4. Two Side-by-Side Pop-Up Modal Triggers */}
+      {/* 4. Two Side-by-Side Pop-Up Modal Triggers (Unified Lucide emblems, zero emoji+Lucide doubles) */}
       <div className="grid grid-cols-2 gap-2.5">
         <button
           type="button"
@@ -423,22 +502,24 @@ export const StaffHandbookPanel: React.FC<StaffHandbookPanelProps> = ({
             audioFX.playTick();
             setActiveModal('gear');
           }}
-          className="rounded-2xl pv-gold-card p-3 text-left flex flex-col justify-between min-h-[92px] active:scale-[0.97] transition-transform"
+          className="rounded-2xl pv-gold-card pv-tile p-3.5 text-left flex flex-col justify-between min-h-[104px]"
         >
-          <div className="flex items-center justify-between gap-1">
-            <span className="w-9 h-9 rounded-xl bg-gold-400/15 border border-gold-400/40 flex items-center justify-center text-lg">
-              🎒
+          <div className="flex items-center justify-between gap-1.5">
+            <span
+              aria-hidden="true"
+              className="w-10 h-10 rounded-xl bg-gold-400/15 border border-gold-400/40 flex items-center justify-center text-gold-300 shrink-0"
+            >
+              <Backpack className="w-5 h-5" />
             </span>
-            <span className="text-[11px] font-mono font-bold px-2 py-0.5 rounded-full bg-black/35 border border-gold-500/30 text-gold-300">
+            <span className="text-[11px] font-mono tabular-nums font-bold px-2 py-0.5 rounded-full pv-well border-gold-500/35 text-gold-200">
               {doneGearCount}/{roleMeta.gearChecklist.length}
             </span>
           </div>
-          <div className="pt-2">
-            <div className="text-xs font-extrabold text-gold-200 flex items-center gap-1">
-              <Backpack className="w-3.5 h-3.5 text-gold-400 shrink-0" />
-              <span>開場前物資核對表</span>
+          <div className="pt-2.5">
+            <div className="font-serif text-xs font-extrabold text-gold-200 leading-snug">
+              開場前物資核對表
             </div>
-            <div className="text-[11px] text-[#9bb8ab] mt-0.5">點開逐項檢查裝備</div>
+            <div className="text-[11px] text-[#b4cec2] mt-0.5 leading-snug">點開逐項檢查裝備</div>
           </div>
         </button>
 
@@ -448,22 +529,26 @@ export const StaffHandbookPanel: React.FC<StaffHandbookPanelProps> = ({
             audioFX.playTick();
             setActiveModal('secrets');
           }}
-          className="rounded-2xl pv-twist-card p-3 text-left flex flex-col justify-between min-h-[92px] active:scale-[0.97] transition-transform"
+          className={`rounded-2xl ${
+            isTwistStep ? 'pv-twist-card' : 'pv-gold-card border-rose-400/35'
+          } pv-tile p-3.5 text-left flex flex-col justify-between min-h-[104px]`}
         >
-          <div className="flex items-center justify-between gap-1">
-            <span className="w-9 h-9 rounded-xl bg-rose-400/15 border border-rose-400/40 flex items-center justify-center text-lg">
-              ㊙️
+          <div className="flex items-center justify-between gap-1.5">
+            <span
+              aria-hidden="true"
+              className="w-10 h-10 rounded-xl bg-rose-400/15 border border-rose-400/40 flex items-center justify-center text-rose-300 shrink-0"
+            >
+              <ShieldAlert className="w-5 h-5" />
             </span>
-            <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-black/35 border border-rose-400/35 text-rose-200">
+            <span className="text-[11px] font-bold px-2 py-0.5 rounded-full pv-twist-well border-rose-400/35 text-rose-200">
               必讀
             </span>
           </div>
-          <div className="pt-2">
-            <div className="text-xs font-extrabold text-rose-200 flex items-center gap-1">
-              <ShieldAlert className="w-3.5 h-3.5 text-rose-400 shrink-0" />
-              <span>崗位機密守則與應變</span>
+          <div className="pt-2.5">
+            <div className="font-serif text-xs font-extrabold text-rose-200 leading-snug">
+              崗位機密守則與應變
             </div>
-            <div className="text-[11px] text-[#cbbec6] mt-0.5">隱藏規則・秘密入口・雨程</div>
+            <div className="text-[11px] text-[#d3c1cf] mt-0.5 leading-snug">隱藏規則・秘密入口・雨程</div>
           </div>
         </button>
       </div>
@@ -476,10 +561,10 @@ export const StaffHandbookPanel: React.FC<StaffHandbookPanelProps> = ({
         title="開場前物資核對表"
         subtitle={`${roleMeta.title}（已勾選 ${doneGearCount}/${roleMeta.gearChecklist.length}）`}
       >
-        <p className="text-xs text-[#b7cfc5] leading-relaxed">
+        <p className="text-xs text-[#b4cec2] leading-relaxed">
           請在開場前確認以下隨身與據點物資都已備齊，點一下即可打勾保存：
         </p>
-        <div className="space-y-2">
+        <div className="space-y-2" role="group" aria-label="開場前物資核對表">
           {roleMeta.gearChecklist.map((g, idx) => {
             const key = `${roleId}_gear_${idx}`;
             const done = Boolean(checkedGear[key]);
@@ -487,19 +572,23 @@ export const StaffHandbookPanel: React.FC<StaffHandbookPanelProps> = ({
               <button
                 key={key}
                 type="button"
+                role="checkbox"
+                aria-checked={done}
                 onClick={() => toggleGear(key)}
-                className={`w-full min-h-[44px] text-left p-2.5 rounded-xl border flex items-start gap-2.5 text-xs transition-colors ${
+                className={`w-full min-h-[48px] text-left p-3 rounded-xl border flex items-start gap-3 text-[13px] transition-all active:scale-[0.99] ${
                   done
-                    ? 'bg-emerald-950/45 border-emerald-500/40 text-emerald-200/80 line-through'
-                    : 'bg-black/35 border-white/15 text-[#e6f2ec]'
+                    ? 'bg-emerald-950/55 border-emerald-400/45 text-emerald-100/75'
+                    : 'pv-well border-gold-500/25 hover:border-gold-400/45 text-[#f5f3ea]'
                 }`}
               >
                 {done ? (
-                  <CheckSquare className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+                  <CheckSquare className="w-5 h-5 text-emerald-400 shrink-0 mt-0.5" aria-hidden="true" />
                 ) : (
-                  <Square className="w-4 h-4 text-gold-400 shrink-0 mt-0.5" />
+                  <Square className="w-5 h-5 text-gold-400 shrink-0 mt-0.5" aria-hidden="true" />
                 )}
-                <span className="leading-relaxed">{g}</span>
+                <span className={`leading-relaxed ${done ? 'line-through decoration-emerald-400/70' : ''}`}>
+                  {g}
+                </span>
               </button>
             );
           })}
@@ -515,33 +604,39 @@ export const StaffHandbookPanel: React.FC<StaffHandbookPanelProps> = ({
         title="崗位機密守則與應變"
         subtitle={roleMeta.title}
       >
-        <div className="space-y-2.5 text-xs text-[#e6dce3] leading-relaxed">
+        <div className="space-y-3 text-xs text-[#f5f3ea] leading-relaxed">
           <div className="space-y-2">
-            <div className="font-extrabold text-rose-200">🔒 本崗位機密細則</div>
+            <div className="font-serif text-sm font-extrabold text-rose-200 flex items-center gap-1.5">
+              <ShieldAlert className="w-4 h-4 text-rose-300 shrink-0" aria-hidden="true" />
+              <span>本崗位機密細則</span>
+            </div>
             {roleMeta.secretNotes.map((n, i) => (
-              <div key={i} className="rounded-xl bg-black/40 border border-rose-500/30 p-3">
+              <div key={i} className="rounded-xl pv-twist-well border-rose-400/30 p-3 text-[#f0e6ed]">
                 • {n}
               </div>
             ))}
           </div>
 
-          <div className="rounded-xl bg-pine-950/90 border border-gold-500/35 p-3 space-y-1.5">
-            <div className="font-extrabold text-gold-300 flex items-center gap-1.5">
-              <KeyRound className="w-3.5 h-3.5 shrink-0" />
-              <span>🚪 工作人員秘密入口備忘</span>
+          <div className="rounded-xl pv-well border-gold-500/35 p-3.5 space-y-1.5">
+            <div className="font-serif text-sm font-extrabold text-gold-200 flex items-center gap-1.5">
+              <KeyRound className="w-4 h-4 text-gold-300 shrink-0" aria-hidden="true" />
+              <span>工作人員秘密入口備忘</span>
             </div>
-            <div>
+            <div className="text-[#dceae3]">
               • 直接開啟網址 <span className="font-mono text-gold-200">#/gm</span> 或{' '}
               <span className="font-mono text-gold-200">#/staff</span>，或掃描工作人員專用卡。
             </div>
-            <div>
+            <div className="text-[#dceae3]">
               • 或在首頁主標題「<span className="font-bold text-white">聖誕極地山村</span>」上，於{' '}
               <span className="font-bold text-gold-200">3 秒內連點 5 下</span>，即可進入登入畫面。
             </div>
           </div>
 
-          <div className="rounded-xl bg-pine-950/90 border border-gold-500/30 p-3 space-y-1.5 text-[#c8dcd3]">
-            <div className="font-extrabold text-gold-300">🚑 突發與雨天應變</div>
+          <div className="rounded-xl pv-well border-gold-500/30 p-3.5 space-y-1.5 text-[#cfe3da]">
+            <div className="font-serif text-sm font-extrabold text-gold-200 flex items-center gap-1.5">
+              <AlertTriangle className="w-4 h-4 text-amber-300 shrink-0" aria-hidden="true" />
+              <span>突發與雨天應變</span>
+            </div>
             <div>• 遇傷病、跌倒或重大爭議：立刻私訊總控暫停全場倒數並安排協助，事後補時。</div>
             <div>• 遇大雨：待總控廣播「雨天方案」，立即將戶外據點移至附近有蓋長廊或室內通道。</div>
           </div>

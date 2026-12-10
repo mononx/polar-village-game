@@ -339,7 +339,7 @@ export const TuringPuzzle: React.FC<{ ctx: PuzzleRenderContext<TuringSavedState>
       {/* Final Submission Modal */}
       {submitModalOpen && (
         <div className="fixed inset-0 z-40 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="w-full max-w-[348px] rounded-2xl pv-gold-card pv-hero-plaque pv-pop-in p-4.5 p-4 space-y-4">
+          <div className="w-full max-w-[348px] rounded-2xl pv-gold-card pv-hero-plaque pv-pop-in p-4 space-y-4">
             <div className="text-center space-y-1">
               <div className="text-[11px] font-mono font-bold tracking-widest text-gold-300">最終密鑰校驗</div>
               <h3 className="font-serif text-lg font-extrabold text-gold-200 tracking-wide">輸入推理出的三色密碼</h3>

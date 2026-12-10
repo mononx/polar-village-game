@@ -30,8 +30,8 @@ export const NavBar: React.FC<NavBarProps> = ({ activeView, onNavigate, twistUnl
       aria-label="主導覽列"
       className={`sticky bottom-0 z-30 w-full border-t backdrop-blur-xl pb-[env(safe-area-inset-bottom)] ${
         twistUnlocked
-          ? 'bg-[#100816]/92 border-rose-400/30 shadow-[0_-8px_24px_rgba(0,0,0,0.48)]'
-          : 'bg-[#05110c]/92 border-gold-500/25 shadow-[0_-8px_24px_rgba(0,0,0,0.45)]'
+          ? 'bg-[#100816]/95 border-rose-400/30 shadow-[0_-8px_24px_rgba(0,0,0,0.48)]'
+          : 'bg-[#05110c]/95 border-gold-500/25 shadow-[0_-8px_24px_rgba(0,0,0,0.45)]'
       }`}
     >
       <div className={`max-w-lg mx-auto grid ${twistUnlocked ? 'grid-cols-3' : 'grid-cols-2'} gap-1.5 px-3 py-1.5`}>
@@ -48,8 +48,8 @@ export const NavBar: React.FC<NavBarProps> = ({ activeView, onNavigate, twistUnl
               className={`relative min-h-[50px] flex flex-col items-center justify-center gap-1 py-1.5 rounded-xl text-[11px] font-bold tracking-wide transition-all active:scale-[0.97] ${
                 isActive
                   ? twistUnlocked
-                    ? 'text-gold-200 bg-rose-500/16 border border-rose-400/35 shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]'
-                    : 'text-gold-200 bg-gold-500/14 border border-gold-400/35 shadow-[inset_0_1px_0_rgba(247,229,180,0.12)]'
+                    ? 'text-gold-200 bg-rose-500/15 border border-rose-400/35 shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]'
+                    : 'text-gold-200 bg-gold-500/15 border border-gold-400/35 shadow-[inset_0_1px_0_rgba(247,229,180,0.12)]'
                   : 'text-[#87a89a] border border-transparent hover:text-[#dcebe4] hover:bg-white/[0.03]'
               }`}
             >

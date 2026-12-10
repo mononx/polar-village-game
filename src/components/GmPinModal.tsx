@@ -1,4 +1,5 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import { X } from 'lucide-react';
 import { verifyGmPin } from '../lib/prng';
 import { audioFX } from '../lib/audio';
 import type { PuzzleMeta } from '../puzzles/registry';
@@ -69,6 +70,8 @@ export const GmPinModal: React.FC<GmPinModalProps> = ({
   const [lookupSeed, setLookupSeed] = useState('');
   const [resetConfirmPending, setResetConfirmPending] = useState(false);
   const [unclaimConfirmPending, setUnclaimConfirmPending] = useState(false);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
 
   useEffect(() => {
     if (open) {
@@ -97,14 +100,19 @@ export const GmPinModal: React.FC<GmPinModalProps> = ({
 
   useEffect(() => {
     if (!open) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        onClose();
+        onCloseRef.current();
       }
     };
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [open, onClose]);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [open]);
 
   useEffect(() => {
     if (!resetConfirmPending) return;
@@ -187,8 +195,9 @@ export const GmPinModal: React.FC<GmPinModalProps> = ({
       <div
         role="dialog"
         aria-modal="true"
+        aria-label={`工作人員驗證與題目控制（${puzzle.code}）`}
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-[388px] rounded-2xl pv-gold-card pv-hero-plaque pv-pop-in p-4.5 p-4 space-y-3.5 text-[#f5f3ea]"
+        className="w-full max-w-[388px] rounded-2xl pv-gold-card pv-hero-plaque pv-pop-in p-4 space-y-3.5 text-[#f5f3ea]"
       >
         {!unlocked ? (
           <div className="space-y-3.5">
@@ -200,9 +209,9 @@ export const GmPinModal: React.FC<GmPinModalProps> = ({
                 type="button"
                 onClick={onClose}
                 aria-label="關閉"
-                className="w-11 h-11 rounded-full bg-white/[0.07] hover:bg-white/[0.13] border border-white/15 text-gold-200 flex items-center justify-center text-base font-bold shrink-0 active:scale-95"
+                className="w-11 h-11 rounded-full bg-white/[0.07] hover:bg-white/[0.13] border border-white/15 text-gold-200 flex items-center justify-center shrink-0 active:scale-95"
               >
-                ✕
+                <X className="w-5 h-5" />
               </button>
             </div>
             <p className="text-xs text-[#b8d1c6] leading-relaxed">
@@ -211,6 +220,7 @@ export const GmPinModal: React.FC<GmPinModalProps> = ({
             <div className="flex gap-2">
               <input
                 type="password"
+                aria-label="工作人員密碼"
                 inputMode="numeric"
                 maxLength={6}
                 disabled={isLockedOut}
@@ -231,19 +241,25 @@ export const GmPinModal: React.FC<GmPinModalProps> = ({
               </button>
             </div>
             {isLockedOut ? (
-              <div className="rounded-xl bg-amber-950/75 border border-amber-400/45 px-3 py-2 text-xs font-semibold text-amber-200">
+              <div
+                role="alert"
+                className="rounded-xl bg-amber-950/75 border border-amber-400/45 px-3 py-2 text-xs font-semibold text-amber-200"
+              >
                 連續錯誤達 3 次，防窮舉鎖定中（{(lockoutRemMs / 1000).toFixed(1)}s）
               </div>
             ) : (
               pinErr && (
-                <div className="rounded-xl bg-crimson-900/75 border border-rose-400/50 px-3 py-2 text-xs font-semibold text-rose-200">
+                <div
+                  role="alert"
+                  className="rounded-xl bg-crimson-900/75 border border-rose-400/50 px-3 py-2 text-xs font-semibold text-rose-200"
+                >
                   密碼不正確，請重新輸入（剩餘 {MAX_WRONG_PIN_ATTEMPTS - wrongAttempts} 次機會）
                 </div>
               )
             )}
           </div>
         ) : (
-          <div className="space-y-3 max-h-[82vh] overflow-y-auto pr-0.5">
+          <div className="space-y-3 max-h-[82dvh] overflow-y-auto pr-0.5">
             <div className="flex items-center justify-between gap-2 border-b border-gold-500/25 pb-2.5">
               <div>
                 <div className="text-xs font-extrabold text-emerald-300">✓ 已解鎖工作人員檢視</div>
@@ -253,9 +269,9 @@ export const GmPinModal: React.FC<GmPinModalProps> = ({
                 type="button"
                 onClick={onClose}
                 aria-label="關閉"
-                className="w-11 h-11 rounded-full bg-white/[0.07] hover:bg-white/[0.13] border border-white/15 text-gold-200 flex items-center justify-center text-base font-bold shrink-0 active:scale-95"
+                className="w-11 h-11 rounded-full bg-white/[0.07] hover:bg-white/[0.13] border border-white/15 text-gold-200 flex items-center justify-center shrink-0 active:scale-95"
               >
-                ✕
+                <X className="w-5 h-5" />
               </button>
             </div>
 
@@ -265,6 +281,7 @@ export const GmPinModal: React.FC<GmPinModalProps> = ({
                   <span className="text-xs font-bold text-gold-300 shrink-0">玩家題號 #</span>
                   <input
                     type="text"
+                    aria-label="玩家 4 位數字題號"
                     inputMode="numeric"
                     maxLength={4}
                     value={lookupSeed}
@@ -274,7 +291,7 @@ export const GmPinModal: React.FC<GmPinModalProps> = ({
                 </div>
 
                 {!validSeed ? (
-                  <div className="text-xs text-rose-300">請輸入 1000–9999 的 4 位數字題號</div>
+                  <div role="alert" className="text-xs text-rose-300">請輸入 1000–9999 的 4 位數字題號</div>
                 ) : (
                   <SeededAnswerPreview slug={puzzle.slug} seed={parsedSeed} />
                 )}

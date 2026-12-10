@@ -199,7 +199,7 @@ export const KlotskiPuzzle: React.FC<{ ctx: PuzzleRenderContext<KlotskiSavedStat
 
         {/* Engraved Brass Bottom Exit Slot (aligned with cols 1-2 = center 50%) */}
         <div className="w-full max-w-[332px] flex justify-center -mt-1 relative z-20 pointer-events-none">
-          <div className="w-1/2 py-1 rounded-b-xl bg-gradient-to-b from-gold-400/30 to-gold-500/12 border-x-2 border-b-2 border-gold-400/80 text-center text-[11px] font-extrabold tracking-[0.2em] text-gold-200">
+          <div className="w-1/2 py-1 rounded-b-xl bg-gradient-to-b from-gold-400/30 to-gold-500/15 border-x-2 border-b-2 border-gold-400/80 text-center text-[11px] font-extrabold tracking-[0.2em] text-gold-200">
             ▼ 倉庫出口 ▼
           </div>
         </div>

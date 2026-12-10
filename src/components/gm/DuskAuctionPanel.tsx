@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { INITIAL_CHECKPOINTS } from '../../data/lore';
 import { summarizeDuskAuction, type DuskHouseRecord } from '../../data/handbook';
 import { audioFX } from '../../lib/audio';
-import { Copy, RotateCcw } from 'lucide-react';
+import { AlertTriangle, Copy, Flame, Home, RotateCcw } from 'lucide-react';
 
 const DUSK_STORAGE_KEY = 'polar_gm_dusk_auctions_v2';
 const DUSK_ACTIVE_NIGHT_KEY = 'polar_gm_dusk_active_night_v1';
@@ -43,7 +43,7 @@ function loadActiveNight(): NightKey {
 }
 
 const NUMBER_INPUT_CLASS =
-  'flex-1 min-w-0 h-11 px-0.5 rounded-lg bg-pine-950/90 border border-white/15 text-center font-mono text-lg font-extrabold focus:outline-none focus:border-gold-400 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none';
+  'flex-1 min-w-0 min-h-[44px] px-2 rounded-xl bg-pine-950/95 border border-gold-500/30 text-center font-mono tabular-nums text-lg font-extrabold focus:outline-none focus:border-gold-300 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none';
 
 export const DuskAuctionPanel: React.FC = () => {
   const [activeNight, setActiveNight] = useState<NightKey>(loadActiveNight);
@@ -84,6 +84,11 @@ export const DuskAuctionPanel: React.FC = () => {
 
   const current = nights[activeNight];
   const summary = useMemo(() => summarizeDuskAuction(current.houses, 30), [current.houses]);
+  const totalBeds = useMemo(
+    () => current.houses.reduce((acc, h) => acc + Math.max(0, h.beds), 0),
+    [current.houses],
+  );
+  const isAttendanceOverflow = summary.totalAttendance > 30;
 
   const nightLabel =
     activeNight === 'n1' ? '第一晚（第一回合）' : activeNight === 'n2' ? '第二晚（第二回合）' : '第三晚（第三回合）';
@@ -162,27 +167,46 @@ export const DuskAuctionPanel: React.FC = () => {
 
   return (
     <section className="space-y-3">
-      {/* Night Selector + Beds Toggle */}
-      <div className="rounded-2xl pv-gold-card p-3.5 space-y-3">
-        <div className="grid grid-cols-3 gap-1.5">
+      {/* Night Selector + Beds Toggle + KPI Summary */}
+      <div className="rounded-2xl pv-gold-card pv-hero-plaque p-4 space-y-3.5">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <span
+              aria-hidden="true"
+              className="w-8 h-8 rounded-xl bg-gold-400/15 border border-gold-400/40 flex items-center justify-center text-gold-300 shrink-0"
+            >
+              <Flame className="w-4 h-4" />
+            </span>
+            <h2 className="font-serif text-base font-extrabold text-gold-200 tracking-wide truncate">
+              煙囪屋暗拍總控
+            </h2>
+          </div>
+          <span className="px-2.5 py-1 rounded-full pv-well border-gold-500/35 font-mono tabular-nums text-[11px] font-bold text-gold-200 shrink-0 whitespace-nowrap">
+            {shortNightLabel}・共 {totalBeds} 床位
+          </span>
+        </div>
+
+        {/* Recessed Segmented Night Switcher */}
+        <div className="grid grid-cols-3 gap-1 p-1 rounded-xl pv-well" role="group" aria-label="切換暗拍回合">
           {(
             [
-              { id: 'n1', label: '🔥 第1晚 R1' },
-              { id: 'n2', label: '🔥 第2晚 R2' },
-              { id: 'n3', label: '🔥 第3晚 R3' },
+              { id: 'n1', label: '第1晚 R1' },
+              { id: 'n2', label: '第2晚 R2' },
+              { id: 'n3', label: '第3晚 R3' },
             ] as const
           ).map((n) => (
             <button
               key={n.id}
               type="button"
+              aria-pressed={activeNight === n.id}
               onClick={() => {
                 audioFX.playTick();
                 setActiveNight(n.id);
               }}
-              className={`min-h-[44px] py-2 rounded-xl text-xs font-extrabold border whitespace-nowrap active:scale-[0.98] ${
+              className={`min-h-[44px] py-2 px-1 rounded-lg text-xs font-extrabold border whitespace-nowrap transition-all active:scale-[0.98] ${
                 activeNight === n.id
-                  ? 'bg-gold-400 text-pine-950 border-gold-200 shadow'
-                  : 'bg-pine-950/80 text-[#c7dbd2] border-gold-500/25'
+                  ? 'pv-btn-brass'
+                  : 'bg-transparent text-[#c7dbd2] border-transparent hover:bg-white/[0.05] hover:text-white'
               }`}
             >
               {n.label}
@@ -191,18 +215,19 @@ export const DuskAuctionPanel: React.FC = () => {
         </div>
 
         {/* Beds per house toggle */}
-        <div className="flex items-center justify-between gap-2 text-xs">
-          <span className="text-[#b5cdc3] font-bold whitespace-nowrap">每間煙囪屋床位：</span>
-          <div className="flex gap-1.5">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+          <span className="text-[#b4cec2] font-bold whitespace-nowrap">每間煙囪屋床位：</span>
+          <div className="inline-flex gap-1 p-1 rounded-xl pv-well" role="group" aria-label="每間煙囪屋床位數">
             {[4, 3].map((b) => (
               <button
                 key={b}
                 type="button"
+                aria-pressed={current.bedsPerHouse === b}
                 onClick={() => setBedsPerHouse(b)}
-                className={`min-h-[40px] px-2.5 py-1.5 rounded-xl text-xs font-extrabold border whitespace-nowrap active:scale-95 ${
+                className={`min-h-[44px] px-3 py-1.5 rounded-lg text-xs font-extrabold border whitespace-nowrap transition-all active:scale-95 ${
                   current.bedsPerHouse === b
                     ? 'bg-emerald-500 text-pine-950 border-emerald-300 shadow'
-                    : 'bg-pine-950 text-[#a5c1b5] border-white/15'
+                    : 'bg-transparent text-[#b4cec2] border-transparent hover:bg-white/[0.05] hover:text-white'
                 }`}
               >
                 {b === 4 ? '正常 4 位' : '減床事件 3 位'}
@@ -211,75 +236,141 @@ export const DuskAuctionPanel: React.FC = () => {
           </div>
         </div>
 
-        {/* Summary KPI Strip */}
-        <div className="grid grid-cols-4 gap-1.5 text-center">
-          <div className="rounded-xl bg-black/40 border border-white/10 p-2">
-            <div className="text-[11px] text-[#9bb8ab]">總到場</div>
-            <div className="font-mono text-base font-extrabold text-white">{summary.totalAttendance}</div>
+        {/* Crystal-Clear Outdoor Summary Bar (2x2 on narrow phones, 4-col on sm+) */}
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center">
+          <div
+            className={`rounded-xl pv-well p-2.5 ${
+              isAttendanceOverflow ? 'border-amber-400/70 bg-amber-950/35' : 'border-gold-500/25'
+            }`}
+          >
+            <div className={`text-[11px] font-bold ${isAttendanceOverflow ? 'text-amber-300' : 'text-[#b4cec2]'}`}>
+              已登記
+            </div>
+            <div
+              className={`font-mono tabular-nums text-xl font-extrabold mt-0.5 ${
+                isAttendanceOverflow ? 'text-amber-200' : 'text-[#f5f3ea]'
+              }`}
+            >
+              {summary.totalAttendance}
+              <span className="text-[11px] font-sans font-bold text-[#9bb8ab] ml-0.5">人</span>
+            </div>
           </div>
-          <div className="rounded-xl bg-emerald-950/60 border border-emerald-500/35 p-2">
-            <div className="text-[11px] text-emerald-300">已入住</div>
-            <div className="font-mono text-base font-extrabold text-emerald-200">{summary.totalHoused}</div>
+
+          <div className="rounded-xl pv-well border-emerald-500/40 bg-emerald-950/35 p-2.5">
+            <div className="text-[11px] font-bold text-emerald-300 whitespace-nowrap">
+              入住 / {totalBeds} 床位
+            </div>
+            <div className="font-mono tabular-nums text-xl font-extrabold text-emerald-200 mt-0.5">
+              {summary.totalHoused}
+              <span className="text-[11px] font-sans font-bold text-emerald-300/80 ml-0.5">人</span>
+            </div>
           </div>
-          <div className="rounded-xl bg-crimson-900/65 border border-rose-500/40 p-2">
-            <div className="text-[11px] text-rose-200">預計夜逃</div>
-            <div className="font-mono text-base font-extrabold text-rose-100">{summary.estimatedRoaming}</div>
+
+          <div className="rounded-xl pv-well border-rose-500/40 bg-crimson-900/40 p-2.5">
+            <div className="text-[11px] font-bold text-rose-200">預計露宿</div>
+            <div className="font-mono tabular-nums text-xl font-extrabold text-rose-100 mt-0.5">
+              {summary.estimatedRoaming}
+              <span className="text-[11px] font-sans font-bold text-rose-200/80 ml-0.5">人</span>
+            </div>
           </div>
-          <div className="rounded-xl bg-black/40 border border-gold-500/35 p-2">
-            <div className="text-[11px] text-gold-300">最低均價</div>
-            <div className="font-mono text-base font-extrabold text-gold-200">{summary.avgMinBid}</div>
+
+          <div className="rounded-xl pv-well border-gold-500/40 p-2.5">
+            <div className="text-[11px] font-bold text-gold-300">平均底價</div>
+            <div className="font-mono tabular-nums text-xl font-extrabold text-gold-200 mt-0.5">
+              {summary.avgMinBid}
+              <span className="text-[11px] font-sans font-bold text-gold-300/80 ml-0.5">幣</span>
+            </div>
           </div>
         </div>
+
+        {/* Non-blocking Amber Warning Banner when total attendance exceeds 30 */}
+        {isAttendanceOverflow && (
+          <div
+            role="alert"
+            className="rounded-xl bg-amber-950/80 border border-amber-400/60 px-3.5 py-2.5 flex items-start gap-2.5 text-xs font-bold text-amber-100 leading-relaxed pv-pop-in"
+          >
+            <AlertTriangle className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" aria-hidden="true" />
+            <span>
+              ⚠️ 5 間煙囪屋合計人數達{' '}
+              <strong className="font-mono tabular-nums text-amber-200">{summary.totalAttendance}</strong>{' '}
+              人（超過全場 30 人），請核對有否重複登記
+            </span>
+          </div>
+        )}
 
         <button
           type="button"
           onClick={() => void copyMarketBroadcast()}
-          className="w-full min-h-[44px] py-2.5 px-3 rounded-xl bg-gradient-to-b from-gold-300 to-gold-500 text-pine-950 font-extrabold text-xs flex items-center justify-center gap-1.5 shadow whitespace-nowrap active:scale-[0.98]"
+          className="w-full min-h-[48px] py-2.5 px-3.5 rounded-xl pv-btn-brass font-extrabold text-xs sm:text-sm flex items-center justify-center gap-2 whitespace-nowrap"
         >
-          <Copy className="w-4 h-4 shrink-0" />
+          <Copy className="w-4 h-4 shrink-0" aria-hidden="true" />
           <span>複製【{shortNightLabel}】破曉行情廣播</span>
         </button>
-        {copiedMsg && <div className="text-xs text-emerald-300 font-bold text-center">{copiedMsg}</div>}
+        {copiedMsg && (
+          <div role="status" aria-live="polite" className="text-xs text-emerald-300 font-bold text-center">
+            {copiedMsg}
+          </div>
+        )}
       </div>
 
       {/* 5 Chimney House Tactile Counters */}
       {current.houses.map((h) => {
         const housed = Math.min(h.attendance, h.beds);
         const rejected = Math.max(0, h.attendance - h.beds);
+        const attendanceInputId = `dusk-attendance-${activeNight}-${h.id}`;
+        const minBidInputId = `dusk-minbid-${activeNight}-${h.id}`;
         return (
-          <div key={h.id} className="rounded-2xl pv-gold-card p-3 space-y-2.5">
+          <div key={h.id} className="rounded-2xl pv-gold-card p-3.5 space-y-3">
             <div className="flex items-center justify-between gap-2">
-              <div className="min-w-0">
-                <div className="font-extrabold text-sm text-gold-200 truncate">🏠 {h.name}</div>
-                <div className="text-[11px] text-[#9bb8ab] truncate">
-                  {INITIAL_CHECKPOINTS[h.id - 1]?.location}
+              <div className="flex items-center gap-2 min-w-0">
+                <span
+                  aria-hidden="true"
+                  className="w-8 h-8 rounded-xl pv-well border-gold-500/30 flex items-center justify-center text-gold-300 shrink-0"
+                >
+                  <Home className="w-4 h-4" />
+                </span>
+                <div className="min-w-0">
+                  <div className="font-serif font-extrabold text-[15px] text-gold-200 truncate">
+                    {h.name}
+                  </div>
+                  <div className="text-[11px] text-[#b4cec2] truncate">
+                    {INITIAL_CHECKPOINTS[h.id - 1]?.location}
+                  </div>
                 </div>
               </div>
               <span
-                className={`px-2 py-0.5 rounded-lg text-[11px] font-mono font-bold border whitespace-nowrap shrink-0 ${
+                className={`px-2.5 py-1 rounded-lg text-[11px] font-mono tabular-nums font-bold border whitespace-nowrap shrink-0 ${
                   rejected > 0
-                    ? 'bg-crimson-900/70 border-rose-400/50 text-rose-100'
-                    : 'bg-emerald-950/60 border-emerald-500/40 text-emerald-200'
+                    ? 'bg-crimson-900/75 border-rose-400/55 text-rose-100'
+                    : 'bg-emerald-950/65 border-emerald-500/45 text-emerald-200'
                 }`}
               >
                 已入住 {housed}/{h.beds}｜落選 {rejected}
               </span>
             </div>
 
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               {/* Attendance Stepper */}
-              <div className="rounded-xl bg-black/35 border border-white/10 p-1.5 space-y-1.5">
-                <div className="text-[11px] font-bold text-[#a5c1b5] text-center">到場人數</div>
-                <div className="flex items-center gap-1">
+              <div className="rounded-xl pv-well p-2.5 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <label htmlFor={attendanceInputId} className="text-xs font-bold text-[#b4cec2]">
+                    到場人數
+                  </label>
+                  <span className="text-[11px] font-mono tabular-nums text-[#8ea99d]">
+                    床位上限 {h.beds}
+                  </span>
+                </div>
+                <div className="flex items-center gap-2">
                   <button
                     type="button"
                     aria-label={`${h.name} 到場人數減 1`}
                     onClick={() => adjustHouse(h.id, 'attendance', -1)}
-                    className="w-11 h-11 shrink-0 rounded-lg bg-pine-800 text-white font-extrabold text-lg active:scale-95 flex items-center justify-center"
+                    className="min-w-[44px] min-h-[44px] w-11 h-11 shrink-0 rounded-xl pv-btn-ghost font-mono text-lg font-extrabold flex items-center justify-center"
                   >
                     −
                   </button>
                   <input
+                    id={attendanceInputId}
                     type="number"
                     inputMode="numeric"
                     min={0}
@@ -287,13 +378,13 @@ export const DuskAuctionPanel: React.FC = () => {
                     value={h.attendance}
                     onFocus={(e) => e.currentTarget.select()}
                     onChange={(e) => setHouseValue(h.id, 'attendance', e.target.value)}
-                    className={`${NUMBER_INPUT_CLASS} text-white`}
+                    className={`${NUMBER_INPUT_CLASS} text-[#f5f3ea]`}
                   />
                   <button
                     type="button"
                     aria-label={`${h.name} 到場人數加 1`}
                     onClick={() => adjustHouse(h.id, 'attendance', 1)}
-                    className="w-11 h-11 shrink-0 rounded-lg bg-gold-400 text-pine-950 font-extrabold text-lg active:scale-95 flex items-center justify-center"
+                    className="min-w-[44px] min-h-[44px] w-11 h-11 shrink-0 rounded-xl pv-btn-brass font-mono text-lg font-extrabold flex items-center justify-center"
                   >
                     +
                   </button>
@@ -301,25 +392,31 @@ export const DuskAuctionPanel: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => adjustHouse(h.id, 'attendance', 5)}
-                  className="w-full min-h-[36px] py-1 rounded-lg bg-gold-400/15 border border-gold-400/35 text-gold-200 font-mono text-xs font-extrabold active:scale-95"
+                  className="w-full min-h-[44px] py-2 rounded-xl pv-btn-ghost font-mono tabular-nums text-xs font-extrabold"
                 >
                   +5 人
                 </button>
               </div>
 
               {/* Min Bid Stepper */}
-              <div className="rounded-xl bg-black/35 border border-white/10 p-1.5 space-y-1.5">
-                <div className="text-[11px] font-bold text-gold-300 text-center">最低成交價（幣）</div>
-                <div className="flex items-center gap-1">
+              <div className="rounded-xl pv-well p-2.5 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <label htmlFor={minBidInputId} className="text-xs font-bold text-gold-300">
+                    最低成交價（幣）
+                  </label>
+                  <span className="text-[11px] font-mono tabular-nums text-[#8ea99d]">薑餅幣</span>
+                </div>
+                <div className="flex items-center gap-2">
                   <button
                     type="button"
                     aria-label={`${h.name} 最低成交價減 1`}
                     onClick={() => adjustHouse(h.id, 'minBid', -1)}
-                    className="w-11 h-11 shrink-0 rounded-lg bg-pine-800 text-white font-extrabold text-lg active:scale-95 flex items-center justify-center"
+                    className="min-w-[44px] min-h-[44px] w-11 h-11 shrink-0 rounded-xl pv-btn-ghost font-mono text-lg font-extrabold flex items-center justify-center"
                   >
                     −
                   </button>
                   <input
+                    id={minBidInputId}
                     type="number"
                     inputMode="numeric"
                     min={0}
@@ -333,7 +430,7 @@ export const DuskAuctionPanel: React.FC = () => {
                     type="button"
                     aria-label={`${h.name} 最低成交價加 1`}
                     onClick={() => adjustHouse(h.id, 'minBid', 1)}
-                    className="w-11 h-11 shrink-0 rounded-lg bg-gold-400 text-pine-950 font-extrabold text-lg active:scale-95 flex items-center justify-center"
+                    className="min-w-[44px] min-h-[44px] w-11 h-11 shrink-0 rounded-xl pv-btn-brass font-mono text-lg font-extrabold flex items-center justify-center"
                   >
                     +
                   </button>
@@ -341,7 +438,7 @@ export const DuskAuctionPanel: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => adjustHouse(h.id, 'minBid', 5)}
-                  className="w-full min-h-[36px] py-1 rounded-lg bg-gold-400/15 border border-gold-400/35 text-gold-200 font-mono text-xs font-extrabold active:scale-95"
+                  className="w-full min-h-[44px] py-2 rounded-xl pv-btn-ghost font-mono tabular-nums text-xs font-extrabold"
                 >
                   +5 幣
                 </button>
@@ -354,13 +451,13 @@ export const DuskAuctionPanel: React.FC = () => {
       <button
         type="button"
         onClick={handleResetTap}
-        className={`w-full min-h-[44px] py-2.5 px-3 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 border transition-colors ${
+        className={`w-full min-h-[48px] py-2.5 px-3.5 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 border transition-colors active:scale-[0.98] ${
           confirmReset
             ? 'bg-crimson-700 border-amber-300 text-white shadow'
-            : 'bg-pine-900 border-rose-500/40 text-rose-300'
+            : 'pv-btn-ghost border-rose-500/45 text-rose-200'
         }`}
       >
-        <RotateCcw className="w-3.5 h-3.5 shrink-0" />
+        <RotateCcw className="w-4 h-4 shrink-0" aria-hidden="true" />
         <span>{confirmReset ? '⚠️ 再點一次確認清空本晚紀錄' : `清空【${shortNightLabel}】暗拍紀錄`}</span>
       </button>
     </section>

@@ -261,7 +261,7 @@ export const SagradaPuzzle: React.FC<{ ctx: PuzzleRenderContext<SagradaSavedStat
         <button
           type="button"
           onClick={handleVerify}
-          className="w-full h-13 min-h-[50px] rounded-2xl pv-btn-brass font-extrabold text-sm tracking-wide"
+          className="w-full min-h-[50px] rounded-2xl pv-btn-brass font-extrabold text-sm tracking-wide"
         >
           ✦ 檢驗彩繪窗共鳴
         </button>

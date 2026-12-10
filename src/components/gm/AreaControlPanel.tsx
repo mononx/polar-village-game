@@ -332,95 +332,125 @@ export const AreaControlPanel: React.FC = () => {
   return (
     <section className="space-y-3">
       {/* Live Scoreboard Banner */}
-      <div className="rounded-2xl pv-gold-card p-3.5 space-y-2.5">
+      <div className="rounded-2xl pv-twist-card pv-hero-plaque p-4 space-y-3">
         <div className="grid grid-cols-4 gap-1.5 text-center">
-          <div className="rounded-xl bg-navy-900/85 border border-sky-400/50 p-2">
-            <div className="text-[11px] text-sky-300">藍隊據點</div>
-            <div className="font-mono text-lg font-extrabold text-white">{mapEval.blueCount}</div>
+          <div className="rounded-xl bg-navy-900/90 border border-sky-400/50 px-1.5 py-2">
+            <div className="text-[11px] font-bold text-sky-300 whitespace-nowrap">藍隊據點</div>
+            <div className="font-mono tabular-nums text-lg font-extrabold text-white mt-0.5">
+              {mapEval.blueCount}
+            </div>
           </div>
-          <div className="rounded-xl bg-crimson-900/85 border border-rose-400/50 p-2">
-            <div className="text-[11px] text-rose-300">紅隊據點</div>
-            <div className="font-mono text-lg font-extrabold text-white">{mapEval.redCount}</div>
+          <div className="rounded-xl bg-crimson-900/90 border border-rose-400/50 px-1.5 py-2">
+            <div className="text-[11px] font-bold text-rose-300 whitespace-nowrap">紅隊據點</div>
+            <div className="font-mono tabular-nums text-lg font-extrabold text-white mt-0.5">
+              {mapEval.redCount}
+            </div>
           </div>
-          <div className="rounded-xl bg-pine-950 border border-gold-400/50 p-2">
-            <div className="text-[11px] text-gold-300">雪橇座位</div>
-            <div className="font-mono text-base font-extrabold text-gold-200">
+          <div className="rounded-xl pv-well border-gold-400/45 px-1.5 py-2">
+            <div className="text-[11px] font-bold text-gold-300 whitespace-nowrap">雪橇座位</div>
+            <div className="font-mono tabular-nums text-base font-extrabold text-gold-200 mt-0.5 whitespace-nowrap">
               {mapEval.sledSeats === 'UNLIMITED' ? '無限' : `${mapEval.sledSeats}席`}
             </div>
           </div>
-          <div className="rounded-xl bg-pine-950 border border-amber-400/40 p-2">
-            <div className="text-[11px] text-amber-300">已派貼紙</div>
-            <div className="font-mono text-base font-extrabold text-amber-200">{totalStickers}</div>
+          <div className="rounded-xl pv-well border-amber-400/45 px-1.5 py-2">
+            <div className="text-[11px] font-bold text-amber-300 whitespace-nowrap">已派貼紙</div>
+            <div className="font-mono tabular-nums text-base font-extrabold text-amber-200 mt-0.5">
+              {totalStickers}
+            </div>
           </div>
         </div>
 
-        <div className="flex items-center justify-between text-xs text-[#b5cdc3]">
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-xl pv-twist-well px-3 py-2 text-xs text-[#d3c1cf]">
           <span>
-            結界總和：<strong className="font-mono text-white">{mapEval.netBarrierSum > 0 ? `+${mapEval.netBarrierSum}` : mapEval.netBarrierSum}</strong>
+            結界總和：
+            <strong className="font-mono tabular-nums text-white ml-0.5">
+              {mapEval.netBarrierSum > 0 ? `+${mapEval.netBarrierSum}` : mapEval.netBarrierSum}
+            </strong>
           </span>
           <span>
             目前領先：
-            <strong className={mapEval.winner === 'blue' ? 'text-sky-300' : mapEval.winner === 'red' ? 'text-rose-300' : 'text-gold-300'}>
-              {mapEval.winner === 'blue' ? '🔵 藍隊洗心者' : mapEval.winner === 'red' ? '🔴 紅隊壞細路' : '⚖️ 平手比總貼紙'}
+            <strong
+              className={
+                mapEval.winner === 'blue'
+                  ? 'text-sky-300'
+                  : mapEval.winner === 'red'
+                  ? 'text-rose-300'
+                  : 'text-gold-300'
+              }
+            >
+              {mapEval.winner === 'blue'
+                ? '🔵 藍隊洗心者'
+                : mapEval.winner === 'red'
+                ? '🔴 紅隊壞細路'
+                : '⚖️ 平手比總貼紙'}
             </strong>
           </span>
         </div>
 
-        <div className="grid grid-cols-2 gap-1.5">
+        <div className="grid grid-cols-2 gap-2">
           <button
             type="button"
             onClick={() => void copyBarrierBroadcast()}
-            className="min-h-[44px] py-2 rounded-xl bg-gold-400 text-pine-950 text-xs font-extrabold flex items-center justify-center gap-1 active:scale-[0.98]"
+            className="min-h-[44px] py-2 px-2.5 rounded-xl pv-btn-brass text-xs font-extrabold flex items-center justify-center gap-1.5 whitespace-nowrap"
           >
-            <Copy className="w-3.5 h-3.5 shrink-0" />
+            <Copy className="w-4 h-4 shrink-0" aria-hidden="true" />
             <span>複製戰況廣播</span>
           </button>
           <button
             type="button"
             disabled={logs.length === 0}
             onClick={undoLastAction}
-            className="min-h-[44px] py-2 rounded-xl bg-pine-800 border border-gold-500/35 text-xs font-bold text-gold-200 flex items-center justify-center gap-1 disabled:opacity-40 active:scale-[0.98]"
+            className="min-h-[44px] py-2 px-2.5 rounded-xl pv-btn-ghost text-xs font-extrabold flex items-center justify-center gap-1.5 disabled:opacity-40 whitespace-nowrap"
           >
-            <Undo2 className="w-3.5 h-3.5 shrink-0" />
-            <span>撤銷上一步 ({logs.length})</span>
+            <Undo2 className="w-4 h-4 shrink-0" aria-hidden="true" />
+            <span className="font-mono tabular-nums">撤銷上一步 ({logs.length})</span>
           </button>
         </div>
-        {copiedMsg && <div className="text-xs text-emerald-300 font-bold text-center">{copiedMsg}</div>}
+        {copiedMsg && (
+          <div role="status" aria-live="polite" className="text-xs text-emerald-300 font-bold text-center">
+            {copiedMsg}
+          </div>
+        )}
 
         {/* Compact Status Button for Low-Frequency Settings (Rule Mode & Santa's Decree) */}
-        <div className="pt-2 border-t border-white/10">
+        <div className="pt-2.5 border-t border-white/10">
           <button
             type="button"
             onClick={() => {
               audioFX.playTick();
               setSettingsModalOpen(true);
             }}
-            className={`w-full min-h-[42px] px-3 py-2 rounded-xl border text-xs font-extrabold flex items-center justify-between gap-2 active:scale-[0.98] transition-colors ${
+            className={`w-full min-h-[44px] px-3 py-2 rounded-xl border text-xs font-extrabold flex items-center justify-between gap-2 active:scale-[0.98] transition-colors ${
               decreeFlipId !== null
-                ? 'bg-crimson-900/70 border-gold-400/70 text-gold-200'
-                : 'bg-pine-950/90 border-gold-500/35 text-[#dceae3]'
+                ? 'bg-crimson-900/75 border-gold-400/70 text-gold-200 shadow'
+                : 'pv-btn-ghost text-[#f5f3ea]'
             }`}
           >
             <span className="truncate">
               ⚙️ 據點設定（{mode === 'rulebook' ? '標準版' : '組隊版'}・
               {decreeFlipId !== null ? `手令逆轉據點 ${decreeFlipId}` : '未用手令'}）
             </span>
-            <ChevronRight className="w-4 h-4 text-gold-300 shrink-0" />
+            <ChevronRight className="w-4 h-4 text-gold-300 shrink-0" aria-hidden="true" />
           </button>
         </div>
 
         {modeSwitchWarning && logs.length > 0 && (
-          <div className="rounded-xl bg-amber-950/80 border border-amber-400/55 px-3 py-2 text-[11px] text-amber-100 flex items-start justify-between gap-2">
-            <div className="flex items-start gap-1.5 leading-snug">
-              <AlertTriangle className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" />
+          <div
+            role="alert"
+            className="rounded-xl bg-amber-950/80 border border-amber-400/60 px-3 py-2.5 text-xs text-amber-100 flex items-center justify-between gap-2"
+          >
+            <div className="flex items-start gap-2 leading-snug min-w-0">
+              <AlertTriangle className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" aria-hidden="true" />
               <span>
-                已切換規則版本，但本機已有 <strong>{logs.length} 筆</strong>舊投幣紀錄；請確認全場統一使用同一版本。
+                已切換規則版本，但本機已有{' '}
+                <strong className="font-mono tabular-nums">{logs.length} 筆</strong>
+                舊投幣紀錄；請確認全場統一使用同一版本。
               </span>
             </div>
             <button
               type="button"
               onClick={() => setModeSwitchWarning(false)}
-              className="min-h-[34px] px-2.5 py-1 rounded-lg bg-amber-400/20 border border-amber-300/40 text-amber-200 font-bold text-[11px] shrink-0 whitespace-nowrap"
+              className="min-h-[44px] px-3 py-1.5 rounded-xl bg-amber-400/20 border border-amber-300/50 text-amber-100 font-extrabold text-xs shrink-0 whitespace-nowrap active:scale-95"
             >
               知道了
             </button>
@@ -429,14 +459,14 @@ export const AreaControlPanel: React.FC = () => {
       </div>
 
       {/* Clear 6-pill Checkpoint Filter Bar */}
-      <div className="rounded-2xl pv-gold-card p-3 space-y-2">
+      <div className="rounded-2xl pv-gold-card p-3 space-y-2.5">
         <div className="flex items-center justify-between gap-2 text-xs">
-          <span className="font-extrabold text-gold-300">📍 只看據點</span>
+          <span className="font-serif font-extrabold text-gold-200 tracking-wide">📍 只看據點</span>
           <span className="text-[11px] font-bold text-emerald-300">
             {cpFilter === 'all' ? '顯示全部 5 個據點' : `目前只看據點 ${cpFilter}`}
           </span>
         </div>
-        <div className="grid grid-cols-6 gap-1">
+        <div className="grid grid-cols-6 gap-1 p-1 rounded-xl pv-well" role="group" aria-label="篩選顯示據點">
           {(
             [
               { id: 'all', label: '全部' },
@@ -450,15 +480,16 @@ export const AreaControlPanel: React.FC = () => {
             <button
               key={String(f.id)}
               type="button"
+              aria-pressed={cpFilter === f.id}
               onClick={() => {
                 audioFX.playTick();
                 setCpFilter(f.id);
                 if (f.id !== 'all') setMeetingCpId(f.id);
               }}
-              className={`min-h-[44px] rounded-xl text-xs font-extrabold border whitespace-nowrap flex items-center justify-center active:scale-95 ${
+              className={`min-h-[44px] rounded-lg text-xs font-extrabold font-mono tabular-nums border whitespace-nowrap flex items-center justify-center transition-all active:scale-95 ${
                 cpFilter === f.id
-                  ? 'bg-gold-400 text-pine-950 border-gold-200 shadow'
-                  : 'bg-pine-950/85 text-[#c7dbd2] border-gold-500/25'
+                  ? 'pv-btn-brass'
+                  : 'bg-transparent text-[#c7dbd2] border-transparent hover:bg-white/[0.05] hover:text-white'
               }`}
             >
               {f.label}
@@ -468,37 +499,46 @@ export const AreaControlPanel: React.FC = () => {
       </div>
 
       {clampNotice && (
-        <div className="rounded-xl bg-amber-950/85 border border-amber-400/60 px-3 py-2 text-xs font-bold text-amber-200 text-center">
+        <div
+          role="status"
+          aria-live="polite"
+          className="rounded-xl bg-amber-950/85 border border-amber-400/60 px-3.5 py-2.5 text-xs font-bold text-amber-100 text-center pv-pop-in"
+        >
           {clampNotice}
         </div>
       )}
 
       {/* MODE B: Group Betting Calculator */}
       {mode === 'meeting' && (
-        <div className="rounded-2xl pv-twist-card p-3.5 space-y-3 text-xs">
-          <div className="font-extrabold text-sm text-gold-200">
-            🧾 組隊版：組隊投幣計分器
-          </div>
-          <div className="text-[11px] text-[#d5c3d1] leading-relaxed">
-            3 人以上 <strong>2 幣換 1 分</strong>｜2 人以下 <strong>3 幣換 1 分</strong>｜只要包含至少 1 位藍隊，<strong>全數分數歸藍方！</strong>
+        <div className="rounded-2xl pv-twist-card p-4 space-y-3.5 text-xs">
+          <div className="space-y-1">
+            <h3 className="font-serif font-extrabold text-[15px] text-gold-200 tracking-wide">
+              🧾 組隊版：組隊投幣計分器
+            </h3>
+            <p className="text-[11px] text-[#d3c1cf] leading-relaxed">
+              3 人以上 <strong className="text-gold-200">2 幣換 1 分</strong>｜2 人以下{' '}
+              <strong className="text-gold-200">3 幣換 1 分</strong>｜只要包含至少 1 位藍隊，
+              <strong className="text-sky-200">全數分數歸藍方！</strong>
+            </p>
           </div>
 
           {/* Checkpoint picker */}
           <div className="space-y-1.5">
-            <div className="text-[11px] text-[#b5cdc3] font-bold">選擇據點</div>
-            <div className="grid grid-cols-5 gap-1">
+            <div className="text-[11px] text-[#d3c1cf] font-bold">選擇據點</div>
+            <div className="grid grid-cols-5 gap-1 p-1 rounded-xl pv-twist-well" role="group" aria-label="選擇組隊投幣據點">
               {[1, 2, 3, 4, 5].map((id) => (
                 <button
                   key={id}
                   type="button"
+                  aria-pressed={meetingCpId === id}
                   onClick={() => {
                     audioFX.playTick();
                     setMeetingCpId(id);
                   }}
-                  className={`min-h-[44px] py-2 rounded-lg font-extrabold border whitespace-nowrap ${
+                  className={`min-h-[44px] py-2 rounded-lg font-extrabold border whitespace-nowrap transition-all active:scale-95 ${
                     meetingCpId === id
-                      ? 'bg-gold-400 text-pine-950 border-gold-200 shadow'
-                      : 'bg-black/40 text-white border-white/15'
+                      ? 'pv-btn-brass'
+                      : 'bg-transparent text-[#f5f3ea] border-transparent hover:bg-white/[0.05]'
                   }`}
                 >
                   據點{id}
@@ -507,11 +547,17 @@ export const AreaControlPanel: React.FC = () => {
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-2">
+          {/* Steppers: single-column on narrow 360px phones, 2-col on sm+ */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             {/* Declared Players */}
-            <div className="rounded-xl bg-black/40 border border-white/15 p-2 space-y-1.5">
-              <div className="text-[11px] text-center text-[#b5cdc3] font-bold">組隊人數</div>
-              <div className="flex items-center justify-between gap-1">
+            <div className="rounded-xl pv-well p-2.5 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs text-[#b4cec2] font-bold">組隊人數</span>
+                <span className="text-[11px] font-mono tabular-nums text-gold-300 font-bold">
+                  換算：{meetingPreview.coinsPerPoint} 幣 ＝ 1 分
+                </span>
+              </div>
+              <div className="flex items-center justify-between gap-2">
                 <button
                   type="button"
                   aria-label="組隊人數減 1"
@@ -519,11 +565,13 @@ export const AreaControlPanel: React.FC = () => {
                     audioFX.playTick();
                     setDeclaredPlayers((v) => Math.max(1, v - 1));
                   }}
-                  className="w-11 h-11 shrink-0 rounded-lg bg-pine-800 text-white font-extrabold text-lg active:scale-95 flex items-center justify-center"
+                  className="min-w-[44px] min-h-[44px] w-11 h-11 shrink-0 rounded-xl pv-btn-ghost font-mono text-lg font-extrabold flex items-center justify-center"
                 >
                   −
                 </button>
-                <span className="font-mono text-base font-extrabold text-white whitespace-nowrap">{declaredPlayers} 人</span>
+                <span className="font-mono tabular-nums text-lg font-extrabold text-[#f5f3ea] whitespace-nowrap">
+                  {declaredPlayers} 人
+                </span>
                 <button
                   type="button"
                   aria-label="組隊人數加 1"
@@ -531,20 +579,24 @@ export const AreaControlPanel: React.FC = () => {
                     audioFX.playTick();
                     setDeclaredPlayers((v) => Math.min(8, v + 1));
                   }}
-                  className="w-11 h-11 shrink-0 rounded-lg bg-gold-400 text-pine-950 font-extrabold text-lg active:scale-95 flex items-center justify-center"
+                  className="min-w-[44px] min-h-[44px] w-11 h-11 shrink-0 rounded-xl pv-btn-brass font-mono text-lg font-extrabold flex items-center justify-center"
                 >
                   +
                 </button>
               </div>
-              <div className="text-[11px] text-center text-gold-300">
-                換算：{meetingPreview.coinsPerPoint} 幣 ＝ 1 分
-              </div>
             </div>
 
             {/* Coins with direct numeric input + +5 quick pill */}
-            <div className="rounded-xl bg-black/40 border border-white/15 p-2 space-y-1.5">
-              <div className="text-[11px] text-center text-gold-300 font-bold">投入總薑餅幣</div>
-              <div className="flex items-center gap-1">
+            <div className="rounded-xl pv-well p-2.5 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <label htmlFor="area-group-coins" className="text-xs text-gold-300 font-bold">
+                  投入總薑餅幣
+                </label>
+                <span className="text-[11px] font-mono tabular-nums text-[#b4cec2]">
+                  零頭不計：{meetingPreview.remainderCoins} 幣
+                </span>
+              </div>
+              <div className="flex items-center gap-2">
                 <button
                   type="button"
                   aria-label="投入總薑餅幣減 1"
@@ -552,11 +604,12 @@ export const AreaControlPanel: React.FC = () => {
                     audioFX.playTick();
                     setGroupCoins((v) => Math.max(0, v - 1));
                   }}
-                  className="w-11 h-11 shrink-0 rounded-lg bg-pine-800 text-white font-extrabold text-lg active:scale-95 flex items-center justify-center"
+                  className="min-w-[44px] min-h-[44px] w-11 h-11 shrink-0 rounded-xl pv-btn-ghost font-mono text-lg font-extrabold flex items-center justify-center"
                 >
                   −
                 </button>
                 <input
+                  id="area-group-coins"
                   type="number"
                   inputMode="numeric"
                   min={0}
@@ -567,7 +620,7 @@ export const AreaControlPanel: React.FC = () => {
                     const parsed = e.target.value === '' ? 0 : Math.floor(Number(e.target.value));
                     setGroupCoins(Number.isFinite(parsed) ? Math.max(0, parsed) : 0);
                   }}
-                  className="flex-1 min-w-0 h-11 px-0.5 rounded-lg bg-pine-950/90 border border-white/15 text-center font-mono text-base font-extrabold text-gold-200 focus:outline-none focus:border-gold-400 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                  className="flex-1 min-w-0 min-h-[44px] px-2 rounded-xl bg-pine-950/95 border border-gold-500/30 text-center font-mono tabular-nums text-lg font-extrabold text-gold-200 focus:outline-none focus:border-gold-300 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
                 />
                 <button
                   type="button"
@@ -576,7 +629,7 @@ export const AreaControlPanel: React.FC = () => {
                     audioFX.playTick();
                     setGroupCoins((v) => v + 1);
                   }}
-                  className="w-11 h-11 shrink-0 rounded-lg bg-gold-400 text-pine-950 font-extrabold text-lg active:scale-95 flex items-center justify-center"
+                  className="min-w-[44px] min-h-[44px] w-11 h-11 shrink-0 rounded-xl pv-btn-brass font-mono text-lg font-extrabold flex items-center justify-center"
                 >
                   +
                 </button>
@@ -587,24 +640,22 @@ export const AreaControlPanel: React.FC = () => {
                   audioFX.playTick();
                   setGroupCoins((v) => v + 5);
                 }}
-                className="w-full min-h-[36px] py-1 rounded-lg bg-gold-400/15 border border-gold-400/40 text-gold-200 font-mono text-xs font-extrabold active:scale-95"
+                className="w-full min-h-[44px] py-2 rounded-xl pv-btn-ghost font-mono tabular-nums text-xs font-extrabold"
               >
                 +5 幣
               </button>
-              <div className="text-[11px] text-center text-[#9bb8ab]">
-                零頭不計：{meetingPreview.remainderCoins} 幣
-              </div>
             </div>
           </div>
 
           {/* Any Blue toggle */}
           <button
             type="button"
+            aria-pressed={hasAnyBlue}
             onClick={() => {
               audioFX.playTick();
               setHasAnyBlue((v) => !v);
             }}
-            className={`w-full min-h-[44px] py-3 px-3 rounded-xl font-extrabold text-xs border transition-colors ${
+            className={`w-full min-h-[48px] py-3 px-3 rounded-xl font-extrabold text-xs border transition-colors active:scale-[0.99] ${
               hasAnyBlue
                 ? 'bg-navy-700 text-sky-100 border-sky-300 shadow'
                 : 'bg-crimson-800 text-rose-100 border-rose-400'
@@ -618,7 +669,7 @@ export const AreaControlPanel: React.FC = () => {
           <button
             type="button"
             onClick={applyMeetingCommit}
-            className="w-full min-h-[46px] py-2.5 rounded-xl bg-gold-400 text-pine-950 font-extrabold text-sm shadow active:scale-[0.98]"
+            className="w-full min-h-[48px] py-2.5 px-3 rounded-xl pv-btn-brass font-extrabold font-mono tabular-nums text-sm"
           >
             確認入帳：據點 {meetingCpId}{' '}
             {meetingPreview.barrierDelta > 0 ? `+${meetingPreview.barrierDelta}` : meetingPreview.barrierDelta} 格（派{' '}
@@ -633,19 +684,19 @@ export const AreaControlPanel: React.FC = () => {
         const flipped = decreeFlipId === cp.id;
         const flippedOwner: 'blue' | 'red' = resolveDecreeOwner(cp.barrier);
         return (
-          <div key={cp.id} className="rounded-2xl pv-gold-card p-3.5 space-y-2.5 text-xs">
+          <div key={cp.id} className="rounded-2xl pv-gold-card p-3.5 space-y-3 text-xs">
             <div className="flex items-center justify-between gap-2">
               <div className="min-w-0">
-                <div className="font-extrabold text-sm text-gold-200 truncate">{cp.name}</div>
-                <div className="text-[11px] text-[#9bb8ab] truncate">{cp.location}</div>
+                <div className="font-serif font-extrabold text-[15px] text-gold-200 truncate">{cp.name}</div>
+                <div className="text-[11px] text-[#b4cec2] truncate">{cp.location}</div>
               </div>
               <span
-                className={`min-h-[40px] min-w-[44px] px-2.5 py-1 rounded-lg font-mono font-extrabold text-sm border flex items-center justify-center shrink-0 ${
+                className={`min-h-[44px] min-w-[48px] px-2.5 py-1 rounded-xl font-mono tabular-nums font-extrabold text-base border flex items-center justify-center shrink-0 ${
                   cp.barrier > 0
-                    ? 'bg-navy-900 border-sky-400 text-sky-200'
+                    ? 'bg-navy-900/95 border-sky-400/70 text-sky-200'
                     : cp.barrier < 0
-                    ? 'bg-crimson-900 border-rose-400 text-rose-200'
-                    : 'bg-pine-950 border-pine-600 text-[#9bb8ab]'
+                    ? 'bg-crimson-900/95 border-rose-400/70 text-rose-200'
+                    : 'pv-well border-gold-500/30 text-[#b4cec2]'
                 }`}
               >
                 {cp.barrier > 0 ? `+${cp.barrier}` : cp.barrier}
@@ -668,12 +719,25 @@ export const AreaControlPanel: React.FC = () => {
               </div>
             )}
 
-            {/* -5..+5 Gauge */}
-            <div className="relative h-2.5 rounded-full bg-gradient-to-r from-rose-700 via-pine-700 to-sky-600 overflow-hidden">
-              <div
-                style={{ left: `calc(${pct}% - 5px)` }}
-                className="absolute top-0 w-2.5 h-2.5 rounded-full bg-gold-200 shadow"
-              />
+            {/* -5..+5 Gauge with clamped marker dot so extremes never clip */}
+            <div className="space-y-1">
+              <div className="rounded-full pv-well p-[2px]">
+                <div className="relative h-2.5 w-full rounded-full bg-gradient-to-r from-rose-700 via-pine-700 to-sky-600">
+                  <div
+                    aria-hidden="true"
+                    className="absolute top-0 bottom-0 left-1/2 -translate-x-1/2 w-px bg-white/40"
+                  />
+                  <div
+                    style={{ left: `clamp(0px, calc(${pct}% - 5px), calc(100% - 10px))` }}
+                    className="absolute top-0 w-2.5 h-2.5 rounded-full bg-gold-200 ring-1 ring-pine-950/80 shadow transition-[left] duration-150"
+                  />
+                </div>
+              </div>
+              <div className="flex items-center justify-between text-[10px] font-mono tabular-nums text-[#9bb8ab] px-0.5">
+                <span className="text-rose-300/90">−5 紅</span>
+                <span>0 中立</span>
+                <span className="text-sky-300/90">+5 藍</span>
+              </div>
             </div>
 
             {/* Standard Mode Asymmetric Quick Buttons */}
@@ -682,50 +746,50 @@ export const AreaControlPanel: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => applyBarrierAction(cp.id, -2, 3, '紅隊多人 3幣')}
-                  className="min-h-[48px] py-1.5 px-1 rounded-xl bg-crimson-700 text-rose-100 font-bold text-[11px] leading-tight flex flex-col items-center justify-center active:scale-95"
+                  className="min-h-[48px] py-1.5 px-1 rounded-xl bg-crimson-700 border border-rose-400/45 text-rose-100 font-bold text-[11px] leading-tight flex flex-col items-center justify-center active:scale-95 transition-transform"
                 >
                   <span>紅隊多人</span>
-                  <span> 3幣 (−2)</span>
+                  <span className="font-mono tabular-nums"> 3幣 (−2)</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => applyBarrierAction(cp.id, -1, 2, '紅隊單人 2幣')}
-                  className="min-h-[48px] py-1.5 px-1 rounded-xl bg-crimson-900 border border-rose-500/40 text-rose-200 font-bold text-[11px] leading-tight flex flex-col items-center justify-center active:scale-95"
+                  className="min-h-[48px] py-1.5 px-1 rounded-xl bg-crimson-900 border border-rose-500/45 text-rose-200 font-bold text-[11px] leading-tight flex flex-col items-center justify-center active:scale-95 transition-transform"
                 >
                   <span>紅隊單人</span>
-                  <span> 2幣 (−1)</span>
+                  <span className="font-mono tabular-nums"> 2幣 (−1)</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => applyBarrierAction(cp.id, -1, 0, '棄煤炭卡(無貼紙)')}
-                  className="min-h-[48px] py-1.5 px-1 rounded-xl bg-neutral-800 border border-white/20 text-neutral-200 font-bold text-[11px] leading-tight flex flex-col items-center justify-center active:scale-95"
+                  className="min-h-[48px] py-1.5 px-1 rounded-xl pv-well border-white/25 hover:border-gold-400/45 text-[#e6f2ec] font-bold text-[11px] leading-tight flex flex-col items-center justify-center active:scale-95 transition-all"
                 >
                   <span>棄煤炭卡</span>
-                  <span> (−1)</span>
+                  <span className="font-mono tabular-nums"> (−1)</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => applyBarrierAction(cp.id, 1, 2, '藍隊多人 2幣')}
-                  className="min-h-[48px] py-1.5 px-1 rounded-xl bg-navy-900 border border-sky-400/40 text-sky-200 font-bold text-[11px] leading-tight flex flex-col items-center justify-center active:scale-95"
+                  className="min-h-[48px] py-1.5 px-1 rounded-xl bg-navy-900 border border-sky-400/45 text-sky-200 font-bold text-[11px] leading-tight flex flex-col items-center justify-center active:scale-95 transition-transform"
                 >
                   <span>藍隊多人</span>
-                  <span> 2幣 (+1)</span>
+                  <span className="font-mono tabular-nums"> 2幣 (+1)</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => applyBarrierAction(cp.id, 2, 3, '藍隊獨行 3幣')}
-                  className="min-h-[48px] py-1.5 px-1 rounded-xl bg-navy-700 text-sky-100 font-bold text-[11px] leading-tight flex flex-col items-center justify-center active:scale-95"
+                  className="min-h-[48px] py-1.5 px-1 rounded-xl bg-navy-700 border border-sky-300/45 text-sky-100 font-bold text-[11px] leading-tight flex flex-col items-center justify-center active:scale-95 transition-transform"
                 >
                   <span>藍隊獨行</span>
-                  <span> 3幣 (+2)</span>
+                  <span className="font-mono tabular-nums"> 3幣 (+2)</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => applyBarrierAction(cp.id, 3, 2, '紅鼻隊長 2幣')}
-                  className="min-h-[48px] py-1.5 px-1 rounded-xl bg-gold-500 text-pine-950 font-extrabold text-[11px] leading-tight flex flex-col items-center justify-center active:scale-95"
+                  className="min-h-[48px] py-1.5 px-1 rounded-xl pv-btn-brass font-extrabold text-[11px] leading-tight flex flex-col items-center justify-center"
                 >
                   <span>🦌紅鼻隊長</span>
-                  <span> 2幣 (+3)</span>
+                  <span className="font-mono tabular-nums"> 2幣 (+3)</span>
                 </button>
               </div>
             )}
@@ -735,7 +799,7 @@ export const AreaControlPanel: React.FC = () => {
 
       {/* Collapsible Recent Audit Log */}
       {logs.length > 0 && (
-        <div className="rounded-2xl pv-gold-card p-3 space-y-2">
+        <div className="rounded-2xl pv-gold-card p-3 space-y-2.5">
           <button
             type="button"
             onClick={() => {
@@ -743,24 +807,31 @@ export const AreaControlPanel: React.FC = () => {
               setLogsExpanded((v) => !v);
             }}
             aria-expanded={logsExpanded}
-            className="w-full min-h-[42px] px-3 py-2 rounded-xl bg-black/30 border border-gold-500/30 text-xs font-extrabold text-gold-200 flex items-center justify-between gap-2 active:scale-[0.99]"
+            className="w-full min-h-[44px] px-3 py-2 rounded-xl pv-btn-ghost text-xs font-extrabold flex items-center justify-between gap-2"
           >
-            <span>
+            <span className="font-mono tabular-nums">
               📜 最近投幣紀錄（{logs.length} 筆）{logsExpanded ? '▴' : '▾'}
             </span>
-            <span className="text-[11px] font-bold text-[#9bb8ab] shrink-0">
+            <span className="text-[11px] font-bold text-[#b4cec2] shrink-0">
               {logsExpanded ? '收合' : '展開'}
             </span>
           </button>
           {logsExpanded && (
-            <div className="max-h-40 overflow-y-auto space-y-1 text-[11px] pv-pop-in">
+            <div className="max-h-44 overflow-y-auto space-y-1.5 text-[11px] pv-pop-in">
               {logs.slice(0, 12).map((l) => (
-                <div key={l.id} className="flex items-center justify-between bg-black/30 rounded-lg px-2.5 py-1.5 text-[#cfe3da]">
-                  <span>
-                    <span className="font-mono text-[#8ea99d] mr-1.5">{l.ts}</span>
+                <div
+                  key={l.id}
+                  className="flex items-center justify-between gap-2 pv-well rounded-xl px-2.5 py-2 text-[#dceae3]"
+                >
+                  <span className="min-w-0 truncate">
+                    <span className="font-mono tabular-nums text-[#8ea99d] mr-1.5">{l.ts}</span>
                     據點{l.cpId}・{l.label}
                   </span>
-                  <span className={`font-mono font-bold ${l.delta > 0 ? 'text-sky-300' : 'text-rose-300'}`}>
+                  <span
+                    className={`font-mono tabular-nums font-bold shrink-0 whitespace-nowrap ${
+                      l.delta > 0 ? 'text-sky-300' : 'text-rose-300'
+                    }`}
+                  >
                     {l.delta > 0 ? `+${l.delta}` : l.delta}｜貼+{l.stickersAdded}
                   </span>
                 </div>
@@ -773,13 +844,13 @@ export const AreaControlPanel: React.FC = () => {
       <button
         type="button"
         onClick={handleResetTap}
-        className={`w-full min-h-[44px] py-2.5 px-3 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 border transition-colors ${
+        className={`w-full min-h-[48px] py-2.5 px-3.5 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 border transition-colors active:scale-[0.98] ${
           confirmReset
             ? 'bg-crimson-700 border-amber-300 text-white shadow'
-            : 'bg-pine-900 border-rose-500/40 text-rose-300'
+            : 'pv-btn-ghost border-rose-500/45 text-rose-200'
         }`}
       >
-        <RotateCcw className="w-3.5 h-3.5 shrink-0" />
+        <RotateCcw className="w-4 h-4 shrink-0" aria-hidden="true" />
         <span>
           {confirmReset
             ? '⚠️ 再點一次確認清空全部據點與紀錄'
@@ -798,74 +869,81 @@ export const AreaControlPanel: React.FC = () => {
       >
         <div className="space-y-4 text-xs">
           {/* 1. Rule Version Switcher */}
-          <div className="rounded-xl bg-black/40 border border-white/15 p-3 space-y-2.5">
-            <div className="font-extrabold text-gold-200">⚖️ 規則版本切換</div>
-            <p className="text-[11px] text-[#cbbec6] leading-relaxed">
+          <div className="rounded-xl pv-twist-well border-white/15 p-3.5 space-y-2.5">
+            <div className="font-serif text-sm font-extrabold text-gold-200">⚖️ 規則版本切換</div>
+            <p className="text-[11px] text-[#d3c1cf] leading-relaxed">
               開場前請由總控確認本場採用的投幣計分方式，並確保全場統一使用同一版本：
             </p>
-            <div className="grid grid-cols-2 gap-1.5">
+            <div className="grid grid-cols-2 gap-2">
               <button
                 type="button"
+                aria-pressed={mode === 'rulebook'}
                 onClick={() => handleModeSwitch('rulebook')}
-                className={`min-h-[44px] py-2 px-2 rounded-xl text-[11px] font-extrabold border leading-snug active:scale-[0.98] ${
+                className={`min-h-[44px] py-2 px-2.5 rounded-xl text-[11px] font-extrabold border leading-snug active:scale-[0.98] transition-colors ${
                   mode === 'rulebook'
                     ? 'bg-emerald-500 text-pine-950 border-emerald-300 shadow'
-                    : 'bg-black/35 text-[#b5cdc3] border-white/15'
+                    : 'pv-btn-ghost text-[#cfe3da]'
                 }`}
               >
                 標準版：各據點暗箱倍率
               </button>
               <button
                 type="button"
+                aria-pressed={mode === 'meeting'}
                 onClick={() => handleModeSwitch('meeting')}
-                className={`min-h-[44px] py-2 px-2 rounded-xl text-[11px] font-extrabold border leading-snug active:scale-[0.98] ${
+                className={`min-h-[44px] py-2 px-2.5 rounded-xl text-[11px] font-extrabold border leading-snug active:scale-[0.98] transition-colors ${
                   mode === 'meeting'
                     ? 'bg-emerald-500 text-pine-950 border-emerald-300 shadow'
-                    : 'bg-black/35 text-[#b5cdc3] border-white/15'
+                    : 'pv-btn-ghost text-[#cfe3da]'
                 }`}
               >
                 組隊版：含 1 藍全歸藍方
               </button>
             </div>
             {modeSwitchWarning && logs.length > 0 && (
-              <div className="rounded-xl bg-amber-950/80 border border-amber-400/55 px-3 py-2 text-[11px] text-amber-100 flex items-start gap-1.5 leading-snug">
-                <AlertTriangle className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" />
+              <div
+                role="alert"
+                className="rounded-xl bg-amber-950/80 border border-amber-400/55 px-3 py-2 text-[11px] text-amber-100 flex items-start gap-1.5 leading-snug"
+              >
+                <AlertTriangle className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" aria-hidden="true" />
                 <span>
-                  本機已有 <strong>{logs.length} 筆</strong>舊投幣紀錄，切換規則後請留意核對。
+                  本機已有 <strong className="font-mono tabular-nums">{logs.length} 筆</strong>
+                  舊投幣紀錄，切換規則後請留意核對。
                 </span>
               </div>
             )}
           </div>
 
           {/* 2. Santa's Decree Target Selector */}
-          <div className="rounded-xl bg-black/40 border border-gold-500/35 p-3 space-y-2.5">
+          <div className="rounded-xl pv-twist-well border-gold-500/35 p-3.5 space-y-2.5">
             <div className="flex items-center justify-between gap-2">
-              <div className="font-extrabold text-gold-200">📜 發動聖誕之父手令</div>
+              <div className="font-serif text-sm font-extrabold text-gold-200">📜 發動聖誕之父手令</div>
               <span
-                className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold border ${
+                className={`px-2.5 py-0.5 rounded-full text-[10px] font-extrabold border ${
                   decreeFlipId !== null
                     ? 'bg-gold-400/20 border-gold-300 text-gold-200'
-                    : 'bg-black/40 border-white/15 text-[#9bb8ab]'
+                    : 'pv-well border-white/15 text-[#b4cec2]'
                 }`}
               >
                 {decreeFlipId !== null ? `已逆轉據點 ${decreeFlipId}` : '未發動'}
               </span>
             </div>
-            <p className="text-[11px] text-[#cbbec6] leading-relaxed">
+            <p className="text-[11px] text-[#d3c1cf] leading-relaxed">
               僅於玩家憑唯一道具卡「聖誕之父的手令」發動時使用：擇一逆轉該據點終局歸屬（為防誤觸已集中於此設定）。
             </p>
 
-            <div className="space-y-1.5">
+            <div className="space-y-2">
               <button
                 type="button"
+                aria-pressed={decreeFlipId === null}
                 onClick={() => {
                   audioFX.playTick();
                   setDecreeFlipId(null);
                 }}
-                className={`w-full min-h-[44px] px-3 py-2 rounded-xl border text-xs font-extrabold flex items-center justify-between gap-2 active:scale-[0.98] ${
+                className={`w-full min-h-[44px] px-3 py-2 rounded-xl border text-xs font-extrabold flex items-center justify-between gap-2 active:scale-[0.98] transition-colors ${
                   decreeFlipId === null
                     ? 'bg-emerald-500 text-pine-950 border-emerald-300 shadow'
-                    : 'bg-pine-950/90 text-[#cfe3da] border-white/15'
+                    : 'pv-btn-ghost text-[#cfe3da]'
                 }`}
               >
                 <span>取消手令／尚未發動</span>
@@ -880,17 +958,16 @@ export const AreaControlPanel: React.FC = () => {
                   <button
                     key={cp.id}
                     type="button"
+                    aria-pressed={isSelected}
                     onClick={() => {
                       audioFX.playTick();
                       setDecreeFlipId(isSelected ? null : cp.id);
                     }}
-                    className={`w-full min-h-[44px] px-3 py-2 rounded-xl border text-xs font-extrabold flex items-center justify-between gap-2 active:scale-[0.98] ${
-                      isSelected
-                        ? 'bg-gold-400 text-pine-950 border-gold-200 shadow'
-                        : 'bg-pine-950/85 text-[#dceae3] border-gold-500/25'
+                    className={`w-full min-h-[44px] px-3 py-2 rounded-xl text-xs font-extrabold flex items-center justify-between gap-2 ${
+                      isSelected ? 'pv-btn-brass' : 'pv-btn-ghost text-[#f5f3ea]'
                     }`}
                   >
-                    <span className="truncate">
+                    <span className="truncate font-mono tabular-nums">
                       逆轉 {cp.name}（目前 {valLabel}）
                     </span>
                     <span className="text-[11px] shrink-0 whitespace-nowrap">
@@ -904,35 +981,37 @@ export const AreaControlPanel: React.FC = () => {
             </div>
 
             {selectedDecreeCp && selectedDecreeCp.barrier === 0 && (
-              <div className="rounded-xl bg-pine-950/90 border border-gold-400/50 p-2.5 space-y-2">
+              <div className="rounded-xl pv-well border-gold-400/50 p-3 space-y-2">
                 <div className="text-[11px] font-extrabold text-gold-200">
                   ⚖️ {selectedDecreeCp.name} 目前為中立（0），請指定手令歸屬方：
                 </div>
-                <div className="grid grid-cols-2 gap-1.5">
+                <div className="grid grid-cols-2 gap-2">
                   <button
                     type="button"
+                    aria-pressed={decreeTargetTeam === 'blue'}
                     onClick={() => {
                       audioFX.playTick();
                       setDecreeTargetTeam('blue');
                     }}
-                    className={`min-h-[42px] py-2 px-2 rounded-xl text-xs font-extrabold border active:scale-[0.98] ${
+                    className={`min-h-[44px] py-2 px-2.5 rounded-xl text-xs font-extrabold border active:scale-[0.98] transition-colors ${
                       decreeTargetTeam === 'blue'
                         ? 'bg-navy-700 text-sky-100 border-sky-300 shadow'
-                        : 'bg-black/35 text-[#b5cdc3] border-white/15'
+                        : 'pv-btn-ghost text-[#cfe3da]'
                     }`}
                   >
                     🔵 改歸藍隊
                   </button>
                   <button
                     type="button"
+                    aria-pressed={decreeTargetTeam === 'red'}
                     onClick={() => {
                       audioFX.playTick();
                       setDecreeTargetTeam('red');
                     }}
-                    className={`min-h-[42px] py-2 px-2 rounded-xl text-xs font-extrabold border active:scale-[0.98] ${
+                    className={`min-h-[44px] py-2 px-2.5 rounded-xl text-xs font-extrabold border active:scale-[0.98] transition-colors ${
                       decreeTargetTeam === 'red'
                         ? 'bg-crimson-800 text-rose-100 border-rose-300 shadow'
-                        : 'bg-black/35 text-[#b5cdc3] border-white/15'
+                        : 'pv-btn-ghost text-[#cfe3da]'
                     }`}
                   >
                     🔴 改歸紅隊

@@ -104,7 +104,7 @@ const PhysicalPuzzleBody: React.FC<{
               <span className="px-2 py-0.5 rounded-md bg-pine-900/90 border border-gold-500/25 font-mono text-[11px] font-bold text-[#c9ddd4] whitespace-nowrap">
                 {def.lookupCode}
               </span>
-              <span className="px-2 py-0.5 rounded-md bg-gold-500/12 border border-gold-500/30 text-[11px] font-semibold text-gold-200 whitespace-nowrap">
+              <span className="px-2 py-0.5 rounded-md bg-gold-500/15 border border-gold-500/30 text-[11px] font-semibold text-gold-200 whitespace-nowrap">
                 {def.category}
               </span>
             </div>
@@ -155,7 +155,7 @@ const PhysicalPuzzleBody: React.FC<{
                   setErrorText(null);
                   audioFX.playTick();
                 }}
-                className="absolute right-1.5 w-10 h-10 rounded-lg flex items-center justify-center text-[#9bb8ab] hover:text-white active:scale-90 transition-colors"
+                className="absolute right-1 w-11 h-11 rounded-lg flex items-center justify-center text-[#9bb8ab] hover:text-white active:scale-90 transition-colors"
               >
                 <X className="w-4 h-4" />
               </button>

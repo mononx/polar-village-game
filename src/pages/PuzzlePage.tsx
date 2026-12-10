@@ -1,4 +1,5 @@
 import React, { Suspense, lazy } from 'react';
+import { Snowflake } from 'lucide-react';
 import { getPuzzleMeta } from '../puzzles/registry';
 import { PuzzleShell } from '../components/PuzzleShell';
 import type { KlotskiSavedState } from '../puzzles/tao-r1-1/KlotskiPuzzle';
@@ -34,8 +35,11 @@ const XiangqiPuzzle = lazy(() =>
 );
 
 const PuzzleBodyFallback: React.FC = () => (
-  <div className="flex-1 flex flex-col items-center justify-center p-6 text-center gap-2.5">
-    <div className="w-9 h-9 rounded-full border-2 border-gold-400/30 border-t-gold-300 animate-spin" />
+  <div role="status" aria-live="polite" className="flex-1 flex flex-col items-center justify-center p-6 text-center gap-2.5">
+    <div
+      aria-hidden="true"
+      className="w-9 h-9 rounded-full border-2 border-gold-400/30 border-t-gold-300 animate-spin motion-reduce:animate-none"
+    />
     <div className="text-xs font-bold text-gold-200">正在啟動謎題機關…</div>
   </div>
 );
@@ -49,15 +53,25 @@ export const PuzzlePage: React.FC<PuzzlePageProps> = ({ slug, onBackHome }) => {
   const meta = getPuzzleMeta(slug);
   if (!meta) {
     return (
-      <div className="min-h-[100dvh] pv-bg-grid flex flex-col items-center justify-center p-6 text-center space-y-4">
-        <h1 className="text-xl font-bold text-gold-300">找不到指定謎題（{slug}）</h1>
-        <button
-          type="button"
-          onClick={onBackHome}
-          className="min-h-[44px] px-5 py-2.5 rounded-xl bg-gold-400 text-pine-950 font-bold text-sm active:scale-95"
-        >
-          返回掃碼／輸碼頁
-        </button>
+      <div className="min-h-[100dvh] pt-[env(safe-area-inset-top)] pv-bg-grid flex flex-col items-center justify-center p-5 text-center">
+        <div className="w-full max-w-[380px] rounded-2xl pv-gold-card pv-hero-plaque p-6 space-y-4">
+          <div className="w-12 h-12 mx-auto rounded-2xl pv-well border border-gold-400/40 flex items-center justify-center text-gold-300">
+            <Snowflake className="w-6 h-6" />
+          </div>
+          <h1 className="font-serif text-xl font-extrabold text-gold-200 tracking-wide">
+            找不到指定謎題
+          </h1>
+          <p className="text-xs leading-relaxed text-[#b4cdc2]">
+            無法辨識謎題編號「<span className="font-mono text-gold-300">{slug}</span>」，請重新用手機相機掃描題紙 QR Code，或返回手動輸入正確編號。
+          </p>
+          <button
+            type="button"
+            onClick={onBackHome}
+            className="w-full min-h-[48px] px-5 py-3 rounded-xl pv-btn-brass font-extrabold text-sm"
+          >
+            返回掃碼／輸碼頁
+          </button>
+        </div>
       </div>
     );
   }

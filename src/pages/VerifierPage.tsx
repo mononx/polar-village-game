@@ -34,11 +34,15 @@ export interface VerifierPageProps {
   twistUnlocked?: boolean;
 }
 
+type VerifiedCardResult = CardCheckResult & {
+  checkedSerial: string;
+};
+
 export const VerifierPage: React.FC<VerifierPageProps> = ({ twistUnlocked = false }) => {
   const [mode, setMode] = useState<'auth' | 'identity' | 'physical'>('auth');
   const [serial, setSerial] = useState('');
   const [authKey, setAuthKey] = useState('');
-  const [result, setResult] = useState<CardCheckResult | null>(null);
+  const [result, setResult] = useState<VerifiedCardResult | null>(null);
   const [cooldownUntil, setCooldownUntil] = useState<number>(() => readPersistedCooldown());
   const [nowMs, setNowMs] = useState(() => Date.now());
   // Interactive physical-card split-glyph slider (-40..+40)
@@ -62,12 +66,13 @@ export const VerifierPage: React.FC<VerifierPageProps> = ({ twistUnlocked = fals
   const handleCheck = () => {
     if (cdRem > 0) return;
     audioFX.unlock();
+    const checkedSerial = serial.trim().toUpperCase();
     const res =
       mode === 'auth'
         ? verifyCardAuthenticity(serial)
         : verifyIdentityWithSkill(serial, authKey);
 
-    setResult(res);
+    setResult({ ...res, checkedSerial });
     if (res.authentic) {
       audioFX.playPunch(true);
       navigator.vibrate?.(16);
@@ -81,7 +86,7 @@ export const VerifierPage: React.FC<VerifierPageProps> = ({ twistUnlocked = fals
     }
   };
 
-  const renderResultHeading = (res: CardCheckResult): string => {
+  const renderResultHeading = (res: VerifiedCardResult): string => {
     if (!res.authentic) {
       return res.authValid === false ? '授權密鑰無效' : '偽造假卡警報！';
     }
@@ -94,12 +99,11 @@ export const VerifierPage: React.FC<VerifierPageProps> = ({ twistUnlocked = fals
     return '官方認證真卡 ✓';
   };
 
-  const renderResultMessage = (res: CardCheckResult): string => {
+  const renderResultMessage = (res: VerifiedCardResult): string => {
     if (res.authentic && res.faction && twistUnlocked) {
-      const norm = serial.trim().toUpperCase();
       return res.faction === 'RED'
-        ? `真身顯現：「${norm}」隸屬【紅隊・壞細路（聖誕惡魔爪牙）】。`
-        : `真身顯現：「${norm}」隸屬【藍隊・好細路（洗心者）】。`;
+        ? `真身顯現：「${res.checkedSerial}」隸屬【紅隊・壞細路（聖誕惡魔爪牙）】。`
+        : `真身顯現：「${res.checkedSerial}」隸屬【藍隊・好細路（洗心者）】。`;
     }
     return res.message;
   };
@@ -126,7 +130,7 @@ export const VerifierPage: React.FC<VerifierPageProps> = ({ twistUnlocked = fals
         </p>
 
         {/* Recessed Segmented Control */}
-        <div className={`grid grid-cols-3 gap-1 p-1 rounded-xl ${wellClass} pt-1`}>
+        <div className={`grid grid-cols-3 gap-1 p-1 rounded-xl ${wellClass}`}>
           {[
             { id: 'auth' as const, label: '驗出假卡' },
             { id: 'identity' as const, label: '查驗陣營' },
@@ -135,6 +139,7 @@ export const VerifierPage: React.FC<VerifierPageProps> = ({ twistUnlocked = fals
             <button
               key={t.id}
               type="button"
+              aria-pressed={mode === t.id}
               onClick={() => {
                 audioFX.playTick();
                 setMode(t.id);
@@ -167,7 +172,10 @@ export const VerifierPage: React.FC<VerifierPageProps> = ({ twistUnlocked = fals
                 id="verifier-serial-input"
                 type="text"
                 value={serial}
-                onChange={(e) => setSerial(e.target.value)}
+                onChange={(e) => {
+                  setSerial(e.target.value);
+                  if (result) setResult(null);
+                }}
                 onKeyDown={(e) => e.key === 'Enter' && handleCheck()}
                 placeholder="輸入證件或卡牌序號"
                 autoComplete="off"
@@ -188,7 +196,10 @@ export const VerifierPage: React.FC<VerifierPageProps> = ({ twistUnlocked = fals
                   id="verifier-authkey-input"
                   type="password"
                   value={authKey}
-                  onChange={(e) => setAuthKey(e.target.value)}
+                  onChange={(e) => {
+                    setAuthKey(e.target.value);
+                    if (result) setResult(null);
+                  }}
                   onKeyDown={(e) => e.key === 'Enter' && handleCheck()}
                   placeholder="輸入技能卡授權密鑰"
                   autoComplete="off"
@@ -312,8 +323,8 @@ export const VerifierPage: React.FC<VerifierPageProps> = ({ twistUnlocked = fals
                     <span>+20 ◆</span>
                   </div>
                   <div
-                    style={{ transform: `translateX(${sliderPos}%)` }}
-                    className={`transition-transform duration-75 font-mono text-2xl sm:text-3xl font-extrabold tracking-[0.26em] ${
+                    style={{ transform: `translateX(${(sliderPos * 0.35).toFixed(1)}%)` }}
+                    className={`transition-transform duration-75 font-mono text-xl sm:text-2xl font-extrabold tracking-[0.16em] sm:tracking-[0.22em] whitespace-nowrap ${
                       alignedLeft
                         ? 'text-rose-200'
                         : alignedRight
@@ -332,7 +343,7 @@ export const VerifierPage: React.FC<VerifierPageProps> = ({ twistUnlocked = fals
                   max={40}
                   value={sliderPos}
                   onChange={(e) => setSliderPos(Number(e.target.value))}
-                  className="w-full h-10 accent-[#dfb860] cursor-pointer"
+                  className="w-full h-11 accent-[#dfb860] cursor-pointer"
                 />
                 <div className="text-center text-[11px] text-gold-300/90 font-semibold">
                   左右拖動滑桿至兩端槽位，體驗暗紋拼合效果
@@ -369,8 +380,8 @@ export const VerifierPage: React.FC<VerifierPageProps> = ({ twistUnlocked = fals
                     <span>+20 ◆</span>
                   </div>
                   <div
-                    style={{ transform: `translateX(${sliderPos}%)` }}
-                    className="transition-transform duration-75 font-mono text-2xl font-extrabold tracking-[0.22em] text-gold-200"
+                    style={{ transform: `translateX(${(sliderPos * 0.35).toFixed(1)}%)` }}
+                    className="transition-transform duration-75 font-mono text-xl sm:text-2xl font-extrabold tracking-[0.16em] sm:tracking-[0.22em] whitespace-nowrap text-gold-200"
                   >
                     {alignedLeft ? '◆ 左槽暗紋 ◆' : alignedRight ? '◆ 右槽暗紋 ◆' : '▚ ▞ ▚ ▞ ▚'}
                   </div>
@@ -383,7 +394,7 @@ export const VerifierPage: React.FC<VerifierPageProps> = ({ twistUnlocked = fals
                   max={40}
                   value={sliderPos}
                   onChange={(e) => setSliderPos(Number(e.target.value))}
-                  className="w-full h-10 accent-[#dfb860] cursor-pointer"
+                  className="w-full h-11 accent-[#dfb860] cursor-pointer"
                 />
                 <div className="text-center text-[11px] text-gold-300/90 font-semibold">
                   左右拖動滑桿模擬「雙金菱 ◆ 官方暗紋」對位效果

@@ -63,6 +63,7 @@ const ANSWER_VEIL_AUTO_HIDE_SEC = 25;
 
 const GM_BACKUP_KEYS = [
   'polar_village_live_clock_v1',
+  'polar_village_twist_unlocked',
   'polar_gm_dusk_auctions_v2',
   'polar_gm_dusk_active_night_v1',
   'polar_gm_checkpoints_v1',
@@ -163,6 +164,8 @@ function isGmSessionUnlocked(): boolean {
         return true;
       }
       localStorage.removeItem(GM_UNLOCKED_UNTIL_KEY);
+      sessionStorage.removeItem(GM_SESSION_KEY);
+      return false;
     }
     return sessionStorage.getItem(GM_SESSION_KEY) === '1';
   } catch {
@@ -287,10 +290,10 @@ interface StaffStepperProps {
 }
 
 const StaffStepper: React.FC<StaffStepperProps> = ({ label, hint, value, onChange }) => (
-  <div className="flex items-center justify-between gap-2 py-2 border-b border-pine-800/80 last:border-0">
+  <div className="flex items-center justify-between gap-2 py-2.5 border-b border-white/10 last:border-0">
     <div className="min-w-0">
-      <div className="text-xs font-bold text-[#eef6f2]">{label}</div>
-      <div className="text-[11px] text-[#9bb8ab]">{hint}</div>
+      <div className="text-xs font-bold text-[#f5f3ea]">{label}</div>
+      <div className="text-[11px] text-[#b4cec2]">{hint}</div>
     </div>
     <div className="flex items-center gap-1.5 shrink-0">
       <button
@@ -300,7 +303,7 @@ const StaffStepper: React.FC<StaffStepperProps> = ({ label, hint, value, onChang
           audioFX.playTick();
           onChange(Math.max(0, value - 1));
         }}
-        className="w-11 h-11 rounded-lg bg-pine-800 text-white font-extrabold text-base active:scale-95 flex items-center justify-center"
+        className="w-11 h-11 rounded-xl pv-btn-ghost font-extrabold text-base flex items-center justify-center"
       >
         −
       </button>
@@ -315,7 +318,7 @@ const StaffStepper: React.FC<StaffStepperProps> = ({ label, hint, value, onChang
           const parsed = e.target.value === '' ? 0 : Math.floor(Number(e.target.value));
           onChange(Number.isFinite(parsed) ? Math.max(0, parsed) : 0);
         }}
-        className="w-12 h-11 px-1 rounded-lg bg-pine-950/90 border border-white/15 text-center font-mono font-extrabold text-sm text-gold-200 focus:outline-none focus:border-gold-400 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+        className="w-12 h-11 px-1 rounded-xl pv-well border border-gold-500/35 text-center font-mono tabular-nums font-extrabold text-sm text-gold-200 focus:outline-none focus:border-gold-300 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
       />
       <button
         type="button"
@@ -324,7 +327,7 @@ const StaffStepper: React.FC<StaffStepperProps> = ({ label, hint, value, onChang
           audioFX.playTick();
           onChange(value + 1);
         }}
-        className="w-11 h-11 rounded-lg bg-gold-400 text-pine-950 font-extrabold text-base active:scale-95 flex items-center justify-center"
+        className="w-11 h-11 rounded-xl pv-btn-brass font-extrabold text-base flex items-center justify-center"
       >
         +
       </button>
@@ -355,6 +358,7 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
   const [copyToast, setCopyToast] = useState('');
   const [qrDataUrl, setQrDataUrl] = useState('');
   const [showTwistPreview, setShowTwistPreview] = useState(false);
+  const [showClockBroadcastPreview, setShowClockBroadcastPreview] = useState(false);
 
   // 2-Tap Confirmation Guards
   const [confirmLogout, setConfirmLogout] = useState(false);
@@ -369,10 +373,11 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
   const [backupError, setBackupError] = useState('');
   const [restoreRevision, setRestoreRevision] = useState(0);
 
-  // Wake Lock & single-fire 60s warning chime refs
+  // Wake Lock, toast timeout & single-fire 60s warning chime refs
   const wakeLockRef = useRef<{ release: () => Promise<void> } | null>(null);
   const prevRemRef = useRef<number>(remainingSec);
   const warnedStepKeyRef = useRef<string>('');
+  const copyToastTimerRef = useRef<number | null>(null);
 
   // Unified Puzzle Answer / Seeded Reverse-Lookup / Instant QR + Privacy Veil state
   const [answerSeed, setAnswerSeed] = useState('4829');
@@ -528,37 +533,41 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
     setTab('clock');
   };
 
-  // Persist active tab, selected role, and showAllTabs across navigation
+  // Persist active tab, selected role, and showAllTabs across navigation (post-login only)
   useEffect(() => {
+    if (!unlocked) return;
     try {
       localStorage.setItem(GM_ACTIVE_TAB_KEY, tab);
     } catch {
       // ignore
     }
-  }, [tab]);
+  }, [tab, unlocked]);
 
   useEffect(() => {
+    if (!unlocked) return;
     try {
       localStorage.setItem(STAFF_ROLE_STORAGE_KEY, roleId);
     } catch {
       // ignore
     }
-  }, [roleId]);
+  }, [roleId, unlocked]);
 
   useEffect(() => {
+    if (!unlocked) return;
     try {
       localStorage.setItem(STAFF_SHOW_ALL_TABS_KEY, showAllTabs ? '1' : '0');
     } catch {
       // ignore
     }
-  }, [showAllTabs]);
+  }, [showAllTabs, unlocked]);
 
   // Gracefully switch to 'handbook' if current tab is not in the visible subset
   useEffect(() => {
+    if (!unlocked) return;
     if (!visibleTabs.some((t) => t.id === tab)) {
       setTab('handbook');
     }
-  }, [visibleTabs, tab]);
+  }, [visibleTabs, tab, unlocked]);
 
   // Auto-re-veil answer when leaving the 查答案 tab
   useEffect(() => {
@@ -616,6 +625,14 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
   }, [confirmRestore]);
 
   useEffect(() => {
+    return () => {
+      if (copyToastTimerRef.current !== null) {
+        window.clearTimeout(copyToastTimerRef.current);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
     if (loginCdUntil <= 0) return;
     const now = Date.now();
     setLoginNowMs(now);
@@ -644,6 +661,7 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
   }, [loginCdUntil]);
 
   useEffect(() => {
+    if (!unlocked) return;
     try {
       if (drawnOmen) {
         localStorage.setItem(GM_DRAWN_OMEN_KEY, JSON.stringify(drawnOmen));
@@ -653,9 +671,10 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
     } catch {
       // ignore
     }
-  }, [drawnOmen]);
+  }, [drawnOmen, unlocked]);
 
   useEffect(() => {
+    if (!unlocked) return;
     let active = true;
     generateQrDataUrl(awakenUrl)
       .then((url) => {
@@ -667,10 +686,10 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
     return () => {
       active = false;
     };
-  }, [awakenUrl]);
+  }, [awakenUrl, unlocked]);
 
   useEffect(() => {
-    if (activeModal !== 'puzzleQr' || !selectedDirectFullUrl) {
+    if (!unlocked || activeModal !== 'puzzleQr' || !selectedDirectFullUrl) {
       return;
     }
     let active = true;
@@ -684,17 +703,19 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
     return () => {
       active = false;
     };
-  }, [activeModal, selectedDirectFullUrl]);
+  }, [unlocked, activeModal, selectedDirectFullUrl]);
 
   useEffect(() => {
+    if (!unlocked) return;
     try {
       localStorage.setItem(SECRET_CLAIMS_STORAGE_KEY, JSON.stringify(secretClaims));
     } catch {
       // ignore
     }
-  }, [secretClaims]);
+  }, [secretClaims, unlocked]);
 
   useEffect(() => {
+    if (!unlocked) return;
     saveLiveClock(clock);
     const nextRem = computeRemainingSec(clock);
     setRemainingSec(nextRem);
@@ -705,11 +726,11 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
     if (!clock.running) {
       setPendingClockAction(null);
     }
-  }, [clock]);
+  }, [clock, unlocked]);
 
-  // Screen Wake Lock while countdown clock is running (with visibilitychange re-acquire)
+  // Screen Wake Lock while countdown clock is running (post-login only, with visibilitychange re-acquire)
   useEffect(() => {
-    if (!clock.running) {
+    if (!unlocked || !clock.running) {
       if (wakeLockRef.current) {
         void wakeLockRef.current.release().catch(() => {});
         wakeLockRef.current = null;
@@ -752,11 +773,11 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
         wakeLockRef.current = null;
       }
     };
-  }, [clock.running]);
+  }, [unlocked, clock.running]);
 
-  // Countdown tick with single-fire 60-second warning chime guard
+  // Countdown tick with single-fire 60-second warning chime guard (post-login only)
   useEffect(() => {
-    if (!clock.running) return;
+    if (!unlocked || !clock.running) return;
     const stepWarnKey = `${clock.stepIdx}:${clock.startedAtMs ?? 0}`;
     const id = window.setInterval(() => {
       const rem = computeRemainingSec(clock);
@@ -785,7 +806,7 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
       }
     }, 500);
     return () => window.clearInterval(id);
-  }, [clock]);
+  }, [unlocked, clock]);
 
   const openModal = (id: Exclude<GmModalId, null>) => {
     audioFX.unlock();
@@ -885,13 +906,32 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
     }
   };
 
+  const showToast = (notice: string) => {
+    setCopyToast(notice);
+    if (copyToastTimerRef.current !== null) {
+      window.clearTimeout(copyToastTimerRef.current);
+    }
+    copyToastTimerRef.current = window.setTimeout(() => {
+      setCopyToast('');
+      copyToastTimerRef.current = null;
+    }, 2800);
+  };
+
   const commitToggleDayMode40 = (extended: boolean) => {
     audioFX.playTick();
-    setConfirmClockReset(false);
-    setPendingClockAction(null);
-    warnedStepKeyRef.current = '';
+    if (activeStep.phaseKind === 'day') {
+      setConfirmClockReset(false);
+      setPendingClockAction(null);
+      warnedStepKeyRef.current = '';
+    }
     setClock((prev) => {
       const step = TIMELINE_STEPS[prev.stepIdx];
+      if (step.phaseKind !== 'day') {
+        return {
+          ...prev,
+          extendedDay40: extended,
+        };
+      }
       const nextDuration = getStepDurationSec(step, extended);
       return {
         ...prev,
@@ -901,6 +941,13 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
         startedAtMs: null,
       };
     });
+    if (activeStep.phaseKind !== 'day') {
+      showToast(
+        extended
+          ? '已設定日間為 40 分鐘制（目前非日間倒數不受影響）'
+          : '已切回日間 30 分鐘制（目前非日間倒數不受影響）',
+      );
+    }
   };
 
   const guardWhileRunning = (
@@ -968,11 +1015,10 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
     audioFX.playTick();
     try {
       await navigator.clipboard.writeText(text);
-      setCopyToast(notice);
+      showToast(notice);
     } catch {
-      setCopyToast('複製失敗，請長按文字手動複製');
+      showToast('複製失敗，請長按文字手動複製');
     }
-    window.setTimeout(() => setCopyToast(''), 2800);
   };
 
   const resetStaffCalc = () => {
@@ -1097,6 +1143,15 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
       return;
     }
 
+    if (Object.prototype.hasOwnProperty.call(parsedMap, 'polar_village_twist_unlocked')) {
+      const twistVal = parsedMap.polar_village_twist_unlocked;
+      if (twistVal === '1' || twistVal === true) {
+        onUnlockTwist();
+      } else {
+        onRelockTwist();
+      }
+    }
+
     const nextClock = loadLiveClock();
     setClock(nextClock);
     setRemainingSec(computeRemainingSec(nextClock));
@@ -1104,7 +1159,7 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
     setSecretClaims(loadSecretClaims());
     setRestoreRevision((n) => n + 1);
     setBackupJsonInput('');
-    setBackupNotice(`✅ 已還原 ${restoredCount} 項控場資料（計時、暗拍、據點、貼紙、事件卡與加分備忘均已同步）！`);
+    setBackupNotice(`✅ 已還原 ${restoredCount} 項控場資料（計時、下半場狀態、暗拍、據點、貼紙、事件卡與加分備忘均已同步）！`);
     audioFX.playVictory();
   };
 
@@ -1114,7 +1169,7 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
         <div className="rounded-2xl pv-gold-card pv-hero-plaque p-6 space-y-4">
           <div className="text-center space-y-2">
             <div className="w-12 h-12 mx-auto rounded-2xl pv-well border border-gold-400/40 flex items-center justify-center text-gold-300">
-              <Lock className="w-5 h-5" />
+              <Lock className="w-5 h-5" aria-hidden="true" />
             </div>
             <div className="text-[11px] font-mono font-bold text-gold-300/90 tracking-[0.2em]">
               工作人員專用入口
@@ -1127,34 +1182,51 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
               僅限《聖誕極地山村》現場工作人員使用。請輸入工作人員密碼以查看任務清單、全場計時與各題答案（登入後保留 12 小時）。
             </p>
           </div>
-          <div className="flex gap-2">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              tryLogin();
+            }}
+            className="flex gap-2"
+          >
             <input
               type="password"
               inputMode="numeric"
+              autoComplete="current-password"
+              enterKeyHint="done"
               maxLength={6}
               disabled={loginCdLeftSec > 0}
+              aria-label="工作人員密碼"
+              aria-invalid={pinErr ? 'true' : undefined}
               value={pin}
-              onChange={(e) => setPin(e.target.value)}
-              onKeyDown={(e) => e.key === 'Enter' && tryLogin()}
+              onChange={(e) => {
+                setPin(e.target.value);
+                if (pinErr) setPinErr(false);
+              }}
               placeholder={loginCdLeftSec > 0 ? `請等待 ${loginCdLeftSec} 秒…` : '請輸入工作人員密碼'}
               className="flex-1 min-w-0 min-h-[50px] px-3.5 py-2.5 rounded-xl pv-well border border-gold-500/40 font-mono text-base text-white tracking-[0.2em] placeholder:font-sans placeholder:tracking-normal placeholder:text-sm placeholder:text-[#658779] focus:outline-none focus:border-gold-300 disabled:opacity-50"
             />
             <button
-              type="button"
+              type="submit"
               disabled={loginCdLeftSec > 0}
-              onClick={tryLogin}
               className="min-h-[50px] px-5 py-2.5 rounded-xl pv-btn-brass font-extrabold text-sm whitespace-nowrap shrink-0 disabled:opacity-45"
             >
               {loginCdLeftSec > 0 ? `${loginCdLeftSec}s` : '登入'}
             </button>
-          </div>
+          </form>
           {loginCdLeftSec > 0 ? (
-            <div className="rounded-xl bg-amber-950/75 border border-amber-400/45 px-3 py-2 text-xs font-bold text-amber-200 text-center">
-              ⏳ 密碼連續錯誤已達 3 次，請等待 {loginCdLeftSec} 秒後再試
+            <div
+              role="alert"
+              className="rounded-xl bg-amber-950/75 border border-amber-400/45 px-3 py-2 text-xs font-bold text-amber-200 text-center"
+            >
+              ⏳ 密碼連續錯誤已達 3 次，請等待 <span className="font-mono tabular-nums">{loginCdLeftSec}</span> 秒後再試
             </div>
           ) : (
             pinErr && (
-              <div className="rounded-xl bg-crimson-900/75 border border-rose-400/50 px-3 py-2 text-xs font-semibold text-rose-200 text-center">
+              <div
+                role="alert"
+                className="rounded-xl bg-crimson-900/75 border border-rose-400/50 px-3 py-2 text-xs font-semibold text-rose-200 text-center"
+              >
                 密碼錯誤，請向總控確認工作人員密碼
               </div>
             )
@@ -1165,19 +1237,28 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
   }
 
   const parsedSeed = Number(answerSeed.replace(/[^0-9]/g, ''));
-  const activeBroadcastText = activeStep.phaseKind === 'twist' ? twistBroadcastText : activeStep.broadcastTemplate;
+  const rawBroadcastText =
+    activeStep.phaseKind === 'twist' ? twistBroadcastText : activeStep.broadcastTemplate;
+  const activeBroadcastText =
+    clock.extendedDay40 && activeStep.phaseKind === 'day'
+      ? rawBroadcastText.replace(/30 分鐘/g, '40 分鐘')
+      : rawBroadcastText;
+  const activeRoleShortTag = STAFF_ROLES.find((r) => r.id === roleId)?.shortTag ?? '總控';
   const clockProgressPct = fullStepSec > 0 ? Math.min(100, Math.max(0, (remainingSec / fullStepSec) * 100)) : 0;
 
   return (
     <div className="relative z-10 max-w-lg mx-auto px-3.5 pt-3.5 pb-10 space-y-3">
       {/* 1. Clean, Zero-Truncation Cockpit Top Bar */}
       <header
-        className={`rounded-2xl ${twistUnlocked ? 'pv-twist-card' : 'pv-gold-card'} px-3.5 py-3 flex items-center justify-between gap-2.5`}
+        className={`rounded-2xl ${twistUnlocked ? 'pv-twist-card' : 'pv-gold-card'} px-3.5 py-3 flex items-center justify-between gap-2`}
       >
         <div className="min-w-0 space-y-1.5">
           <div className="flex items-center gap-1.5 flex-wrap">
-            <span className="font-serif text-[15px] font-extrabold text-gold-200 leading-tight tracking-wide whitespace-nowrap">
+            <h1 className="font-serif text-[15px] font-extrabold text-gold-200 leading-tight tracking-wide whitespace-nowrap">
               工作人員控場台
+            </h1>
+            <span className="px-2 py-0.5 rounded-full bg-gold-400/15 border border-gold-400/45 text-[10px] font-extrabold text-gold-200 whitespace-nowrap">
+              {activeRoleShortTag}
             </span>
             {twistUnlocked && (
               <span className="px-2 py-0.5 rounded-full bg-crimson-800/85 border border-rose-400/55 text-[10px] font-extrabold text-rose-100 whitespace-nowrap">
@@ -1185,14 +1266,20 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
               </span>
             )}
           </div>
-          <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-black/40 border border-gold-500/35 text-[11px] font-extrabold text-[#e4f2eb] whitespace-nowrap">
+          <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-black/40 border border-gold-500/35 text-[11px] font-extrabold text-[#e4f2eb] whitespace-nowrap max-w-full">
             <span
               aria-hidden="true"
-              className={`w-1.5 h-1.5 rounded-full ${
+              className={`w-1.5 h-1.5 rounded-full shrink-0 ${
                 clock.running ? 'bg-emerald-400 pv-live-dot' : 'bg-gold-400/75'
               }`}
             />
-            <span>{currentStepPill}</span>
+            <span className="font-mono tabular-nums text-gold-300 shrink-0">
+              第 {clock.stepIdx + 1}/{TIMELINE_STEPS.length} 步
+            </span>
+            <span aria-hidden="true" className="text-gold-500/60">
+              ·
+            </span>
+            <span className="truncate">{currentStepPill}</span>
           </div>
         </div>
 
@@ -1200,7 +1287,7 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
           type="button"
           onClick={handleJumpToClock}
           aria-label="前往全場計時"
-          className={`min-h-[44px] px-3.5 py-1.5 rounded-xl font-mono tabular-nums text-xs font-extrabold border shrink-0 whitespace-nowrap active:scale-95 transition-transform flex items-center gap-1.5 ${
+          className={`min-h-[44px] px-3 py-1.5 rounded-xl font-mono tabular-nums text-xs font-extrabold border shrink-0 whitespace-nowrap active:scale-95 transition-transform flex items-center gap-1.5 ${
             clock.running
               ? remainingSec <= 60
                 ? 'bg-crimson-800 border-rose-400 text-white pv-urgent'
@@ -1208,7 +1295,7 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
               : 'pv-well border-gold-500/40 text-gold-200'
           }`}
         >
-          <span>{clock.running ? '▶' : '⏸'}</span>
+          <span aria-hidden="true">{clock.running ? '▶' : '⏸'}</span>
           <span className="text-sm">{formatMMSS(remainingSec * 1000)}</span>
         </button>
       </header>
@@ -1232,6 +1319,7 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
               <button
                 key={t.id}
                 type="button"
+                aria-current={tab === t.id ? 'page' : undefined}
                 onClick={() => {
                   audioFX.playTick();
                   setTab(t.id);
@@ -1242,7 +1330,9 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
                     : 'bg-transparent text-[#bdd6cb] border-transparent hover:text-white hover:bg-white/[0.04]'
                 }`}
               >
-                <span className="text-sm leading-none">{t.emoji}</span>
+                <span aria-hidden="true" className="text-sm leading-none">
+                  {t.emoji}
+                </span>
                 <span className="mt-1">{t.label}</span>
               </button>
             ))}
@@ -1270,7 +1360,7 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
                 audioFX.playTick();
                 setShowAllTabs(false);
               }}
-              className="min-h-[36px] px-3 py-1 rounded-xl pv-well border border-gold-500/30 text-[11px] font-bold text-[#b8d3c7] active:scale-95"
+              className="min-h-[44px] px-3.5 py-2 rounded-xl pv-btn-ghost text-[11px] font-bold text-[#cfe3da]"
             >
               ↺ 收合為本崗位常用分頁
             </button>
@@ -1282,7 +1372,7 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
       {copyToast && (
         <div
           role="status"
-          className="rounded-xl bg-emerald-950/92 border border-emerald-400/65 px-3.5 py-2.5 text-xs font-extrabold text-emerald-100 text-center shadow-lg pv-pop-in"
+          className="rounded-xl bg-emerald-950/95 border border-emerald-400/65 px-3.5 py-2.5 text-xs font-extrabold text-emerald-100 text-center shadow-lg pv-pop-in"
         >
           ✓ {copyToast}
         </div>
@@ -1305,41 +1395,64 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
       {/* TAB 2: 全場計時 (Outdoor Cockpit Focus + Progress Track + 3 Pop-Up Triggers) */}
       {tab === 'clock' && (
         <section className="space-y-3">
-          <div className="rounded-2xl pv-twist-card pv-hero-plaque p-4 text-center space-y-3.5">
+          <div
+            className={`rounded-2xl ${
+              twistUnlocked ? 'pv-twist-card' : 'pv-gold-card'
+            } pv-hero-plaque p-4 text-center space-y-3.5`}
+          >
             {/* Schedule & Day Duration Toggle */}
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-              <span className="px-2.5 py-1 rounded-lg pv-twist-well font-mono text-[11px] text-gold-300 whitespace-nowrap">
+              <span
+                className={`px-2.5 py-1.5 rounded-xl ${
+                  twistUnlocked ? 'pv-twist-well' : 'pv-well'
+                } font-mono tabular-nums text-[11px] text-gold-300 whitespace-nowrap`}
+              >
                 預計 {activeStep.meetingClock}
+                {clock.extendedDay40 && activeStep.phaseKind === 'day' ? '（40分制）' : ''}
               </span>
-              <div className="flex gap-1 p-0.5 rounded-xl pv-twist-well shrink-0">
+              <div
+                className={`flex gap-1 p-1 rounded-xl ${
+                  twistUnlocked ? 'pv-twist-well' : 'pv-well'
+                } shrink-0`}
+              >
                 <button
                   type="button"
+                  aria-pressed={!clock.extendedDay40}
                   onClick={() => {
                     if (!clock.extendedDay40) return;
+                    if (activeStep.phaseKind !== 'day') {
+                      commitToggleDayMode40(false);
+                      return;
+                    }
                     guardWhileRunning('day30', '切換為日間 30 分鐘', 'controls', () => commitToggleDayMode40(false));
                   }}
-                  className={`min-h-[38px] px-2.5 py-1 rounded-lg text-[11px] font-extrabold border whitespace-nowrap transition-colors ${
+                  className={`min-h-[44px] px-2.5 py-1.5 rounded-lg text-[11px] font-extrabold border whitespace-nowrap transition-colors ${
                     pendingClockAction?.key === 'day30'
                       ? 'bg-amber-500 text-pine-950 border-amber-200'
                       : !clock.extendedDay40
-                      ? 'bg-gold-400 text-pine-950 border-gold-200'
-                      : 'border-transparent text-[#b5cdc3]'
+                      ? 'bg-gold-400 text-pine-950 border-gold-200 shadow-sm'
+                      : 'border-transparent text-[#b5cdc3] hover:text-white'
                   }`}
                 >
                   日間 30 分鐘
                 </button>
                 <button
                   type="button"
+                  aria-pressed={clock.extendedDay40}
                   onClick={() => {
                     if (clock.extendedDay40) return;
+                    if (activeStep.phaseKind !== 'day') {
+                      commitToggleDayMode40(true);
+                      return;
+                    }
                     guardWhileRunning('day40', '切換為日間 40 分鐘', 'controls', () => commitToggleDayMode40(true));
                   }}
-                  className={`min-h-[38px] px-2.5 py-1 rounded-lg text-[11px] font-extrabold border whitespace-nowrap transition-colors ${
+                  className={`min-h-[44px] px-2.5 py-1.5 rounded-lg text-[11px] font-extrabold border whitespace-nowrap transition-colors ${
                     pendingClockAction?.key === 'day40'
                       ? 'bg-amber-500 text-pine-950 border-amber-200'
                       : clock.extendedDay40
-                      ? 'bg-emerald-400 text-pine-950 border-emerald-200'
-                      : 'border-transparent text-[#b5cdc3]'
+                      ? 'bg-emerald-400 text-pine-950 border-emerald-200 shadow-sm'
+                      : 'border-transparent text-[#b5cdc3] hover:text-white'
                   }`}
                 >
                   日間 40 分鐘
@@ -1348,14 +1461,24 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
             </div>
 
             <div className="space-y-0.5">
-              <div className="text-xs font-bold text-rose-300 tracking-wide">{activeStep.roundLabel}</div>
+              <div
+                className={`text-xs font-bold tracking-wide ${
+                  twistUnlocked ? 'text-rose-300' : 'text-gold-300'
+                }`}
+              >
+                {activeStep.roundLabel}
+              </div>
               <div className="font-serif text-xl font-extrabold text-gold-200 leading-snug tracking-wide">
                 {activeStep.phaseLabel}
               </div>
             </div>
 
             {/* High-Contrast Recessed Timer Readout + Live Progress Bar */}
-            <div className="rounded-2xl pv-twist-well px-4 py-4 space-y-3">
+            <div
+              className={`rounded-2xl ${
+                twistUnlocked ? 'pv-twist-well' : 'pv-well'
+              } px-4 py-4 space-y-3`}
+            >
               <div
                 className={`font-mono text-[52px] leading-none font-extrabold tabular-nums tracking-wider ${
                   remainingSec <= 60 && clock.running ? 'text-rose-400 pv-urgent' : 'text-[#f5f3ea]'
@@ -1377,16 +1500,21 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
               </div>
             </div>
 
-            <p className="text-xs text-[#e2d3df] leading-relaxed">{activeStep.summary}</p>
+            <p className={`text-xs leading-relaxed ${twistUnlocked ? 'text-[#e2d3df]' : 'text-[#c8ded4]'}`}>
+              {activeStep.summary}
+            </p>
 
             {/* Inline 2-tap running-clock guard banner */}
             {pendingClockAction && pendingClockAction.source === 'controls' && (
-              <div className="rounded-xl bg-amber-950/90 border border-amber-400/70 px-3 py-2.5 text-left space-y-2 pv-pop-in">
+              <div
+                role="alert"
+                className="rounded-xl bg-amber-950/90 border border-amber-400/70 px-3 py-2.5 text-left space-y-2 pv-pop-in"
+              >
                 <div className="flex items-start gap-1.5 text-xs font-bold text-amber-100 leading-snug">
-                  <AlertTriangle className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" />
+                  <AlertTriangle className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" aria-hidden="true" />
                   <span>倒數進行中，再點一次確認切換（{pendingClockAction.label}）</span>
                 </div>
-                <div className="flex gap-1.5">
+                <div className="flex gap-2">
                   <button
                     type="button"
                     onClick={() => {
@@ -1394,7 +1522,7 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
                       setPendingClockAction(null);
                       action.run();
                     }}
-                    className="flex-1 min-h-[42px] px-2.5 py-1.5 rounded-lg bg-amber-400 text-pine-950 text-xs font-extrabold"
+                    className="flex-1 min-h-[44px] px-3 py-2 rounded-xl bg-amber-400 text-pine-950 text-xs font-extrabold active:scale-[0.98]"
                   >
                     確認切換
                   </button>
@@ -1404,7 +1532,7 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
                       audioFX.playTick();
                       setPendingClockAction(null);
                     }}
-                    className="min-h-[42px] px-3 py-1.5 rounded-lg bg-black/40 border border-white/20 text-[#dceae3] text-xs font-bold"
+                    className="min-h-[44px] px-3.5 py-2 rounded-xl pv-btn-ghost text-xs font-bold"
                   >
                     取消
                   </button>
@@ -1423,12 +1551,12 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
                 className={`min-h-[50px] rounded-xl border text-white flex items-center justify-center disabled:opacity-35 active:scale-95 transition-transform ${
                   pendingClockAction?.key === 'prev'
                     ? 'bg-amber-500 text-pine-950 border-amber-200'
-                    : 'bg-black/40 border-white/15 hover:border-gold-400/40'
+                    : 'pv-btn-ghost border-white/15'
                 }`}
                 title="上一段"
                 aria-label="上一段"
               >
-                <SkipBack className="w-4 h-4" />
+                <SkipBack className="w-4 h-4" aria-hidden="true" />
               </button>
               <button
                 type="button"
@@ -1439,7 +1567,11 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
                     : 'pv-btn-brass'
                 }`}
               >
-                {clock.running ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
+                {clock.running ? (
+                  <Pause className="w-4 h-4" aria-hidden="true" />
+                ) : (
+                  <Play className="w-4 h-4" aria-hidden="true" />
+                )}
                 <span>{clock.running ? '暫停倒數' : '開始倒數'}</span>
               </button>
               <button
@@ -1451,12 +1583,12 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
                 className={`min-h-[50px] rounded-xl border text-white flex items-center justify-center disabled:opacity-35 active:scale-95 transition-transform ${
                   pendingClockAction?.key === 'next'
                     ? 'bg-amber-500 text-pine-950 border-amber-200'
-                    : 'bg-black/40 border-white/15 hover:border-gold-400/40'
+                    : 'pv-btn-ghost border-white/15'
                 }`}
                 title="下一段"
                 aria-label="下一段"
               >
-                <SkipForward className="w-4 h-4" />
+                <SkipForward className="w-4 h-4" aria-hidden="true" />
               </button>
             </div>
 
@@ -1465,7 +1597,7 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
               <button
                 type="button"
                 onClick={() => adjustClockSeconds(-60)}
-                className="min-h-[44px] py-2 rounded-xl bg-black/35 border border-white/15 text-[#dceae3] font-mono font-bold active:scale-95"
+                className="min-h-[44px] py-2 rounded-xl pv-btn-ghost text-[#dceae3] font-mono tabular-nums font-bold"
               >
                 −1 分
               </button>
@@ -1475,30 +1607,61 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
                 className={`min-h-[44px] py-2 px-1 rounded-xl border font-extrabold flex items-center justify-center gap-1 transition-colors ${
                   confirmClockReset
                     ? 'bg-crimson-700 border-amber-300 text-white shadow'
-                    : 'bg-black/35 border-white/15 text-gold-300'
+                    : 'pv-btn-ghost text-gold-300'
                 }`}
               >
-                <RotateCcw className="w-3.5 h-3.5 shrink-0" />
+                <RotateCcw className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                 <span className="whitespace-nowrap">{confirmClockReset ? '⚠️ 再點重設' : '重設本段'}</span>
               </button>
               <button
                 type="button"
                 onClick={() => adjustClockSeconds(60)}
-                className="min-h-[44px] py-2 rounded-xl bg-black/35 border border-white/15 text-[#dceae3] font-mono font-bold active:scale-95"
+                className="min-h-[44px] py-2 rounded-xl pv-btn-ghost text-[#dceae3] font-mono tabular-nums font-bold"
               >
                 +1 分補時
               </button>
             </div>
 
-            {/* One-tap Broadcast Template for Current Phase */}
-            <button
-              type="button"
-              onClick={() => void copyText(activeBroadcastText, '已複製本段廣播稿！')}
-              className="w-full min-h-[46px] py-2.5 px-3 rounded-xl pv-btn-ghost text-xs font-extrabold flex items-center justify-center gap-1.5"
-            >
-              <Copy className="w-3.5 h-3.5 shrink-0" />
-              <span>複製本段廣播稿</span>
-            </button>
+            {/* One-tap Broadcast Template + Collapsible Preview for Current Phase */}
+            <div className="space-y-2 pt-0.5">
+              <button
+                type="button"
+                onClick={() => void copyText(activeBroadcastText, '已複製本段廣播稿！')}
+                className="w-full min-h-[46px] py-2.5 px-3 rounded-xl pv-btn-ghost text-xs font-extrabold flex items-center justify-center gap-1.5"
+              >
+                <Copy className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <span>複製本段廣播稿</span>
+              </button>
+              <button
+                type="button"
+                aria-expanded={showClockBroadcastPreview}
+                aria-controls="gm-clock-broadcast-preview"
+                onClick={() => {
+                  audioFX.playTick();
+                  setShowClockBroadcastPreview((v) => !v);
+                }}
+                className={`w-full min-h-[44px] px-3 py-2 rounded-xl ${
+                  twistUnlocked ? 'pv-twist-well' : 'pv-well'
+                } text-xs font-bold text-gold-300 flex items-center justify-center gap-1.5 active:scale-[0.99] transition-colors hover:border-gold-400/45`}
+              >
+                <span>{showClockBroadcastPreview ? '收合本段廣播稿' : '預覽本段廣播稿'}</span>
+                {showClockBroadcastPreview ? (
+                  <ChevronUp className="w-4 h-4 shrink-0" aria-hidden="true" />
+                ) : (
+                  <ChevronDown className="w-4 h-4 shrink-0" aria-hidden="true" />
+                )}
+              </button>
+              {showClockBroadcastPreview && (
+                <pre
+                  id="gm-clock-broadcast-preview"
+                  className={`whitespace-pre-wrap font-sans text-xs leading-relaxed text-left ${
+                    twistUnlocked ? 'pv-twist-well text-[#ece2e8]' : 'pv-well text-[#e4f2eb]'
+                  } rounded-xl p-3.5 break-words select-all pv-pop-in`}
+                >
+                  {activeBroadcastText}
+                </pre>
+              )}
+            </div>
           </div>
 
           {/* 3 Clean Pop-Up Modal Trigger Buttons */}
@@ -1511,10 +1674,11 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
               <div className="min-w-0">
                 <div className="text-xs font-extrabold text-gold-200">📋 切換其他時段（18 步總表）</div>
                 <div className="text-[11px] text-[#a6c2b6] mt-0.5 truncate">
-                  目前第 {clock.stepIdx + 1} / {TIMELINE_STEPS.length} 步・{currentStepPill}
+                  目前第 <span className="font-mono tabular-nums">{clock.stepIdx + 1}</span> /{' '}
+                  <span className="font-mono tabular-nums">{TIMELINE_STEPS.length}</span> 步・{currentStepPill}
                 </div>
               </div>
-              <ChevronRight className="w-4 h-4 text-gold-300 shrink-0" />
+              <ChevronRight className="w-4 h-4 text-gold-300 shrink-0" aria-hidden="true" />
             </button>
 
             <button
@@ -1528,7 +1692,7 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
                   {drawnOmen ? `上次抽出：${drawnOmen.title}` : '破曉時隨機抽出並複製廣播'}
                 </div>
               </div>
-              <ChevronRight className="w-4 h-4 text-gold-300 shrink-0" />
+              <ChevronRight className="w-4 h-4 text-gold-300 shrink-0" aria-hidden="true" />
             </button>
 
             <button
@@ -1552,7 +1716,7 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
                 >
                   {twistUnlocked ? '已開啟' : '未開啟'}
                 </span>
-                <ChevronRight className="w-4 h-4 text-gold-300" />
+                <ChevronRight className="w-4 h-4 text-gold-300" aria-hidden="true" />
               </div>
             </button>
           </div>
@@ -1570,252 +1734,278 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
         <section className="space-y-3">
           {/* Top Unified Lookup Card */}
           {selectedDirectPuzzle && (
-            <div className="rounded-2xl pv-gold-card p-3.5 space-y-3 text-xs">
+            <div className="rounded-2xl pv-gold-card p-4 space-y-3.5 text-xs">
               <div className="flex items-center justify-between gap-2">
-                <div className="font-extrabold text-gold-200 text-sm">
+                <h2 className="font-serif font-extrabold text-gold-200 text-base tracking-wide">
                   🔍 選擇題目查看答案與提示
-                </div>
-                <span className="px-2 py-0.5 rounded-full bg-pine-950 border border-gold-500/35 text-[11px] font-bold text-gold-300 shrink-0 whitespace-nowrap">
+                </h2>
+                <span className="px-2.5 py-0.5 rounded-full pv-well font-mono tabular-nums text-[11px] font-bold text-gold-300 shrink-0 whitespace-nowrap">
                   共 {allDirectPuzzles.length} 題
                 </span>
               </div>
 
-              {/* Category Filter Pills */}
-              <div className="grid grid-cols-3 gap-1.5">
-                {(
-                  [
-                    { id: 'all', label: `全部 (${allDirectPuzzles.length})` },
-                    { id: 'web', label: `🌐 網頁 (${PUZZLE_REGISTRY.length})` },
-                    { id: 'physical', label: `📄 實體 (${PHYSICAL_PUZZLES.length})` },
-                  ] as const
-                ).map((flt) => (
-                  <button
-                    key={flt.id}
-                    type="button"
-                    onClick={() => {
-                      audioFX.playTick();
-                      hideAnswerVeil();
-                      setDirectFilter(flt.id);
-                      const nextList =
-                        flt.id === 'all'
-                          ? allDirectPuzzles
-                          : allDirectPuzzles.filter((item) => item.kind === flt.id);
-                      if (!nextList.some((item) => item.key === directKey) && nextList[0]) {
-                        setDirectKey(nextList[0].key);
-                      }
-                    }}
-                    className={`min-h-[40px] py-1.5 px-2 rounded-xl text-[11px] font-extrabold border whitespace-nowrap ${
-                      directFilter === flt.id
-                        ? 'bg-gold-400 text-pine-950 border-gold-200 shadow'
-                        : 'bg-pine-950/85 text-[#c2dad0] border-gold-500/25'
-                    }`}
-                  >
-                    {flt.label}
-                  </button>
-                ))}
-              </div>
-
-              {/* Puzzle Picker */}
-              <select
-                aria-label="選擇題目"
-                value={selectedDirectPuzzle.key}
-                onChange={(e) => {
-                  audioFX.playTick();
-                  hideAnswerVeil();
-                  setDirectKey(e.target.value);
-                }}
-                className="w-full min-h-[44px] px-3 py-2.5 rounded-xl bg-pine-950 border border-gold-500/40 text-xs font-bold text-white"
-              >
-                {filteredDirectPuzzles.map((item) => (
-                  <option key={item.key} value={item.key}>
-                    [{item.kind === 'web' ? '網頁' : '實體'}] {item.code}・{item.title}
-                    {item.seeded ? '（輸入4位題號查答案）' : `（題碼 ${item.lookupCode}）`}
-                  </option>
-                ))}
-              </select>
-
-              {/* Answer & Hint Box */}
-              <div className="rounded-xl bg-black/40 border border-gold-500/35 p-3 space-y-2.5">
-                <div className="flex items-center justify-between gap-2 flex-wrap">
-                  <div className="flex items-center gap-1.5 flex-wrap">
-                    <span
-                      className={`px-2 py-0.5 rounded-md text-[11px] font-extrabold border ${
-                        selectedDirectPuzzle.kind === 'web'
-                          ? 'bg-sky-950/80 border-sky-400/50 text-sky-200'
-                          : 'bg-amber-950/80 border-amber-400/50 text-amber-200'
+              {/* Step 1: Category Filter Pills */}
+              <div className="space-y-1.5">
+                <div className="text-[11px] font-extrabold text-gold-300/90 tracking-wide">① 篩選類型</div>
+                <div className="grid grid-cols-3 gap-1 p-1 rounded-xl pv-well">
+                  {(
+                    [
+                      { id: 'all', label: `全部 (${allDirectPuzzles.length})` },
+                      { id: 'web', label: `🌐 網頁 (${PUZZLE_REGISTRY.length})` },
+                      { id: 'physical', label: `📄 實體 (${PHYSICAL_PUZZLES.length})` },
+                    ] as const
+                  ).map((flt) => (
+                    <button
+                      key={flt.id}
+                      type="button"
+                      aria-pressed={directFilter === flt.id}
+                      onClick={() => {
+                        audioFX.playTick();
+                        hideAnswerVeil();
+                        setDirectFilter(flt.id);
+                        const nextList =
+                          flt.id === 'all'
+                            ? allDirectPuzzles
+                            : allDirectPuzzles.filter((item) => item.kind === flt.id);
+                        if (!nextList.some((item) => item.key === directKey) && nextList[0]) {
+                          setDirectKey(nextList[0].key);
+                        }
+                      }}
+                      className={`min-h-[44px] py-1.5 px-2 rounded-lg text-[11px] font-extrabold border whitespace-nowrap transition-colors ${
+                        directFilter === flt.id
+                          ? 'bg-gold-400 text-pine-950 border-gold-200 shadow-sm'
+                          : 'bg-transparent text-[#c2dad0] border-transparent hover:text-white'
                       }`}
                     >
-                      {selectedDirectPuzzle.kind === 'web' ? '🌐 網頁題' : '📄 實體題'}
-                    </span>
-                    <span className="px-2 py-0.5 rounded-md bg-pine-950 border border-white/15 text-[11px] font-bold text-[#cfe2d9]">
-                      {selectedDirectPuzzle.stage}・{selectedDirectPuzzle.category}
-                    </span>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      void copyText(
-                        selectedDirectPuzzle.lookupCode,
-                        `已複製題碼 ${selectedDirectPuzzle.lookupCode}！`,
-                      )
-                    }
-                    className="min-h-[34px] px-2.5 py-1 rounded-lg bg-white/10 border border-gold-500/30 text-[11px] font-mono font-extrabold text-gold-200 shrink-0 active:scale-95"
-                  >
-                    題碼 {selectedDirectPuzzle.lookupCode} 📋
-                  </button>
+                      {flt.label}
+                    </button>
+                  ))}
                 </div>
+              </div>
 
-                {/* Privacy Veil for Answers & Hints (Prevents Over-Shoulder Spoilers) */}
-                {!answerRevealed ? (
-                  <button
-                    type="button"
-                    onClick={revealAnswerVeil}
-                    className="w-full min-h-[48px] px-3 py-3 rounded-xl bg-pine-950/95 border-2 border-dashed border-amber-400/75 text-amber-200 font-extrabold text-xs flex items-center justify-center gap-1.5 shadow active:scale-[0.98]"
-                  >
-                    <span>👁️ 點擊顯示正解與提示（防旁人偷看）</span>
-                  </button>
-                ) : (
-                  <div className="space-y-2.5 pv-pop-in">
-                    {/* Revealed Top Control Bar */}
-                    <div className="rounded-xl bg-amber-950/75 border border-amber-400/55 px-2.5 py-2 flex flex-wrap items-center justify-between gap-1.5">
-                      <span className="text-[11px] font-extrabold text-amber-200 leading-snug">
-                        {answerPinned
-                          ? '📌 已保持顯示（已暫停自動遮蔽）'
-                          : `已顯示（${answerHideLeftSec}秒後自動遮蔽）`}
+              {/* Step 2: Puzzle Picker */}
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="gm-puzzle-picker"
+                  className="block text-[11px] font-extrabold text-gold-300/90 tracking-wide"
+                >
+                  ② 選擇題目
+                </label>
+                <select
+                  id="gm-puzzle-picker"
+                  aria-label="選擇題目"
+                  value={selectedDirectPuzzle.key}
+                  onChange={(e) => {
+                    audioFX.playTick();
+                    hideAnswerVeil();
+                    setDirectKey(e.target.value);
+                  }}
+                  className="w-full min-h-[46px] px-3 py-2.5 rounded-xl pv-well border border-gold-500/40 text-xs font-bold text-[#f5f3ea] focus:border-gold-300"
+                >
+                  {filteredDirectPuzzles.map((item) => (
+                    <option key={item.key} value={item.key}>
+                      [{item.kind === 'web' ? '網頁' : '實體'}] {item.code}・{item.title}
+                      {item.seeded ? '（輸入4位題號查答案）' : `（題碼 ${item.lookupCode}）`}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {/* Step 3: Answer & Hint Box (Privacy Veil) */}
+              <div className="space-y-1.5">
+                <div className="text-[11px] font-extrabold text-gold-300/90 tracking-wide">
+                  ③ 防旁人偷看正解區
+                </div>
+                <div className="rounded-2xl pv-well border border-gold-500/30 p-3.5 space-y-3">
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span
+                        className={`px-2 py-0.5 rounded-md text-[11px] font-extrabold border ${
+                          selectedDirectPuzzle.kind === 'web'
+                            ? 'bg-sky-950/80 border-sky-400/50 text-sky-200'
+                            : 'bg-amber-950/80 border-amber-400/50 text-amber-200'
+                        }`}
+                      >
+                        {selectedDirectPuzzle.kind === 'web' ? '🌐 網頁題' : '📄 實體題'}
                       </span>
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        <button
-                          type="button"
-                          aria-pressed={answerPinned}
-                          onClick={() => {
-                            audioFX.playTick();
-                            setAnswerPinned((v) => !v);
-                          }}
-                          className={`min-h-[36px] px-2.5 py-1 rounded-lg border text-[11px] font-extrabold whitespace-nowrap active:scale-95 ${
-                            answerPinned
-                              ? 'bg-gold-400 text-pine-950 border-gold-200 shadow'
-                              : 'bg-black/45 text-gold-200 border-gold-500/40'
-                          }`}
-                        >
-                          📌 保持顯示
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            audioFX.playTick();
-                            hideAnswerVeil();
-                          }}
-                          className="min-h-[36px] px-2.5 py-1 rounded-lg bg-crimson-800 border border-rose-400/60 text-rose-100 text-[11px] font-extrabold whitespace-nowrap active:scale-95"
-                        >
-                          🙈 立即遮蔽
-                        </button>
-                      </div>
+                      <span className="px-2 py-0.5 rounded-md bg-pine-950/90 border border-white/15 text-[11px] font-bold text-[#cfe2d9]">
+                        {selectedDirectPuzzle.stage}・{selectedDirectPuzzle.category}
+                      </span>
                     </div>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void copyText(
+                          selectedDirectPuzzle.lookupCode,
+                          `已複製題碼 ${selectedDirectPuzzle.lookupCode}！`,
+                        )
+                      }
+                      className="min-h-[44px] px-3 py-1.5 rounded-xl pv-btn-ghost text-[11px] font-mono tabular-nums font-extrabold text-gold-200 shrink-0"
+                    >
+                      題碼 {selectedDirectPuzzle.lookupCode} 📋
+                    </button>
+                  </div>
 
-                    {/* Seeded 4-digit Lookup OR Fixed Answer */}
-                    {selectedDirectPuzzle.seeded ? (
-                      <div className="rounded-xl bg-pine-950/90 border border-emerald-500/40 p-2.5 space-y-2">
-                        <div className="text-xs font-extrabold text-emerald-300">
-                          🔑 輸入玩家畫面 4 位題號查答案
+                  {/* Privacy Veil for Answers & Hints (Prevents Over-Shoulder Spoilers) */}
+                  {!answerRevealed ? (
+                    <button
+                      type="button"
+                      onClick={revealAnswerVeil}
+                      className="w-full min-h-[50px] px-3.5 py-3 rounded-xl bg-pine-950/95 border-2 border-dashed border-amber-400/75 text-amber-200 font-extrabold text-xs flex items-center justify-center gap-1.5 shadow active:scale-[0.98]"
+                    >
+                      <span>👁️ 點擊顯示正解與提示（防旁人偷看）</span>
+                    </button>
+                  ) : (
+                    <div className="space-y-2.5 pv-pop-in">
+                      {/* Revealed Top Control Bar */}
+                      <div className="rounded-xl bg-amber-950/75 border border-amber-400/55 px-3 py-2.5 space-y-2">
+                        <div className="text-[11px] font-extrabold text-amber-200 leading-snug tabular-nums">
+                          {answerPinned
+                            ? '📌 已保持顯示（已暫停自動遮蔽）'
+                            : `已顯示（${answerHideLeftSec}秒後自動遮蔽）`}
                         </div>
-                        <div className="flex items-center gap-1.5">
-                          <span className="text-xs text-gold-300 font-bold shrink-0">題號 #</span>
-                          <input
-                            type="text"
-                            inputMode="numeric"
-                            maxLength={4}
-                            value={answerSeed}
-                            onChange={(e) => setAnswerSeed(e.target.value.replace(/[^0-9]/g, '').slice(0, 4))}
-                            placeholder="輸入 4 位數字"
-                            className="flex-1 min-w-0 min-h-[44px] px-3 py-1.5 rounded-lg bg-black/50 border border-gold-500/45 font-mono text-base font-bold text-gold-200 tracking-widest focus:outline-none focus:border-gold-300"
-                          />
-                          {answerSeed.length > 0 && (
-                            <button
-                              type="button"
-                              aria-label="清除 4 位題號"
-                              onClick={() => {
-                                audioFX.playTick();
-                                setAnswerSeed('');
-                              }}
-                              className="w-11 h-11 shrink-0 rounded-lg bg-pine-800 border border-white/15 text-[#cfe2d9] flex items-center justify-center active:scale-95"
-                            >
-                              <X className="w-4 h-4" />
-                            </button>
+                        <div className="grid grid-cols-2 gap-1.5">
+                          <button
+                            type="button"
+                            aria-pressed={answerPinned}
+                            onClick={() => {
+                              audioFX.playTick();
+                              setAnswerPinned((v) => !v);
+                            }}
+                            className={`min-h-[44px] px-3 py-1.5 rounded-xl border text-[11px] font-extrabold whitespace-nowrap active:scale-95 transition-colors ${
+                              answerPinned
+                                ? 'bg-gold-400 text-pine-950 border-gold-200 shadow-sm'
+                                : 'pv-btn-ghost text-gold-200'
+                            }`}
+                          >
+                            📌 保持顯示
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              audioFX.playTick();
+                              hideAnswerVeil();
+                            }}
+                            className="min-h-[44px] px-3 py-1.5 rounded-xl bg-crimson-800 border border-rose-400/60 text-rose-100 text-[11px] font-extrabold whitespace-nowrap active:scale-95"
+                          >
+                            🙈 立即遮蔽
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* Seeded 4-digit Lookup OR Fixed Answer */}
+                      {selectedDirectPuzzle.seeded ? (
+                        <div className="rounded-xl bg-pine-950/90 border border-emerald-500/40 p-3 space-y-2">
+                          <div className="text-xs font-extrabold text-emerald-300">
+                            🔑 輸入玩家畫面 4 位題號查答案
+                          </div>
+                          <div className="flex items-center gap-1.5">
+                            <span className="text-xs text-gold-300 font-bold shrink-0">題號 #</span>
+                            <input
+                              type="text"
+                              inputMode="numeric"
+                              enterKeyHint="done"
+                              autoCorrect="off"
+                              spellCheck={false}
+                              maxLength={4}
+                              aria-label="玩家畫面 4 位題號"
+                              value={answerSeed}
+                              onChange={(e) => setAnswerSeed(e.target.value.replace(/[^0-9]/g, '').slice(0, 4))}
+                              placeholder="輸入 4 位數字"
+                              className="flex-1 min-w-0 min-h-[44px] px-3 py-1.5 rounded-xl pv-well border border-gold-500/45 font-mono tabular-nums text-base font-bold text-gold-200 tracking-widest focus:outline-none focus:border-gold-300"
+                            />
+                            {answerSeed.length > 0 && (
+                              <button
+                                type="button"
+                                aria-label="清除 4 位題號"
+                                onClick={() => {
+                                  audioFX.playTick();
+                                  setAnswerSeed('');
+                                }}
+                                className="w-11 h-11 shrink-0 rounded-xl pv-btn-ghost text-[#cfe2d9] flex items-center justify-center"
+                              >
+                                <X className="w-4 h-4" aria-hidden="true" />
+                              </button>
+                            )}
+                          </div>
+                          {parsedSeed >= 1000 && parsedSeed <= 9999 ? (
+                            <SeededAnswerPreview slug={selectedDirectPuzzle.slug} seed={parsedSeed} />
+                          ) : (
+                            <div className="text-xs text-rose-300 font-semibold">
+                              請輸入玩家畫面上的 4 位數字（1000–9999）
+                            </div>
                           )}
                         </div>
-                        {parsedSeed >= 1000 && parsedSeed <= 9999 ? (
-                          <SeededAnswerPreview slug={selectedDirectPuzzle.slug} seed={parsedSeed} />
-                        ) : (
-                          <div className="text-xs text-rose-300 font-semibold">請輸入玩家畫面上的 4 位數字（1000–9999）</div>
-                        )}
-                      </div>
-                    ) : (
-                      <div className="rounded-xl bg-pine-950/85 border border-emerald-500/35 p-2.5 space-y-1">
-                        <div className="text-[11px] font-extrabold text-emerald-300">
-                          {selectedDirectPuzzle.kind === 'physical' ? '✅ 接受答案（不分大小寫）' : '🔑 標準答案'}
-                        </div>
-                        <div className="text-sm font-extrabold text-white leading-relaxed break-words">
-                          {selectedDirectPuzzle.answersText}
-                        </div>
-                      </div>
-                    )}
-
-                    {/* Compact Stuck Hints */}
-                    {selectedDirectPuzzle.gmHints.length > 0 ? (
-                      <div className="rounded-xl bg-pine-950/75 border border-pine-800 p-2.5 space-y-1 text-xs">
-                        <div className="font-bold text-gold-300">💡 玩家卡關時可給的提示</div>
-                        {selectedDirectPuzzle.gmHints.map((h, i) => (
-                          <div key={i} className="text-[#c5dcd2] leading-snug">
-                            <span className="text-[#9bb8ab]">{h.stuck} ➔ </span>
-                            <span className="text-white">{h.tip}</span>
+                      ) : (
+                        <div className="rounded-xl bg-pine-950/85 border border-emerald-500/35 p-3 space-y-1">
+                          <div className="text-[11px] font-extrabold text-emerald-300">
+                            {selectedDirectPuzzle.kind === 'physical' ? '✅ 接受答案（不分大小寫）' : '🔑 標準答案'}
                           </div>
-                        ))}
-                      </div>
-                    ) : (
-                      selectedDirectPuzzle.hintText && (
-                        <div className="rounded-xl bg-pine-950/75 border border-pine-800 p-2.5 text-xs text-[#c5dcd2] leading-snug">
-                          <span className="font-bold text-gold-300">💡 提示：</span>
-                          <span className="text-white">{selectedDirectPuzzle.hintText}</span>
+                          <div className="text-sm font-extrabold text-[#f5f3ea] leading-relaxed break-words">
+                            {selectedDirectPuzzle.answersText}
+                          </div>
                         </div>
-                      )
-                    )}
-                  </div>
-                )}
+                      )}
 
-                {/* Actions: Big QR Popup (always 1-tap, auto-re-veils answer!) + Open + Copy Link */}
-                <button
-                  type="button"
-                  onClick={() => {
-                    hideAnswerVeil();
-                    openModal('puzzleQr');
-                  }}
-                  className="w-full min-h-[48px] py-2.5 px-3 rounded-xl pv-btn-brass font-extrabold text-xs flex items-center justify-center gap-1.5"
-                >
-                  <QrCode className="w-4 h-4 shrink-0" />
-                  <span>📱 顯示此題 QR（大圖給玩家掃）</span>
-                </button>
+                      {/* Compact Stuck Hints */}
+                      {selectedDirectPuzzle.gmHints.length > 0 ? (
+                        <div className="rounded-xl bg-pine-950/75 border border-white/10 p-3 space-y-1.5 text-xs">
+                          <div className="font-bold text-gold-300">💡 玩家卡關時可給的提示</div>
+                          {selectedDirectPuzzle.gmHints.map((h, i) => (
+                            <div key={i} className="text-[#c5dcd2] leading-snug">
+                              <span className="text-[#9bb8ab]">{h.stuck} ➔ </span>
+                              <span className="text-[#f5f3ea]">{h.tip}</span>
+                            </div>
+                          ))}
+                        </div>
+                      ) : (
+                        selectedDirectPuzzle.hintText && (
+                          <div className="rounded-xl bg-pine-950/75 border border-white/10 p-3 text-xs text-[#c5dcd2] leading-snug">
+                            <span className="font-bold text-gold-300">💡 提示：</span>
+                            <span className="text-[#f5f3ea]">{selectedDirectPuzzle.hintText}</span>
+                          </div>
+                        )
+                      )}
+                    </div>
+                  )}
 
-                <div className="grid grid-cols-2 gap-2">
-                  <a
-                    href={selectedDirectPuzzle.hashRoute}
-                    className="min-h-[44px] py-2 px-3 rounded-xl pv-btn-ghost font-extrabold text-xs flex items-center justify-center gap-1.5"
-                  >
-                    <ExternalLink className="w-3.5 h-3.5 shrink-0" />
-                    <span>直接開啟題目</span>
-                  </a>
+                  <div className="pv-gold-divider" />
+
+                  {/* Actions: Big QR Popup (always 1-tap, auto-re-veils answer!) + Open + Copy Link */}
                   <button
                     type="button"
-                    onClick={() =>
-                      void copyText(
-                        selectedDirectFullUrl,
-                        `已複製【${selectedDirectPuzzle.code} ${selectedDirectPuzzle.title}】連結！`,
-                      )
-                    }
-                    className="min-h-[44px] py-2 px-3 rounded-xl pv-btn-ghost font-bold text-xs flex items-center justify-center gap-1.5"
+                    onClick={() => {
+                      hideAnswerVeil();
+                      openModal('puzzleQr');
+                    }}
+                    className="w-full min-h-[48px] py-2.5 px-3 rounded-xl pv-btn-brass font-extrabold text-xs flex items-center justify-center gap-1.5"
                   >
-                    <Copy className="w-3.5 h-3.5 shrink-0" />
-                    <span>複製題目連結</span>
+                    <QrCode className="w-4 h-4 shrink-0" aria-hidden="true" />
+                    <span>📱 顯示此題 QR（大圖給玩家掃）</span>
                   </button>
+
+                  <div className="grid grid-cols-2 gap-2">
+                    <a
+                      href={selectedDirectPuzzle.hashRoute}
+                      className="min-h-[44px] py-2 px-3 rounded-xl pv-btn-ghost font-extrabold text-xs flex items-center justify-center gap-1.5"
+                    >
+                      <ExternalLink className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                      <span>直接開啟題目</span>
+                    </a>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void copyText(
+                          selectedDirectFullUrl,
+                          `已複製【${selectedDirectPuzzle.code} ${selectedDirectPuzzle.title}】連結！`,
+                        )
+                      }
+                      className="min-h-[44px] py-2 px-3 rounded-xl pv-btn-ghost font-bold text-xs flex items-center justify-center gap-1.5"
+                    >
+                      <Copy className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                      <span>複製題目連結</span>
+                    </button>
+                  </div>
                 </div>
               </div>
             </div>
@@ -1829,8 +2019,8 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
               className="rounded-2xl pv-twist-card pv-tile p-3.5 text-left flex flex-col justify-between min-h-[124px]"
             >
               <div className="flex items-start justify-between gap-1.5">
-                <span className="w-10 h-10 rounded-xl bg-rose-400/14 border border-rose-400/40 flex items-center justify-center text-rose-200 shadow-inner">
-                  <Sparkles className="w-5 h-5" strokeWidth={2} />
+                <span className="w-10 h-10 rounded-xl bg-rose-400/15 border border-rose-400/40 flex items-center justify-center text-rose-200 shadow-inner">
+                  <Sparkles className="w-5 h-5" strokeWidth={2} aria-hidden="true" />
                 </span>
                 <span
                   className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full border ${
@@ -1845,7 +2035,7 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
               <div className="space-y-1 pt-2.5">
                 <div className="font-serif text-[15px] font-extrabold text-gold-200 flex items-center justify-between">
                   <span>解鎖下半場</span>
-                  <ChevronRight className="w-3.5 h-3.5 text-rose-300/80" />
+                  <ChevronRight className="w-3.5 h-3.5 text-rose-300/80" aria-hidden="true" />
                 </div>
                 <div className="text-xs text-[#d5c3d1] leading-snug">
                   第三回合廣播與大圖 QR
@@ -1859,17 +2049,17 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
               className="rounded-2xl pv-twist-card pv-tile p-3.5 text-left flex flex-col justify-between min-h-[124px]"
             >
               <div className="flex items-start justify-between gap-1.5">
-                <span className="w-10 h-10 rounded-xl bg-gold-400/14 border border-gold-400/40 flex items-center justify-center text-gold-200 shadow-inner">
-                  <Award className="w-5 h-5" strokeWidth={2} />
+                <span className="w-10 h-10 rounded-xl bg-gold-400/15 border border-gold-400/40 flex items-center justify-center text-gold-200 shadow-inner">
+                  <Award className="w-5 h-5" strokeWidth={2} aria-hidden="true" />
                 </span>
-                <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-black/40 border border-gold-500/35 text-gold-300">
+                <span className="text-[10px] font-mono tabular-nums font-bold px-2 py-0.5 rounded-full bg-black/40 border border-gold-500/35 text-gold-300">
                   18:00 算分
                 </span>
               </div>
               <div className="space-y-1 pt-2.5">
                 <div className="font-serif text-[15px] font-extrabold text-gold-200 flex items-center justify-between">
                   <span>終局結算算盤</span>
-                  <ChevronRight className="w-3.5 h-3.5 text-gold-400/80" />
+                  <ChevronRight className="w-3.5 h-3.5 text-gold-400/80" aria-hidden="true" />
                 </div>
                 <div className="text-xs text-[#d5c3d1] leading-snug">
                   含秘密劇情加分登記
@@ -1883,8 +2073,8 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
               className="rounded-2xl pv-gold-card pv-tile p-3.5 text-left flex flex-col justify-between min-h-[124px]"
             >
               <div className="flex items-start justify-between gap-1.5">
-                <span className="w-10 h-10 rounded-xl bg-emerald-400/14 border border-emerald-400/40 flex items-center justify-center text-emerald-200 shadow-inner">
-                  <ShieldCheck className="w-5 h-5" strokeWidth={2} />
+                <span className="w-10 h-10 rounded-xl bg-emerald-400/15 border border-emerald-400/40 flex items-center justify-center text-emerald-200 shadow-inner">
+                  <ShieldCheck className="w-5 h-5" strokeWidth={2} aria-hidden="true" />
                 </span>
                 <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-black/40 border border-emerald-400/35 text-emerald-200">
                   查真偽
@@ -1893,7 +2083,7 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
               <div className="space-y-1 pt-2.5">
                 <div className="font-serif text-[15px] font-extrabold text-gold-200 flex items-center justify-between">
                   <span>防偽檢測器</span>
-                  <ChevronRight className="w-3.5 h-3.5 text-emerald-300/80" />
+                  <ChevronRight className="w-3.5 h-3.5 text-emerald-300/80" aria-hidden="true" />
                 </div>
                 <div className="text-xs text-[#bfd8ce] leading-snug">
                   核對道具卡與複製連結
@@ -1907,8 +2097,8 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
               className="rounded-2xl pv-gold-card pv-tile p-3.5 text-left flex flex-col justify-between min-h-[124px]"
             >
               <div className="flex items-start justify-between gap-1.5">
-                <span className="w-10 h-10 rounded-xl bg-sky-400/14 border border-sky-400/40 flex items-center justify-center text-sky-200 shadow-inner">
-                  <Settings className="w-5 h-5" strokeWidth={2} />
+                <span className="w-10 h-10 rounded-xl bg-sky-400/15 border border-sky-400/40 flex items-center justify-center text-sky-200 shadow-inner">
+                  <Settings className="w-5 h-5" strokeWidth={2} aria-hidden="true" />
                 </span>
                 <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-black/40 border border-sky-400/30 text-sky-200">
                   設定
@@ -1917,7 +2107,7 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
               <div className="space-y-1 pt-2.5">
                 <div className="font-serif text-[15px] font-extrabold text-gold-200 flex items-center justify-between">
                   <span>場務與重設</span>
-                  <ChevronRight className="w-3.5 h-3.5 text-sky-300/80" />
+                  <ChevronRight className="w-3.5 h-3.5 text-sky-300/80" aria-hidden="true" />
                 </div>
                 <div className="text-xs text-[#bfd8ce] leading-snug">
                   列印 QR・重設・登出
@@ -1938,8 +2128,18 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
         title="切換其他時段（18 步總表）"
         subtitle="切換後「我的任務」會自動跟隨目前時段"
       >
+        {clock.extendedDay40 && (
+          <div className="rounded-xl pv-well border border-emerald-400/35 px-3 py-2 text-[11px] font-bold text-emerald-200 flex items-center justify-between gap-2">
+            <span>⏱️ 目前已啟用「日間 40 分鐘制」</span>
+            <span className="font-mono tabular-nums text-emerald-300 shrink-0">日間 = 40 分</span>
+          </div>
+        )}
+
         {pendingClockAction?.source === 'list' && (
-          <div className="rounded-xl bg-amber-950/90 border border-amber-400/70 px-3 py-2.5 text-xs text-amber-100 font-bold flex items-center justify-between gap-2">
+          <div
+            role="alert"
+            className="rounded-xl bg-amber-950/90 border border-amber-400/70 px-3 py-2.5 text-xs text-amber-100 font-bold flex items-center justify-between gap-2 pv-pop-in"
+          >
             <span>倒數進行中，再點一次確認切換（{pendingClockAction.label}）</span>
             <button
               type="button"
@@ -1948,7 +2148,7 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
                 setPendingClockAction(null);
                 action.run();
               }}
-              className="min-h-[36px] px-3 py-1 rounded-lg bg-amber-400 text-pine-950 font-extrabold text-xs shrink-0 whitespace-nowrap"
+              className="min-h-[44px] px-3.5 py-2 rounded-xl bg-amber-400 text-pine-950 font-extrabold text-xs shrink-0 whitespace-nowrap active:scale-95"
             >
               確認
             </button>
@@ -1965,6 +2165,7 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
               <button
                 key={st.id}
                 type="button"
+                aria-current={isCurrent ? 'step' : undefined}
                 onClick={() => {
                   if (isCurrent) {
                     closeModal();
@@ -1983,15 +2184,20 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
                     : isCurrent
                     ? 'bg-gold-400/20 border-gold-400 text-gold-200 font-extrabold'
                     : st.phaseKind === 'twist'
-                    ? 'bg-crimson-900/45 border-rose-500/35 text-rose-200 font-bold'
-                    : 'bg-black/35 border-white/10 text-[#cfe3da]'
+                    ? 'pv-twist-well border-rose-500/40 text-rose-200 font-bold'
+                    : 'pv-well border-white/10 text-[#cfe3da]'
                 }`}
               >
-                <span className="truncate">
-                  {isPendingRow ? '⚠️ 再點切換：' : isCurrent ? '● ' : ''}
-                  {st.roundLabel}・{st.phaseLabel}
+                <span className="truncate flex items-center gap-1.5 min-w-0">
+                  <span className="font-mono tabular-nums text-[10px] text-gold-300/80 shrink-0">
+                    {String(i + 1).padStart(2, '0')}
+                  </span>
+                  <span className="truncate">
+                    {isPendingRow ? '⚠️ 再點切換：' : isCurrent ? '● ' : ''}
+                    {st.roundLabel}・{st.phaseLabel}
+                  </span>
                 </span>
-                <span className="font-mono shrink-0 text-[11px] text-gold-300">
+                <span className="font-mono tabular-nums shrink-0 text-[11px] text-gold-300">
                   {st.meetingClock.split('–')[0]} ({mins}分)
                 </span>
               </button>
@@ -2015,17 +2221,19 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
             setDrawnOmen(pick);
             audioFX.playTwistReveal();
           }}
-          className="w-full min-h-[48px] py-2.5 px-4 rounded-xl bg-gradient-to-r from-crimson-700 to-rose-700 border border-rose-300/60 text-sm font-extrabold text-white shadow active:scale-[0.98]"
+          className={`w-full min-h-[48px] py-2.5 px-4 rounded-xl text-sm font-extrabold flex items-center justify-center gap-1.5 ${
+            drawnOmen ? 'pv-btn-ghost' : 'pv-btn-brass'
+          }`}
         >
-          🎲 隨機抽 1 張事件卡
+          <span>{drawnOmen ? '🎲 再抽 1 張事件卡' : '🎲 隨機抽 1 張事件卡'}</span>
         </button>
 
         {drawnOmen ? (
-          <div className="pv-pop-in rounded-2xl bg-black/45 border border-gold-400/55 p-4 space-y-3">
-            <div className="text-base font-extrabold text-gold-200">
+          <div className="pv-pop-in rounded-2xl pv-well border border-gold-400/50 p-4 space-y-3">
+            <div className="font-serif text-base font-extrabold text-gold-200 tracking-wide">
               【異星噩兆：{drawnOmen.title}】
             </div>
-            <p className="text-sm text-[#e4f2eb] leading-relaxed">{drawnOmen.effect}</p>
+            <p className="text-sm text-[#f5f3ea] leading-relaxed">{drawnOmen.effect}</p>
             <button
               type="button"
               onClick={() =>
@@ -2034,14 +2242,14 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
                   '已複製事件卡廣播！',
                 )
               }
-              className="w-full min-h-[44px] py-2.5 rounded-xl bg-gold-400 text-pine-950 font-extrabold text-xs flex items-center justify-center gap-1.5 shadow active:scale-[0.98]"
+              className="w-full min-h-[46px] py-2.5 px-4 rounded-xl pv-btn-brass font-extrabold text-xs flex items-center justify-center gap-1.5"
             >
-              <Copy className="w-4 h-4" />
+              <Copy className="w-4 h-4 shrink-0" aria-hidden="true" />
               <span>📋 複製此事件卡廣播</span>
             </button>
           </div>
         ) : (
-          <div className="rounded-xl bg-black/30 border border-white/10 p-4 text-center text-xs text-[#9bb8ab]">
+          <div className="rounded-2xl pv-well p-4 text-center text-xs text-[#b4cec2] leading-relaxed">
             點上方按鈕即可隨機抽出 1 張本輪「異星噩兆」事件卡。
           </div>
         )}
@@ -2056,90 +2264,110 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
         title="開啟第三回合真相"
         subtitle={twistUnlocked ? '目前狀態：已解鎖下半場' : '目前狀態：尚未解鎖（上半場）'}
       >
-        <div className="space-y-3 text-xs">
-          {/* 1. Local Device Toggle */}
-          {!twistUnlocked ? (
-            <button
-              type="button"
-              onClick={() => {
-                audioFX.unlock();
-                audioFX.playTwistReveal();
-                onUnlockTwist();
-              }}
-              className="w-full min-h-[46px] py-2.5 px-3 rounded-xl bg-gradient-to-r from-[#dfb860] via-[#f0cf80] to-[#dfb860] text-pine-950 font-extrabold text-xs flex items-center justify-center gap-1.5 shadow active:scale-[0.98]"
-            >
-              <Unlock className="w-4 h-4 shrink-0" />
-              <span>🔓 立即解鎖本機下半場畫面</span>
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={() => {
-                audioFX.playTick();
-                onRelockTwist();
-              }}
-              className="w-full min-h-[46px] py-2.5 px-3 rounded-xl bg-pine-950/90 border border-rose-400/60 text-rose-200 font-extrabold text-xs flex items-center justify-center gap-1.5 active:scale-[0.98]"
-            >
-              <Lock className="w-4 h-4 shrink-0" />
-              <span>🔒 切回上半場畫面（隱藏第三回合後內容）</span>
-            </button>
-          )}
-
-          {/* 2. Copy Full Broadcast */}
-          <div className="space-y-1.5">
-            <button
-              type="button"
-              onClick={() => void copyText(twistBroadcastText, '已複製中場反轉全場廣播稿！')}
-              className="w-full min-h-[46px] py-2.5 px-3 rounded-xl bg-crimson-800 hover:bg-crimson-700 border border-gold-400/60 text-gold-100 font-extrabold text-xs flex items-center justify-center gap-1.5 shadow active:scale-[0.98]"
-            >
-              <Copy className="w-4 h-4 shrink-0" />
-              <span>📢 一鍵複製中場反轉廣播稿（含自動解鎖連結）</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                audioFX.playTick();
-                setShowTwistPreview((v) => !v);
-              }}
-              className="w-full min-h-[36px] text-xs font-bold text-gold-300/90 flex items-center justify-center gap-1"
-            >
-              <span>{showTwistPreview ? '收合廣播稿全文' : '預覽廣播稿全文'}</span>
-              {showTwistPreview ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-            </button>
-            {showTwistPreview && (
-              <pre className="whitespace-pre-wrap font-sans text-xs leading-relaxed text-[#ece2e8] bg-black/45 border border-white/10 rounded-xl p-3 break-all">
-                {twistBroadcastText}
-              </pre>
+        <div className="space-y-3.5 text-xs">
+          {/* Step 1: Local Device Toggle */}
+          <div className="rounded-2xl pv-twist-well p-3.5 space-y-2.5">
+            <div className="text-[11px] font-extrabold text-gold-300 tracking-wide">
+              ① 切換本機下半場畫面
+            </div>
+            {!twistUnlocked ? (
+              <button
+                type="button"
+                onClick={() => {
+                  audioFX.unlock();
+                  audioFX.playTwistReveal();
+                  onUnlockTwist();
+                }}
+                className="w-full min-h-[48px] py-2.5 px-3 rounded-xl pv-btn-brass font-extrabold text-xs flex items-center justify-center gap-1.5"
+              >
+                <Unlock className="w-4 h-4 shrink-0" aria-hidden="true" />
+                <span>🔓 立即解鎖本機下半場畫面</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  audioFX.playTick();
+                  onRelockTwist();
+                }}
+                className="w-full min-h-[46px] py-2.5 px-3 rounded-xl pv-btn-ghost border-rose-400/60 text-rose-200 font-extrabold text-xs flex items-center justify-center gap-1.5"
+              >
+                <Lock className="w-4 h-4 shrink-0" aria-hidden="true" />
+                <span>🔒 切回上半場畫面（隱藏第三回合後內容）</span>
+              </button>
             )}
           </div>
 
-          {/* 3. Big Centered QR Code + Copy Link */}
-          <div className="rounded-2xl bg-black/40 border border-gold-500/35 p-3.5 space-y-3 text-center">
-            <div className="text-xs font-extrabold text-gold-300">
-              📱 玩家掃碼或點連結即自動解鎖（免輸入密碼）
+          {/* Step 2: Copy Full Broadcast & Big QR */}
+          <div className="rounded-2xl pv-twist-well p-3.5 space-y-3">
+            <div className="text-[11px] font-extrabold text-gold-300 tracking-wide">
+              ② 發送全場廣播與自動解鎖 QR
             </div>
-            {qrDataUrl && (
-              <div className="flex justify-center">
-                <div className="p-3 rounded-2xl bg-[#fffdf7] border-2 border-gold-400 shadow-lg">
-                  <img
-                    src={qrDataUrl}
-                    alt="第三回合真相自動解鎖 QR"
-                    className="w-52 h-52 block"
-                  />
-                </div>
+            <div className="space-y-2">
+              <button
+                type="button"
+                onClick={() => void copyText(twistBroadcastText, '已複製中場反轉全場廣播稿！')}
+                className="w-full min-h-[48px] py-2.5 px-3 rounded-xl bg-crimson-800 hover:bg-crimson-700 border border-gold-400/60 text-gold-200 font-extrabold text-xs flex items-center justify-center gap-1.5 shadow active:scale-[0.98]"
+              >
+                <Copy className="w-4 h-4 shrink-0" aria-hidden="true" />
+                <span>📢 一鍵複製中場反轉廣播稿（含自動解鎖連結）</span>
+              </button>
+              <button
+                type="button"
+                aria-expanded={showTwistPreview}
+                aria-controls="gm-twist-broadcast-preview"
+                onClick={() => {
+                  audioFX.playTick();
+                  setShowTwistPreview((v) => !v);
+                }}
+                className="w-full min-h-[44px] px-3 py-2 rounded-xl pv-btn-ghost text-xs font-bold text-gold-300 flex items-center justify-center gap-1.5"
+              >
+                <span>{showTwistPreview ? '收合廣播稿全文' : '預覽廣播稿全文'}</span>
+                {showTwistPreview ? (
+                  <ChevronUp className="w-4 h-4 shrink-0" aria-hidden="true" />
+                ) : (
+                  <ChevronDown className="w-4 h-4 shrink-0" aria-hidden="true" />
+                )}
+              </button>
+              {showTwistPreview && (
+                <pre
+                  id="gm-twist-broadcast-preview"
+                  className="whitespace-pre-wrap font-sans text-xs leading-relaxed text-[#ece2e8] pv-well border-white/10 rounded-xl p-3 break-all select-all pv-pop-in"
+                >
+                  {twistBroadcastText}
+                </pre>
+              )}
+            </div>
+
+            <div className="pv-gold-divider" />
+
+            <div className="space-y-3 text-center">
+              <div className="text-xs font-extrabold text-gold-300">
+                📱 玩家掃碼或點連結即自動解鎖（免輸入密碼）
               </div>
-            )}
-            <div className="rounded-lg bg-pine-950/90 border border-white/10 px-2.5 py-2 font-mono text-[11px] text-gold-200 break-all select-all text-left">
-              {awakenUrl}
+              {qrDataUrl && (
+                <div className="flex justify-center">
+                  <div className="p-3 rounded-2xl bg-[#fffdf7] border-2 border-gold-400 shadow-lg">
+                    <img
+                      src={qrDataUrl}
+                      alt="第三回合真相自動解鎖 QR"
+                      className="w-52 h-52 block"
+                    />
+                  </div>
+                </div>
+              )}
+              <div className="rounded-xl pv-well border-white/10 px-3 py-2 font-mono text-[11px] text-gold-200 break-all select-all text-left">
+                {awakenUrl}
+              </div>
+              <button
+                type="button"
+                onClick={() => void copyText(awakenUrl, '已複製下半場自動解鎖連結！')}
+                className="w-full min-h-[46px] py-2.5 px-3 rounded-xl pv-btn-brass font-extrabold text-xs flex items-center justify-center gap-1.5"
+              >
+                <Copy className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <span>複製自動解鎖連結</span>
+              </button>
             </div>
-            <button
-              type="button"
-              onClick={() => void copyText(awakenUrl, '已複製下半場自動解鎖連結！')}
-              className="w-full min-h-[44px] py-2 px-3 rounded-xl bg-gold-400 text-pine-950 font-extrabold text-xs flex items-center justify-center gap-1.5 shadow active:scale-[0.98]"
-            >
-              <Copy className="w-3.5 h-3.5 shrink-0" />
-              <span>複製自動解鎖連結</span>
-            </button>
           </div>
         </div>
       </BottomSheetModal>
@@ -2164,13 +2392,13 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
                   />
                 </div>
               ) : (
-                <div className="w-56 h-56 rounded-2xl bg-black/40 border border-gold-500/30 flex items-center justify-center text-xs text-gold-300">
+                <div className="w-56 h-56 rounded-2xl pv-well border-gold-500/30 flex items-center justify-center text-xs text-gold-300">
                   正在產生 QR...
                 </div>
               )}
             </div>
 
-            <div className="rounded-xl bg-black/40 border border-white/10 px-3 py-2 font-mono text-[11px] text-gold-200 break-all select-all text-left">
+            <div className="rounded-xl pv-well border-white/10 px-3 py-2.5 font-mono text-[11px] text-gold-200 break-all select-all text-left">
               {selectedDirectFullUrl}
             </div>
 
@@ -2183,17 +2411,17 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
                     `已複製【${selectedDirectPuzzle.code}】題目連結！`,
                   )
                 }
-                className="min-h-[44px] py-2.5 px-3 rounded-xl bg-gold-400 text-pine-950 font-extrabold text-xs flex items-center justify-center gap-1.5 shadow active:scale-[0.98]"
+                className="min-h-[46px] py-2.5 px-3 rounded-xl pv-btn-brass font-extrabold text-xs flex items-center justify-center gap-1.5"
               >
-                <Copy className="w-3.5 h-3.5 shrink-0" />
+                <Copy className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                 <span>複製題目連結</span>
               </button>
               <a
                 href={selectedDirectPuzzle.hashRoute}
                 onClick={closeModal}
-                className="min-h-[44px] py-2.5 px-3 rounded-xl bg-pine-950 border border-gold-500/45 text-gold-200 font-extrabold text-xs flex items-center justify-center gap-1.5"
+                className="min-h-[46px] py-2.5 px-3 rounded-xl pv-btn-ghost font-extrabold text-xs flex items-center justify-center gap-1.5"
               >
-                <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                <ExternalLink className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                 <span>直接開啟題目</span>
               </a>
             </div>
@@ -2210,120 +2438,146 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
         title="終局結算算盤（18:00）"
         subtitle="個人算分＋隱藏劇情加分登記"
       >
-        <div className="space-y-3 text-xs">
+        <div className="space-y-3.5 text-xs">
           {/* Score Result Banner */}
-          <div className="rounded-2xl bg-black/50 border border-gold-400/50 p-3 text-center space-y-1">
-            <div className="text-[11px] text-[#c2dad0]">
+          <div className="rounded-2xl pv-twist-well border-gold-400/50 p-3.5 text-center space-y-1">
+            <div className="text-[11px] text-[#d3c1cf] tabular-nums">
               最終個人結算分（含劇情加分 +{staffCalcRes.storyBonus}）
             </div>
-            <div className="font-mono text-4xl font-extrabold text-gold-200">
+            <div className="font-mono tabular-nums text-4xl font-extrabold text-gold-200">
               {staffCalcRes.finalScore} <span className="text-sm text-gold-400">分</span>
             </div>
             {staffCalcRes.penaltyApplied && (
-              <div className="text-xs text-amber-300 font-bold">
+              <div className="text-xs text-amber-300 font-bold tabular-nums">
                 原始 {staffCalcRes.rawScore} × 60%（紅隊未登車 −40%）
               </div>
             )}
             <div className="text-xs font-extrabold text-emerald-300">{staffCalcRes.personalOutcome}</div>
           </div>
 
-          {/* Faction & Team Outcome */}
-          <div className="grid grid-cols-2 gap-1.5">
-            <button
-              type="button"
-              onClick={() => {
-                audioFX.playTick();
-                setCalcFaction('red');
-              }}
-              className={`min-h-[44px] py-2 rounded-xl text-xs font-extrabold border ${
-                calcFaction === 'red'
-                  ? 'bg-crimson-800 border-rose-400 text-white shadow'
-                  : 'bg-black/35 border-white/15 text-[#b5cdc3]'
-              }`}
-            >
-              🔴 紅隊・壞細路
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                audioFX.playTick();
-                setCalcFaction('blue');
-              }}
-              className={`min-h-[44px] py-2 rounded-xl text-xs font-extrabold border ${
-                calcFaction === 'blue'
-                  ? 'bg-navy-800 border-sky-400 text-white shadow'
-                  : 'bg-black/35 border-white/15 text-[#b5cdc3]'
-              }`}
-            >
-              🔵 藍隊・洗心者
-            </button>
-          </div>
+          {/* Step 1: Faction & Team Outcome */}
+          <div className="space-y-2">
+            <div className="text-[11px] font-extrabold text-gold-300 tracking-wide">① 選擇陣營與勝負狀態</div>
+            <div className="grid grid-cols-2 gap-1 p-1 rounded-xl pv-twist-well">
+              <button
+                type="button"
+                aria-pressed={calcFaction === 'red'}
+                onClick={() => {
+                  audioFX.playTick();
+                  setCalcFaction('red');
+                  setCalcRedNoseRed(false);
+                  setCalcRedNoseBlue(false);
+                }}
+                className={`min-h-[44px] py-2 rounded-lg text-xs font-extrabold border transition-colors ${
+                  calcFaction === 'red'
+                    ? 'bg-crimson-800 border-rose-400 text-white shadow'
+                    : 'bg-transparent border-transparent text-[#c8bac6] hover:text-white'
+                }`}
+              >
+                🔴 紅隊・壞細路
+              </button>
+              <button
+                type="button"
+                aria-pressed={calcFaction === 'blue'}
+                onClick={() => {
+                  audioFX.playTick();
+                  setCalcFaction('blue');
+                }}
+                className={`min-h-[44px] py-2 rounded-lg text-xs font-extrabold border transition-colors ${
+                  calcFaction === 'blue'
+                    ? 'bg-navy-800 border-sky-400 text-white shadow'
+                    : 'bg-transparent border-transparent text-[#c8bac6] hover:text-white'
+                }`}
+              >
+                🔵 藍隊・洗心者
+              </button>
+            </div>
 
-          <div className="grid grid-cols-2 gap-1.5">
-            <label className="flex items-center gap-2 min-h-[44px] rounded-xl bg-black/35 border border-white/15 px-3 py-2 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={calcTeamWon}
-                onChange={(e) => setCalcTeamWon(e.target.checked)}
-                className="accent-[#dfb860] w-4 h-4"
-              />
-              <span className="font-bold text-white">所屬陣營勝出</span>
-            </label>
-            {calcFaction === 'red' && (
-              <label className="flex items-center gap-2 min-h-[44px] rounded-xl bg-black/35 border border-white/15 px-3 py-2 cursor-pointer">
+            <div className="grid grid-cols-2 gap-1.5">
+              <label className="flex items-center gap-2 min-h-[44px] rounded-xl pv-twist-well border-white/15 px-3 py-2 cursor-pointer">
                 <input
                   type="checkbox"
-                  checked={calcBoardedSled}
-                  onChange={(e) => setCalcBoardedSled(e.target.checked)}
-                  className="accent-[#dfb860] w-4 h-4"
+                  checked={calcTeamWon}
+                  onChange={(e) => setCalcTeamWon(e.target.checked)}
+                  className="accent-[#dfb860] w-4 h-4 shrink-0"
                 />
-                <span className="font-bold text-white">成功登上雪橇 (+8)</span>
+                <span className="font-bold text-[#f5f3ea]">所屬陣營勝出</span>
               </label>
-            )}
+              {calcFaction === 'red' && (
+                <label className="flex items-center gap-2 min-h-[44px] rounded-xl pv-twist-well border-white/15 px-3 py-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={calcBoardedSled}
+                    onChange={(e) => setCalcBoardedSled(e.target.checked)}
+                    className="accent-[#dfb860] w-4 h-4 shrink-0"
+                  />
+                  <span className="font-bold text-[#f5f3ea]">成功登上雪橇 (+8)</span>
+                </label>
+              )}
+            </div>
           </div>
 
-          {/* Hoisted Steppers */}
-          <div className="rounded-2xl bg-black/35 border border-white/10 px-3 py-1">
-            <StaffStepper label="金色榮譽貢獻貼紙" hint="每張 +2 分" value={calcHonorStickers} onChange={setCalcHonorStickers} />
-            <StaffStepper label="剩餘薑餅幣" hint="每枚 +1 分" value={calcCoins} onChange={setCalcCoins} />
-            <StaffStepper label="商店高階禮物卡" hint="每張 +3 分" value={calcGifts} onChange={setCalcGifts} />
-            <StaffStepper label="不同「失落村史」碎片" hint="達 3 張起每張 +2 分" value={calcLore} onChange={setCalcLore} />
-            <StaffStepper label="負面「煤炭卡」" hint="每張 −5 分" value={calcCoal} onChange={setCalcCoal} />
+          {/* Step 2: Hoisted Steppers */}
+          <div className="space-y-1.5">
+            <div className="text-[11px] font-extrabold text-gold-300 tracking-wide">② 點算物資與卡面</div>
+            <div className="rounded-2xl pv-twist-well px-3.5 py-1">
+              <StaffStepper label="金色榮譽貢獻貼紙" hint="每張 +2 分" value={calcHonorStickers} onChange={setCalcHonorStickers} />
+              <StaffStepper label="剩餘薑餅幣" hint="每枚 +1 分" value={calcCoins} onChange={setCalcCoins} />
+              <StaffStepper label="商店高階禮物卡" hint="每張 +3 分" value={calcGifts} onChange={setCalcGifts} />
+              <StaffStepper label="不同「失落村史」碎片" hint="達 3 張起每張 +2 分" value={calcLore} onChange={setCalcLore} />
+              <StaffStepper label="負面「煤炭卡」" hint="每張 −5 分" value={calcCoal} onChange={setCalcCoal} />
+            </div>
           </div>
 
-          {/* Secret Stamped Bonuses */}
-          <div className="rounded-2xl bg-black/40 border border-gold-500/35 p-3 space-y-2">
-            <div className="font-extrabold text-gold-300">✨ 隱藏劇情加分（須工作人員核實蓋章）</div>
-            <label className="flex items-center gap-2 min-h-[38px] cursor-pointer text-[#e6f2ec]">
+          {/* Step 3: Secret Stamped Bonuses */}
+          <div className="rounded-2xl pv-twist-well border-gold-500/35 p-3.5 space-y-2">
+            <div className="font-extrabold text-gold-300">③ 隱藏劇情加分（須工作人員核實蓋章）</div>
+            <label className="flex items-center gap-2.5 min-h-[44px] py-1 cursor-pointer text-[#f5f3ea]">
               <input
                 type="checkbox"
                 checked={calcWokeSanta}
                 onChange={(e) => setCalcWokeSanta(e.target.checked)}
-                className="accent-[#dfb860] w-4 h-4"
+                className="accent-[#dfb860] w-4 h-4 shrink-0"
               />
               <span>喚醒聖誕老人獲「聖誕手令」（+15 分）</span>
             </label>
-            <label className="flex items-center gap-2 min-h-[38px] cursor-pointer text-[#e6f2ec]">
+            <label className="flex items-center gap-2.5 min-h-[44px] py-1 cursor-pointer text-[#f5f3ea]">
               <input
                 type="checkbox"
                 checked={calcRedNoseRed}
                 onChange={(e) => {
-                  setCalcRedNoseRed(e.target.checked);
-                  if (e.target.checked) setCalcRedNoseBlue(false);
+                  const checked = e.target.checked;
+                  setCalcRedNoseRed(checked);
+                  if (checked) {
+                    setCalcRedNoseBlue(false);
+                    setCalcFaction('blue');
+                  }
                 }}
-                className="accent-[#dfb860] w-4 h-4"
+                className="accent-[#dfb860] w-4 h-4 shrink-0"
               />
               <span>紅隊反水覺醒紅鼻子隊長（+15 分）</span>
             </label>
-            <label className="flex items-center gap-2 min-h-[38px] cursor-pointer text-[#e6f2ec]">
+            {calcRedNoseRed && (
+              <div
+                role="status"
+                className="rounded-xl bg-navy-900/85 border border-sky-400/45 px-3 py-2 text-[11px] font-semibold text-sky-200 leading-relaxed pv-pop-in"
+              >
+                ℹ️ 紅隊反水覺醒後已轉屬藍隊陣營：已自動切換為「藍隊・洗心者」計分，不套用紅隊雪橇加分或未登車 −40% 扣分。
+              </div>
+            )}
+            <label className="flex items-center gap-2.5 min-h-[44px] py-1 cursor-pointer text-[#f5f3ea]">
               <input
                 type="checkbox"
                 checked={calcRedNoseBlue}
                 onChange={(e) => {
-                  setCalcRedNoseBlue(e.target.checked);
-                  if (e.target.checked) setCalcRedNoseRed(false);
+                  const checked = e.target.checked;
+                  setCalcRedNoseBlue(checked);
+                  if (checked) {
+                    setCalcRedNoseRed(false);
+                    setCalcFaction('blue');
+                  }
                 }}
-                className="accent-[#dfb860] w-4 h-4"
+                className="accent-[#dfb860] w-4 h-4 shrink-0"
               />
               <span>藍隊覺醒紅鼻子隊長（+10 分）</span>
             </label>
@@ -2332,28 +2586,28 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
           <button
             type="button"
             onClick={resetStaffCalc}
-            className="w-full min-h-[44px] py-2.5 rounded-xl bg-pine-900 border border-gold-500/35 text-xs font-extrabold text-gold-200 active:scale-[0.98]"
+            className="w-full min-h-[46px] py-2.5 px-3 rounded-xl pv-btn-ghost text-xs font-extrabold"
           >
             重設算盤，計算下一位玩家
           </button>
 
-          {/* Event-Day 1-of-1 Claim Log */}
-          <div className="pt-2 border-t border-white/10 space-y-2.5">
-            <div className="font-extrabold text-rose-200">📝 全場唯一得主備忘（防重複發獎）</div>
+          {/* Step 4: Event-Day 1-of-1 Claim Log */}
+          <div className="pt-2.5 border-t border-white/10 space-y-2.5">
+            <div className="font-extrabold text-rose-200">④ 全場唯一得主備忘（防重複發獎）</div>
 
-            <div className="rounded-xl bg-black/35 border border-gold-500/30 p-2.5 space-y-2">
-              <label className="flex items-start gap-2 cursor-pointer">
+            <div className="rounded-2xl pv-twist-well border-gold-500/30 p-3 space-y-2">
+              <label className="flex items-start gap-2.5 min-h-[44px] py-1 cursor-pointer">
                 <input
                   type="checkbox"
                   checked={secretClaims.santaClaimed}
                   onChange={(e) => setSecretClaims((prev) => ({ ...prev, santaClaimed: e.target.checked }))}
-                  className="accent-[#dfb860] mt-0.5 w-4 h-4"
+                  className="accent-[#dfb860] mt-0.5 w-4 h-4 shrink-0"
                 />
                 <div className="flex-1">
                   <div className="font-extrabold text-gold-200">
                     🎅 喚醒聖誕老人（+15 分・可逆轉 1 個據點）
                   </div>
-                  <div className="text-[11px] text-[#cbbec6]">
+                  <div className="text-[11px] text-[#d3c1cf]">
                     由龐萬倫 202 店主秘密頒發並蓋章
                   </div>
                 </div>
@@ -2361,48 +2615,52 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
               {secretClaims.santaClaimed && (
                 <input
                   type="text"
+                  aria-label="喚醒聖誕老人得主姓名或組別"
                   value={secretClaims.santaHolder}
                   onChange={(e) => setSecretClaims((prev) => ({ ...prev, santaHolder: e.target.value }))}
                   placeholder="填寫得主姓名或組別"
-                  className="w-full min-h-[40px] px-2.5 py-1.5 rounded-lg bg-pine-950/90 border border-gold-500/35 text-xs text-white"
+                  className="w-full min-h-[44px] px-3 py-2 rounded-xl pv-well border-gold-500/40 text-xs text-[#f5f3ea] placeholder:text-[#7c9b8d] focus:outline-none focus:border-gold-300"
                 />
               )}
             </div>
 
-            <div className="rounded-xl bg-black/35 border border-rose-400/30 p-2.5 space-y-2">
+            <div className="rounded-2xl pv-twist-well border-rose-400/35 p-3 space-y-2.5">
               <div className="font-extrabold text-rose-200">
                 🔴 紅鼻子隊長覺醒（Inno 330 獄卒暗號「紅鼻歸隊」核實）
               </div>
               <div className="grid grid-cols-3 gap-1.5 text-[11px]">
                 <button
                   type="button"
+                  aria-pressed={secretClaims.redNoseMode === 'none'}
                   onClick={() => setSecretClaims((prev) => ({ ...prev, redNoseMode: 'none' }))}
-                  className={`min-h-[40px] py-1.5 px-1.5 rounded-lg border font-bold ${
+                  className={`min-h-[44px] py-1.5 px-1.5 rounded-xl border font-bold transition-colors ${
                     secretClaims.redNoseMode === 'none'
                       ? 'bg-pine-900 border-white/40 text-white'
-                      : 'bg-black/30 border-white/10 text-[#a5b5af]'
+                      : 'pv-well border-white/10 text-[#b4cec2]'
                   }`}
                 >
                   尚未覺醒
                 </button>
                 <button
                   type="button"
+                  aria-pressed={secretClaims.redNoseMode === 'from_red'}
                   onClick={() => setSecretClaims((prev) => ({ ...prev, redNoseMode: 'from_red' }))}
-                  className={`min-h-[40px] py-1.5 px-1.5 rounded-lg border font-bold ${
+                  className={`min-h-[44px] py-1.5 px-1.5 rounded-xl border font-bold transition-colors ${
                     secretClaims.redNoseMode === 'from_red'
-                      ? 'bg-crimson-800 border-gold-300 text-gold-100'
-                      : 'bg-black/30 border-white/10 text-[#cbbec6]'
+                      ? 'bg-crimson-800 border-gold-300 text-gold-200'
+                      : 'pv-well border-white/10 text-[#d3c1cf]'
                   }`}
                 >
                   紅隊反水 +15
                 </button>
                 <button
                   type="button"
+                  aria-pressed={secretClaims.redNoseMode === 'from_blue'}
                   onClick={() => setSecretClaims((prev) => ({ ...prev, redNoseMode: 'from_blue' }))}
-                  className={`min-h-[40px] py-1.5 px-1.5 rounded-lg border font-bold ${
+                  className={`min-h-[44px] py-1.5 px-1.5 rounded-xl border font-bold transition-colors ${
                     secretClaims.redNoseMode === 'from_blue'
                       ? 'bg-navy-800 border-sky-300 text-sky-100'
-                      : 'bg-black/30 border-white/10 text-[#cbbec6]'
+                      : 'pv-well border-white/10 text-[#d3c1cf]'
                   }`}
                 >
                   藍隊覺醒 +10
@@ -2411,10 +2669,11 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
               {secretClaims.redNoseMode !== 'none' && (
                 <input
                   type="text"
+                  aria-label="紅鼻子隊長玩家姓名或編號"
                   value={secretClaims.redNoseHolder}
                   onChange={(e) => setSecretClaims((prev) => ({ ...prev, redNoseHolder: e.target.value }))}
                   placeholder="填寫紅鼻子隊長玩家姓名或編號"
-                  className="w-full min-h-[40px] px-2.5 py-1.5 rounded-lg bg-pine-950/90 border border-rose-400/35 text-xs text-white"
+                  className="w-full min-h-[44px] px-3 py-2 rounded-xl pv-well border-rose-400/40 text-xs text-[#f5f3ea] placeholder:text-[#7c9b8d] focus:outline-none focus:border-rose-300"
                 />
               )}
             </div>
@@ -2431,23 +2690,23 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
         subtitle="核查玩家實體道具卡真偽"
       >
         <div className="space-y-3 text-xs">
-          <p className="text-[#c5dcd2] leading-relaxed">
+          <div className="rounded-2xl pv-well p-3.5 text-[#c5dcd2] leading-relaxed">
             玩家平時不會看到這個頁面，只有掃描實體道具卡 QR 時才會進入。工作人員可直接從這裡開啟檢測器或複製連結。
-          </p>
+          </div>
           <a
             href="#/verify"
             onClick={closeModal}
-            className="w-full min-h-[46px] py-2.5 px-4 rounded-xl bg-emerald-500 text-pine-950 font-extrabold text-sm flex items-center justify-center gap-1.5 shadow active:scale-[0.98]"
+            className="w-full min-h-[48px] py-2.5 px-4 rounded-xl pv-btn-brass font-extrabold text-sm flex items-center justify-center gap-1.5"
           >
-            <ExternalLink className="w-4 h-4 shrink-0" />
+            <ExternalLink className="w-4 h-4 shrink-0" aria-hidden="true" />
             <span>🛡️ 開啟防偽檢測器</span>
           </a>
           <button
             type="button"
             onClick={() => void copyText(verifyUrl, '已複製防偽檢測器連結！')}
-            className="w-full min-h-[44px] py-2.5 px-4 rounded-xl bg-pine-950 border border-gold-500/45 text-gold-200 font-bold text-xs flex items-center justify-center gap-1.5 active:scale-[0.98]"
+            className="w-full min-h-[46px] py-2.5 px-4 rounded-xl pv-btn-ghost font-bold text-xs flex items-center justify-center gap-1.5"
           >
-            <Copy className="w-3.5 h-3.5 shrink-0" />
+            <Copy className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
             <span>複製連結（#/verify）</span>
           </button>
         </div>
@@ -2463,9 +2722,9 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
       >
         <div className="space-y-3.5 text-xs">
           {/* 1. Print 38x38mm QR Sheet (Staff Complete Sheet) */}
-          <div className="rounded-xl bg-black/35 border border-gold-500/30 p-3 space-y-2.5">
+          <div className="rounded-2xl pv-well border-gold-500/30 p-3.5 space-y-2.5">
             <div className="font-extrabold text-gold-200 flex items-center gap-1.5">
-              <Printer className="w-4 h-4 text-gold-300 shrink-0" />
+              <Printer className="w-4 h-4 text-gold-300 shrink-0" aria-hidden="true" />
               <span>🖨️ 38×38mm 工作人員完整 QR 總表</span>
             </div>
             <p className="text-[#b5cdc3] leading-relaxed">
@@ -2475,24 +2734,24 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
               href="./qr/staff-print-sheet.html"
               target="_blank"
               rel="noreferrer"
-              className="w-full min-h-[44px] py-2.5 px-3 rounded-xl bg-gold-400 text-pine-950 font-extrabold text-xs flex items-center justify-center gap-1.5 shadow"
+              className="w-full min-h-[46px] py-2.5 px-3 rounded-xl pv-btn-brass font-extrabold text-xs flex items-center justify-center gap-1.5"
             >
               <span>打開 38×38mm 工作人員完整列印總表 ↗</span>
             </a>
           </div>
 
           {/* 2. JSON Backup & Restore for Backup Staff Phones */}
-          <div className="rounded-xl bg-black/35 border border-sky-400/35 p-3 space-y-2.5">
+          <div className="rounded-2xl pv-well border-sky-400/35 p-3.5 space-y-2.5">
             <div className="font-extrabold text-sky-200">💾 備份／還原控場資料 (JSON)</div>
             <p className="text-[#b5cdc3] leading-relaxed">
-              一鍵複製本機全部控場狀態（全場計時、煙囪暗拍、5 據點結界與紀錄、累計貼紙數、已抽事件卡與唯一得主備忘），10 秒內可轉移至備用工作人員手機。
+              一鍵複製本機全部控場狀態（全場計時、下半場解鎖狀態、煙囪暗拍、5 據點結界與紀錄、累計貼紙數、已抽事件卡與唯一得主備忘），10 秒內可轉移至備用工作人員手機。
             </p>
             <button
               type="button"
               onClick={() => void handleCopyBackupSnapshot()}
-              className="w-full min-h-[44px] py-2.5 px-3 rounded-xl bg-sky-400 text-pine-950 font-extrabold text-xs flex items-center justify-center gap-1.5 shadow active:scale-[0.98]"
+              className="w-full min-h-[46px] py-2.5 px-3 rounded-xl pv-btn-brass font-extrabold text-xs flex items-center justify-center gap-1.5"
             >
-              <Copy className="w-3.5 h-3.5 shrink-0" />
+              <Copy className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
               <span>📋 一鍵複製控場 JSON 快照</span>
             </button>
             <textarea
@@ -2505,29 +2764,37 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
               }}
               placeholder="在此貼上備份 JSON 快照，再點擊下方還原按鈕…"
               aria-label="備份 JSON 快照"
-              className="w-full px-3 py-2 rounded-xl bg-pine-950/95 border border-white/15 font-mono text-[11px] text-[#e4f2eb] placeholder:text-[#7c9b8d] focus:outline-none focus:border-sky-300"
+              className="w-full px-3 py-2.5 rounded-xl bg-pine-950/95 border border-white/15 font-mono text-[11px] text-[#e4f2eb] placeholder:text-[#7c9b8d] focus:outline-none focus:border-sky-300"
             />
             <button
               type="button"
               onClick={handleRestoreBackupTap}
-              className={`w-full min-h-[44px] py-2.5 px-3 rounded-xl font-extrabold border transition-colors active:scale-[0.98] ${
+              className={`w-full min-h-[46px] py-2.5 px-3 rounded-xl font-extrabold border transition-colors active:scale-[0.98] ${
                 confirmRestore
                   ? 'bg-amber-500 border-amber-200 text-pine-950 shadow'
-                  : 'bg-pine-900 border-sky-400/45 text-sky-200'
+                  : 'pv-btn-ghost border-sky-400/45 text-sky-200'
               }`}
             >
               {confirmRestore
                 ? '⚠️ 再點一次確認覆寫並還原控場資料'
                 : '🔄 還原貼上的 JSON 快照（雙擊確認）'}
             </button>
-            {backupError && <div className="text-rose-300 font-bold text-center">{backupError}</div>}
-            {backupNotice && <div className="text-emerald-300 font-bold text-center">{backupNotice}</div>}
+            {backupError && (
+              <div role="alert" className="text-rose-300 font-bold text-center">
+                {backupError}
+              </div>
+            )}
+            {backupNotice && (
+              <div role="status" className="text-emerald-300 font-bold text-center">
+                {backupNotice}
+              </div>
+            )}
           </div>
 
           {/* 3. Secret Entry Reminder (ZERO PIN!) */}
-          <div className="rounded-xl bg-black/35 border border-white/15 p-3 space-y-1.5 text-[#cfe2d9]">
+          <div className="rounded-2xl pv-well border-white/15 p-3.5 space-y-1.5 text-[#cfe2d9]">
             <div className="font-extrabold text-gold-300 flex items-center gap-1.5">
-              <KeyRound className="w-4 h-4 shrink-0" />
+              <KeyRound className="w-4 h-4 shrink-0" aria-hidden="true" />
               <span>🚪 工作人員秘密入口備忘</span>
             </div>
             <div>
@@ -2540,15 +2807,19 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
           </div>
 
           {/* 4. 2-Tap Reset Test Records (Zero Jargon!) */}
-          <div className="rounded-xl bg-black/35 border border-rose-500/30 p-3 space-y-2">
+          <div className="rounded-2xl pv-well border-rose-500/35 p-3.5 space-y-2.5">
             <div className="font-extrabold text-rose-200">🧹 測試紀錄重設</div>
             <p className="text-[#c5dcd2] leading-relaxed">
-              活動前試玩後，可一次清除這部手機全部 {PUZZLE_REGISTRY.length + PHYSICAL_PUZZLES.length} 道題目的作答與領獎紀錄（不影響其他人的手機）。
+              活動前試玩後，可一次清除這部手機全部{' '}
+              <span className="font-mono tabular-nums">
+                {PUZZLE_REGISTRY.length + PHYSICAL_PUZZLES.length}
+              </span>{' '}
+              道題目的作答與領獎紀錄（不影響其他人的手機）。
             </p>
             <button
               type="button"
               onClick={handleWipeAllPuzzlesTap}
-              className={`w-full min-h-[44px] py-2.5 px-3 rounded-xl font-extrabold border transition-colors ${
+              className={`w-full min-h-[46px] py-2.5 px-3 rounded-xl font-extrabold border transition-colors active:scale-[0.98] ${
                 confirmWipe
                   ? 'bg-crimson-700 border-amber-300 text-white shadow'
                   : 'bg-crimson-900/80 border-rose-400/50 text-rose-100'
@@ -2556,7 +2827,11 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
             >
               {confirmWipe ? '⚠️ 再點一次確認重設全部測試紀錄' : '重設這部手機的測試紀錄'}
             </button>
-            {wipeNotice && <div className="text-emerald-300 font-bold text-center">{wipeNotice}</div>}
+            {wipeNotice && (
+              <div role="status" className="text-emerald-300 font-bold text-center">
+                {wipeNotice}
+              </div>
+            )}
           </div>
 
           {/* 5. 2-Tap Logout */}
@@ -2564,13 +2839,13 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
             <button
               type="button"
               onClick={handleLogoutTap}
-              className={`w-full min-h-[44px] py-2.5 px-3 rounded-xl font-extrabold border flex items-center justify-center gap-1.5 transition-colors ${
+              className={`w-full min-h-[46px] py-2.5 px-3 rounded-xl font-extrabold border flex items-center justify-center gap-1.5 transition-colors active:scale-[0.98] ${
                 confirmLogout
                   ? 'bg-crimson-700 border-amber-300 text-white shadow'
-                  : 'bg-pine-950 border-white/15 text-[#c2dad0]'
+                  : 'pv-btn-ghost text-[#cfe2d9]'
               }`}
             >
-              <LogOut className="w-4 h-4 shrink-0" />
+              <LogOut className="w-4 h-4 shrink-0" aria-hidden="true" />
               <span>{confirmLogout ? '⚠️ 再點一次確認登出工作人員模式' : '登出工作人員模式'}</span>
             </button>
           </div>

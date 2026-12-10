@@ -404,6 +404,7 @@ export function PuzzleShell<TState>({
               )}
               <button
                 type="button"
+                aria-label={`${meta.code} 題目代號（關主長按 3 秒開啟驗證）`}
                 onPointerDown={startHold}
                 onPointerUp={cancelHold}
                 onPointerLeave={cancelHold}
@@ -457,15 +458,16 @@ export function PuzzleShell<TState>({
               >
                 {muted ? <VolumeX className="w-4 h-4 text-[#8ea99d]" /> : <Volume2 className="w-4 h-4" />}
               </button>
-              <button
-                type="button"
-                disabled={session.status !== 'playing'}
-                onClick={handleBoardReset}
-                className="min-h-[44px] whitespace-nowrap px-2.5 rounded-xl pv-well border border-gold-500/30 text-xs font-bold text-[#dcebe4] flex items-center gap-1 disabled:opacity-35 active:scale-95 transition-transform shrink-0"
-              >
-                <RotateCcw className="w-3.5 h-3.5 text-gold-300 shrink-0" />
-                <span>{meta.resetLabel}</span>
-              </button>
+              {session.status === 'playing' && (
+                <button
+                  type="button"
+                  onClick={handleBoardReset}
+                  className="min-h-[44px] whitespace-nowrap px-2.5 rounded-xl pv-well border border-gold-500/30 text-xs font-bold text-[#dcebe4] flex items-center gap-1 active:scale-95 transition-transform shrink-0"
+                >
+                  <RotateCcw className="w-3.5 h-3.5 text-gold-300 shrink-0" />
+                  <span>{meta.resetLabel}</span>
+                </button>
+              )}
             </div>
 
             {/* Live hairline countdown progress indicator */}
@@ -486,7 +488,10 @@ export function PuzzleShell<TState>({
           </header>
 
           {f5Alert && (
-            <div className="px-3 py-1.5 bg-crimson-800 border-b border-rose-400/40 text-rose-100 text-center text-xs font-bold shrink-0 pv-pop-in">
+            <div
+              role="alert"
+              className="px-3 py-1.5 bg-crimson-800 border-b border-rose-400/40 text-rose-100 text-center text-xs font-bold shrink-0 pv-pop-in"
+            >
               ⚠ 請勿重新整理畫面，倒數計時與目前進度已自動鎖定
             </div>
           )}
@@ -495,7 +500,7 @@ export function PuzzleShell<TState>({
           {session.status === 'ready' && (
             <section className="flex-1 flex flex-col justify-between px-4 py-5 gap-4 overflow-y-auto">
               <div className="space-y-3.5">
-                <div className="rounded-2xl pv-gold-card pv-hero-plaque p-4.5 p-4 space-y-2.5">
+                <div className="rounded-2xl pv-gold-card pv-hero-plaque p-4 space-y-2.5">
                   <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full pv-well border border-gold-500/40 text-[11px] font-mono font-bold text-gold-300">
                     <span>✦</span>
                     <span>{meta.category}・{meta.stage}</span>
@@ -522,12 +527,12 @@ export function PuzzleShell<TState>({
                       audioFX.playTick();
                       setRulesExpanded(true);
                     }}
-                    className="w-full min-h-[44px] rounded-xl pv-well border border-gold-500/28 px-3.5 py-2 text-xs font-bold text-gold-200 flex items-center justify-center gap-1.5 active:scale-[0.98]"
+                    className="w-full min-h-[44px] rounded-xl pv-well border border-gold-500/30 px-3.5 py-2 text-xs font-bold text-gold-200 flex items-center justify-center gap-1.5 active:scale-[0.98]"
                   >
                     <span>ℹ️ 作答規則（點擊展開）▾</span>
                   </button>
                 ) : (
-                  <div className="rounded-2xl pv-well border border-gold-500/28 overflow-hidden">
+                  <div className="rounded-2xl pv-well border border-gold-500/30 overflow-hidden">
                     <button
                       type="button"
                       aria-expanded={true}
@@ -536,7 +541,7 @@ export function PuzzleShell<TState>({
                         audioFX.playTick();
                         setRulesExpanded(false);
                       }}
-                      className="w-full min-h-[44px] px-3.5 py-2 border-b border-gold-500/18 text-xs font-extrabold text-gold-200 flex items-center justify-between gap-2 active:bg-white/5"
+                      className="w-full min-h-[44px] px-3.5 py-2 border-b border-gold-500/20 text-xs font-extrabold text-gold-200 flex items-center justify-between gap-2 active:bg-white/5"
                     >
                       <span>ℹ️ 作答規則</span>
                       <span className="text-[11px] text-[#9ab8ab]">收合 ▴</span>
@@ -633,7 +638,7 @@ export function PuzzleShell<TState>({
                         audioFX.playTick();
                         setSolvedStatsExpanded((v) => !v);
                       }}
-                      className="w-full min-h-[42px] rounded-xl pv-well border border-gold-500/30 px-3 py-2 text-xs font-bold text-emerald-200 flex items-center justify-center gap-1.5 active:scale-[0.98]"
+                      className="w-full min-h-[44px] rounded-xl pv-well border border-gold-500/30 px-3 py-2 text-xs font-bold text-emerald-200 flex items-center justify-center gap-1.5 active:scale-[0.98]"
                     >
                       <span>
                         {solvedStatsExpanded
