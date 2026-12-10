@@ -15,10 +15,12 @@ import {
   AlertTriangle,
   Backpack,
   BookOpen,
+  Calculator,
   ChevronDown,
   ChevronRight,
   Compass,
   MapPin,
+  QrCode,
   X,
 } from 'lucide-react';
 
@@ -329,13 +331,13 @@ export const HomePage: React.FC<HomePageProps> = ({
   };
 
   return (
-    <div className="relative z-10 max-w-lg mx-auto px-3.5 pt-3 pb-4 space-y-2.5">
+    <div className="relative z-10 max-w-lg mx-auto px-3.5 pt-3.5 pb-5 space-y-3">
       {justAwakened && twistUnlocked && (
-        <div className="rounded-2xl bg-gradient-to-r from-crimson-900/95 via-[#3d1124]/95 to-navy-900/95 border border-gold-400/70 px-3 py-2 flex items-center justify-between gap-2 shadow-lg pv-pop-in">
+        <div className="rounded-2xl bg-gradient-to-r from-crimson-900/95 via-[#3d1124]/95 to-navy-900/95 border border-gold-400/70 px-3.5 py-2.5 flex items-center justify-between gap-2 shadow-lg pv-pop-in">
           <button
             type="button"
             onClick={() => openModal('story')}
-            className="min-h-[40px] py-1 text-left text-xs font-extrabold text-gold-200 leading-snug flex-1"
+            className="min-h-[42px] py-1 text-left text-xs font-extrabold text-gold-200 leading-snug flex-1"
           >
             ⚡ 忘憂魔法失效！立即刮開銀卡確認陣營（點擊查看真相）
           </button>
@@ -346,32 +348,34 @@ export const HomePage: React.FC<HomePageProps> = ({
               aria-label="關閉提示"
               className="w-10 h-10 rounded-xl bg-white/10 hover:bg-white/15 flex items-center justify-center text-sm font-bold text-gold-200 shrink-0 active:scale-95"
             >
-              ✕
+              <X className="w-4 h-4" />
             </button>
           )}
         </div>
       )}
 
-      {/* 1. Compact Festive Polar Village Hero */}
-      <section className={`rounded-2xl ${cardClass} px-4 py-3.5 text-center space-y-2 relative overflow-hidden`}>
-        <div className="inline-flex items-center gap-1.5 text-[11px] font-bold tracking-[0.22em] text-gold-300">
-          <span>🎄</span>
-          <span>聖誕聯歡</span>
-          <span>🎄</span>
+      {/* 1. Engraved Polar Village Field Almanac Hero Plaque */}
+      <section
+        className={`rounded-2xl ${cardClass} pv-hero-plaque px-5 py-4 text-center space-y-2 relative overflow-hidden`}
+      >
+        <div className="inline-flex items-center gap-2 text-[10px] font-mono font-bold tracking-[0.24em] text-gold-300/90 uppercase">
+          <span className="w-4 h-px bg-gold-400/45" aria-hidden="true" />
+          <span>中大棋會・聖誕聯歡</span>
+          <span className="w-4 h-px bg-gold-400/45" aria-hidden="true" />
         </div>
 
         <h1
           onClick={handleTitleTap}
-          className="text-[26px] leading-tight font-extrabold tracking-wider text-gold-200 drop-shadow select-none"
+          className="font-serif text-[27px] leading-tight font-extrabold tracking-[0.08em] text-gold-200 drop-shadow-sm select-none"
         >
           {twistUnlocked ? '聖誕極地惡童感化村' : '聖誕極地山村'}
         </h1>
 
         <ChristmasGarlandDivider twistUnlocked={twistUnlocked} />
 
-        <div>
+        <div className="pt-0.5">
           <span
-            className={`inline-flex items-center gap-1.5 px-3 py-0.5 rounded-full text-xs font-extrabold border ${
+            className={`inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full text-xs font-extrabold border ${
               twistUnlocked
                 ? 'bg-crimson-900/75 border-rose-400/55 text-rose-100'
                 : 'bg-pine-950/85 border-gold-500/45 text-gold-200'
@@ -382,67 +386,72 @@ export const HomePage: React.FC<HomePageProps> = ({
         </div>
       </section>
 
-      {/* 2. Compact Live Phase Preview Strip (Tap -> Opens Full "當刻行動" Popup) */}
+      {/* 2. Expedition Telemetry Strip (Tap -> Opens Full "當刻行動" Popup) */}
       <button
         type="button"
         onClick={() => openModal('now')}
-        className={`w-full text-left rounded-2xl ${cardClass} px-3.5 py-2.5 space-y-2 active:scale-[0.985] transition-transform`}
+        className={`w-full text-left rounded-2xl ${cardClass} pv-tile px-3.5 py-3 space-y-2.5`}
       >
         <div className="flex items-center justify-between gap-2">
           <span className="text-[11px] font-bold text-gold-300 tracking-wide">
             📍 查看各時段玩法（點此切換）
           </span>
-          <span className="inline-flex items-center gap-0.5 text-[11px] font-bold text-gold-300 shrink-0">
+          <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full bg-gold-400/12 border border-gold-400/30 text-[11px] font-bold text-gold-200 shrink-0">
             <span>切換</span>
             <ChevronRight className="w-3.5 h-3.5" />
           </span>
         </div>
 
-        <div className="flex items-center gap-1.5 min-w-0">
-          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-gold-400/20 border border-gold-400/50 text-xs font-extrabold text-gold-200 shrink-0">
+        <div className="flex items-center gap-2 min-w-0">
+          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-gold-400/20 border border-gold-400/45 text-xs font-extrabold text-gold-200 shrink-0">
             {livePhaseLabel}
           </span>
-          <span className="text-xs text-[#d1e4dc] truncate font-medium">{nowGuide.headline}</span>
+          <span className="text-xs text-[#dcebe4] truncate font-semibold">{nowGuide.headline}</span>
         </div>
 
         <div className="grid grid-cols-3 gap-1.5">
           {nowGuide.routeStatus.map((rt) => (
             <div
               key={rt.label}
-              className={`rounded-lg px-1.5 py-1 text-center border flex items-center justify-center gap-1 text-[11px] font-extrabold ${
+              className={`rounded-xl px-2 py-1.5 text-center border flex items-center justify-center gap-1.5 text-[11px] font-extrabold ${
                 rt.open
                   ? 'bg-emerald-950/55 border-emerald-500/35 text-emerald-100'
                   : 'bg-rose-950/60 border-rose-500/40 text-rose-100'
               }`}
             >
+              <span
+                aria-hidden="true"
+                className={`w-2 h-2 rounded-full shrink-0 ${
+                  rt.open ? 'bg-emerald-400' : 'bg-rose-400'
+                }`}
+              />
               <span className="truncate">{rt.label}</span>
-              <span className="shrink-0">{rt.open ? '🟢' : '🔴'}</span>
             </div>
           ))}
         </div>
       </button>
 
-      {/* 3. 2x2 Big Tactile Pop-Up Grid */}
+      {/* 3. 2x2 Tactile Almanac Feature Grid */}
       <section className="grid grid-cols-2 gap-2.5">
         <button
           type="button"
           onClick={() => openModal('story')}
-          className={`rounded-2xl ${cardClass} p-3.5 text-left flex flex-col justify-between min-h-[126px] active:scale-[0.97] transition-transform relative overflow-hidden`}
+          className={`rounded-2xl ${cardClass} pv-tile p-3.5 text-left flex flex-col justify-between min-h-[130px] relative overflow-hidden`}
         >
-          <div className="flex items-start justify-between gap-1">
-            <span className="w-10 h-10 rounded-xl bg-gold-400/15 border border-gold-400/40 flex items-center justify-center text-xl shadow-inner">
-              📖
+          <div className="flex items-start justify-between gap-1.5">
+            <span className="w-10 h-10 rounded-xl bg-gold-400/14 border border-gold-400/40 flex items-center justify-center text-gold-200 shadow-inner">
+              <BookOpen className="w-5 h-5" strokeWidth={2} />
             </span>
-            <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-black/35 border border-gold-500/30 text-gold-300">
+            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-black/40 border border-gold-500/30 text-gold-300">
               {twistUnlocked ? '真相解封' : '必讀故事'}
             </span>
           </div>
-          <div className="space-y-0.5 pt-2">
-            <div className="text-sm font-extrabold text-gold-200 flex items-center justify-between">
+          <div className="space-y-1 pt-2.5">
+            <div className="font-serif text-[15px] font-extrabold text-gold-200 flex items-center justify-between">
               <span>遊戲背景</span>
-              <BookOpen className="w-3.5 h-3.5 text-gold-400/80" />
+              <ChevronRight className="w-3.5 h-3.5 text-gold-400/75" />
             </div>
-            <div className="text-xs text-[#c5dcd2] leading-snug">
+            <div className="text-xs text-[#bfd8ce] leading-snug">
               {twistUnlocked ? '感化村真相・紅藍目標' : '暴雪孤村・溫迪哥傳說'}
             </div>
           </div>
@@ -451,22 +460,22 @@ export const HomePage: React.FC<HomePageProps> = ({
         <button
           type="button"
           onClick={() => openModal('now')}
-          className={`rounded-2xl ${cardClass} p-3.5 text-left flex flex-col justify-between min-h-[126px] active:scale-[0.97] transition-transform relative overflow-hidden`}
+          className={`rounded-2xl ${cardClass} pv-tile p-3.5 text-left flex flex-col justify-between min-h-[130px] relative overflow-hidden`}
         >
-          <div className="flex items-start justify-between gap-1">
-            <span className="w-10 h-10 rounded-xl bg-emerald-400/15 border border-emerald-400/40 flex items-center justify-center text-xl shadow-inner">
-              🧭
+          <div className="flex items-start justify-between gap-1.5">
+            <span className="w-10 h-10 rounded-xl bg-emerald-400/14 border border-emerald-400/40 flex items-center justify-center text-emerald-200 shadow-inner">
+              <Compass className="w-5 h-5" strokeWidth={2} />
             </span>
-            <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-black/35 border border-emerald-400/35 text-emerald-200">
+            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-black/40 border border-emerald-400/35 text-emerald-200">
               {ROUND_OPTIONS.find((r) => r.id === selectedRound)?.short ?? '第1回'}
             </span>
           </div>
-          <div className="space-y-0.5 pt-2">
-            <div className="text-sm font-extrabold text-gold-200 flex items-center justify-between">
+          <div className="space-y-1 pt-2.5">
+            <div className="font-serif text-[15px] font-extrabold text-gold-200 flex items-center justify-between">
               <span>當刻行動</span>
-              <Compass className="w-3.5 h-3.5 text-emerald-300/85" />
+              <ChevronRight className="w-3.5 h-3.5 text-emerald-300/80" />
             </div>
-            <div className="text-xs text-[#c5dcd2] leading-snug">
+            <div className="text-xs text-[#bfd8ce] leading-snug">
               即時指引・解謎獎賞試算
             </div>
           </div>
@@ -475,22 +484,22 @@ export const HomePage: React.FC<HomePageProps> = ({
         <button
           type="button"
           onClick={() => openModal('map')}
-          className={`rounded-2xl ${cardClass} p-3.5 text-left flex flex-col justify-between min-h-[126px] active:scale-[0.97] transition-transform relative overflow-hidden`}
+          className={`rounded-2xl ${cardClass} pv-tile p-3.5 text-left flex flex-col justify-between min-h-[130px] relative overflow-hidden`}
         >
-          <div className="flex items-start justify-between gap-1">
-            <span className="w-10 h-10 rounded-xl bg-sky-400/15 border border-sky-400/40 flex items-center justify-center text-xl shadow-inner">
-              🗺️
+          <div className="flex items-start justify-between gap-1.5">
+            <span className="w-10 h-10 rounded-xl bg-sky-400/14 border border-sky-400/40 flex items-center justify-center text-sky-200 shadow-inner">
+              <MapPin className="w-5 h-5" strokeWidth={2} />
             </span>
-            <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-black/35 border border-sky-400/30 text-sky-200">
+            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-black/40 border border-sky-400/30 text-sky-200">
               5 處據點
             </span>
           </div>
-          <div className="space-y-0.5 pt-2">
-            <div className="text-sm font-extrabold text-gold-200 flex items-center justify-between">
+          <div className="space-y-1 pt-2.5">
+            <div className="font-serif text-[15px] font-extrabold text-gold-200 flex items-center justify-between">
               <span>山村輿圖</span>
-              <MapPin className="w-3.5 h-3.5 text-sky-300/85" />
+              <ChevronRight className="w-3.5 h-3.5 text-sky-300/80" />
             </div>
-            <div className="text-xs text-[#c5dcd2] leading-snug">
+            <div className="text-xs text-[#bfd8ce] leading-snug">
               上山+1幣・捷徑與禁區
             </div>
           </div>
@@ -499,44 +508,46 @@ export const HomePage: React.FC<HomePageProps> = ({
         <button
           type="button"
           onClick={() => openModal('rules')}
-          className={`rounded-2xl ${cardClass} p-3.5 text-left flex flex-col justify-between min-h-[126px] active:scale-[0.97] transition-transform relative overflow-hidden`}
+          className={`rounded-2xl ${cardClass} pv-tile p-3.5 text-left flex flex-col justify-between min-h-[130px] relative overflow-hidden`}
         >
-          <div className="flex items-start justify-between gap-1">
-            <span className="w-10 h-10 rounded-xl bg-rose-400/15 border border-rose-400/40 flex items-center justify-center text-xl shadow-inner">
-              🎒
+          <div className="flex items-start justify-between gap-1.5">
+            <span className="w-10 h-10 rounded-xl bg-rose-400/14 border border-rose-400/40 flex items-center justify-center text-rose-200 shadow-inner">
+              <Backpack className="w-5 h-5" strokeWidth={2} />
             </span>
-            <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-black/35 border border-rose-400/35 text-rose-200">
+            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-black/40 border border-rose-400/35 text-rose-200">
               重點速覽
             </span>
           </div>
-          <div className="space-y-0.5 pt-2">
-            <div className="text-sm font-extrabold text-gold-200 flex items-center justify-between">
+          <div className="space-y-1 pt-2.5">
+            <div className="font-serif text-[15px] font-extrabold text-gold-200 flex items-center justify-between">
               <span>規則速查</span>
-              <Backpack className="w-3.5 h-3.5 text-rose-300/85" />
+              <ChevronRight className="w-3.5 h-3.5 text-rose-300/80" />
             </div>
-            <div className="text-xs text-[#c5dcd2] leading-snug">
+            <div className="text-xs text-[#bfd8ce] leading-snug">
               {twistUnlocked ? '佔點效率・雪橇・商店暗拍' : '裝備・雪具店・暗拍越獄'}
             </div>
           </div>
         </button>
       </section>
 
-      {/* 4. Compact Bottom Quick-Action Row */}
-      <div className={`grid ${twistUnlocked ? 'grid-cols-2' : 'grid-cols-1'} gap-2`}>
+      {/* 4. Tactile Bottom Quick-Action Row */}
+      <div className={`grid ${twistUnlocked ? 'grid-cols-2' : 'grid-cols-1'} gap-2.5`}>
         <button
           type="button"
           onClick={() => onNavigate('#/puzzles')}
-          className="min-h-[48px] py-2.5 px-3 rounded-2xl font-extrabold text-sm text-pine-950 bg-gradient-to-b from-gold-200 via-gold-400 to-gold-500 shadow-lg active:scale-[0.98] transition-transform"
+          className="min-h-[52px] py-3 px-4 rounded-2xl pv-btn-brass font-extrabold text-sm flex items-center justify-center gap-2"
         >
-          {twistUnlocked ? '📷 掃碼／輸編號' : '📷 掃碼或輸入題目編號'}
+          <QrCode className="w-4 h-4 shrink-0" strokeWidth={2.3} />
+          <span>{twistUnlocked ? '掃碼／輸編號' : '掃碼或輸入題目編號'}</span>
         </button>
         {twistUnlocked && (
           <button
             type="button"
             onClick={() => onNavigate('#/score')}
-            className="min-h-[48px] py-2.5 px-3 rounded-2xl font-bold text-sm text-gold-200 bg-black/40 border border-gold-500/50 active:scale-[0.98] transition-transform"
+            className="min-h-[52px] py-3 px-4 rounded-2xl pv-btn-ghost font-extrabold text-sm flex items-center justify-center gap-2"
           >
-            🧮 終局積分試算
+            <Calculator className="w-4 h-4 shrink-0" strokeWidth={2.2} />
+            <span>終局積分試算</span>
           </button>
         )}
       </div>
@@ -549,32 +560,39 @@ export const HomePage: React.FC<HomePageProps> = ({
             aria-modal="true"
             aria-label={modalMeta[activeModal].title}
             onClick={closeModal}
-            className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+            className="fixed inset-0 z-50 bg-black/78 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
           >
             <div
               onClick={(e) => e.stopPropagation()}
-              className={`w-full max-w-lg max-h-[88dvh] rounded-t-3xl sm:rounded-3xl overflow-hidden flex flex-col shadow-2xl pv-pop-in ${
+              className={`w-full max-w-lg max-h-[89dvh] rounded-t-[26px] sm:rounded-3xl overflow-hidden flex flex-col shadow-[0_24px_64px_rgba(0,0,0,0.65)] pv-sheet-in ${
                 twistUnlocked
-                  ? 'bg-gradient-to-b from-[#1e1022] to-[#110a18] border-t sm:border border-rose-400/50'
-                  : 'bg-gradient-to-b from-[#102b21] to-[#081913] border-t sm:border border-gold-400/50'
+                  ? 'bg-gradient-to-b from-[#1e1024] to-[#100916] border-t sm:border border-rose-400/45'
+                  : 'bg-gradient-to-b from-[#112c22] to-[#071711] border-t sm:border border-gold-400/45'
               }`}
             >
+              {/* Mobile grab-handle indicator */}
+              <div className="sm:hidden flex justify-center pt-2 pb-0.5 bg-black/25 shrink-0" aria-hidden="true">
+                <div className="w-10 h-1 rounded-full bg-gold-300/30" />
+              </div>
+
               {/* Sticky Modal Header */}
-              <div className="sticky top-0 z-10 px-4 py-3 border-b border-white/10 flex items-center justify-between gap-2 bg-black/30 backdrop-blur-md shrink-0">
+              <div className="sticky top-0 z-10 px-4 py-3 border-b border-white/10 flex items-center justify-between gap-2.5 bg-black/25 backdrop-blur-md shrink-0">
                 <div className="flex items-center gap-2.5 min-w-0">
-                  <span className="text-xl leading-none shrink-0">{modalMeta[activeModal].emoji}</span>
+                  <span className="w-9 h-9 rounded-xl bg-white/[0.06] border border-gold-400/25 flex items-center justify-center text-lg leading-none shrink-0">
+                    {modalMeta[activeModal].emoji}
+                  </span>
                   <div className="min-w-0">
-                    <h2 className="text-base font-extrabold text-gold-200 truncate">
+                    <h2 className="font-serif text-[17px] font-extrabold text-gold-200 tracking-wide truncate">
                       {modalMeta[activeModal].title}
                     </h2>
-                    <div className="text-xs text-[#c2dad0] truncate">{modalMeta[activeModal].subtitle}</div>
+                    <div className="text-[11px] text-[#bfd7cd] truncate mt-0.5">{modalMeta[activeModal].subtitle}</div>
                   </div>
                 </div>
                 <button
                   type="button"
                   onClick={closeModal}
                   aria-label="關閉視窗"
-                  className="w-11 h-11 rounded-full bg-white/10 hover:bg-white/15 border border-white/15 flex items-center justify-center text-gold-200 shrink-0 active:scale-95"
+                  className="w-11 h-11 rounded-full bg-white/[0.07] hover:bg-white/[0.13] border border-white/15 flex items-center justify-center text-gold-200 shrink-0 active:scale-95 transition-transform"
                 >
                   <X className="w-5 h-5" />
                 </button>
@@ -1405,11 +1423,11 @@ export const HomePage: React.FC<HomePageProps> = ({
               </div>
 
               {/* Sticky One-Thumb Bottom Close Footer */}
-              <div className="shrink-0 border-t border-white/10 bg-black/35 backdrop-blur-md px-4 pt-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+              <div className="shrink-0 border-t border-white/10 bg-black/30 backdrop-blur-md px-4 pt-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
                 <button
                   type="button"
                   onClick={closeModal}
-                  className="min-h-[44px] w-full rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-sm font-extrabold text-gold-200 active:scale-[0.98] transition-transform"
+                  className="min-h-[46px] w-full rounded-xl pv-btn-ghost text-sm font-extrabold"
                 >
                   關閉
                 </button>

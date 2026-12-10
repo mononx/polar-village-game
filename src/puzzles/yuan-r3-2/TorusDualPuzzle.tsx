@@ -95,39 +95,39 @@ export const TorusDualPuzzle: React.FC<{ ctx: PuzzleRenderContext<TorusSavedStat
   };
 
   return (
-    <div className="flex-1 flex flex-col justify-between px-3 py-2 gap-2 min-h-0">
+    <div className="flex-1 flex flex-col justify-between px-3 py-2.5 gap-2 min-h-0">
       {/* Blind Frost Telemetry */}
       <div className="grid grid-cols-4 gap-1.5 text-center text-xs">
-        <div className="rounded-lg bg-pine-900 border border-pine-700 py-1.5">
-          <div className="text-rose-300 text-[11px]">緋紅壇</div>
-          <div className="font-mono font-bold text-[#a5c1b5]">{isScanning ? `${scanSnap.litRed}/3` : '❄ --'}</div>
+        <div className="rounded-xl pv-well py-1.5 px-1">
+          <div className="text-rose-300 text-[10px] font-bold">緋紅壇</div>
+          <div className="font-mono tabular-nums font-extrabold text-[#d4e7de]">{isScanning ? `${scanSnap.litRed}/3` : '❄ --'}</div>
         </div>
-        <div className="rounded-lg bg-pine-900 border border-pine-700 py-1.5">
-          <div className="text-sky-300 text-[11px]">蒼藍壇</div>
-          <div className="font-mono font-bold text-[#a5c1b5]">{isScanning ? `${scanSnap.litBlue}/3` : '❄ --'}</div>
+        <div className="rounded-xl pv-well py-1.5 px-1">
+          <div className="text-sky-300 text-[10px] font-bold">蒼藍壇</div>
+          <div className="font-mono tabular-nums font-extrabold text-[#d4e7de]">{isScanning ? `${scanSnap.litBlue}/3` : '❄ --'}</div>
         </div>
-        <div className="rounded-lg bg-pine-900 border border-pine-700 py-1.5">
-          <div className="text-amber-300 text-[11px]">漏口</div>
-          <div className="font-mono font-bold text-[#a5c1b5]">{isScanning ? `${scanSnap.totalLeaks}` : '❄ --'}</div>
+        <div className="rounded-xl pv-well py-1.5 px-1">
+          <div className="text-amber-300 text-[10px] font-bold">漏口</div>
+          <div className="font-mono tabular-nums font-extrabold text-[#d4e7de]">{isScanning ? `${scanSnap.totalLeaks}` : '❄ --'}</div>
         </div>
-        <div className="rounded-lg bg-pine-900 border border-pine-700 py-1.5">
-          <div className="text-purple-300 text-[11px]">混流</div>
-          <div className="font-mono font-bold text-[#a5c1b5]">{isScanning ? `${scanSnap.shortCells}` : '❄ --'}</div>
+        <div className="rounded-xl pv-well py-1.5 px-1">
+          <div className="text-purple-300 text-[10px] font-bold">混流</div>
+          <div className="font-mono tabular-nums font-extrabold text-[#d4e7de]">{isScanning ? `${scanSnap.shortCells}` : '❄ --'}</div>
         </div>
       </div>
 
       {/* 5x5 Wrap-Around Torus Board */}
       <div className="flex-1 flex items-center justify-center min-h-0">
-        <div className="w-full max-w-[376px] rounded-2xl bg-[#07120e] border border-gold-500/40 p-1.5 shadow-inner" style={{ touchAction: 'none' }}>
+        <div className="w-full max-w-[376px] rounded-2xl pv-well border-2 border-gold-400/45 p-1.5 shadow-[inset_0_4px_18px_rgba(0,0,0,0.75),0_12px_28px_rgba(0,0,0,0.45)]" style={{ touchAction: 'none' }}>
           <div className="grid grid-cols-[16px_1fr_16px] items-center mb-0.5">
             <span />
-            <div className="grid grid-cols-5 text-center font-mono text-xs font-bold text-gold-400">
+            <div className="grid grid-cols-5 text-center font-mono text-xs font-bold text-gold-300">
               {COL_LABELS.map((c) => <span key={c}>{c}</span>)}
             </div>
             <span />
           </div>
           <div className="grid grid-cols-[16px_1fr_16px] items-stretch gap-0.5">
-            <div className="grid grid-rows-5 items-center text-center font-mono text-xs font-bold text-gold-400">
+            <div className="grid grid-rows-5 items-center text-center font-mono text-xs font-bold text-gold-300">
               {ROW_LABELS.map((r) => <span key={r}>{r}</span>)}
             </div>
             <div className="w-full aspect-square grid grid-cols-5 grid-rows-5 gap-1">
@@ -170,7 +170,7 @@ export const TorusDualPuzzle: React.FC<{ ctx: PuzzleRenderContext<TorusSavedStat
                           ? 'border-rose-500 bg-crimson-900/75 cursor-default'
                           : coreType === 2
                           ? 'border-sky-400 bg-navy-900/80 cursor-default'
-                          : 'border-pine-700 bg-pine-900/90 active:scale-95'
+                          : 'border-pine-700/90 bg-pine-900/90 active:scale-95'
                       }`}
                     >
                       <svg
@@ -210,13 +210,13 @@ export const TorusDualPuzzle: React.FC<{ ctx: PuzzleRenderContext<TorusSavedStat
                 }),
               )}
             </div>
-            <div className="grid grid-rows-5 items-center text-center font-mono text-xs font-bold text-gold-400">
+            <div className="grid grid-rows-5 items-center text-center font-mono text-xs font-bold text-gold-300">
               {ROW_LABELS.map((r) => <span key={r}>{r}</span>)}
             </div>
           </div>
           <div className="grid grid-cols-[16px_1fr_16px] items-center mt-0.5">
             <span />
-            <div className="grid grid-cols-5 text-center font-mono text-xs font-bold text-gold-400">
+            <div className="grid grid-cols-5 text-center font-mono text-xs font-bold text-gold-300">
               {COL_LABELS.map((c) => <span key={c}>{c}</span>)}
             </div>
             <span />
@@ -226,7 +226,7 @@ export const TorusDualPuzzle: React.FC<{ ctx: PuzzleRenderContext<TorusSavedStat
 
       {/* Pulse Submit Bar */}
       <div className="space-y-1.5 pb-1">
-        <div className="min-h-[18px] text-center text-xs font-medium text-[#b5cdc3]">
+        <div className="min-h-[18px] text-center text-xs font-medium text-[#bfd6cb]">
           {isScanning
             ? scanSnap.shortCells > 0
               ? `紫框紅藍混流短路！請隔離雙色並補齊 ${scanSnap.totalLeaks} 處漏口`
@@ -237,7 +237,9 @@ export const TorusDualPuzzle: React.FC<{ ctx: PuzzleRenderContext<TorusSavedStat
           type="button"
           disabled={ctx.cooldownRemainingMs > 0}
           onClick={triggerPulse}
-          className="relative w-full h-14 rounded-xl overflow-hidden font-extrabold text-base text-pine-950 bg-gradient-to-b from-gold-300 to-gold-500 disabled:from-pine-800 disabled:to-pine-900 disabled:text-[#89a99b] active:scale-[0.98]"
+          className={`relative w-full h-14 rounded-2xl overflow-hidden font-extrabold text-base ${
+            ctx.cooldownRemainingMs > 0 ? 'pv-well text-[#89a99b]' : 'pv-btn-brass'
+          }`}
         >
           <span
             style={{ width: `${(ctx.cooldownRemainingMs / OVERLOAD_CD_MS) * 100}%` }}

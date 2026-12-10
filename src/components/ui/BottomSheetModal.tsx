@@ -50,8 +50,8 @@ export const BottomSheetModal: React.FC<BottomSheetModalProps> = ({
 
   const surfaceClass =
     variant === 'twist'
-      ? 'pv-twist-card bg-gradient-to-b from-[#1e1022] to-[#110a18] border-t sm:border border-rose-400/50'
-      : 'pv-gold-card bg-gradient-to-b from-[#102b21] to-[#081913] border-t sm:border border-gold-400/50';
+      ? 'pv-twist-card bg-gradient-to-b from-[#1e1024] to-[#100916] border-t sm:border border-rose-400/45'
+      : 'pv-gold-card bg-gradient-to-b from-[#112c22] to-[#071711] border-t sm:border border-gold-400/45';
 
   return createPortal(
     <div
@@ -59,42 +59,53 @@ export const BottomSheetModal: React.FC<BottomSheetModalProps> = ({
       aria-modal="true"
       aria-label={title}
       onClick={handleClose}
-      className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+      className="fixed inset-0 z-50 bg-black/78 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className={`w-full max-w-lg max-h-[88dvh] rounded-t-3xl sm:rounded-3xl overflow-hidden flex flex-col shadow-2xl pv-pop-in ${surfaceClass}`}
+        className={`w-full max-w-lg max-h-[89dvh] rounded-t-[26px] sm:rounded-3xl overflow-hidden flex flex-col shadow-[0_24px_64px_rgba(0,0,0,0.65)] pv-sheet-in ${surfaceClass}`}
       >
+        {/* Mobile grab-handle indicator */}
+        <div className="sm:hidden flex justify-center pt-2 pb-0.5 bg-black/25 shrink-0" aria-hidden="true">
+          <div className="w-10 h-1 rounded-full bg-gold-300/30" />
+        </div>
+
         {/* Sticky Modal Header */}
-        <div className="sticky top-0 z-10 px-4 py-3 border-b border-white/10 flex items-center justify-between gap-2 bg-black/30 backdrop-blur-md shrink-0">
+        <div className="sticky top-0 z-10 px-4 py-3 border-b border-white/10 flex items-center justify-between gap-2.5 bg-black/25 backdrop-blur-md shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
-            {emoji && <span className="text-xl leading-none shrink-0">{emoji}</span>}
+            {emoji && (
+              <span className="w-9 h-9 rounded-xl bg-white/[0.06] border border-gold-400/25 flex items-center justify-center text-lg leading-none shrink-0">
+                {emoji}
+              </span>
+            )}
             <div className="min-w-0">
-              <h2 className="text-base font-extrabold text-gold-200 truncate">{title}</h2>
-              {subtitle && <div className="text-xs text-[#c2dad0] truncate">{subtitle}</div>}
+              <h2 className="font-serif text-[17px] font-extrabold text-gold-200 tracking-wide truncate">
+                {title}
+              </h2>
+              {subtitle && <div className="text-[11px] text-[#bfd7cd] truncate mt-0.5">{subtitle}</div>}
             </div>
           </div>
           <button
             type="button"
             onClick={handleClose}
             aria-label="關閉視窗"
-            className="w-11 h-11 rounded-full bg-white/10 hover:bg-white/15 border border-white/15 flex items-center justify-center text-gold-200 shrink-0 active:scale-95"
+            className="w-11 h-11 rounded-full bg-white/[0.07] hover:bg-white/[0.13] border border-white/15 flex items-center justify-center text-gold-200 shrink-0 active:scale-95 transition-transform"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
         {/* Scrollable Modal Body */}
-        <div className="overflow-y-auto overscroll-contain px-4 py-3.5 pb-5 space-y-3 flex-1">
+        <div className="overflow-y-auto overscroll-contain px-4 py-4 pb-5 space-y-3.5 flex-1">
           {children}
         </div>
 
         {/* Sticky One-Thumb Bottom Close Footer */}
-        <div className="shrink-0 border-t border-white/10 bg-black/35 backdrop-blur-md px-4 pt-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+        <div className="shrink-0 border-t border-white/10 bg-black/30 backdrop-blur-md px-4 pt-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
           <button
             type="button"
             onClick={handleClose}
-            className="min-h-[44px] w-full rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-sm font-extrabold text-gold-200 active:scale-[0.98] transition-transform"
+            className="min-h-[46px] w-full rounded-xl pv-btn-ghost text-sm font-extrabold"
           >
             {closeLabel}
           </button>

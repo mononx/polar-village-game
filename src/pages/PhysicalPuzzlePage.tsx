@@ -6,6 +6,7 @@ import {
 } from '../data/physicalPuzzles';
 import { PuzzleShell, type PuzzleRenderContext, type PuzzleShellMeta } from '../components/PuzzleShell';
 import { audioFX } from '../lib/audio';
+import { AlertCircle, CheckCircle2, FileText, Snowflake, X } from 'lucide-react';
 
 interface PhysicalPuzzlePageProps {
   slug: string;
@@ -92,36 +93,39 @@ const PhysicalPuzzleBody: React.FC<{
   };
 
   return (
-    <div className="flex-1 flex flex-col justify-between px-3.5 py-2.5 gap-2.5 overflow-y-auto">
-      <div className="space-y-2.5">
-        <div className="rounded-2xl pv-gold-card p-3 space-y-1.5">
+    <div className="flex-1 flex flex-col justify-between px-3.5 py-3 gap-3 overflow-y-auto">
+      <div className="space-y-3">
+        <div className="rounded-2xl pv-gold-card pv-hero-plaque p-3.5 space-y-2">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-1.5 flex-wrap">
-              <span className="px-2 py-0.5 rounded-md bg-pine-950 border border-gold-400/55 font-mono text-xs font-extrabold text-gold-300 whitespace-nowrap">
+              <span className="px-2 py-0.5 rounded-md pv-well border border-gold-400/50 font-mono text-xs font-extrabold text-gold-300 whitespace-nowrap">
                 {def.code}
               </span>
-              <span className="px-2 py-0.5 rounded-md bg-pine-900 border border-gold-500/30 font-mono text-[11px] font-bold text-[#c9ddd4] whitespace-nowrap">
+              <span className="px-2 py-0.5 rounded-md bg-pine-900/90 border border-gold-500/25 font-mono text-[11px] font-bold text-[#c9ddd4] whitespace-nowrap">
                 {def.lookupCode}
               </span>
-              <span className="px-2 py-0.5 rounded-md bg-pine-900/90 border border-pine-700 text-[11px] font-semibold text-gold-200 whitespace-nowrap">
+              <span className="px-2 py-0.5 rounded-md bg-gold-500/12 border border-gold-500/30 text-[11px] font-semibold text-gold-200 whitespace-nowrap">
                 {def.category}
               </span>
             </div>
-            <span className="text-[11px] font-mono text-[#9bb8ab] shrink-0">
+            <span className="text-[11px] font-mono tabular-nums text-[#9bb8ab] shrink-0">
               已嘗試 <strong className="text-gold-200">{attempts}</strong> 次
             </span>
           </div>
 
-          <h2 className="text-lg font-extrabold text-gold-200 tracking-wide leading-snug">{def.title}</h2>
+          <h2 className="font-serif text-lg font-extrabold text-gold-200 tracking-wide leading-snug">
+            {def.title}
+          </h2>
           <p className="text-xs leading-relaxed text-[#d7e6df]">{def.prompt}</p>
         </div>
 
-        <form onSubmit={handleSubmit} className="rounded-2xl bg-pine-950/90 border border-gold-500/30 p-3 space-y-2.5">
+        <form onSubmit={handleSubmit} className="rounded-2xl pv-gold-card p-3.5 space-y-3">
           <div className="flex items-center justify-between gap-2 flex-wrap text-xs">
-            <label htmlFor="physical-answer-input" className="font-bold text-gold-300">
-              📝 請看實體題紙作答，輸入答案後按提交
+            <label htmlFor="physical-answer-input" className="inline-flex items-center gap-1.5 font-extrabold text-gold-200">
+              <FileText className="w-3.5 h-3.5 text-gold-300 shrink-0" />
+              <span>對照實體題紙輸入答案</span>
             </label>
-            <span className="text-[11px] text-[#8eada0]">大小寫、空格皆可</span>
+            <span className="text-[11px] text-[#9ab7aa]">大小寫、空格皆可</span>
           </div>
 
           <div className="relative flex items-center">
@@ -140,7 +144,7 @@ const PhysicalPuzzleBody: React.FC<{
               autoCorrect="off"
               autoCapitalize="characters"
               spellCheck={false}
-              className="w-full min-h-[50px] pl-3.5 pr-12 py-2.5 rounded-xl bg-[#04100c] border-2 border-gold-500/45 focus:border-gold-300 focus:outline-none text-lg font-extrabold tracking-wider text-white placeholder:text-[#5d7d70] placeholder:font-normal placeholder:text-sm select-text disabled:opacity-55"
+              className="w-full min-h-[52px] pl-3.5 pr-12 py-2.5 rounded-xl pv-well border border-gold-500/45 focus:border-gold-300 focus:outline-none font-mono text-lg font-extrabold tracking-wider text-white placeholder:font-sans placeholder:text-[#658779] placeholder:font-normal placeholder:text-sm select-text disabled:opacity-55"
             />
             {answerInput.length > 0 && !inCooldown && (
               <button
@@ -153,20 +157,20 @@ const PhysicalPuzzleBody: React.FC<{
                 }}
                 className="absolute right-1.5 w-10 h-10 rounded-lg flex items-center justify-center text-[#9bb8ab] hover:text-white active:scale-90 transition-colors"
               >
-                ✕
+                <X className="w-4 h-4" />
               </button>
             )}
           </div>
 
           {inCooldown && (
-            <div className="rounded-xl bg-rose-950/85 border border-rose-500/60 p-2.5 space-y-1.5">
-              <div className="flex items-center justify-between text-xs font-bold text-rose-200">
-                <span>⏳ 答錯了，請稍等 {cooldownSec} 秒後再試</span>
-                <span className="font-mono tabular-nums text-amber-300">{cooldownSec} 秒</span>
+            <div className="pv-pop-in rounded-xl bg-crimson-900/80 border border-rose-400/60 p-3 space-y-2">
+              <div className="flex items-center justify-between text-xs font-extrabold text-rose-100">
+                <span>答錯冷卻中，請稍等再試</span>
+                <span className="font-mono tabular-nums text-amber-300">{cooldownSec}s</span>
               </div>
-              <div className="w-full h-2 rounded-full bg-rose-950 overflow-hidden border border-rose-500/40">
+              <div className="w-full h-1.5 rounded-full bg-black/50 overflow-hidden border border-rose-500/35">
                 <div
-                  className="h-full bg-gradient-to-r from-amber-400 to-rose-500 transition-[width] duration-100"
+                  className="h-full bg-gradient-to-r from-amber-400 to-rose-400 transition-[width] duration-100 ease-linear"
                   style={{ width: `${cooldownPct}%` }}
                 />
               </div>
@@ -177,23 +181,28 @@ const PhysicalPuzzleBody: React.FC<{
           )}
 
           {!inCooldown && errorText && (
-            <div className="rounded-xl bg-rose-950/75 border border-rose-500/50 px-3 py-2 text-xs font-semibold text-rose-200">
-              ⚠ {errorText}
+            <div
+              role="alert"
+              className="pv-pop-in rounded-xl bg-crimson-900/75 border border-rose-400/55 px-3 py-2 flex items-start gap-2 text-xs font-semibold text-rose-100"
+            >
+              <AlertCircle className="w-4 h-4 text-rose-300 shrink-0 mt-0.5" />
+              <span>{errorText}</span>
             </div>
           )}
 
           <button
             type="submit"
             disabled={inCooldown || !answerInput.trim()}
-            className="w-full min-h-[50px] py-3 px-5 rounded-xl font-extrabold text-base tracking-wide text-pine-950 bg-gradient-to-b from-emerald-300 to-emerald-500 shadow-[0_6px_20px_rgba(52,211,153,0.28)] active:scale-[0.98] disabled:opacity-60 disabled:cursor-not-allowed transition-all"
+            className="w-full min-h-[52px] py-3 px-5 rounded-xl font-extrabold text-base tracking-wide text-pine-950 bg-gradient-to-b from-emerald-300 via-emerald-400 to-emerald-500 border border-emerald-200/55 shadow-[inset_0_1px_0_rgba(255,255,255,0.4),0_6px_18px_rgba(0,0,0,0.35)] flex items-center justify-center gap-2 active:scale-[0.985] disabled:opacity-50 disabled:cursor-not-allowed transition-all"
           >
-            {inCooldown ? `⏳ 請稍等 ${cooldownSec} 秒後再試` : '✅ 提交答案'}
+            <CheckCircle2 className="w-4 h-4 shrink-0" strokeWidth={2.4} />
+            <span>{inCooldown ? `請稍等 ${cooldownSec} 秒後再試` : '提交答案'}</span>
           </button>
         </form>
       </div>
 
-      <div className="rounded-xl bg-pine-900/75 border border-gold-500/20 px-3 py-2 text-[11px] leading-relaxed text-[#a6c2b5] text-center">
-        📄 請對照現場實體題紙作答；答對後請保持畫面，交給關主確認領獎。
+      <div className="rounded-xl pv-well px-3.5 py-2.5 text-[11px] leading-relaxed text-[#a6c2b5] text-center">
+        請對照現場實體題紙作答；答對後請保持畫面，交給關主確認領獎。
       </div>
     </div>
   );
@@ -206,16 +215,18 @@ export const PhysicalPuzzlePage: React.FC<PhysicalPuzzlePageProps> = ({ slug, on
   if (!def || !meta) {
     return (
       <div className="min-h-[100dvh] pv-bg-grid flex flex-col items-center justify-center p-5 text-center">
-        <div className="w-full max-w-[380px] rounded-2xl pv-gold-card p-6 space-y-4">
-          <div className="text-4xl">❄️</div>
-          <h1 className="text-xl font-extrabold text-gold-200">找不到這道題目</h1>
+        <div className="w-full max-w-[380px] rounded-2xl pv-gold-card pv-hero-plaque p-6 space-y-4">
+          <div className="w-12 h-12 mx-auto rounded-2xl pv-well border border-gold-400/40 flex items-center justify-center text-gold-300">
+            <Snowflake className="w-6 h-6" />
+          </div>
+          <h1 className="font-serif text-xl font-extrabold text-gold-200 tracking-wide">找不到這道題目</h1>
           <p className="text-xs leading-relaxed text-[#b4cdc2]">
             無法辨識題目編號「<span className="font-mono text-gold-300">{slug}</span>」，請重新用手機相機掃描題紙 QR Code，或返回手動輸入正確編號。
           </p>
           <button
             type="button"
             onClick={onBackHome}
-            className="w-full min-h-[48px] px-5 py-3 rounded-xl bg-gradient-to-b from-gold-300 to-gold-500 text-pine-950 font-extrabold text-sm active:scale-[0.98]"
+            className="w-full min-h-[48px] px-5 py-3 rounded-xl pv-btn-brass font-extrabold text-sm"
           >
             返回掃碼或輸入編號
           </button>

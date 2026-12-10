@@ -1111,14 +1111,19 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
   if (!unlocked) {
     return (
       <div className="relative z-10 max-w-md mx-auto px-4 pt-10 pb-10">
-        <div className="rounded-2xl pv-gold-card p-6 space-y-4">
-          <div className="text-center space-y-1.5">
-            <div className="text-xs font-bold text-gold-400 tracking-[0.2em]">🎄 工作人員專用入口</div>
-            <h1 className="text-xl sm:text-2xl font-extrabold text-gold-200 whitespace-nowrap">
-              🎅 工作人員控場台
+        <div className="rounded-2xl pv-gold-card pv-hero-plaque p-6 space-y-4">
+          <div className="text-center space-y-2">
+            <div className="w-12 h-12 mx-auto rounded-2xl pv-well border border-gold-400/40 flex items-center justify-center text-gold-300">
+              <Lock className="w-5 h-5" />
+            </div>
+            <div className="text-[11px] font-mono font-bold text-gold-300/90 tracking-[0.2em]">
+              工作人員專用入口
+            </div>
+            <h1 className="font-serif text-xl sm:text-2xl font-extrabold text-gold-200 tracking-wide whitespace-nowrap">
+              工作人員控場台
             </h1>
             <ChristmasGarlandDivider />
-            <p className="text-xs text-[#b5cdc3] leading-relaxed">
+            <p className="text-xs text-[#b8d1c6] leading-relaxed">
               僅限《聖誕極地山村》現場工作人員使用。請輸入工作人員密碼以查看任務清單、全場計時與各題答案（登入後保留 12 小時）。
             </p>
           </div>
@@ -1132,24 +1137,24 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
               onChange={(e) => setPin(e.target.value)}
               onKeyDown={(e) => e.key === 'Enter' && tryLogin()}
               placeholder={loginCdLeftSec > 0 ? `請等待 ${loginCdLeftSec} 秒…` : '請輸入工作人員密碼'}
-              className="flex-1 min-w-0 min-h-[46px] px-3.5 py-2.5 rounded-xl bg-pine-950 border border-gold-500/40 font-mono text-base text-white tracking-widest focus:outline-none focus:border-gold-300 disabled:opacity-50"
+              className="flex-1 min-w-0 min-h-[50px] px-3.5 py-2.5 rounded-xl pv-well border border-gold-500/40 font-mono text-base text-white tracking-[0.2em] placeholder:font-sans placeholder:tracking-normal placeholder:text-sm placeholder:text-[#658779] focus:outline-none focus:border-gold-300 disabled:opacity-50"
             />
             <button
               type="button"
               disabled={loginCdLeftSec > 0}
               onClick={tryLogin}
-              className="min-h-[46px] px-5 py-2.5 rounded-xl bg-gold-400 text-pine-950 font-extrabold text-sm whitespace-nowrap shrink-0 active:scale-95 disabled:opacity-45"
+              className="min-h-[50px] px-5 py-2.5 rounded-xl pv-btn-brass font-extrabold text-sm whitespace-nowrap shrink-0 disabled:opacity-45"
             >
               {loginCdLeftSec > 0 ? `${loginCdLeftSec}s` : '登入'}
             </button>
           </div>
           {loginCdLeftSec > 0 ? (
-            <div className="text-xs font-bold text-amber-300 text-center">
+            <div className="rounded-xl bg-amber-950/75 border border-amber-400/45 px-3 py-2 text-xs font-bold text-amber-200 text-center">
               ⏳ 密碼連續錯誤已達 3 次，請等待 {loginCdLeftSec} 秒後再試
             </div>
           ) : (
             pinErr && (
-              <div className="text-xs font-semibold text-rose-400 text-center">
+              <div className="rounded-xl bg-crimson-900/75 border border-rose-400/50 px-3 py-2 text-xs font-semibold text-rose-200 text-center">
                 密碼錯誤，請向總控確認工作人員密碼
               </div>
             )
@@ -1161,26 +1166,33 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
 
   const parsedSeed = Number(answerSeed.replace(/[^0-9]/g, ''));
   const activeBroadcastText = activeStep.phaseKind === 'twist' ? twistBroadcastText : activeStep.broadcastTemplate;
+  const clockProgressPct = fullStepSec > 0 ? Math.min(100, Math.max(0, (remainingSec / fullStepSec) * 100)) : 0;
 
   return (
-    <div className="relative z-10 max-w-lg mx-auto px-3.5 pt-3 pb-10 space-y-3">
-      {/* 1. Clean, Zero-Truncation Top Bar */}
+    <div className="relative z-10 max-w-lg mx-auto px-3.5 pt-3.5 pb-10 space-y-3">
+      {/* 1. Clean, Zero-Truncation Cockpit Top Bar */}
       <header
-        className={`rounded-2xl ${twistUnlocked ? 'pv-twist-card' : 'pv-gold-card'} px-3.5 py-2.5 flex items-center justify-between gap-2.5`}
+        className={`rounded-2xl ${twistUnlocked ? 'pv-twist-card' : 'pv-gold-card'} px-3.5 py-3 flex items-center justify-between gap-2.5`}
       >
-        <div className="min-w-0 space-y-1">
+        <div className="min-w-0 space-y-1.5">
           <div className="flex items-center gap-1.5 flex-wrap">
-            <span className="text-sm font-extrabold text-gold-200 leading-tight whitespace-nowrap">
-              🎅 工作人員控場台
+            <span className="font-serif text-[15px] font-extrabold text-gold-200 leading-tight tracking-wide whitespace-nowrap">
+              工作人員控場台
             </span>
             {twistUnlocked && (
-              <span className="px-1.5 py-0.5 rounded-full bg-crimson-800/85 border border-rose-400/55 text-[10px] font-extrabold text-rose-100 whitespace-nowrap">
-                ⚡ 下半場
+              <span className="px-2 py-0.5 rounded-full bg-crimson-800/85 border border-rose-400/55 text-[10px] font-extrabold text-rose-100 whitespace-nowrap">
+                下半場
               </span>
             )}
           </div>
-          <div className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-black/35 border border-gold-500/35 text-xs font-extrabold text-[#e4f2eb] whitespace-nowrap">
-            {currentStepPill}
+          <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-black/40 border border-gold-500/35 text-[11px] font-extrabold text-[#e4f2eb] whitespace-nowrap">
+            <span
+              aria-hidden="true"
+              className={`w-1.5 h-1.5 rounded-full ${
+                clock.running ? 'bg-emerald-400 pv-live-dot' : 'bg-gold-400/75'
+              }`}
+            />
+            <span>{currentStepPill}</span>
           </div>
         </div>
 
@@ -1188,24 +1200,25 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
           type="button"
           onClick={handleJumpToClock}
           aria-label="前往全場計時"
-          className={`min-h-[40px] px-3 py-1.5 rounded-xl font-mono text-xs font-extrabold border shrink-0 whitespace-nowrap active:scale-95 ${
+          className={`min-h-[44px] px-3.5 py-1.5 rounded-xl font-mono tabular-nums text-xs font-extrabold border shrink-0 whitespace-nowrap active:scale-95 transition-transform flex items-center gap-1.5 ${
             clock.running
               ? remainingSec <= 60
                 ? 'bg-crimson-800 border-rose-400 text-white pv-urgent'
-                : 'bg-emerald-950/85 border-emerald-400 text-emerald-200'
-              : 'bg-pine-950/90 border-gold-500/40 text-gold-200'
+                : 'bg-emerald-950/85 border-emerald-400/70 text-emerald-200'
+              : 'pv-well border-gold-500/40 text-gold-200'
           }`}
         >
-          {clock.running ? '▶' : '⏸'} {formatMMSS(remainingSec * 1000)}
+          <span>{clock.running ? '▶' : '⏸'}</span>
+          <span className="text-sm">{formatMMSS(remainingSec * 1000)}</span>
         </button>
       </header>
 
       {/* 2. Role & Phase-Aware Staff Tabs + Optional All-Tools Toggle */}
       <div className="space-y-1.5">
-        <div className="flex items-stretch gap-1">
+        <div className="flex items-stretch gap-1.5">
           <nav
             aria-label="工作人員功能分頁"
-            className={`flex-1 grid gap-1 ${
+            className={`flex-1 grid gap-1 p-1 rounded-2xl ${twistUnlocked ? 'pv-twist-well' : 'pv-well'} ${
               visibleTabs.length === 5
                 ? 'grid-cols-5'
                 : visibleTabs.length === 4
@@ -1225,12 +1238,12 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
                 }}
                 className={`min-h-[48px] py-1.5 px-0.5 rounded-xl text-[11px] font-extrabold border flex flex-col items-center justify-center leading-tight whitespace-nowrap transition-all active:scale-95 ${
                   tab === t.id
-                    ? 'bg-gold-400 text-pine-950 border-gold-200 shadow'
-                    : 'bg-pine-900/90 text-[#c3dad0] border-gold-500/25'
+                    ? 'bg-gold-400 text-pine-950 border-gold-200 shadow-sm'
+                    : 'bg-transparent text-[#bdd6cb] border-transparent hover:text-white hover:bg-white/[0.04]'
                 }`}
               >
                 <span className="text-sm leading-none">{t.emoji}</span>
-                <span className="mt-0.5">{t.label}</span>
+                <span className="mt-1">{t.label}</span>
               </button>
             ))}
           </nav>
@@ -1242,7 +1255,7 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
                 audioFX.playTick();
                 setShowAllTabs(true);
               }}
-              className="min-h-[36px] px-2.5 py-1.5 rounded-xl bg-pine-900/90 border border-gold-500/35 text-[11px] font-extrabold text-gold-300 shrink-0 flex items-center justify-center whitespace-nowrap active:scale-95"
+              className="min-h-[44px] px-2.5 py-1.5 rounded-2xl pv-btn-ghost text-[11px] font-extrabold shrink-0 flex items-center justify-center whitespace-nowrap"
             >
               ＋ 全部工具
             </button>
@@ -1257,7 +1270,7 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
                 audioFX.playTick();
                 setShowAllTabs(false);
               }}
-              className="min-h-[36px] px-3 py-1 rounded-xl bg-pine-950/90 border border-gold-500/30 text-[11px] font-bold text-[#b8d3c7] active:scale-95"
+              className="min-h-[36px] px-3 py-1 rounded-xl pv-well border border-gold-500/30 text-[11px] font-bold text-[#b8d3c7] active:scale-95"
             >
               ↺ 收合為本崗位常用分頁
             </button>
@@ -1267,8 +1280,11 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
 
       {/* Global Copy Feedback Toast */}
       {copyToast && (
-        <div className="rounded-xl bg-emerald-950/90 border border-emerald-400/60 px-3 py-2 text-xs font-bold text-emerald-200 text-center pv-pop-in">
-          ✅ {copyToast}
+        <div
+          role="status"
+          className="rounded-xl bg-emerald-950/92 border border-emerald-400/65 px-3.5 py-2.5 text-xs font-extrabold text-emerald-100 text-center shadow-lg pv-pop-in"
+        >
+          ✓ {copyToast}
         </div>
       )}
 
@@ -1286,28 +1302,28 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
         />
       )}
 
-      {/* TAB 2: 全場計時 (Single-Screen Focus + 3 Pop-Up Triggers) */}
+      {/* TAB 2: 全場計時 (Outdoor Cockpit Focus + Progress Track + 3 Pop-Up Triggers) */}
       {tab === 'clock' && (
-        <section className="space-y-2.5">
-          <div className="rounded-2xl pv-twist-card p-4 text-center space-y-3">
+        <section className="space-y-3">
+          <div className="rounded-2xl pv-twist-card pv-hero-plaque p-4 text-center space-y-3.5">
             {/* Schedule & Day Duration Toggle */}
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-              <span className="px-2.5 py-1 rounded-lg bg-black/40 border border-gold-500/35 font-mono text-[11px] text-gold-300 whitespace-nowrap">
+              <span className="px-2.5 py-1 rounded-lg pv-twist-well font-mono text-[11px] text-gold-300 whitespace-nowrap">
                 預計 {activeStep.meetingClock}
               </span>
-              <div className="flex gap-1.5 shrink-0">
+              <div className="flex gap-1 p-0.5 rounded-xl pv-twist-well shrink-0">
                 <button
                   type="button"
                   onClick={() => {
                     if (!clock.extendedDay40) return;
                     guardWhileRunning('day30', '切換為日間 30 分鐘', 'controls', () => commitToggleDayMode40(false));
                   }}
-                  className={`min-h-[38px] px-2.5 py-1 rounded-xl text-[11px] font-extrabold border whitespace-nowrap ${
+                  className={`min-h-[38px] px-2.5 py-1 rounded-lg text-[11px] font-extrabold border whitespace-nowrap transition-colors ${
                     pendingClockAction?.key === 'day30'
                       ? 'bg-amber-500 text-pine-950 border-amber-200'
                       : !clock.extendedDay40
                       ? 'bg-gold-400 text-pine-950 border-gold-200'
-                      : 'bg-black/40 text-[#b5cdc3] border-white/15'
+                      : 'border-transparent text-[#b5cdc3]'
                   }`}
                 >
                   日間 30 分鐘
@@ -1318,12 +1334,12 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
                     if (clock.extendedDay40) return;
                     guardWhileRunning('day40', '切換為日間 40 分鐘', 'controls', () => commitToggleDayMode40(true));
                   }}
-                  className={`min-h-[38px] px-2.5 py-1 rounded-xl text-[11px] font-extrabold border whitespace-nowrap ${
+                  className={`min-h-[38px] px-2.5 py-1 rounded-lg text-[11px] font-extrabold border whitespace-nowrap transition-colors ${
                     pendingClockAction?.key === 'day40'
                       ? 'bg-amber-500 text-pine-950 border-amber-200'
                       : clock.extendedDay40
                       ? 'bg-emerald-400 text-pine-950 border-emerald-200'
-                      : 'bg-black/40 text-[#b5cdc3] border-white/15'
+                      : 'border-transparent text-[#b5cdc3]'
                   }`}
                 >
                   日間 40 分鐘
@@ -1331,24 +1347,41 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
               </div>
             </div>
 
-            <div>
-              <div className="text-xs font-bold text-rose-300">{activeStep.roundLabel}</div>
-              <div className="text-lg font-extrabold text-gold-200 leading-snug">{activeStep.phaseLabel}</div>
+            <div className="space-y-0.5">
+              <div className="text-xs font-bold text-rose-300 tracking-wide">{activeStep.roundLabel}</div>
+              <div className="font-serif text-xl font-extrabold text-gold-200 leading-snug tracking-wide">
+                {activeStep.phaseLabel}
+              </div>
             </div>
 
-            <div
-              className={`font-mono text-5xl font-extrabold tabular-nums tracking-wider ${
-                remainingSec <= 60 && clock.running ? 'text-rose-400 pv-urgent' : 'text-white'
-              }`}
-            >
-              {formatMMSS(remainingSec * 1000)}
+            {/* High-Contrast Recessed Timer Readout + Live Progress Bar */}
+            <div className="rounded-2xl pv-twist-well px-4 py-4 space-y-3">
+              <div
+                className={`font-mono text-[52px] leading-none font-extrabold tabular-nums tracking-wider ${
+                  remainingSec <= 60 && clock.running ? 'text-rose-400 pv-urgent' : 'text-[#f5f3ea]'
+                }`}
+              >
+                {formatMMSS(remainingSec * 1000)}
+              </div>
+              <div className="h-1.5 w-full rounded-full bg-white/10 overflow-hidden">
+                <div
+                  className={`h-full transition-[width] duration-500 ease-linear ${
+                    remainingSec <= 60
+                      ? 'bg-gradient-to-r from-rose-500 to-amber-400'
+                      : clock.running
+                      ? 'bg-gradient-to-r from-emerald-400 to-gold-300'
+                      : 'bg-gold-400/75'
+                  }`}
+                  style={{ width: `${clockProgressPct}%` }}
+                />
+              </div>
             </div>
 
             <p className="text-xs text-[#e2d3df] leading-relaxed">{activeStep.summary}</p>
 
             {/* Inline 2-tap running-clock guard banner */}
             {pendingClockAction && pendingClockAction.source === 'controls' && (
-              <div className="rounded-xl bg-amber-950/90 border border-amber-400/70 px-3 py-2.5 text-left space-y-2">
+              <div className="rounded-xl bg-amber-950/90 border border-amber-400/70 px-3 py-2.5 text-left space-y-2 pv-pop-in">
                 <div className="flex items-start gap-1.5 text-xs font-bold text-amber-100 leading-snug">
                   <AlertTriangle className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" />
                   <span>倒數進行中，再點一次確認切換（{pendingClockAction.label}）</span>
@@ -1361,7 +1394,7 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
                       setPendingClockAction(null);
                       action.run();
                     }}
-                    className="flex-1 min-h-[40px] px-2.5 py-1.5 rounded-lg bg-amber-400 text-pine-950 text-xs font-extrabold"
+                    className="flex-1 min-h-[42px] px-2.5 py-1.5 rounded-lg bg-amber-400 text-pine-950 text-xs font-extrabold"
                   >
                     確認切換
                   </button>
@@ -1371,7 +1404,7 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
                       audioFX.playTick();
                       setPendingClockAction(null);
                     }}
-                    className="min-h-[40px] px-3 py-1.5 rounded-lg bg-black/40 border border-white/20 text-[#dceae3] text-xs font-bold"
+                    className="min-h-[42px] px-3 py-1.5 rounded-lg bg-black/40 border border-white/20 text-[#dceae3] text-xs font-bold"
                   >
                     取消
                   </button>
@@ -1380,17 +1413,17 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
             )}
 
             {/* Main Play / Pause / Prev / Next Controls */}
-            <div className="grid grid-cols-4 gap-1.5 pt-1">
+            <div className="grid grid-cols-4 gap-2 pt-0.5">
               <button
                 type="button"
                 disabled={clock.stepIdx === 0}
                 onClick={() =>
                   guardWhileRunning('prev', '切回上一段', 'controls', () => commitSelectStep(clock.stepIdx - 1))
                 }
-                className={`min-h-[46px] rounded-xl border text-white flex items-center justify-center disabled:opacity-35 active:scale-95 ${
+                className={`min-h-[50px] rounded-xl border text-white flex items-center justify-center disabled:opacity-35 active:scale-95 transition-transform ${
                   pendingClockAction?.key === 'prev'
                     ? 'bg-amber-500 text-pine-950 border-amber-200'
-                    : 'bg-black/40 border-white/15'
+                    : 'bg-black/40 border-white/15 hover:border-gold-400/40'
                 }`}
                 title="上一段"
                 aria-label="上一段"
@@ -1400,14 +1433,14 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
               <button
                 type="button"
                 onClick={toggleClockRun}
-                className={`col-span-2 min-h-[46px] rounded-xl font-extrabold text-sm flex items-center justify-center gap-1.5 shadow active:scale-[0.98] ${
+                className={`col-span-2 min-h-[50px] rounded-xl font-extrabold text-sm flex items-center justify-center gap-1.5 shadow active:scale-[0.98] transition-transform ${
                   clock.running
                     ? 'bg-crimson-700 text-white border border-rose-300'
-                    : 'bg-gold-400 text-pine-950'
+                    : 'pv-btn-brass'
                 }`}
               >
                 {clock.running ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
-                <span>{clock.running ? '⏸ 暫停倒數' : '▶ 開始倒數'}</span>
+                <span>{clock.running ? '暫停倒數' : '開始倒數'}</span>
               </button>
               <button
                 type="button"
@@ -1415,10 +1448,10 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
                 onClick={() =>
                   guardWhileRunning('next', '切至下一段', 'controls', () => commitSelectStep(clock.stepIdx + 1))
                 }
-                className={`min-h-[46px] rounded-xl border text-white flex items-center justify-center disabled:opacity-35 active:scale-95 ${
+                className={`min-h-[50px] rounded-xl border text-white flex items-center justify-center disabled:opacity-35 active:scale-95 transition-transform ${
                   pendingClockAction?.key === 'next'
                     ? 'bg-amber-500 text-pine-950 border-amber-200'
-                    : 'bg-black/40 border-white/15'
+                    : 'bg-black/40 border-white/15 hover:border-gold-400/40'
                 }`}
                 title="下一段"
                 aria-label="下一段"
@@ -1432,7 +1465,7 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
               <button
                 type="button"
                 onClick={() => adjustClockSeconds(-60)}
-                className="min-h-[44px] py-2 rounded-xl bg-black/35 border border-white/15 text-[#dceae3] font-bold active:scale-95"
+                className="min-h-[44px] py-2 rounded-xl bg-black/35 border border-white/15 text-[#dceae3] font-mono font-bold active:scale-95"
               >
                 −1 分
               </button>
@@ -1451,7 +1484,7 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
               <button
                 type="button"
                 onClick={() => adjustClockSeconds(60)}
-                className="min-h-[44px] py-2 rounded-xl bg-black/35 border border-white/15 text-[#dceae3] font-bold active:scale-95"
+                className="min-h-[44px] py-2 rounded-xl bg-black/35 border border-white/15 text-[#dceae3] font-mono font-bold active:scale-95"
               >
                 +1 分補時
               </button>
@@ -1461,10 +1494,10 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
             <button
               type="button"
               onClick={() => void copyText(activeBroadcastText, '已複製本段廣播稿！')}
-              className="w-full min-h-[44px] py-2.5 px-3 rounded-xl bg-pine-900 border border-gold-500/45 text-xs font-extrabold text-gold-200 flex items-center justify-center gap-1.5 active:scale-[0.98]"
+              className="w-full min-h-[46px] py-2.5 px-3 rounded-xl pv-btn-ghost text-xs font-extrabold flex items-center justify-center gap-1.5"
             >
               <Copy className="w-3.5 h-3.5 shrink-0" />
-              <span>📋 複製本段廣播稿</span>
+              <span>複製本段廣播稿</span>
             </button>
           </div>
 
@@ -1473,11 +1506,11 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
             <button
               type="button"
               onClick={() => openModal('steps')}
-              className="w-full min-h-[52px] rounded-2xl pv-gold-card px-3.5 py-2.5 flex items-center justify-between gap-2 text-left active:scale-[0.985] transition-transform"
+              className="w-full min-h-[56px] rounded-2xl pv-gold-card pv-tile px-4 py-3 flex items-center justify-between gap-2 text-left"
             >
               <div className="min-w-0">
                 <div className="text-xs font-extrabold text-gold-200">📋 切換其他時段（18 步總表）</div>
-                <div className="text-[11px] text-[#9bb8ab] mt-0.5 truncate">
+                <div className="text-[11px] text-[#a6c2b6] mt-0.5 truncate">
                   目前第 {clock.stepIdx + 1} / {TIMELINE_STEPS.length} 步・{currentStepPill}
                 </div>
               </div>
@@ -1487,11 +1520,11 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
             <button
               type="button"
               onClick={() => openModal('omen')}
-              className="w-full min-h-[52px] rounded-2xl pv-gold-card px-3.5 py-2.5 flex items-center justify-between gap-2 text-left active:scale-[0.985] transition-transform"
+              className="w-full min-h-[56px] rounded-2xl pv-gold-card pv-tile px-4 py-3 flex items-center justify-between gap-2 text-left"
             >
               <div className="min-w-0">
                 <div className="text-xs font-extrabold text-gold-200">🌠 抽本輪事件卡（異星噩兆）</div>
-                <div className="text-[11px] text-[#9bb8ab] mt-0.5 truncate">
+                <div className="text-[11px] text-[#a6c2b6] mt-0.5 truncate">
                   {drawnOmen ? `上次抽出：${drawnOmen.title}` : '破曉時隨機抽出並複製廣播'}
                 </div>
               </div>
@@ -1501,7 +1534,7 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
             <button
               type="button"
               onClick={() => openModal('twist')}
-              className="w-full min-h-[52px] rounded-2xl pv-twist-card px-3.5 py-2.5 flex items-center justify-between gap-2 text-left active:scale-[0.985] transition-transform"
+              className="w-full min-h-[56px] rounded-2xl pv-twist-card pv-tile px-4 py-3 flex items-center justify-between gap-2 text-left"
             >
               <div className="min-w-0">
                 <div className="text-xs font-extrabold text-gold-200">⚡ 開啟第三回合真相（廣播連結與 QR）</div>
@@ -1756,7 +1789,7 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
                     hideAnswerVeil();
                     openModal('puzzleQr');
                   }}
-                  className="w-full min-h-[44px] py-2.5 px-3 rounded-xl bg-gold-400 text-pine-950 font-extrabold text-xs flex items-center justify-center gap-1.5 shadow active:scale-[0.98]"
+                  className="w-full min-h-[48px] py-2.5 px-3 rounded-xl pv-btn-brass font-extrabold text-xs flex items-center justify-center gap-1.5"
                 >
                   <QrCode className="w-4 h-4 shrink-0" />
                   <span>📱 顯示此題 QR（大圖給玩家掃）</span>
@@ -1765,7 +1798,7 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
                 <div className="grid grid-cols-2 gap-2">
                   <a
                     href={selectedDirectPuzzle.hashRoute}
-                    className="min-h-[44px] py-2 px-3 rounded-xl bg-pine-950 border border-gold-500/45 text-gold-200 font-extrabold text-xs flex items-center justify-center gap-1.5 active:scale-[0.98]"
+                    className="min-h-[44px] py-2 px-3 rounded-xl pv-btn-ghost font-extrabold text-xs flex items-center justify-center gap-1.5"
                   >
                     <ExternalLink className="w-3.5 h-3.5 shrink-0" />
                     <span>直接開啟題目</span>
@@ -1778,7 +1811,7 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
                         `已複製【${selectedDirectPuzzle.code} ${selectedDirectPuzzle.title}】連結！`,
                       )
                     }
-                    className="min-h-[44px] py-2 px-3 rounded-xl bg-pine-950 border border-gold-500/45 text-gold-200 font-bold text-xs flex items-center justify-center gap-1.5 active:scale-[0.98]"
+                    className="min-h-[44px] py-2 px-3 rounded-xl pv-btn-ghost font-bold text-xs flex items-center justify-center gap-1.5"
                   >
                     <Copy className="w-3.5 h-3.5 shrink-0" />
                     <span>複製題目連結</span>
@@ -1788,19 +1821,19 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
             </div>
           )}
 
-          {/* 2x2 Tactile Pop-Up Tool Grid (matching HomePage UX!) */}
+          {/* 2x2 Tactile Pop-Up Tool Grid (matching HomePage Almanac UX!) */}
           <div className="grid grid-cols-2 gap-2.5">
             <button
               type="button"
               onClick={() => openModal('twist')}
-              className="rounded-2xl pv-twist-card p-3.5 text-left flex flex-col justify-between min-h-[116px] active:scale-[0.97] transition-transform"
+              className="rounded-2xl pv-twist-card pv-tile p-3.5 text-left flex flex-col justify-between min-h-[124px]"
             >
-              <div className="flex items-start justify-between gap-1">
-                <span className="w-10 h-10 rounded-xl bg-rose-400/15 border border-rose-400/40 flex items-center justify-center text-xl">
-                  ⚡
+              <div className="flex items-start justify-between gap-1.5">
+                <span className="w-10 h-10 rounded-xl bg-rose-400/14 border border-rose-400/40 flex items-center justify-center text-rose-200 shadow-inner">
+                  <Sparkles className="w-5 h-5" strokeWidth={2} />
                 </span>
                 <span
-                  className={`text-[11px] font-extrabold px-2 py-0.5 rounded-full border ${
+                  className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full border ${
                     twistUnlocked
                       ? 'bg-emerald-950/85 border-emerald-400/60 text-emerald-200'
                       : 'bg-black/40 border-amber-400/45 text-amber-200'
@@ -1809,10 +1842,10 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
                   {twistUnlocked ? '已解鎖' : '未解鎖'}
                 </span>
               </div>
-              <div className="space-y-0.5 pt-2">
-                <div className="text-sm font-extrabold text-gold-200 flex items-center justify-between">
+              <div className="space-y-1 pt-2.5">
+                <div className="font-serif text-[15px] font-extrabold text-gold-200 flex items-center justify-between">
                   <span>解鎖下半場</span>
-                  <Sparkles className="w-3.5 h-3.5 text-gold-400/80" />
+                  <ChevronRight className="w-3.5 h-3.5 text-rose-300/80" />
                 </div>
                 <div className="text-xs text-[#d5c3d1] leading-snug">
                   第三回合廣播與大圖 QR
@@ -1823,20 +1856,20 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
             <button
               type="button"
               onClick={() => openModal('settlement')}
-              className="rounded-2xl pv-twist-card p-3.5 text-left flex flex-col justify-between min-h-[116px] active:scale-[0.97] transition-transform"
+              className="rounded-2xl pv-twist-card pv-tile p-3.5 text-left flex flex-col justify-between min-h-[124px]"
             >
-              <div className="flex items-start justify-between gap-1">
-                <span className="w-10 h-10 rounded-xl bg-gold-400/15 border border-gold-400/40 flex items-center justify-center text-xl">
-                  🏆
+              <div className="flex items-start justify-between gap-1.5">
+                <span className="w-10 h-10 rounded-xl bg-gold-400/14 border border-gold-400/40 flex items-center justify-center text-gold-200 shadow-inner">
+                  <Award className="w-5 h-5" strokeWidth={2} />
                 </span>
-                <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-black/35 border border-gold-500/35 text-gold-300">
+                <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-black/40 border border-gold-500/35 text-gold-300">
                   18:00 算分
                 </span>
               </div>
-              <div className="space-y-0.5 pt-2">
-                <div className="text-sm font-extrabold text-gold-200 flex items-center justify-between">
+              <div className="space-y-1 pt-2.5">
+                <div className="font-serif text-[15px] font-extrabold text-gold-200 flex items-center justify-between">
                   <span>終局結算算盤</span>
-                  <Award className="w-3.5 h-3.5 text-gold-400/80" />
+                  <ChevronRight className="w-3.5 h-3.5 text-gold-400/80" />
                 </div>
                 <div className="text-xs text-[#d5c3d1] leading-snug">
                   含秘密劇情加分登記
@@ -1847,22 +1880,22 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
             <button
               type="button"
               onClick={() => openModal('verify')}
-              className="rounded-2xl pv-gold-card p-3.5 text-left flex flex-col justify-between min-h-[116px] active:scale-[0.97] transition-transform"
+              className="rounded-2xl pv-gold-card pv-tile p-3.5 text-left flex flex-col justify-between min-h-[124px]"
             >
-              <div className="flex items-start justify-between gap-1">
-                <span className="w-10 h-10 rounded-xl bg-emerald-400/15 border border-emerald-400/40 flex items-center justify-center text-xl">
-                  🛡️
+              <div className="flex items-start justify-between gap-1.5">
+                <span className="w-10 h-10 rounded-xl bg-emerald-400/14 border border-emerald-400/40 flex items-center justify-center text-emerald-200 shadow-inner">
+                  <ShieldCheck className="w-5 h-5" strokeWidth={2} />
                 </span>
-                <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-black/35 border border-emerald-400/35 text-emerald-200">
+                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-black/40 border border-emerald-400/35 text-emerald-200">
                   查真偽
                 </span>
               </div>
-              <div className="space-y-0.5 pt-2">
-                <div className="text-sm font-extrabold text-gold-200 flex items-center justify-between">
+              <div className="space-y-1 pt-2.5">
+                <div className="font-serif text-[15px] font-extrabold text-gold-200 flex items-center justify-between">
                   <span>防偽檢測器</span>
-                  <ShieldCheck className="w-3.5 h-3.5 text-emerald-300/85" />
+                  <ChevronRight className="w-3.5 h-3.5 text-emerald-300/80" />
                 </div>
-                <div className="text-xs text-[#c5dcd2] leading-snug">
+                <div className="text-xs text-[#bfd8ce] leading-snug">
                   核對道具卡與複製連結
                 </div>
               </div>
@@ -1871,22 +1904,22 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
             <button
               type="button"
               onClick={() => openModal('settings')}
-              className="rounded-2xl pv-gold-card p-3.5 text-left flex flex-col justify-between min-h-[116px] active:scale-[0.97] transition-transform"
+              className="rounded-2xl pv-gold-card pv-tile p-3.5 text-left flex flex-col justify-between min-h-[124px]"
             >
-              <div className="flex items-start justify-between gap-1">
-                <span className="w-10 h-10 rounded-xl bg-sky-400/15 border border-sky-400/40 flex items-center justify-center text-xl">
-                  ⚙️
+              <div className="flex items-start justify-between gap-1.5">
+                <span className="w-10 h-10 rounded-xl bg-sky-400/14 border border-sky-400/40 flex items-center justify-center text-sky-200 shadow-inner">
+                  <Settings className="w-5 h-5" strokeWidth={2} />
                 </span>
-                <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-black/35 border border-sky-400/30 text-sky-200">
+                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-black/40 border border-sky-400/30 text-sky-200">
                   設定
                 </span>
               </div>
-              <div className="space-y-0.5 pt-2">
-                <div className="text-sm font-extrabold text-gold-200 flex items-center justify-between">
+              <div className="space-y-1 pt-2.5">
+                <div className="font-serif text-[15px] font-extrabold text-gold-200 flex items-center justify-between">
                   <span>場務與重設</span>
-                  <Settings className="w-3.5 h-3.5 text-sky-300/85" />
+                  <ChevronRight className="w-3.5 h-3.5 text-sky-300/80" />
                 </div>
-                <div className="text-xs text-[#c5dcd2] leading-snug">
+                <div className="text-xs text-[#bfd8ce] leading-snug">
                   列印 QR・重設・登出
                 </div>
               </div>

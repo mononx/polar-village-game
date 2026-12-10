@@ -131,22 +131,22 @@ export const KlotskiPuzzle: React.FC<{ ctx: PuzzleRenderContext<KlotskiSavedStat
   return (
     <div className="flex-1 flex flex-col justify-between px-3.5 py-3 gap-2.5 min-h-0">
       {/* Telemetry Strip */}
-      <div className="flex items-center justify-between px-3 py-2 rounded-xl bg-pine-900/90 border border-gold-500/25 text-xs">
-        <span className="text-[#a5c1b5]">目標：將「雪橇艙體」滑至底部出口</span>
-        <span className="font-mono font-bold text-gold-300">步數：{moves}</span>
+      <div className="flex items-center justify-between px-3.5 py-2 rounded-xl pv-gold-card text-xs">
+        <span className="text-[#c5dcd2] font-medium">目標：將「雪橇艙體」滑至底部出口</span>
+        <span className="font-mono tabular-nums font-extrabold text-gold-200">步數 {moves}</span>
       </div>
 
       {/* 4x5 Klotski Warehouse Board */}
       <div className="flex-1 flex flex-col items-center justify-center min-h-0">
         <div
           ref={boardRef}
-          className="relative w-full max-w-[330px] aspect-[4/5] rounded-2xl bg-[#07110d] border-2 border-gold-500/45 shadow-[inset_0_4px_20px_rgba(0,0,0,0.8)] overflow-hidden"
+          className="relative w-full max-w-[332px] aspect-[4/5] rounded-2xl bg-[#050e0b] border-2 border-gold-400/50 shadow-[inset_0_6px_24px_rgba(0,0,0,0.85),0_12px_28px_rgba(0,0,0,0.45)] overflow-hidden"
           style={{ touchAction: 'none' }}
         >
           {/* Subtle floor planks grid */}
           <div className="absolute inset-0 grid grid-cols-4 grid-rows-5 pointer-events-none">
             {Array.from({ length: BOARD_W * BOARD_H }).map((_, i) => (
-              <div key={i} className="border border-gold-500/10" />
+              <div key={i} className="border border-gold-500/[0.08]" />
             ))}
           </div>
 
@@ -177,18 +177,18 @@ export const KlotskiPuzzle: React.FC<{ ctx: PuzzleRenderContext<KlotskiSavedStat
                 className={`absolute p-1 select-none cursor-grab active:cursor-grabbing ${isDragging ? 'z-20' : 'z-10'}`}
               >
                 <div
-                  className={`w-full h-full rounded-xl flex flex-col items-center justify-center text-center border-2 shadow-md ${
+                  className={`w-full h-full rounded-xl flex flex-col items-center justify-center text-center border-2 shadow-[inset_0_1px_0_rgba(255,255,255,0.22),0_4px_10px_rgba(0,0,0,0.45)] ${
                     b.isMain
-                      ? 'bg-gradient-to-br from-[#9e2536] via-[#7b1424] to-[#520a16] border-gold-300 shadow-[0_0_16px_rgba(223,184,96,0.35)] text-gold-200'
+                      ? 'bg-gradient-to-br from-[#a32539] via-[#7c1425] to-[#4f0915] border-gold-300 text-gold-200'
                       : b.w === 2
-                      ? 'bg-gradient-to-r from-[#5a3e22] to-[#3f2a15] border-[#b78a4e] text-[#f3dfb8]'
+                      ? 'bg-gradient-to-r from-[#5e4123] to-[#3f2a15] border-[#c49759] text-[#f6e4c1]'
                       : b.h === 2
-                      ? 'bg-gradient-to-b from-[#2c463d] to-[#1a2e27] border-[#6b9687] text-[#d4eae1]'
-                      : 'bg-gradient-to-br from-[#34495e] to-[#203040] border-[#6f8ba6] text-[#d6e4f0]'
+                      ? 'bg-gradient-to-b from-[#2b483e] to-[#172c25] border-[#6e9b8b] text-[#daf0e7]'
+                      : 'bg-gradient-to-br from-[#344d63] to-[#1d2e3e] border-[#7391ad] text-[#dce9f5]'
                   }`}
                 >
                   {b.isMain && <span className="text-lg leading-none mb-0.5">🛷</span>}
-                  <span className={`font-extrabold leading-tight px-1 ${b.isMain ? 'text-sm' : 'text-[11px]'}`}>
+                  <span className={`font-extrabold leading-tight px-1 ${b.isMain ? 'font-serif text-sm tracking-wide' : 'text-[11px]'}`}>
                     {b.label}
                   </span>
                 </div>
@@ -197,15 +197,15 @@ export const KlotskiPuzzle: React.FC<{ ctx: PuzzleRenderContext<KlotskiSavedStat
           })}
         </div>
 
-        {/* Glowing Bottom Exit Slot (aligned with cols 1-2 = center 50%) */}
-        <div className="w-full max-w-[330px] flex justify-center -mt-1 relative z-20 pointer-events-none">
-          <div className="w-1/2 py-1 rounded-b-xl bg-gradient-to-b from-gold-400/35 to-gold-500/15 border-x-2 border-b-2 border-gold-400 text-center text-xs font-extrabold tracking-widest text-gold-200">
+        {/* Engraved Brass Bottom Exit Slot (aligned with cols 1-2 = center 50%) */}
+        <div className="w-full max-w-[332px] flex justify-center -mt-1 relative z-20 pointer-events-none">
+          <div className="w-1/2 py-1 rounded-b-xl bg-gradient-to-b from-gold-400/30 to-gold-500/12 border-x-2 border-b-2 border-gold-400/80 text-center text-[11px] font-extrabold tracking-[0.2em] text-gold-200">
             ▼ 倉庫出口 ▼
           </div>
         </div>
       </div>
 
-      <p className="text-center text-xs text-[#89a99b]">
+      <p className="text-center text-xs text-[#92b1a3]">
         手指直接拖曳任意木箱滑動；「重置盤面」不重設倒數
       </p>
     </div>

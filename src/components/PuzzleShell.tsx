@@ -14,6 +14,8 @@ import {
 import { audioFX } from '../lib/audio';
 import { randomSeed4 } from '../lib/prng';
 import { useTraumaShake } from '../lib/shake';
+import { ChristmasGarlandDivider } from './ChristmasAtmosphere';
+import { ChevronLeft, Clock, RotateCcw, Volume2, VolumeX } from 'lucide-react';
 
 const GmPinModal = lazy(() =>
   import('./GmPinModal').then((m) => ({ default: m.GmPinModal })),
@@ -372,25 +374,32 @@ export function PuzzleShell<TState>({
     : null;
 
   const showTopBackButton = !hideBackButton && session.status !== 'playing';
+  const totalDurationMs = Math.max(1000, meta.durationSec * 1000);
+  const progressPct =
+    session.status === 'ready'
+      ? 100
+      : session.status === 'timeout'
+      ? 0
+      : Math.min(100, Math.max(0, (remMs / totalDurationMs) * 100));
 
   return (
     <div className="min-h-[100dvh] w-full pv-bg-grid flex flex-col items-center justify-start sm:justify-center sm:py-4 sm:px-3">
       <div
         ref={pivotRef}
-        className="w-full max-w-[440px] sm:rounded-[26px] sm:p-[2px] sm:bg-gradient-to-b sm:from-gold-400/70 sm:via-pine-700 sm:to-pine-900 sm:shadow-2xl"
+        className="w-full max-w-[440px] sm:rounded-[26px] sm:p-[1.5px] sm:bg-gradient-to-b sm:from-gold-400/65 sm:via-pine-700 sm:to-pine-900 sm:shadow-[0_24px_60px_rgba(0,0,0,0.65)]"
       >
-        <div className="relative w-full min-h-[100dvh] sm:min-h-[740px] sm:rounded-[24px] bg-[#081913] flex flex-col justify-between overflow-hidden select-none pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+        <div className="relative w-full min-h-[100dvh] sm:min-h-[740px] sm:rounded-[24px] bg-[#071611] flex flex-col justify-between overflow-hidden select-none pb-[max(0.75rem,env(safe-area-inset-bottom))]">
           {/* Top Instrument HUD */}
-          <header className="px-2.5 sm:px-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-2.5 border-b border-gold-500/25 bg-pine-950/95 flex items-center justify-between gap-1.5 sm:gap-2 shrink-0">
-            <div className="flex items-center gap-2 min-w-0">
+          <header className="relative px-2.5 sm:px-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-2.5 border-b border-gold-500/25 bg-[#05100c]/95 backdrop-blur-md flex items-center justify-between gap-1.5 sm:gap-2 shrink-0">
+            <div className="flex items-center gap-1.5 min-w-0">
               {showTopBackButton && (
                 <button
                   type="button"
                   onClick={onBackHome}
                   aria-label="返回主頁"
-                  className="min-w-[44px] min-h-[44px] rounded-lg bg-pine-900 border border-gold-500/30 flex items-center justify-center text-gold-300 text-lg font-bold active:scale-95 shrink-0"
+                  className="min-w-[44px] min-h-[44px] rounded-xl pv-well border border-gold-500/30 flex items-center justify-center text-gold-200 hover:border-gold-400/55 active:scale-95 transition-transform shrink-0"
                 >
-                  ‹
+                  <ChevronLeft className="w-5 h-5" strokeWidth={2.4} />
                 </button>
               )}
               <button
@@ -400,7 +409,7 @@ export function PuzzleShell<TState>({
                 onPointerLeave={cancelHold}
                 onPointerCancel={cancelHold}
                 onContextMenu={(e) => e.preventDefault()}
-                className="flex items-center gap-1.5 px-2 py-1.5 min-h-[44px] rounded-lg bg-pine-900 border border-gold-500/35 text-left active:scale-95 min-w-0 touch-none"
+                className="flex items-center gap-1.5 px-2 py-1.5 min-h-[44px] rounded-xl pv-well border border-gold-500/35 text-left active:scale-95 min-w-0 touch-none"
               >
                 <svg className="w-3.5 h-3.5 shrink-0 -rotate-90" viewBox="0 0 24 24" aria-hidden="true">
                   <circle cx="12" cy="12" r="9" fill="none" stroke="#1c4437" strokeWidth="2.5" />
@@ -418,10 +427,10 @@ export function PuzzleShell<TState>({
                   />
                 </svg>
                 <div className="flex flex-col items-start gap-0.5 min-w-0">
-                  <span className="inline-block px-1.5 py-0.5 rounded bg-pine-950/90 border border-gold-500/30 text-[11px] font-extrabold text-gold-300 leading-none whitespace-nowrap">
+                  <span className="inline-block px-1.5 py-0.5 rounded bg-pine-900 border border-gold-500/35 text-[11px] font-extrabold text-gold-200 leading-none whitespace-nowrap">
                     {meta.code}
                   </span>
-                  <div className="font-mono text-[10px] text-[#96b5a8] leading-tight whitespace-nowrap truncate max-w-[70px]">
+                  <div className="font-mono text-[10px] text-[#96b5a8] leading-tight whitespace-nowrap truncate max-w-[72px]">
                     {meta.seeded && session.seedNum ? `#${session.seedNum}` : meta.category}
                   </div>
                 </div>
@@ -444,41 +453,63 @@ export function PuzzleShell<TState>({
                 type="button"
                 aria-label="切換音效"
                 onClick={() => setMuted(audioFX.setMuted(!muted))}
-                className="min-w-[44px] min-h-[44px] rounded-lg bg-pine-900 border border-gold-500/30 flex items-center justify-center text-sm active:scale-95 shrink-0"
+                className="min-w-[44px] min-h-[44px] rounded-xl pv-well border border-gold-500/30 flex items-center justify-center text-gold-200 hover:border-gold-400/55 active:scale-95 transition-transform shrink-0"
               >
-                {muted ? '🔇' : '🔊'}
+                {muted ? <VolumeX className="w-4 h-4 text-[#8ea99d]" /> : <Volume2 className="w-4 h-4" />}
               </button>
               <button
                 type="button"
                 disabled={session.status !== 'playing'}
                 onClick={handleBoardReset}
-                className="min-h-[44px] whitespace-nowrap px-3 rounded-lg bg-pine-900 border border-gold-500/30 text-xs font-semibold text-[#d7e8e0] disabled:opacity-35 active:scale-95 shrink-0"
+                className="min-h-[44px] whitespace-nowrap px-2.5 rounded-xl pv-well border border-gold-500/30 text-xs font-bold text-[#dcebe4] flex items-center gap-1 disabled:opacity-35 active:scale-95 transition-transform shrink-0"
               >
-                {meta.resetLabel}
+                <RotateCcw className="w-3.5 h-3.5 text-gold-300 shrink-0" />
+                <span>{meta.resetLabel}</span>
               </button>
             </div>
+
+            {/* Live hairline countdown progress indicator */}
+            {session.status === 'playing' && (
+              <div aria-hidden="true" className="absolute inset-x-0 bottom-0 h-[2px] bg-white/[0.06]">
+                <div
+                  className={`h-full transition-[width] duration-200 ease-linear ${
+                    secLeft <= 30
+                      ? 'bg-rose-400'
+                      : secLeft <= 60
+                      ? 'bg-amber-400'
+                      : 'bg-gradient-to-r from-gold-500 via-gold-300 to-emerald-400'
+                  }`}
+                  style={{ width: `${progressPct}%` }}
+                />
+              </div>
+            )}
           </header>
 
           {f5Alert && (
-            <div className="px-3 py-1.5 bg-crimson-800 text-rose-100 text-center text-xs font-bold shrink-0">
+            <div className="px-3 py-1.5 bg-crimson-800 border-b border-rose-400/40 text-rose-100 text-center text-xs font-bold shrink-0 pv-pop-in">
               ⚠ 請勿重新整理畫面，倒數計時與目前進度已自動鎖定
             </div>
           )}
 
           {/* STATE 1: READY */}
           {session.status === 'ready' && (
-            <section className="flex-1 flex flex-col justify-between px-5 py-5 gap-4 overflow-y-auto">
+            <section className="flex-1 flex flex-col justify-between px-4 py-5 gap-4 overflow-y-auto">
               <div className="space-y-3.5">
-                <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-pine-900 border border-gold-500/45 text-xs text-gold-300">
-                  <span>✦</span>
-                  <span>{meta.category}・{meta.stage}</span>
-                </div>
-                <div className="space-y-2">
-                  <h1 className="text-2xl font-extrabold tracking-tight text-gold-200">{meta.title}</h1>
-                  <p className="text-xs text-[#96b5a8]">{meta.subtitle}</p>
-                  <div className="rounded-xl bg-pine-900/90 border-l-2 border-gold-400 px-3.5 py-2.5 space-y-1">
-                    <div className="text-xs font-bold text-gold-300">{meta.introHeading}</div>
-                    <p className="text-xs leading-relaxed text-[#d7e6df]">{meta.introText}</p>
+                <div className="rounded-2xl pv-gold-card pv-hero-plaque p-4.5 p-4 space-y-2.5">
+                  <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full pv-well border border-gold-500/40 text-[11px] font-mono font-bold text-gold-300">
+                    <span>✦</span>
+                    <span>{meta.category}・{meta.stage}</span>
+                  </div>
+                  <div className="space-y-1">
+                    <h1 className="font-serif text-[25px] font-extrabold tracking-wide text-gold-200 leading-tight">
+                      {meta.title}
+                    </h1>
+                    <p className="text-xs text-[#9cb8ab]">{meta.subtitle}</p>
+                  </div>
+                  <ChristmasGarlandDivider />
+                  <div className="rounded-xl pv-well border-l-2 border-l-gold-400 px-3.5 py-2.5 space-y-1">
+                    <div className="text-xs font-extrabold text-gold-300">{meta.introHeading}</div>
+                    <p className="text-xs leading-relaxed text-[#e2efe9]">{meta.introText}</p>
                   </div>
                 </div>
 
@@ -491,12 +522,12 @@ export function PuzzleShell<TState>({
                       audioFX.playTick();
                       setRulesExpanded(true);
                     }}
-                    className="w-full min-h-[40px] rounded-xl bg-pine-950/75 border border-gold-500/25 px-3 py-2 text-xs font-bold text-gold-200 flex items-center justify-center gap-1.5 active:scale-[0.98]"
+                    className="w-full min-h-[44px] rounded-xl pv-well border border-gold-500/28 px-3.5 py-2 text-xs font-bold text-gold-200 flex items-center justify-center gap-1.5 active:scale-[0.98]"
                   >
                     <span>ℹ️ 作答規則（點擊展開）▾</span>
                   </button>
                 ) : (
-                  <div className="rounded-xl bg-pine-950/75 border border-gold-500/25 overflow-hidden">
+                  <div className="rounded-2xl pv-well border border-gold-500/28 overflow-hidden">
                     <button
                       type="button"
                       aria-expanded={true}
@@ -505,15 +536,15 @@ export function PuzzleShell<TState>({
                         audioFX.playTick();
                         setRulesExpanded(false);
                       }}
-                      className="w-full min-h-[40px] px-3 py-2 border-b border-gold-500/15 text-xs font-bold text-gold-200 flex items-center justify-between gap-2 active:bg-white/5"
+                      className="w-full min-h-[44px] px-3.5 py-2 border-b border-gold-500/18 text-xs font-extrabold text-gold-200 flex items-center justify-between gap-2 active:bg-white/5"
                     >
                       <span>ℹ️ 作答規則</span>
                       <span className="text-[11px] text-[#9ab8ab]">收合 ▴</span>
                     </button>
-                    <div className="p-3 space-y-1.5 text-xs text-[#bfd6cb]">
+                    <div className="p-3.5 space-y-2 text-xs text-[#c7ddd3] leading-relaxed">
                       {meta.rulesBullets.map((b, i) => (
                         <div key={i} className="flex items-start gap-2">
-                          <span className="text-gold-400 font-bold">{i + 1}.</span>
+                          <span className="font-mono text-gold-300 font-bold shrink-0">{i + 1}.</span>
                           <span>{b}</span>
                         </div>
                       ))}
@@ -522,18 +553,18 @@ export function PuzzleShell<TState>({
                 )}
               </div>
 
-              <div className="space-y-2">
-                <p className="text-center text-xs font-medium text-amber-200/90">
+              <div className="space-y-2.5">
+                <p className="text-center text-xs font-medium text-amber-200/90 leading-snug">
                   請確認已領取題紙並與隊友準備好再按，開始後無法暫停。
                 </p>
                 <button
                   type="button"
                   onClick={startChallenge}
-                  className="w-full py-4 px-5 rounded-xl font-extrabold text-base tracking-wide text-pine-950 bg-gradient-to-b from-gold-300 to-gold-500 shadow-[0_6px_24px_rgba(223,184,96,0.32)] active:scale-[0.98]"
+                  className="w-full min-h-[54px] py-3.5 px-5 rounded-2xl pv-btn-brass font-extrabold text-base tracking-wide"
                 >
-                  開始挑戰 {formatMMSS(meta.durationSec * 1000)}
+                  開始挑戰 <span className="font-mono tabular-nums ml-1">{formatMMSS(meta.durationSec * 1000)}</span>
                 </button>
-                <p className="text-center text-xs text-[#9cb8ab] leading-relaxed">{meta.rewardText}</p>
+                <p className="text-center text-[11px] text-[#9cb8ab] leading-relaxed">{meta.rewardText}</p>
               </div>
             </section>
           )}
@@ -563,13 +594,13 @@ export function PuzzleShell<TState>({
 
             return (
             <section className="flex-1 flex flex-col justify-between px-4 py-4 gap-3 overflow-y-auto">
-              <div className="pv-victory-border rounded-2xl p-[2px]">
-                <div className="rounded-[14px] bg-pine-950 p-4 text-center space-y-3">
+              <div className="pv-victory-border rounded-2xl p-[2px] shadow-[0_12px_36px_rgba(0,0,0,0.55)]">
+                <div className="rounded-[14px] bg-[#06130e] p-4 text-center space-y-3">
                   <div
-                    className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full border text-xs font-bold ${
+                    className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full border text-xs font-extrabold ${
                       session.claimedAtMs
                         ? 'bg-amber-950/90 border-amber-400/70 text-amber-200'
-                        : 'bg-emerald-950 border-emerald-400/60 text-emerald-300'
+                        : 'bg-emerald-950/90 border-emerald-400/60 text-emerald-200'
                     }`}
                   >
                     <span>✦</span>
@@ -577,15 +608,17 @@ export function PuzzleShell<TState>({
                   </div>
 
                   <div>
-                    <h2 className="text-3xl font-extrabold tracking-wider text-gold-200">通關成功</h2>
-                    <p className="mt-1 text-sm text-[#d2e4dc]">
+                    <h2 className="font-serif text-3xl font-extrabold tracking-[0.14em] text-gold-200">
+                      通關成功
+                    </h2>
+                    <p className="mt-1 text-sm font-semibold text-[#d2e4dc]">
                       {meta.code}・{meta.title}
                       {meta.seeded && session.seedNum ? (
                         <span className="ml-1.5 font-mono text-xs text-gold-300">#{session.seedNum}</span>
                       ) : null}
                     </p>
                     {displaySummaryNote && (
-                      <div className="mt-1.5 inline-block px-3 py-1 rounded-lg bg-pine-900 border border-gold-500/35 font-mono text-xs text-gold-200">
+                      <div className="mt-2 inline-block px-3 py-1 rounded-lg pv-well border border-gold-500/35 font-mono text-xs text-gold-200">
                         {displaySummaryNote}
                       </div>
                     )}
@@ -600,7 +633,7 @@ export function PuzzleShell<TState>({
                         audioFX.playTick();
                         setSolvedStatsExpanded((v) => !v);
                       }}
-                      className="w-full min-h-[40px] rounded-xl bg-pine-900/90 border border-gold-500/30 px-3 py-2 text-xs font-bold text-emerald-200 flex items-center justify-center gap-1.5 active:scale-[0.98]"
+                      className="w-full min-h-[42px] rounded-xl pv-well border border-gold-500/30 px-3 py-2 text-xs font-bold text-emerald-200 flex items-center justify-center gap-1.5 active:scale-[0.98]"
                     >
                       <span>
                         {solvedStatsExpanded
@@ -609,30 +642,30 @@ export function PuzzleShell<TState>({
                       </span>
                     </button>
                   ) : (
-                    <div className="rounded-xl bg-rose-950/80 border border-amber-400/70 px-3 py-2 text-xs font-extrabold text-amber-200">
+                    <div className="rounded-xl bg-crimson-900/85 border border-amber-400/70 px-3 py-2 text-xs font-extrabold text-amber-200">
                       ⚠️ 曾重新整理 {session.reloadCount} 次，請關主核對時間紀錄
                     </div>
                   )}
 
                   {showFullStats && (
                     <div
-                      className={`grid grid-cols-2 gap-2 text-left ${
+                      className={`grid grid-cols-2 gap-2 text-left pv-pop-in ${
                         hasReloadWarning ? 'rounded-xl p-1.5 bg-rose-950/35 border border-rose-500/45' : ''
                       }`}
                     >
-                      <div className="rounded-xl bg-pine-900 border border-gold-500/25 p-2.5">
+                      <div className="rounded-xl pv-well p-2.5">
                         <div className="text-[11px] text-[#8eada0]">作答用時</div>
                         <div className="font-mono tabular-nums text-base font-bold text-white">
                           {elapsedText}
                         </div>
                       </div>
-                      <div className="rounded-xl bg-pine-900 border border-gold-500/25 p-2.5">
+                      <div className="rounded-xl pv-well p-2.5">
                         <div className="text-[11px] text-[#8eada0]">剩餘時間</div>
                         <div className="font-mono tabular-nums text-base font-bold text-emerald-300">
                           {formatMMSS(remMs)}
                         </div>
                       </div>
-                      <div className="rounded-xl bg-pine-900 border border-gold-500/25 p-2.5">
+                      <div className="rounded-xl pv-well p-2.5">
                         <div className="text-[11px] text-[#8eada0]">開始／完成時間</div>
                         <div className="font-mono tabular-nums text-xs font-semibold text-[#e6f1ec] mt-0.5">
                           {session.startedAtMs ? formatClock(session.startedAtMs) : '--:--'} /{' '}
@@ -643,7 +676,7 @@ export function PuzzleShell<TState>({
                         className={`rounded-xl p-2.5 border ${
                           hasReloadWarning
                             ? 'bg-rose-950/75 border-amber-400/60'
-                            : 'bg-pine-900 border-gold-500/25'
+                            : 'pv-well'
                         }`}
                       >
                         <div className="text-[11px] text-[#8eada0]">畫面狀態</div>
@@ -658,9 +691,9 @@ export function PuzzleShell<TState>({
                     </div>
                   )}
 
-                  <div className="rounded-xl bg-[#040d0a] border border-gold-500/25 px-3 py-2 flex items-center justify-between text-xs">
-                    <span className="flex items-center gap-2 text-[#9ab8ab]">
-                      <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse" />
+                  <div className="rounded-xl pv-well px-3.5 py-2 flex items-center justify-between text-xs">
+                    <span className="flex items-center gap-2 text-[#a5c1b5]">
+                      <span className="w-2 h-2 rounded-full bg-emerald-400 pv-live-dot" />
                       <span>即時對時（現場確認用）</span>
                     </span>
                     <span className="font-mono tabular-nums font-bold text-sky-300">{formatClock(nowMs)}</span>
@@ -669,7 +702,7 @@ export function PuzzleShell<TState>({
               </div>
 
               {/* GM Reward Quick-Reference Card */}
-              <div className="rounded-2xl p-3.5 space-y-2 border bg-pine-900/90 border-gold-400/45 shadow-[0_6px_20px_rgba(0,0,0,0.35)]">
+              <div className="rounded-2xl pv-gold-card p-3.5 space-y-2">
                 <div className="flex items-center justify-between gap-2">
                   <div className="text-xs font-extrabold text-gold-200 flex items-center gap-1.5">
                     <span>🎁 關主應發獎勵速查卡</span>
@@ -678,14 +711,14 @@ export function PuzzleShell<TState>({
                     className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold border shrink-0 ${
                       isHighReward
                         ? 'bg-amber-950/90 border-amber-400/60 text-amber-200'
-                        : 'bg-pine-950 border-gold-500/40 text-gold-300'
+                        : 'pv-well border-gold-500/40 text-gold-300'
                     }`}
                   >
                     {isHighReward ? '高額題（願力匯聚）' : '一般線索題'}
                   </span>
                 </div>
 
-                <div className="rounded-xl bg-pine-950/90 border border-gold-500/25 px-3 py-2.5 text-xs font-bold leading-relaxed text-[#f5f3ea]">
+                <div className="rounded-xl pv-well px-3 py-2.5 text-xs font-bold leading-relaxed text-[#f5f3ea]">
                   {gmRewardSummary}
                 </div>
               </div>
@@ -694,8 +727,8 @@ export function PuzzleShell<TState>({
               <div
                 className={`rounded-2xl p-3.5 space-y-2.5 border transition-colors ${
                   session.claimedAtMs
-                    ? 'bg-emerald-950/70 border-2 border-dashed border-emerald-400/80 shadow-[0_0_24px_rgba(52,211,153,0.16)]'
-                    : 'bg-[#0b1714]/90 border-dashed border-rose-400/45'
+                    ? 'bg-emerald-950/75 border-2 border-dashed border-emerald-400/80 shadow-[0_8px_24px_rgba(0,0,0,0.4)]'
+                    : 'bg-[#091411]/95 border-dashed border-rose-400/45'
                 }`}
               >
                 <div className="text-center text-xs font-extrabold tracking-wide text-rose-300">
@@ -712,8 +745,8 @@ export function PuzzleShell<TState>({
                     onContextMenu={(e) => e.preventDefault()}
                     className={`relative overflow-hidden w-full min-h-[54px] px-4 py-3 rounded-xl font-extrabold text-sm tracking-wide border transition-colors touch-none select-none ${
                       isClaimHolding
-                        ? 'bg-rose-950/95 border-amber-300/80 text-white shadow-[0_0_20px_rgba(251,191,36,0.3)]'
-                        : 'bg-pine-950/90 border-rose-400/50 text-rose-100'
+                        ? 'bg-crimson-900/95 border-amber-300/80 text-white'
+                        : 'pv-well border-rose-400/50 text-rose-100'
                     }`}
                   >
                     <div
@@ -728,7 +761,7 @@ export function PuzzleShell<TState>({
                 ) : (
                   <div
                     role="status"
-                    className="rounded-xl bg-emerald-900/95 border-2 border-emerald-300 px-3.5 py-3 text-center space-y-1 shadow-inner"
+                    className="rounded-xl bg-emerald-900/95 border-2 border-emerald-300 px-3.5 py-3 text-center space-y-1 shadow-inner pv-pop-in"
                   >
                     <div className="text-sm font-extrabold tracking-wide text-white">
                       ✅ 關主已發獎（{formatClock(session.claimedAtMs)}）— 不可重複領取
@@ -746,8 +779,8 @@ export function PuzzleShell<TState>({
                 onClick={onBackHome}
                 className={
                   session.claimedAtMs
-                    ? 'w-full min-h-[48px] px-4 py-3 rounded-xl bg-gradient-to-b from-gold-300 to-gold-500 text-pine-950 font-extrabold text-sm tracking-wide shadow-[0_6px_20px_rgba(223,184,96,0.28)] active:scale-[0.98]'
-                    : 'w-full min-h-[48px] px-4 py-3 rounded-xl bg-pine-900/70 border border-gold-500/25 text-[#a9c3b8] hover:text-white font-bold text-sm active:scale-[0.98]'
+                    ? 'w-full min-h-[50px] px-4 py-3 rounded-xl pv-btn-brass font-extrabold text-sm tracking-wide'
+                    : 'w-full min-h-[50px] px-4 py-3 rounded-xl pv-btn-ghost font-bold text-sm'
                 }
               >
                 🏠 完成，返回主頁
@@ -759,13 +792,18 @@ export function PuzzleShell<TState>({
           {/* STATE 4: TIMEOUT */}
           {session.status === 'timeout' && (
             <section className="flex-1 flex flex-col justify-between px-5 py-6 gap-5">
-              <div className="my-auto rounded-2xl bg-pine-900 border border-rose-500/50 p-6 text-center space-y-4">
-                <div className="text-4xl">❄</div>
-                <h2 className="text-2xl font-extrabold text-rose-300">時間已到</h2>
+              <div className="my-auto rounded-2xl pv-gold-card pv-hero-plaque border-rose-500/45 p-6 text-center space-y-4">
+                <div className="w-14 h-14 mx-auto rounded-2xl bg-crimson-900/75 border border-rose-400/50 flex items-center justify-center text-rose-200">
+                  <Clock className="w-7 h-7" />
+                </div>
+                <div className="space-y-1.5">
+                  <h2 className="font-serif text-2xl font-extrabold text-rose-200 tracking-wide">時間已到</h2>
+                  <ChristmasGarlandDivider />
+                </div>
                 <p className="text-sm leading-relaxed text-[#c6dad0]">
                   這題已結束。逾時不會扣分或領取煤炭卡，請把題紙交還給據點關主，繼續探索山村吧！
                 </p>
-                <div className="rounded-xl bg-pine-950 border border-pine-700 p-3 text-xs text-[#9bb8ab] flex items-center justify-between">
+                <div className="rounded-xl pv-well p-3 text-xs text-[#9bb8ab] flex items-center justify-between">
                   <span>畫面狀態</span>
                   <span className="font-bold text-white">
                     {session.reloadCount === 0 ? '畫面正常 ✓' : `曾重新整理 ${session.reloadCount} 次`}
@@ -776,7 +814,7 @@ export function PuzzleShell<TState>({
               <button
                 type="button"
                 onClick={onBackHome}
-                className="w-full min-h-[48px] px-4 py-3 rounded-xl bg-gradient-to-b from-gold-300 to-gold-500 text-pine-950 font-extrabold text-sm tracking-wide shadow-[0_6px_20px_rgba(223,184,96,0.28)] active:scale-[0.98]"
+                className="w-full min-h-[52px] px-4 py-3 rounded-2xl pv-btn-brass font-extrabold text-sm tracking-wide"
               >
                 🏠 完成，返回主頁
               </button>

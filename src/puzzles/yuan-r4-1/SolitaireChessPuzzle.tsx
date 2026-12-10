@@ -109,13 +109,15 @@ export const SolitaireChessPuzzle: React.FC<{ ctx: PuzzleRenderContext<Solitaire
 
   return (
     <div className="flex-1 flex flex-col justify-between px-3.5 py-2.5 gap-2.5 min-h-0">
-      <div className="flex items-center justify-between px-3 py-2 rounded-xl bg-pine-900 border border-gold-500/30 text-xs">
-        <span className="text-[#b5cdc3]">剩餘棋子：<strong className="font-mono text-gold-300 text-sm">{pieces.length} / 7</strong></span>
+      <div className="flex items-center justify-between px-3.5 py-2 rounded-xl pv-gold-card text-xs">
+        <span className="text-[#c5dcd2] font-medium">
+          剩餘棋子：<strong className="font-mono tabular-nums text-gold-200 text-sm">{pieces.length} / 7</strong>
+        </span>
         <button
           type="button"
           disabled={stack.length <= 1}
           onClick={handleUndo}
-          className="min-h-[38px] px-3 py-1.5 rounded-lg bg-pine-800 border border-gold-500/35 text-gold-200 font-bold disabled:opacity-35 active:scale-95"
+          className="min-h-[40px] px-3 py-1.5 rounded-lg pv-btn-ghost text-xs font-extrabold disabled:opacity-35"
         >
           ↶ 撤銷上步
         </button>
@@ -123,12 +125,12 @@ export const SolitaireChessPuzzle: React.FC<{ ctx: PuzzleRenderContext<Solitaire
 
       {/* 5x5 Polar Chessboard */}
       <div className="flex-1 flex items-center justify-center min-h-0">
-        <div className="w-full max-w-[356px] rounded-2xl bg-[#07120e] border-2 border-gold-500/45 p-2 shadow-xl">
+        <div className="w-full max-w-[358px] rounded-2xl pv-well border-2 border-gold-400/50 p-2 shadow-[inset_0_4px_18px_rgba(0,0,0,0.75),0_12px_28px_rgba(0,0,0,0.45)]">
           <div className="grid grid-cols-[16px_1fr] gap-1 items-stretch">
-            <div className="grid grid-rows-5 items-center text-center font-mono text-xs text-gold-400">
+            <div className="grid grid-rows-5 items-center text-center font-mono text-xs font-bold text-gold-300">
               {CHESS_ROWS.map((r) => <span key={r}>{r}</span>)}
             </div>
-            <div className="aspect-square grid grid-cols-5 grid-rows-5 rounded-xl overflow-hidden border border-gold-500/40">
+            <div className="aspect-square grid grid-cols-5 grid-rows-5 rounded-xl overflow-hidden border border-gold-400/45">
               {Array.from({ length: CHESS_SIZE * CHESS_SIZE }).map((_, idx) => {
                 const r = (idx / 5) | 0;
                 const c = idx % 5;
@@ -148,8 +150,8 @@ export const SolitaireChessPuzzle: React.FC<{ ctx: PuzzleRenderContext<Solitaire
                       isStar
                         ? 'bg-gradient-to-br from-gold-500/45 to-amber-900/50'
                         : isDark
-                        ? 'bg-[#123026]'
-                        : 'bg-[#1e4b3c]'
+                        ? 'bg-[#102b22]'
+                        : 'bg-[#1c4739]'
                     } ${
                       isSelected
                         ? 'ring-2 ring-inset ring-gold-300 bg-gold-500/30'
@@ -159,7 +161,7 @@ export const SolitaireChessPuzzle: React.FC<{ ctx: PuzzleRenderContext<Solitaire
                     }`}
                   >
                     {isStar && !piece && (
-                      <span className="text-gold-300/70 text-lg font-bold">✦</span>
+                      <span className="text-gold-300/75 text-lg font-bold">✦</span>
                     )}
                     {isStar && (
                       <span className="absolute top-0.5 left-1 text-[9px] font-mono font-bold text-gold-300">c3</span>
@@ -179,14 +181,14 @@ export const SolitaireChessPuzzle: React.FC<{ ctx: PuzzleRenderContext<Solitaire
           </div>
           <div className="grid grid-cols-[16px_1fr] gap-1 mt-1">
             <span />
-            <div className="grid grid-cols-5 text-center font-mono text-xs text-gold-400">
+            <div className="grid grid-cols-5 text-center font-mono text-xs font-bold text-gold-300">
               {CHESS_COLS.map((c) => <span key={c}>{c}</span>)}
             </div>
           </div>
         </div>
       </div>
 
-      <div className="rounded-xl bg-pine-950/85 border border-pine-800 px-3 py-2 text-center text-xs font-medium text-[#c5dad0]">
+      <div className="rounded-xl pv-well px-3.5 py-2 text-center text-xs font-medium text-[#d2e4dc]">
         {banner}
       </div>
     </div>

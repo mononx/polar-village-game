@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { QrCode, ArrowRight, ScanLine } from 'lucide-react';
+import { QrCode, ArrowRight, ScanLine, AlertCircle, Keyboard } from 'lucide-react';
 import { findPuzzleRouteByCode } from '../data/physicalPuzzles';
 import { verifyTwistCode } from '../lib/prng';
 import { audioFX } from '../lib/audio';
@@ -19,6 +19,7 @@ export const PuzzlesHubPage: React.FC<PuzzlesHubPageProps> = ({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const cardClass = twistUnlocked ? 'pv-twist-card' : 'pv-gold-card';
+  const wellClass = twistUnlocked ? 'pv-twist-well' : 'pv-well';
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -57,56 +58,68 @@ export const PuzzlesHubPage: React.FC<PuzzlesHubPageProps> = ({
   };
 
   return (
-    <div className="max-w-lg mx-auto px-3.5 pt-4 pb-6 flex flex-col justify-between gap-3.5 min-h-[calc(100dvh-70px)]">
+    <div className="max-w-lg mx-auto px-3.5 pt-4 pb-6 flex flex-col justify-between gap-4 min-h-[calc(100dvh-72px)]">
       <div className="space-y-3.5">
-        {/* Compact Festive Header */}
-        <header className="flex items-center justify-between gap-2">
-          <div>
-            <div className="text-[11px] font-bold tracking-wider text-gold-300/90">
-              🎄 聖誕極地山村・據點解謎入口
+        {/* Refined Almanac Header */}
+        <header className="flex items-center justify-between gap-3 px-0.5">
+          <div className="space-y-0.5">
+            <div className="text-[11px] font-bold tracking-[0.18em] text-gold-300/90">
+              聖誕極地山村・據點解謎入口
             </div>
-            <h1 className="text-2xl font-extrabold text-gold-200 tracking-tight">
-              📷 掃碼或輸入題目編號
+            <h1 className="font-serif text-[23px] font-extrabold text-gold-200 tracking-wide leading-tight">
+              掃碼或輸入題目編號
             </h1>
           </div>
-          <div className="w-11 h-11 rounded-2xl bg-pine-900/90 border border-gold-400/40 flex items-center justify-center text-gold-300 shrink-0 shadow-inner">
-            <QrCode className="w-6 h-6" />
+          <div
+            aria-hidden="true"
+            className={`w-12 h-12 rounded-2xl ${cardClass} flex items-center justify-center text-gold-300 shrink-0`}
+          >
+            <QrCode className="w-6 h-6" strokeWidth={1.9} />
           </div>
         </header>
 
-        {/* Informational QR Scan Guidance Card (non-interactive) */}
-        <section className="rounded-2xl bg-pine-950/75 border border-gold-500/25 p-4 space-y-2.5">
-          <div className="flex items-start gap-3">
+        {/* Informational QR Scan Guidance Card (Non-interactive optical reticle motif) */}
+        <section className={`rounded-2xl ${wellClass} p-4`}>
+          <div className="flex items-start gap-3.5">
+            {/* Optical Viewfinder Emblem */}
             <div
               aria-hidden="true"
-              className="w-11 h-11 rounded-xl bg-pine-900/80 border border-gold-500/25 flex items-center justify-center text-gold-300/85 shrink-0"
+              className="relative w-12 h-12 rounded-xl bg-pine-900/70 border border-gold-500/20 flex items-center justify-center text-gold-300 shrink-0"
             >
-              <ScanLine className="w-5 h-5" />
+              <span className="absolute top-1.5 left-1.5 w-2.5 h-2.5 border-t-2 border-l-2 border-gold-300/75 rounded-tl-[2px]" />
+              <span className="absolute top-1.5 right-1.5 w-2.5 h-2.5 border-t-2 border-r-2 border-gold-300/75 rounded-tr-[2px]" />
+              <span className="absolute bottom-1.5 left-1.5 w-2.5 h-2.5 border-b-2 border-l-2 border-gold-300/75 rounded-bl-[2px]" />
+              <span className="absolute bottom-1.5 right-1.5 w-2.5 h-2.5 border-b-2 border-r-2 border-gold-300/75 rounded-br-[2px]" />
+              <ScanLine className="w-5 h-5" strokeWidth={2} />
             </div>
             <div className="space-y-1 min-w-0">
               <h2 className="text-sm font-extrabold text-[#f5f3ea] leading-snug">
-                領取題紙後，直接用手機相機掃描題紙上的 QR Code
+                領取題紙後，直接用手機相機掃描 QR Code
               </h2>
-              <p className="text-[11px] font-semibold text-gold-300/85">
-                本頁不設內置相機，請打開手機原裝相機掃描
+              <p className="text-[11px] font-bold text-gold-300/90">
+                本頁不設內置相機，請開啟手機原裝相機掃描
               </p>
-              <p className="text-xs leading-relaxed text-[#b6cfc4]">
-                對準題紙角落的 QR Code 即可直接進入限時作答畫面，答對後再給關主確認領獎。
+              <p className="text-xs leading-relaxed text-[#b4cec2]">
+                對準題紙角落的 QR Code 即可直接進入限時作答畫面，通關後再出示給關主核實領獎。
               </p>
             </div>
           </div>
         </section>
 
-        {/* Compact Code Entry Fallback */}
-        <section className={`rounded-2xl ${cardClass} p-4 space-y-3`}>
+        {/* Primary Code Entry Card */}
+        <section className={`rounded-2xl ${cardClass} pv-hero-plaque p-4 space-y-3.5`}>
           <div className="flex items-center justify-between gap-2 flex-wrap">
-            <label htmlFor="puzzle-code-input" className="text-sm font-extrabold text-gold-300">
-              ⌨️ 無法掃碼？直接輸入題目編號
+            <label
+              htmlFor="puzzle-code-input"
+              className="inline-flex items-center gap-1.5 text-sm font-extrabold text-gold-200"
+            >
+              <Keyboard className="w-4 h-4 text-gold-300 shrink-0" />
+              <span>無法掃碼？輸入題目編號</span>
             </label>
-            <span className="text-[11px] text-[#9bb8ab]">大小寫、空格皆可</span>
+            <span className="text-[11px] font-medium text-[#9fbdb0]">大小寫、空格皆可</span>
           </div>
 
-          <form onSubmit={handleSubmit} className="space-y-2.5">
+          <form onSubmit={handleSubmit} className="space-y-3">
             <div className="flex items-stretch gap-2 min-w-0">
               <input
                 id="puzzle-code-input"
@@ -121,38 +134,49 @@ export const PuzzlesHubPage: React.FC<PuzzlesHubPageProps> = ({
                 autoCorrect="off"
                 autoCapitalize="characters"
                 spellCheck={false}
-                className="flex-1 w-full min-w-0 min-h-[50px] px-3 py-2.5 rounded-xl bg-pine-950/95 border border-gold-500/45 focus:border-gold-300 focus:outline-none text-base font-bold tracking-wider text-white placeholder:text-[#5d7d70] placeholder:font-normal placeholder:text-sm select-text"
+                className={`flex-1 w-full min-w-0 min-h-[52px] px-3.5 py-2.5 rounded-xl ${wellClass} border border-gold-500/40 focus:border-gold-300 focus:outline-none font-mono text-base font-bold tracking-wider text-white placeholder:font-sans placeholder:text-[#658779] placeholder:font-normal placeholder:text-sm select-text`}
               />
               <button
                 type="submit"
-                className="min-h-[50px] px-3.5 rounded-xl bg-gradient-to-b from-gold-300 to-gold-500 text-pine-950 font-extrabold text-sm flex items-center justify-center gap-1 shrink-0 whitespace-nowrap shadow-[0_4px_16px_rgba(223,184,96,0.28)] active:scale-[0.97]"
+                className="min-h-[52px] px-4 rounded-xl pv-btn-brass font-extrabold text-sm flex items-center justify-center gap-1.5 shrink-0 whitespace-nowrap"
               >
                 <span>開始此題</span>
-                <ArrowRight className="w-4 h-4 shrink-0" />
+                <ArrowRight className="w-4 h-4 shrink-0" strokeWidth={2.4} />
               </button>
             </div>
 
             {errorMsg && (
-              <div className="rounded-xl bg-rose-950/80 border border-rose-500/50 px-3 py-2 text-xs font-semibold text-rose-200">
-                {errorMsg.startsWith('⏳') ? errorMsg : `⚠ ${errorMsg}`}
+              <div
+                role="alert"
+                className="pv-pop-in rounded-xl bg-crimson-900/80 border border-rose-400/55 px-3.5 py-2.5 flex items-start gap-2 text-xs font-semibold text-rose-100 leading-snug"
+              >
+                <AlertCircle className="w-4 h-4 text-rose-300 shrink-0 mt-0.5" />
+                <span>{errorMsg}</span>
               </div>
             )}
           </form>
         </section>
       </div>
 
-      {/* 3-Step Visual Flow Footer */}
-      <section className="rounded-2xl bg-pine-950/80 border border-gold-500/25 p-3">
-        <div className="grid grid-cols-3 gap-1.5 text-center">
-          <div className="rounded-xl bg-pine-900/70 border border-gold-500/20 py-2.5 px-1">
-            <div className="text-xs font-extrabold text-gold-200 whitespace-nowrap">① 掃碼／輸編號</div>
-          </div>
-          <div className="rounded-xl bg-pine-900/70 border border-gold-500/20 py-2.5 px-1">
-            <div className="text-xs font-extrabold text-gold-200 whitespace-nowrap">② 限時作答</div>
-          </div>
-          <div className="rounded-xl bg-pine-900/70 border border-gold-500/20 py-2.5 px-1">
-            <div className="text-xs font-extrabold text-gold-200 whitespace-nowrap">③ 找關主領獎</div>
-          </div>
+      {/* Connected 3-Step Expedition Flow Stepper */}
+      <section aria-label="解謎流程" className={`rounded-2xl ${wellClass} px-3.5 py-3.5`}>
+        <div className="grid grid-cols-3 gap-2 relative">
+          <div
+            aria-hidden="true"
+            className="absolute top-[13px] left-[17%] right-[17%] h-px bg-gradient-to-r from-gold-500/40 via-gold-300/60 to-gold-500/40"
+          />
+          {[
+            { num: '1', label: '掃碼／輸編號' },
+            { num: '2', label: '限時作答' },
+            { num: '3', label: '找關主領獎' },
+          ].map((step) => (
+            <div key={step.num} className="relative z-10 flex flex-col items-center gap-1.5 text-center">
+              <span className="w-7 h-7 rounded-full bg-pine-900 border border-gold-400/60 text-gold-200 font-mono text-xs font-extrabold flex items-center justify-center shadow-sm">
+                {step.num}
+              </span>
+              <span className="text-[11px] font-extrabold text-[#dfece6] whitespace-nowrap">{step.label}</span>
+            </div>
+          ))}
         </div>
       </section>
     </div>

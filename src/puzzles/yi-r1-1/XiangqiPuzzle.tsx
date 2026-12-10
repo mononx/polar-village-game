@@ -74,15 +74,15 @@ export const XiangqiPuzzle: React.FC<{ ctx: PuzzleRenderContext<XiangqiSavedStat
   };
 
   return (
-    <div className="flex-1 flex flex-col justify-between px-3 py-2 gap-2 min-h-0">
-      <div className="flex items-center justify-between px-3 py-1.5 rounded-xl bg-pine-900 border border-gold-500/30 text-xs">
-        <span className="text-gold-200 font-bold">《雙馬飲泉》紅先 3 步殺</span>
-        <span className="font-mono text-emerald-300 font-bold">進度 {stepIndex} / 3 步</span>
+    <div className="flex-1 flex flex-col justify-between px-3 py-2.5 gap-2 min-h-0">
+      <div className="flex items-center justify-between px-3.5 py-2 rounded-xl pv-gold-card text-xs">
+        <span className="font-serif text-gold-200 font-extrabold tracking-wide">《雙馬飲泉》紅先 3 步殺</span>
+        <span className="font-mono tabular-nums text-emerald-300 font-extrabold">進度 {stepIndex} / 3 步</span>
       </div>
 
       {/* Traditional Xiangqi Board (SVG grid + interactive intersections) */}
       <div className="flex-1 flex items-center justify-center min-h-0">
-        <div className="relative w-full max-w-[348px] aspect-[9/10] rounded-xl bg-[#e7d4ab] border-2 border-gold-500 p-2 shadow-2xl">
+        <div className="relative w-full max-w-[350px] aspect-[9/10] rounded-2xl bg-gradient-to-b from-[#eedcb4] to-[#dfc793] border-2 border-gold-400/80 p-2 shadow-[inset_0_1px_0_rgba(255,255,255,0.45),0_14px_34px_rgba(0,0,0,0.55)]">
           {/* SVG Board Lines */}
           <svg viewBox="-50 -50 900 1000" className="w-full h-full pointer-events-none" aria-hidden="true">
             {/* Horizontal lines */}
@@ -123,16 +123,16 @@ export const XiangqiPuzzle: React.FC<{ ctx: PuzzleRenderContext<XiangqiSavedStat
                 >
                   {p ? (
                     <span
-                      className={`w-[92%] h-[92%] rounded-full border-2 flex items-center justify-center font-extrabold text-sm shadow-md transition-transform ${
+                      className={`w-[92%] h-[92%] rounded-full border-2 flex items-center justify-center font-serif font-extrabold text-sm shadow-[inset_0_1px_2px_rgba(255,255,255,0.85),0_2px_6px_rgba(0,0,0,0.35)] transition-transform ${
                         p.side === 'red'
-                          ? 'bg-[#fbf4e4] border-[#b91c1c] text-[#b91c1c]'
-                          : 'bg-[#fbf4e4] border-[#0f5132] text-[#0f5132]'
+                          ? 'bg-[#fcf5e6] border-[#b91c1c] text-[#b91c1c]'
+                          : 'bg-[#fcf5e6] border-[#0f5132] text-[#0f5132]'
                       } ${isSel ? 'scale-110 ring-2 ring-gold-400' : ''}`}
                     >
                       {p.label}
                     </span>
                   ) : selectedId ? (
-                    <span className="w-2.5 h-2.5 rounded-full bg-amber-900/20 hover:bg-amber-700/60" />
+                    <span className="w-2.5 h-2.5 rounded-full bg-amber-900/25 hover:bg-amber-700/65" />
                   ) : null}
                 </button>
               );
@@ -142,7 +142,7 @@ export const XiangqiPuzzle: React.FC<{ ctx: PuzzleRenderContext<XiangqiSavedStat
       </div>
 
       {/* Move Log & Status */}
-      <div className="rounded-xl bg-pine-950/90 border border-pine-800 px-3 py-2 text-xs space-y-1">
+      <div className="rounded-xl pv-well px-3.5 py-2 text-xs space-y-1">
         <div className="font-semibold text-gold-200 text-center">{banner}</div>
         {log.length > 0 && (
           <div className="text-[11px] font-mono text-[#9db8ad] text-center truncate">{log.join(' ｜ ')}</div>

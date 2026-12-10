@@ -90,16 +90,16 @@ export const FrostPumpPuzzle: React.FC<{ ctx: PuzzleRenderContext<FrostPumpSaved
   return (
     <div className="flex-1 flex flex-col justify-between px-3.5 py-2.5 gap-2.5 min-h-0">
       {/* Collapsible Flight Log Reference */}
-      <details className="rounded-xl bg-pine-900/90 border border-gold-500/25 text-xs">
-        <summary className="px-3 py-2 cursor-pointer font-bold text-gold-300 flex items-center justify-between">
+      <details className="rounded-xl pv-gold-card text-xs">
+        <summary className="px-3.5 py-2.5 cursor-pointer font-extrabold text-gold-200 flex items-center justify-between">
           <span>📋 查看《試飛記錄》與安全備忘</span>
-          <span className="text-[#8eada0] font-normal">2 L = 3 kg</span>
+          <span className="font-mono text-[#9db8ad] font-semibold">2 L = 3 kg</span>
         </summary>
-        <div className="px-3 pb-2.5 pt-1 border-t border-pine-700 space-y-1 text-[#cce0d7]">
-          <div>① 空橇 ＋ 暖爐開啟 ＝ <strong>7 L</strong></div>
-          <div>② 空橇 ＋ 2 箱貨 ＋ 暖爐關閉 ＝ <strong>8 L</strong></div>
-          <div>③ 空橇 ＋ 3 箱貨 ＋ 暖爐開啟 ＝ <strong>13 L</strong></div>
-          <div className="text-gold-200 font-bold pt-0.5">
+        <div className="px-3.5 pb-2.5 pt-1.5 border-t border-gold-500/20 space-y-1 text-[#d4e7de]">
+          <div>① 空橇 ＋ 暖爐開啟 ＝ <strong className="font-mono text-gold-200">7 L</strong></div>
+          <div>② 空橇 ＋ 2 箱貨 ＋ 暖爐關閉 ＝ <strong className="font-mono text-gold-200">8 L</strong></div>
+          <div>③ 空橇 ＋ 3 箱貨 ＋ 暖爐開啟 ＝ <strong className="font-mono text-gold-200">13 L</strong></div>
+          <div className="text-gold-200 font-extrabold pt-0.5">
             今次目標：空橇 ＋ 2 箱貨 ＋ 暖爐開啟（留意機械磅皮重！）
           </div>
         </div>
@@ -108,10 +108,10 @@ export const FrostPumpPuzzle: React.FC<{ ctx: PuzzleRenderContext<FrostPumpSaved
       {/* Diegetic Frosted Fuel Glass Tank + Mechanical Scale */}
       <div className="grid grid-cols-[108px_1fr] gap-2.5 items-stretch">
         {/* Frosted Fuel Tank (obscures exact liter marks!) */}
-        <div className="relative rounded-2xl bg-[#071210] border-2 border-sky-300/35 overflow-hidden flex flex-col justify-end p-1.5 shadow-inner min-h-[168px]">
+        <div className="relative rounded-2xl bg-[#050f0d] border-2 border-sky-300/35 overflow-hidden flex flex-col justify-end p-1.5 shadow-[inset_0_4px_16px_rgba(0,0,0,0.75)] min-h-[168px]">
           <div
             style={{ height: `${Math.max(4, fillPct)}%` }}
-            className="w-full rounded-xl bg-gradient-to-t from-[#b91c1c] via-[#f97316] to-[#fde047] transition-all duration-300 opacity-85 shadow-[0_0_24px_rgba(249,115,22,0.55)]"
+            className="w-full rounded-xl bg-gradient-to-t from-[#b91c1c] via-[#f97316] to-[#fde047] transition-all duration-300 opacity-85"
           />
           {/* Frost overlay hiding scale ticks */}
           <div className="absolute inset-0 backdrop-blur-[5px] bg-gradient-to-b from-sky-200/20 via-white/10 to-sky-100/15 flex flex-col items-center justify-center p-2 text-center pointer-events-none">
@@ -122,17 +122,17 @@ export const FrostPumpPuzzle: React.FC<{ ctx: PuzzleRenderContext<FrostPumpSaved
         </div>
 
         {/* Mechanical Scale Readout (kg) */}
-        <div className="rounded-2xl bg-pine-900 border border-gold-500/40 p-3 flex flex-col items-center justify-between">
-          <div className="text-xs font-bold text-gold-300 tracking-wide">下方機械磅・總重量</div>
+        <div className="rounded-2xl pv-gold-card p-3 flex flex-col items-center justify-between">
+          <div className="text-xs font-extrabold text-gold-300 tracking-wide">下方機械磅・總重量</div>
           <svg viewBox="0 0 180 105" className="w-full max-w-[175px]" aria-hidden="true">
-            <path d="M 20 92 A 70 70 0 0 1 160 92" fill="none" stroke="#1c4437" strokeWidth="10" strokeLinecap="round" />
+            <path d="M 20 92 A 70 70 0 0 1 160 92" fill="none" stroke="#183b2f" strokeWidth="10" strokeLinecap="round" />
             <path d="M 20 92 A 70 70 0 0 1 160 92" fill="none" stroke="#dfb860" strokeWidth="3" strokeDasharray="3 10" />
             <g transform={`translate(90, 92) rotate(${needleAngle * 0.5})`}>
               <line x1="0" y1="0" x2="0" y2="-56" stroke="#f97316" strokeWidth="3.5" strokeLinecap="round" />
               <circle cx="0" cy="0" r="6" fill="#dfb860" />
             </g>
           </svg>
-          <div className="w-full rounded-xl bg-pine-950 border border-gold-500/35 py-2 px-3 text-center">
+          <div className="w-full rounded-xl pv-well border border-gold-500/35 py-2 px-3 text-center">
             <span className="font-mono tabular-nums text-3xl font-extrabold text-[#fef3c7]">{weightText}</span>
             <span className="ml-1.5 font-mono text-sm font-bold text-gold-400">kg</span>
           </div>
@@ -144,34 +144,34 @@ export const FrostPumpPuzzle: React.FC<{ ctx: PuzzleRenderContext<FrostPumpSaved
         <button
           type="button"
           onClick={() => handleValve('fill')}
-          className="py-3 px-2 rounded-xl bg-gradient-to-b from-[#7b1424] to-[#4e0b16] border border-rose-400/55 flex flex-col items-center gap-0.5 active:scale-95"
+          className="min-h-[78px] py-3 px-2 rounded-xl bg-gradient-to-b from-[#7f1627] to-[#4e0b16] border border-rose-400/55 shadow-[inset_0_1px_0_rgba(255,255,255,0.18)] flex flex-col items-center justify-center gap-0.5 active:scale-95 transition-transform"
         >
-          <span className="text-base">🔥</span>
-          <span className="text-sm font-extrabold text-rose-100">灌注閥</span>
+          <span className="text-base leading-none">🔥</span>
+          <span className="text-sm font-extrabold text-rose-100 mt-0.5">灌注閥</span>
           <span className="text-[11px] text-rose-200/80">注入固定量</span>
         </button>
         <button
           type="button"
           onClick={() => handleValve('drain')}
-          className="py-3 px-2 rounded-xl bg-gradient-to-b from-[#133b68] to-[#0a213d] border border-sky-400/55 flex flex-col items-center gap-0.5 active:scale-95"
+          className="min-h-[78px] py-3 px-2 rounded-xl bg-gradient-to-b from-[#154070] to-[#0a213d] border border-sky-400/55 shadow-[inset_0_1px_0_rgba(255,255,255,0.18)] flex flex-col items-center justify-center gap-0.5 active:scale-95 transition-transform"
         >
-          <span className="text-base">🌀</span>
-          <span className="text-sm font-extrabold text-sky-100">抽回閥</span>
+          <span className="text-base leading-none">🌀</span>
+          <span className="text-sm font-extrabold text-sky-100 mt-0.5">抽回閥</span>
           <span className="text-[11px] text-sky-200/80">抽走固定量</span>
         </button>
         <button
           type="button"
           onClick={() => handleValve('split')}
-          className="py-3 px-2 rounded-xl bg-gradient-to-b from-[#694c14] to-[#3f2c0a] border border-gold-400/60 flex flex-col items-center gap-0.5 active:scale-95"
+          className="min-h-[78px] py-3 px-2 rounded-xl bg-gradient-to-b from-[#6d4f16] to-[#3f2c0a] border border-gold-400/60 shadow-[inset_0_1px_0_rgba(255,255,255,0.18)] flex flex-col items-center justify-center gap-0.5 active:scale-95 transition-transform"
         >
-          <span className="text-base">⑂</span>
-          <span className="text-sm font-extrabold text-gold-200">分流閥</span>
+          <span className="text-base leading-none">⑂</span>
+          <span className="text-sm font-extrabold text-gold-200 mt-0.5">分流閥</span>
           <span className="text-[11px] text-gold-200/80">Y管導向暖爐</span>
         </button>
       </div>
 
       {/* Recent Operation Log */}
-      <div className="rounded-xl bg-pine-950/85 border border-pine-800 px-3 py-2 text-[11px] font-mono text-[#9db8ad] min-h-[44px] flex flex-col justify-center">
+      <div className="rounded-xl pv-well px-3.5 py-2 text-[11px] font-mono text-[#a5c1b5] min-h-[44px] flex flex-col justify-center">
         {log.length === 0 ? (
           <span>操作紀錄：尚未開啟閥門（目前空罐皮重 {weightText} kg）</span>
         ) : (
@@ -183,7 +183,7 @@ export const FrostPumpPuzzle: React.FC<{ ctx: PuzzleRenderContext<FrostPumpSaved
       <div className="space-y-1.5 pb-1">
         <div
           className={`min-h-[18px] text-center text-xs font-semibold ${
-            bannerType === 'err' ? 'text-rose-300' : bannerType === 'warn' ? 'text-amber-300' : 'text-[#a5c1b5]'
+            bannerType === 'err' ? 'text-rose-300' : bannerType === 'warn' ? 'text-amber-300' : 'text-[#b4cec2]'
           }`}
         >
           {banner}
@@ -192,7 +192,11 @@ export const FrostPumpPuzzle: React.FC<{ ctx: PuzzleRenderContext<FrostPumpSaved
           type="button"
           disabled={ctx.cooldownRemainingMs > 0}
           onClick={handleIgnition}
-          className="relative w-full h-14 rounded-xl overflow-hidden font-extrabold text-base tracking-wide text-pine-950 bg-gradient-to-b from-gold-300 to-gold-500 shadow-[0_4px_18px_rgba(223,184,96,0.3)] disabled:from-pine-800 disabled:to-pine-900 disabled:text-[#89a99b] disabled:shadow-none active:scale-[0.98]"
+          className={`relative w-full h-14 rounded-2xl overflow-hidden font-extrabold text-base tracking-wide ${
+            ctx.cooldownRemainingMs > 0
+              ? 'pv-well text-[#89a99b]'
+              : 'pv-btn-brass'
+          }`}
         >
           <span
             style={{ width: `${(ctx.cooldownRemainingMs / IGNITION_COOLDOWN_MS) * 100}%` }}

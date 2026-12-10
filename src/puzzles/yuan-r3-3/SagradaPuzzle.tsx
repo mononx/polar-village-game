@@ -149,11 +149,11 @@ export const SagradaPuzzle: React.FC<{ ctx: PuzzleRenderContext<SagradaSavedStat
   };
 
   return (
-    <div className="flex-1 flex flex-col justify-between px-3 py-2 gap-2 min-h-0">
+    <div className="flex-1 flex flex-col justify-between px-3 py-2.5 gap-2 min-h-0">
       {/* 4x4 Window + Row/Col Target Sums */}
       <div className="flex-1 flex items-center justify-center min-h-0">
-        <div className="w-full max-w-[360px] rounded-2xl bg-[#07120e] border border-gold-500/40 p-2.5">
-          <div className="grid grid-cols-[1fr_1fr_1fr_1fr_42px] gap-1.5 items-center">
+        <div className="w-full max-w-[364px] rounded-2xl pv-well border-2 border-gold-400/45 p-2.5 shadow-[inset_0_4px_18px_rgba(0,0,0,0.75),0_12px_28px_rgba(0,0,0,0.45)]">
+          <div className="grid grid-cols-[1fr_1fr_1fr_1fr_44px] gap-1.5 items-center">
             {placedGrid.map((row, r) => (
               <React.Fragment key={r}>
                 {row.map((die, c) => {
@@ -165,7 +165,7 @@ export const SagradaPuzzle: React.FC<{ ctx: PuzzleRenderContext<SagradaSavedStat
                       key={`${r}-${c}`}
                       type="button"
                       onClick={() => handleCellClick(r, c)}
-                      className={`relative aspect-square rounded-xl border-2 flex items-center justify-center transition-all ${
+                      className={`relative aspect-square rounded-xl border-2 flex items-center justify-center transition-all shadow-sm ${
                         isConflict
                           ? 'ring-2 ring-rose-500 border-rose-400'
                           : ''
@@ -174,14 +174,14 @@ export const SagradaPuzzle: React.FC<{ ctx: PuzzleRenderContext<SagradaSavedStat
                           ? COLOR_STYLES[die.color].bg
                           : cons.requiredColor
                           ? COLOR_STYLES[cons.requiredColor].hint
-                          : 'bg-pine-950/90 border-pine-700 hover:border-gold-400/60'
+                          : 'bg-pine-950/90 border-pine-700/90 hover:border-gold-400/60'
                       }`}
                     >
                       {die ? (
                         <>
                           <PipFace value={die.value} />
                           {isLocked && (
-                            <span className="absolute top-0.5 right-1 text-[10px] opacity-80">🔒</span>
+                            <span className="absolute top-0.5 right-1 text-[10px] opacity-85">🔒</span>
                           )}
                         </>
                       ) : cons.requiredColor ? (
@@ -194,10 +194,10 @@ export const SagradaPuzzle: React.FC<{ ctx: PuzzleRenderContext<SagradaSavedStat
                 })}
                 {/* Row sum target */}
                 <div
-                  className={`h-full rounded-lg border flex flex-col items-center justify-center font-mono text-xs font-bold ${
+                  className={`h-full rounded-lg border flex flex-col items-center justify-center font-mono tabular-nums text-xs font-extrabold ${
                     ev.rowMatch[r]
-                      ? 'bg-emerald-950/70 border-emerald-400 text-emerald-300'
-                      : 'bg-pine-900 border-gold-500/30 text-gold-300'
+                      ? 'bg-emerald-950/80 border-emerald-400 text-emerald-200'
+                      : 'bg-pine-900/90 border-gold-500/30 text-gold-200'
                   }`}
                 >
                   <span className="text-[10px] opacity-75">{ev.rowCurrent[r]}/</span>
@@ -209,26 +209,26 @@ export const SagradaPuzzle: React.FC<{ ctx: PuzzleRenderContext<SagradaSavedStat
             {puzzle.colSums.map((sum, c) => (
               <div
                 key={`col-${c}`}
-                className={`py-1 rounded-lg border flex items-center justify-center font-mono text-xs font-bold ${
+                className={`py-1 rounded-lg border flex items-center justify-center font-mono tabular-nums text-xs font-extrabold ${
                   ev.colMatch[c]
-                    ? 'bg-emerald-950/70 border-emerald-400 text-emerald-300'
-                    : 'bg-pine-900 border-gold-500/30 text-gold-300'
+                    ? 'bg-emerald-950/80 border-emerald-400 text-emerald-200'
+                    : 'bg-pine-900/90 border-gold-500/30 text-gold-200'
                 }`}
               >
                 <span className="opacity-70 mr-0.5">{ev.colCurrent[c]}/</span>
                 {sum}
               </div>
             ))}
-            <div className="text-center text-[10px] font-bold text-gold-400">總和</div>
+            <div className="text-center text-[10px] font-extrabold text-gold-300">總和</div>
           </div>
         </div>
       </div>
 
       {/* 10-Dice Tray */}
-      <div className="rounded-xl bg-pine-900/90 border border-gold-500/30 p-2 space-y-1.5">
-        <div className="flex items-center justify-between text-xs">
-          <span className="font-bold text-gold-300">待放願力骰池（點選後放上窗格）</span>
-          <span className="font-mono text-[#9db8ad]">已放 {ev.filledCount}/16</span>
+      <div className="rounded-2xl pv-gold-card p-2.5 space-y-2">
+        <div className="flex items-center justify-between text-xs px-0.5">
+          <span className="font-extrabold text-gold-200">待放願力骰池（點選後放上窗格）</span>
+          <span className="font-mono tabular-nums font-bold text-[#b4cec2]">已放 {ev.filledCount}/16</span>
         </div>
         <div className="grid grid-cols-5 gap-1.5">
           {puzzle.trayDice.map((d) => {
@@ -243,10 +243,10 @@ export const SagradaPuzzle: React.FC<{ ctx: PuzzleRenderContext<SagradaSavedStat
                   setSelectedDieId(isSel ? null : d.id);
                   audioFX.playTick();
                 }}
-                className={`h-11 rounded-lg border-2 flex items-center justify-center transition-all ${
+                className={`h-11 rounded-xl border-2 flex items-center justify-center transition-all ${
                   isUsed
-                    ? 'opacity-20 bg-pine-950 border-pine-800'
-                    : `${COLOR_STYLES[d.color].bg} ${isSel ? `ring-2 ${COLOR_STYLES[d.color].ring} scale-105` : ''}`
+                    ? 'opacity-20 pv-well border-pine-800'
+                    : `${COLOR_STYLES[d.color].bg} ${isSel ? `ring-2 ${COLOR_STYLES[d.color].ring} scale-105` : 'active:scale-95'}`
                 }`}
               >
                 <PipFace value={d.value} />
@@ -257,11 +257,11 @@ export const SagradaPuzzle: React.FC<{ ctx: PuzzleRenderContext<SagradaSavedStat
       </div>
 
       <div className="space-y-1.5 pb-1">
-        <div className="min-h-[18px] text-center text-xs font-medium text-[#b5cdc3]">{banner}</div>
+        <div className="min-h-[18px] text-center text-xs font-medium text-[#bfd6cb]">{banner}</div>
         <button
           type="button"
           onClick={handleVerify}
-          className="w-full h-12 rounded-xl font-extrabold text-sm text-pine-950 bg-gradient-to-b from-gold-300 to-gold-500 active:scale-[0.98]"
+          className="w-full h-13 min-h-[50px] rounded-2xl pv-btn-brass font-extrabold text-sm tracking-wide"
         >
           ✦ 檢驗彩繪窗共鳴
         </button>

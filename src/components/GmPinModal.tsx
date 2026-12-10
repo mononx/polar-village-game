@@ -188,22 +188,24 @@ export const GmPinModal: React.FC<GmPinModalProps> = ({
         role="dialog"
         aria-modal="true"
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-[380px] rounded-2xl pv-gold-card p-4 space-y-3.5 text-[#f5f3ea]"
+        className="w-full max-w-[388px] rounded-2xl pv-gold-card pv-hero-plaque pv-pop-in p-4.5 p-4 space-y-3.5 text-[#f5f3ea]"
       >
         {!unlocked ? (
-          <div className="space-y-3">
+          <div className="space-y-3.5">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-bold text-gold-300">🔒 工作人員驗證（{puzzle.code}）</span>
+              <span className="font-serif text-sm font-extrabold text-gold-200 tracking-wide">
+                🔒 工作人員驗證（{puzzle.code}）
+              </span>
               <button
                 type="button"
                 onClick={onClose}
                 aria-label="關閉"
-                className="w-11 h-11 rounded-lg bg-pine-800 text-[#9db8ad] hover:text-white flex items-center justify-center text-base font-bold shrink-0 active:scale-95"
+                className="w-11 h-11 rounded-full bg-white/[0.07] hover:bg-white/[0.13] border border-white/15 text-gold-200 flex items-center justify-center text-base font-bold shrink-0 active:scale-95"
               >
                 ✕
               </button>
             </div>
-            <p className="text-xs text-[#b5cdc3] leading-relaxed">
+            <p className="text-xs text-[#b8d1c6] leading-relaxed">
               請輸入工作人員密碼，即可查看此題答案、卡關提示或重設本題紀錄。
             </p>
             <div className="flex gap-2">
@@ -217,24 +219,24 @@ export const GmPinModal: React.FC<GmPinModalProps> = ({
                 onKeyDown={(e) => e.key === 'Enter' && tryUnlock()}
                 placeholder="輸入工作人員密碼"
                 autoFocus
-                className="flex-1 px-3 py-2.5 rounded-lg bg-pine-950 border border-gold-500/40 font-mono text-sm text-white tracking-widest focus:outline-none focus:border-gold-400 disabled:opacity-45"
+                className="flex-1 min-h-[48px] px-3.5 py-2.5 rounded-xl pv-well border border-gold-500/40 font-mono text-sm text-white tracking-[0.2em] placeholder:font-sans placeholder:tracking-normal placeholder:text-[#658779] focus:outline-none focus:border-gold-300 disabled:opacity-45"
               />
               <button
                 type="button"
                 disabled={isLockedOut}
                 onClick={tryUnlock}
-                className="px-4 py-2.5 rounded-lg bg-gold-400 text-pine-950 text-xs font-extrabold shrink-0 disabled:opacity-45"
+                className="min-h-[48px] px-4 py-2.5 rounded-xl pv-btn-brass text-xs font-extrabold shrink-0 disabled:opacity-45"
               >
                 {isLockedOut ? `冷卻 ${(lockoutRemMs / 1000).toFixed(1)}s` : '解鎖'}
               </button>
             </div>
             {isLockedOut ? (
-              <div className="text-xs font-semibold text-amber-300">
+              <div className="rounded-xl bg-amber-950/75 border border-amber-400/45 px-3 py-2 text-xs font-semibold text-amber-200">
                 連續錯誤達 3 次，防窮舉鎖定中（{(lockoutRemMs / 1000).toFixed(1)}s）
               </div>
             ) : (
               pinErr && (
-                <div className="text-xs font-semibold text-rose-400">
+                <div className="rounded-xl bg-crimson-900/75 border border-rose-400/50 px-3 py-2 text-xs font-semibold text-rose-200">
                   密碼不正確，請重新輸入（剩餘 {MAX_WRONG_PIN_ATTEMPTS - wrongAttempts} 次機會）
                 </div>
               )
@@ -242,16 +244,16 @@ export const GmPinModal: React.FC<GmPinModalProps> = ({
           </div>
         ) : (
           <div className="space-y-3 max-h-[82vh] overflow-y-auto pr-0.5">
-            <div className="flex items-center justify-between gap-2 border-b border-gold-500/25 pb-2">
+            <div className="flex items-center justify-between gap-2 border-b border-gold-500/25 pb-2.5">
               <div>
-                <div className="text-xs font-bold text-emerald-300">✓ 已解鎖工作人員檢視</div>
-                <div className="text-xs text-[#9db8ad]">{puzzle.code}・{puzzle.title}</div>
+                <div className="text-xs font-extrabold text-emerald-300">✓ 已解鎖工作人員檢視</div>
+                <div className="font-serif text-sm font-bold text-gold-200 mt-0.5">{puzzle.code}・{puzzle.title}</div>
               </div>
               <button
                 type="button"
                 onClick={onClose}
                 aria-label="關閉"
-                className="w-11 h-11 rounded-lg bg-pine-800 text-[#9db8ad] hover:text-white flex items-center justify-center text-base font-bold shrink-0 active:scale-95"
+                className="w-11 h-11 rounded-full bg-white/[0.07] hover:bg-white/[0.13] border border-white/15 text-gold-200 flex items-center justify-center text-base font-bold shrink-0 active:scale-95"
               >
                 ✕
               </button>
@@ -260,14 +262,14 @@ export const GmPinModal: React.FC<GmPinModalProps> = ({
             {puzzle.seeded ? (
               <div className="space-y-2">
                 <div className="flex gap-2 items-center">
-                  <span className="text-xs text-gold-300 shrink-0">玩家題號 #</span>
+                  <span className="text-xs font-bold text-gold-300 shrink-0">玩家題號 #</span>
                   <input
                     type="text"
                     inputMode="numeric"
                     maxLength={4}
                     value={lookupSeed}
                     onChange={(e) => setLookupSeed(e.target.value)}
-                    className="flex-1 px-3 py-1.5 rounded-lg bg-pine-950 border border-gold-500/40 font-mono text-sm text-gold-200 tracking-widest focus:outline-none"
+                    className="flex-1 min-h-[44px] px-3 py-1.5 rounded-xl pv-well border border-gold-500/40 font-mono text-sm text-gold-200 tracking-widest focus:outline-none focus:border-gold-300"
                   />
                 </div>
 
@@ -278,28 +280,28 @@ export const GmPinModal: React.FC<GmPinModalProps> = ({
                 )}
               </div>
             ) : (
-              <div className="rounded-xl bg-pine-950/90 border border-gold-500/25 p-3 space-y-2 text-xs">
-                <div className="font-bold text-gold-300">📖 本題正確答案</div>
-                <p className="text-[#dceae3] leading-relaxed">{puzzle.gmQuickAnswer}</p>
+              <div className="rounded-xl pv-well p-3 space-y-1.5 text-xs">
+                <div className="font-extrabold text-gold-300">📖 本題正確答案</div>
+                <p className="text-[#edf6f2] leading-relaxed">{puzzle.gmQuickAnswer}</p>
               </div>
             )}
 
-            <div className="rounded-xl bg-pine-950/70 border border-pine-700 p-2.5 space-y-1.5 text-xs">
-              <div className="font-bold text-gold-300">💡 卡關提示句</div>
+            <div className="rounded-xl pv-well p-3 space-y-1.5 text-xs">
+              <div className="font-extrabold text-gold-300">💡 卡關提示句</div>
               {puzzle.gmHints.map((h, i) => (
-                <div key={i} className="text-[#b5cdc3]">
+                <div key={i} className="text-[#b8d1c6] leading-relaxed">
                   <span className="text-[#88a89a]">{h.stuck} ➔ </span>
-                  <span className="text-[#f0f7f4]">{h.tip}</span>
+                  <span className="text-[#f5f3ea]">{h.tip}</span>
                 </div>
               ))}
             </div>
 
-            <div className="pt-2 border-t border-gold-500/25 flex flex-col gap-2">
+            <div className="pt-2.5 border-t border-gold-500/25 flex flex-col gap-2">
               {hasClaimedReward && onUnclaimReward && (
                 <button
                   type="button"
                   onClick={handleUnclaimTap}
-                  className={`w-full min-h-[44px] px-3 py-2.5 rounded-lg text-xs font-bold transition-all active:scale-[0.98] ${
+                  className={`w-full min-h-[46px] px-3 py-2.5 rounded-xl text-xs font-extrabold transition-all active:scale-[0.98] ${
                     unclaimConfirmPending
                       ? 'bg-amber-400 text-pine-950 ring-2 ring-amber-200'
                       : 'bg-amber-950/90 hover:bg-amber-900 text-amber-200 border border-amber-400/50'
@@ -314,10 +316,10 @@ export const GmPinModal: React.FC<GmPinModalProps> = ({
               <button
                 type="button"
                 onClick={handleResetTap}
-                className={`w-full min-h-[44px] px-3 py-2.5 rounded-lg text-xs font-bold transition-all active:scale-[0.98] ${
+                className={`w-full min-h-[46px] px-3 py-2.5 rounded-xl text-xs font-extrabold transition-all active:scale-[0.98] ${
                   resetConfirmPending
                     ? 'bg-amber-400 text-pine-950 ring-2 ring-rose-300'
-                    : 'bg-rose-700 hover:bg-rose-600 text-white'
+                    : 'bg-crimson-700 hover:bg-crimson-800 border border-rose-400/50 text-white'
                 }`}
               >
                 {resetConfirmPending
