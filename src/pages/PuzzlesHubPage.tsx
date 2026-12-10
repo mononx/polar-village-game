@@ -105,7 +105,7 @@ export const PuzzlesHubPage: React.FC<PuzzlesHubPageProps> = ({ twistUnlocked, o
                   setCodeInput(e.target.value);
                   if (errorMsg) setErrorMsg(null);
                 }}
-                placeholder="例：S101、T201、逃R1.1"
+                placeholder="例：S101、逃R1.1"
                 autoComplete="off"
                 autoCorrect="off"
                 autoCapitalize="characters"

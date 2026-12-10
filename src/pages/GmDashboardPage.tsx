@@ -887,11 +887,11 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
         <section className="space-y-2.5">
           <div className="rounded-2xl pv-twist-card p-4 text-center space-y-3">
             {/* Schedule & Day Duration Toggle */}
-            <div className="flex items-center justify-between gap-2 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
               <span className="px-2.5 py-1 rounded-lg bg-black/40 border border-gold-500/35 font-mono text-[11px] text-gold-300 whitespace-nowrap">
                 預計 {activeStep.meetingClock}
               </span>
-              <div className="flex gap-1.5">
+              <div className="flex gap-1.5 shrink-0">
                 <button
                   type="button"
                   onClick={() => {
