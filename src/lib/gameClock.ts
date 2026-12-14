@@ -27,24 +27,46 @@ export function createInitialClockState(): LiveClockState {
   };
 }
 
+export function sanitizeLiveClock(raw: unknown): LiveClockState | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const parsed = raw as Partial<LiveClockState>;
+  if (
+    typeof parsed.stepIdx !== 'number' ||
+    !Number.isInteger(parsed.stepIdx) ||
+    parsed.stepIdx < 0 ||
+    parsed.stepIdx >= TIMELINE_STEPS.length
+  ) {
+    return null;
+  }
+  const stepIdx = parsed.stepIdx;
+  const extendedDay40 = Boolean(parsed.extendedDay40);
+  const defaultSec = getStepDurationSec(TIMELINE_STEPS[stepIdx], extendedDay40);
+  const baseRemainingSec =
+    typeof parsed.baseRemainingSec === 'number' && Number.isFinite(parsed.baseRemainingSec)
+      ? Math.max(0, parsed.baseRemainingSec)
+      : defaultSec;
+  const rawRunning = Boolean(parsed.running);
+  const startedAtMs =
+    rawRunning && typeof parsed.startedAtMs === 'number' && Number.isFinite(parsed.startedAtMs)
+      ? parsed.startedAtMs
+      : null;
+  const running = rawRunning && startedAtMs !== null;
+
+  return {
+    stepIdx,
+    extendedDay40,
+    running,
+    baseRemainingSec,
+    startedAtMs,
+  };
+}
+
 export function loadLiveClock(): LiveClockState {
   try {
     const raw = localStorage.getItem(CLOCK_STORAGE_KEY);
     if (!raw) return createInitialClockState();
-    const parsed = JSON.parse(raw) as Partial<LiveClockState>;
-    const stepIdx =
-      typeof parsed.stepIdx === 'number' && parsed.stepIdx >= 0 && parsed.stepIdx < TIMELINE_STEPS.length
-        ? parsed.stepIdx
-        : 0;
-    const extendedDay40 = Boolean(parsed.extendedDay40);
-    const defaultSec = getStepDurationSec(TIMELINE_STEPS[stepIdx], extendedDay40);
-    return {
-      stepIdx,
-      extendedDay40,
-      running: Boolean(parsed.running),
-      baseRemainingSec: typeof parsed.baseRemainingSec === 'number' ? Math.max(0, parsed.baseRemainingSec) : defaultSec,
-      startedAtMs: typeof parsed.startedAtMs === 'number' ? parsed.startedAtMs : null,
-    };
+    const parsed = JSON.parse(raw) as unknown;
+    return sanitizeLiveClock(parsed) ?? createInitialClockState();
   } catch {
     return createInitialClockState();
   }

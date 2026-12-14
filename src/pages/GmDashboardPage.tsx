@@ -9,9 +9,17 @@ import {
   computeRemainingSec,
   getStepDurationSec,
   loadLiveClock,
-  saveLiveClock,
   type LiveClockState,
 } from '../lib/gameClock';
+import { getFirebaseConfig, isLiveSyncConfigured } from '../lib/firebaseConfig';
+import {
+  publishCloudLiveState,
+  signInStaffCloud,
+  signOutStaffCloud,
+  subscribeStaffCloudAuth,
+  type LiveAuthUser,
+  type LiveConnectionStatus,
+} from '../lib/liveSync';
 import { calculatePlayerScore, type TeamFaction } from '../lib/scoring';
 import { clearPuzzleSession, formatMMSS } from '../lib/storage';
 import { audioFX } from '../lib/audio';
@@ -29,6 +37,7 @@ import {
   ChevronDown,
   ChevronRight,
   ChevronUp,
+  Cloud,
   Copy,
   ExternalLink,
   KeyRound,
@@ -45,6 +54,7 @@ import {
   SkipForward,
   Sparkles,
   Unlock,
+  Upload,
   X,
 } from 'lucide-react';
 
@@ -108,6 +118,11 @@ export interface GmDashboardPageProps {
   twistUnlocked: boolean;
   onUnlockTwist: () => void;
   onRelockTwist: () => void;
+  liveClock: LiveClockState;
+  onChangeClock: (next: LiveClockState) => void;
+  liveStatus: LiveConnectionStatus;
+  serverTimeOffsetMs: number;
+  cloudTwistUpdatedAtMs: number;
 }
 
 interface SecretClaimState {
@@ -339,6 +354,11 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
   twistUnlocked,
   onUnlockTwist,
   onRelockTwist,
+  liveClock: clock,
+  onChangeClock,
+  liveStatus,
+  serverTimeOffsetMs,
+  cloudTwistUpdatedAtMs,
 }) => {
   const [pin, setPin] = useState('');
   const [unlocked, setUnlocked] = useState<boolean>(isGmSessionUnlocked);
@@ -351,9 +371,21 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
   const [showAllTabs, setShowAllTabs] = useState<boolean>(loadShowAllTabs);
   const [activeModal, setActiveModal] = useState<GmModalId>(null);
 
-  // Persistent Wall-Clock Global Round/Phase Timer
-  const [clock, setClock] = useState<LiveClockState>(() => loadLiveClock());
-  const [remainingSec, setRemainingSec] = useState<number>(() => computeRemainingSec(loadLiveClock()));
+  // Firebase Cloud Realtime Sync Auth & Control state
+  const syncConfigured = useMemo(() => isLiveSyncConfigured(), []);
+  const [cloudUser, setCloudUser] = useState<LiveAuthUser | null>(null);
+  const [cloudEmail, setCloudEmail] = useState<string>(() => getFirebaseConfig().defaultStaffEmail);
+  const [cloudPassword, setCloudPassword] = useState<string>('');
+  const [cloudAuthBusy, setCloudAuthBusy] = useState<boolean>(false);
+  const [cloudAuthError, setCloudAuthError] = useState<string>('');
+  const [cloudSyncBusy, setCloudSyncBusy] = useState<boolean>(false);
+  const [cloudTwistError, setCloudTwistError] = useState<string>('');
+  const [confirmGlobalTwist, setConfirmGlobalTwist] = useState<'unlock' | 'relock' | null>(null);
+
+  // Persistent Wall-Clock Global Round/Phase Timer (synced from parent App state)
+  const [remainingSec, setRemainingSec] = useState<number>(() =>
+    computeRemainingSec(clock, Date.now() + serverTimeOffsetMs),
+  );
   const [drawnOmen, setDrawnOmen] = useState<(typeof OMEN_CARDS)[number] | null>(loadSavedOmen);
   const [copyToast, setCopyToast] = useState('');
   const [qrDataUrl, setQrDataUrl] = useState('');
@@ -404,6 +436,20 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
   const [calcWokeSanta, setCalcWokeSanta] = useState(false);
   const [calcRedNoseRed, setCalcRedNoseRed] = useState(false);
   const [calcRedNoseBlue, setCalcRedNoseBlue] = useState(false);
+
+  const activeRoleShortTag = STAFF_ROLES.find((r) => r.id === roleId)?.shortTag ?? '總控';
+  const clockRef = useRef<LiveClockState>(clock);
+  clockRef.current = clock;
+  const cloudUserRef = useRef<LiveAuthUser | null>(cloudUser);
+  cloudUserRef.current = cloudUser;
+  const twistUnlockedRef = useRef<boolean>(twistUnlocked);
+  twistUnlockedRef.current = twistUnlocked;
+  const cloudTwistUpdatedAtRef = useRef<number>(cloudTwistUpdatedAtMs);
+  cloudTwistUpdatedAtRef.current = cloudTwistUpdatedAtMs;
+  const serverTimeOffsetRef = useRef<number>(serverTimeOffsetMs);
+  serverTimeOffsetRef.current = serverTimeOffsetMs;
+  const roleShortTagRef = useRef<string>(activeRoleShortTag);
+  roleShortTagRef.current = activeRoleShortTag;
 
   const baseUrl = useMemo(() => buildBaseUrl(), []);
   const awakenUrl = useMemo(() => buildTwistUnlockUrl(), []);
@@ -625,12 +671,31 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
   }, [confirmRestore]);
 
   useEffect(() => {
+    if (!confirmGlobalTwist) return;
+    const id = window.setTimeout(() => setConfirmGlobalTwist(null), 4000);
+    return () => window.clearTimeout(id);
+  }, [confirmGlobalTwist]);
+
+  useEffect(() => {
     return () => {
       if (copyToastTimerRef.current !== null) {
         window.clearTimeout(copyToastTimerRef.current);
       }
     };
   }, []);
+
+  useEffect(() => {
+    if (!unlocked || !syncConfigured) {
+      setCloudUser(null);
+      return;
+    }
+    return subscribeStaffCloudAuth((user) => {
+      setCloudUser(user);
+      if (user) {
+        setCloudAuthError('');
+      }
+    });
+  }, [unlocked, syncConfigured]);
 
   useEffect(() => {
     if (loginCdUntil <= 0) return;
@@ -714,10 +779,130 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
     }
   }, [secretClaims, unlocked]);
 
+  const showToast = (notice: string) => {
+    setCopyToast(notice);
+    if (copyToastTimerRef.current !== null) {
+      window.clearTimeout(copyToastTimerRef.current);
+    }
+    copyToastTimerRef.current = window.setTimeout(() => {
+      setCopyToast('');
+      copyToastTimerRef.current = null;
+    }, 2800);
+  };
+
+  const updateClock = (updater: (prev: LiveClockState) => LiveClockState, shouldSync = true) => {
+    const next = updater(clockRef.current);
+    clockRef.current = next;
+    onChangeClock(next);
+    if (shouldSync && cloudUserRef.current && liveStatus !== 'unconfigured') {
+      const serverNow = Date.now() + serverTimeOffsetRef.current;
+      void publishCloudLiveState({
+        twistUnlocked: twistUnlockedRef.current,
+        twistUpdatedAtMs: cloudTwistUpdatedAtRef.current,
+        clock: next,
+        updatedAtMs: serverNow,
+        updatedBy: roleShortTagRef.current,
+      }).then((res) => {
+        if (!res.ok) {
+          showToast(res.error);
+        }
+      });
+    }
+  };
+
+  const handleCloudSignIn = async (e?: React.FormEvent) => {
+    e?.preventDefault();
+    audioFX.unlock();
+    setCloudAuthBusy(true);
+    setCloudAuthError('');
+    const res = await signInStaffCloud(cloudEmail, cloudPassword);
+    setCloudAuthBusy(false);
+    if (res.ok) {
+      setCloudUser(res.user);
+      setCloudPassword('');
+      audioFX.playTick();
+      showToast('☁️ 已登入雲端主控，切換時段與反轉會同步全場！');
+    } else {
+      audioFX.playError();
+      setCloudAuthError(res.error);
+    }
+  };
+
+  const handleCloudSignOut = async () => {
+    audioFX.playTick();
+    await signOutStaffCloud();
+    setCloudUser(null);
+    setConfirmGlobalTwist(null);
+    showToast('已登出雲端主控，改為接收同步模式');
+  };
+
+  const handleGlobalTwistTap = async (targetUnlock: boolean) => {
+    audioFX.unlock();
+    setCloudTwistError('');
+    const expected = targetUnlock ? 'unlock' : 'relock';
+    if (confirmGlobalTwist !== expected) {
+      audioFX.playWarningTick();
+      setConfirmGlobalTwist(expected);
+      return;
+    }
+    setConfirmGlobalTwist(null);
+    setCloudSyncBusy(true);
+    const serverNow = Date.now() + serverTimeOffsetRef.current;
+    const res = await publishCloudLiveState({
+      twistUnlocked: targetUnlock,
+      twistUpdatedAtMs: serverNow,
+      clock: clockRef.current,
+      updatedAtMs: serverNow,
+      updatedBy: roleShortTagRef.current,
+    });
+    setCloudSyncBusy(false);
+    if (res.ok) {
+      cloudTwistUpdatedAtRef.current = serverNow;
+      twistUnlockedRef.current = targetUnlock;
+      if (targetUnlock) {
+        audioFX.playTwistReveal();
+        onUnlockTwist();
+        showToast('⚡ 已即時同步反轉至全場手機！');
+      } else {
+        audioFX.playTick();
+        onRelockTwist();
+        showToast('🔒 已即時將全場手機切回上半場！');
+      }
+    } else {
+      audioFX.playError();
+      setCloudTwistError(res.error);
+      showToast(res.error);
+    }
+  };
+
+  const handlePushNowToCloud = async () => {
+    audioFX.unlock();
+    setCloudSyncBusy(true);
+    setCloudAuthError('');
+    const serverNow = Date.now() + serverTimeOffsetRef.current;
+    const res = await publishCloudLiveState({
+      twistUnlocked: twistUnlockedRef.current,
+      twistUpdatedAtMs: serverNow,
+      clock: clockRef.current,
+      updatedAtMs: serverNow,
+      updatedBy: roleShortTagRef.current,
+    });
+    setCloudSyncBusy(false);
+    if (res.ok) {
+      cloudTwistUpdatedAtRef.current = serverNow;
+      audioFX.playTick();
+      showToast('☁️ 已將本機最新進度推送到全場手機！');
+    } else {
+      audioFX.playError();
+      setCloudAuthError(res.error);
+      showToast(res.error);
+    }
+  };
+
+  // Sync local countdown readout whenever clock or serverTimeOffsetMs changes (NO cloud writeback!)
   useEffect(() => {
     if (!unlocked) return;
-    saveLiveClock(clock);
-    const nextRem = computeRemainingSec(clock);
+    const nextRem = computeRemainingSec(clock, Date.now() + serverTimeOffsetMs);
     setRemainingSec(nextRem);
     prevRemRef.current = nextRem;
     if (nextRem > 60) {
@@ -726,7 +911,7 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
     if (!clock.running) {
       setPendingClockAction(null);
     }
-  }, [clock, unlocked]);
+  }, [clock, serverTimeOffsetMs, unlocked]);
 
   // Screen Wake Lock while countdown clock is running (post-login only, with visibilitychange re-acquire)
   useEffect(() => {
@@ -780,7 +965,7 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
     if (!unlocked || !clock.running) return;
     const stepWarnKey = `${clock.stepIdx}:${clock.startedAtMs ?? 0}`;
     const id = window.setInterval(() => {
-      const rem = computeRemainingSec(clock);
+      const rem = computeRemainingSec(clock, Date.now() + serverTimeOffsetMs);
       setRemainingSec(rem);
       if (rem > 60) {
         warnedStepKeyRef.current = '';
@@ -797,16 +982,19 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
 
       if (rem <= 0) {
         audioFX.playVictory();
-        setClock((prev) => ({
-          ...prev,
-          running: false,
-          baseRemainingSec: 0,
-          startedAtMs: null,
-        }));
+        updateClock(
+          (prev) => ({
+            ...prev,
+            running: false,
+            baseRemainingSec: 0,
+            startedAtMs: null,
+          }),
+          Boolean(cloudUserRef.current),
+        );
       }
     }, 500);
     return () => window.clearInterval(id);
-  }, [unlocked, clock]);
+  }, [unlocked, clock, serverTimeOffsetMs]);
 
   const openModal = (id: Exclude<GmModalId, null>) => {
     audioFX.unlock();
@@ -819,6 +1007,9 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
     setConfirmLogout(false);
     setConfirmWipe(false);
     setConfirmRestore(false);
+    setConfirmGlobalTwist(null);
+    setCloudAuthError('');
+    setCloudTwistError('');
     setBackupError('');
   };
 
@@ -875,6 +1066,9 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
     setConfirmLogout(false);
     setActiveModal(null);
     setUnlocked(false);
+    setConfirmGlobalTwist(null);
+    setCloudUser(null);
+    void signOutStaffCloud();
     try {
       sessionStorage.removeItem(GM_SESSION_KEY);
       localStorage.removeItem(GM_UNLOCKED_UNTIL_KEY);
@@ -894,7 +1088,7 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
     setConfirmClockReset(false);
     setPendingClockAction(null);
     warnedStepKeyRef.current = '';
-    setClock((prev) => ({
+    updateClock((prev) => ({
       ...prev,
       stepIdx: clamped,
       running: false,
@@ -906,17 +1100,6 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
     }
   };
 
-  const showToast = (notice: string) => {
-    setCopyToast(notice);
-    if (copyToastTimerRef.current !== null) {
-      window.clearTimeout(copyToastTimerRef.current);
-    }
-    copyToastTimerRef.current = window.setTimeout(() => {
-      setCopyToast('');
-      copyToastTimerRef.current = null;
-    }, 2800);
-  };
-
   const commitToggleDayMode40 = (extended: boolean) => {
     audioFX.playTick();
     if (activeStep.phaseKind === 'day') {
@@ -924,7 +1107,7 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
       setPendingClockAction(null);
       warnedStepKeyRef.current = '';
     }
-    setClock((prev) => {
+    updateClock((prev) => {
       const step = TIMELINE_STEPS[prev.stepIdx];
       if (step.phaseKind !== 'day') {
         return {
@@ -987,26 +1170,28 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
     audioFX.playTick();
     setConfirmClockReset(false);
     setPendingClockAction(null);
-    setClock((prev) => {
+    const serverNow = Date.now() + serverTimeOffsetRef.current;
+    updateClock((prev) => {
       if (prev.running) {
-        const rem = computeRemainingSec(prev);
+        const rem = computeRemainingSec(prev, serverNow);
         return { ...prev, running: false, baseRemainingSec: rem, startedAtMs: null };
       }
       const startBase =
         prev.baseRemainingSec > 0
           ? prev.baseRemainingSec
           : getStepDurationSec(TIMELINE_STEPS[prev.stepIdx], prev.extendedDay40);
-      return { ...prev, running: true, baseRemainingSec: startBase, startedAtMs: Date.now() };
+      return { ...prev, running: true, baseRemainingSec: startBase, startedAtMs: serverNow };
     });
   };
 
   const adjustClockSeconds = (deltaSec: number) => {
     audioFX.playTick();
-    setClock((prev) => {
-      const rem = computeRemainingSec(prev);
+    const serverNow = Date.now() + serverTimeOffsetRef.current;
+    updateClock((prev) => {
+      const rem = computeRemainingSec(prev, serverNow);
       const nextRem = Math.max(0, rem + deltaSec);
       return prev.running
-        ? { ...prev, baseRemainingSec: nextRem, startedAtMs: Date.now() }
+        ? { ...prev, baseRemainingSec: nextRem, startedAtMs: serverNow }
         : { ...prev, baseRemainingSec: nextRem };
     });
   };
@@ -1153,8 +1338,8 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
     }
 
     const nextClock = loadLiveClock();
-    setClock(nextClock);
-    setRemainingSec(computeRemainingSec(nextClock));
+    onChangeClock(nextClock);
+    setRemainingSec(computeRemainingSec(nextClock, Date.now() + serverTimeOffsetRef.current));
     setDrawnOmen(loadSavedOmen());
     setSecretClaims(loadSecretClaims());
     setRestoreRevision((n) => n + 1);
@@ -1243,8 +1428,36 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
     clock.extendedDay40 && activeStep.phaseKind === 'day'
       ? rawBroadcastText.replace(/30 分鐘/g, '40 分鐘')
       : rawBroadcastText;
-  const activeRoleShortTag = STAFF_ROLES.find((r) => r.id === roleId)?.shortTag ?? '總控';
   const clockProgressPct = fullStepSec > 0 ? Math.min(100, Math.max(0, (remainingSec / fullStepSec) * 100)) : 0;
+
+  const cloudPillConfig = (() => {
+    if (liveStatus === 'unconfigured') {
+      return {
+        label: '單機模式',
+        dotClass: 'bg-[#7d9c8e]',
+        pillClass: 'bg-white/[0.06] border-white/20 text-[#bdd6cb] hover:border-gold-400/45',
+      };
+    }
+    if (liveStatus === 'connecting' || liveStatus === 'offline') {
+      return {
+        label: '☁️ 重連中',
+        dotClass: 'bg-amber-400 animate-pulse',
+        pillClass: 'bg-amber-950/80 border-amber-400/55 text-amber-200',
+      };
+    }
+    if (cloudUser) {
+      return {
+        label: '☁️ 雲端主控',
+        dotClass: 'bg-emerald-400 pv-live-dot',
+        pillClass: 'bg-emerald-950/80 border-emerald-400/55 text-emerald-200',
+      };
+    }
+    return {
+      label: '☁️ 同步接收',
+      dotClass: 'bg-sky-400 pv-live-dot',
+      pillClass: 'bg-sky-950/80 border-sky-400/55 text-sky-200',
+    };
+  })();
 
   return (
     <div className="relative z-10 max-w-lg mx-auto px-3.5 pt-3.5 pb-10 space-y-3">
@@ -1266,20 +1479,31 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
               </span>
             )}
           </div>
-          <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-black/40 border border-gold-500/35 text-[11px] font-extrabold text-[#e4f2eb] whitespace-nowrap max-w-full">
-            <span
-              aria-hidden="true"
-              className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                clock.running ? 'bg-emerald-400 pv-live-dot' : 'bg-gold-400/75'
-              }`}
-            />
-            <span className="font-mono tabular-nums text-gold-300 shrink-0">
-              第 {clock.stepIdx + 1}/{TIMELINE_STEPS.length} 步
-            </span>
-            <span aria-hidden="true" className="text-gold-500/60">
-              ·
-            </span>
-            <span className="truncate">{currentStepPill}</span>
+          <div className="flex items-center gap-1.5 flex-wrap">
+            <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-black/40 border border-gold-500/35 text-[11px] font-extrabold text-[#e4f2eb] whitespace-nowrap max-w-full">
+              <span
+                aria-hidden="true"
+                className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                  clock.running ? 'bg-emerald-400 pv-live-dot' : 'bg-gold-400/75'
+                }`}
+              />
+              <span className="font-mono tabular-nums text-gold-300 shrink-0">
+                第 {clock.stepIdx + 1}/{TIMELINE_STEPS.length} 步
+              </span>
+              <span aria-hidden="true" className="text-gold-500/60">
+                ·
+              </span>
+              <span className="truncate">{currentStepPill}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => openModal('settings')}
+              aria-label={`雲端同步狀態：${cloudPillConfig.label}，點擊設定`}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[10.5px] font-extrabold whitespace-nowrap active:scale-95 transition-transform ${cloudPillConfig.pillClass}`}
+            >
+              <span aria-hidden="true" className={`w-1.5 h-1.5 rounded-full shrink-0 ${cloudPillConfig.dotClass}`} />
+              <span>{cloudPillConfig.label}</span>
+            </button>
           </div>
         </div>
 
@@ -1400,6 +1624,35 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
               twistUnlocked ? 'pv-twist-card' : 'pv-gold-card'
             } pv-hero-plaque p-4 text-center space-y-3.5`}
           >
+            {/* Compact 1-line Cloud Sync Status Strip */}
+            {cloudUser ? (
+              <div className="rounded-xl bg-emerald-950/70 border border-emerald-400/45 px-3 py-2 text-[11px] font-bold text-emerald-200 flex items-center justify-center gap-1.5 text-left">
+                <span aria-hidden="true" className="w-2 h-2 rounded-full bg-emerald-400 pv-live-dot shrink-0" />
+                <span>☁️ 雲端主控中：切換時段與倒數會即時同步到全場手機</span>
+              </div>
+            ) : syncConfigured ? (
+              <div className="rounded-xl bg-sky-950/70 border border-sky-400/45 px-3 py-1.5 text-[11px] font-bold text-sky-100 flex items-center justify-between gap-2 text-left">
+                <span className="min-w-0">📡 同步接收中：計時自動跟隨總控</span>
+                <button
+                  type="button"
+                  onClick={() => openModal('settings')}
+                  className="min-h-[44px] px-3 py-1.5 rounded-lg pv-btn-brass text-[11px] font-extrabold shrink-0 whitespace-nowrap"
+                >
+                  登入主控
+                </button>
+              </div>
+            ) : (
+              <div className="rounded-xl pv-well border-white/15 px-3 py-1.5 text-[11px] font-semibold text-[#bfd8ce] flex items-center justify-between gap-2 text-left">
+                <span className="min-w-0">單機計時模式（尚未設定雲端同步）</span>
+                <button
+                  type="button"
+                  onClick={() => openModal('settings')}
+                  className="min-h-[44px] px-3 py-1.5 rounded-lg pv-btn-ghost text-[11px] font-extrabold text-gold-200 shrink-0 whitespace-nowrap"
+                >
+                  雲端設定
+                </button>
+              </div>
+            )}
             {/* Schedule & Day Duration Toggle */}
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
               <span
@@ -2265,43 +2518,210 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
         subtitle={twistUnlocked ? '目前狀態：已解鎖下半場' : '目前狀態：尚未解鎖（上半場）'}
       >
         <div className="space-y-3.5 text-xs">
-          {/* Step 1: Local Device Toggle */}
+          {/* Step 1: Global Realtime Twist Control (with Local Preview + Auth) */}
           <div className="rounded-2xl pv-twist-well p-3.5 space-y-2.5">
-            <div className="text-[11px] font-extrabold text-gold-300 tracking-wide">
-              ① 切換本機下半場畫面
+            <div className="flex items-center justify-between gap-2">
+              <div className="text-[11px] font-extrabold text-gold-300 tracking-wide">
+                ① 全場即時反轉控制
+              </div>
+              <span
+                className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold border whitespace-nowrap ${
+                  cloudUser
+                    ? 'bg-emerald-950/80 border-emerald-400/55 text-emerald-200'
+                    : syncConfigured
+                    ? 'bg-sky-950/80 border-sky-400/55 text-sky-200'
+                    : 'bg-amber-950/75 border-amber-400/50 text-amber-200'
+                }`}
+              >
+                {cloudUser ? '☁️ 已連線主控' : syncConfigured ? '須登入主控' : '尚未接駁雲端'}
+              </span>
             </div>
-            {!twistUnlocked ? (
-              <button
-                type="button"
-                onClick={() => {
-                  audioFX.unlock();
-                  audioFX.playTwistReveal();
-                  onUnlockTwist();
-                }}
-                className="w-full min-h-[48px] py-2.5 px-3 rounded-xl pv-btn-brass font-extrabold text-xs flex items-center justify-center gap-1.5"
-              >
-                <Unlock className="w-4 h-4 shrink-0" aria-hidden="true" />
-                <span>🔓 立即解鎖本機下半場畫面</span>
-              </button>
+
+            {cloudUser ? (
+              <div className="space-y-2">
+                {!twistUnlocked ? (
+                  <button
+                    type="button"
+                    disabled={cloudSyncBusy}
+                    onClick={() => void handleGlobalTwistTap(true)}
+                    className={`w-full min-h-[50px] py-2.5 px-3 rounded-xl font-extrabold text-xs flex items-center justify-center gap-1.5 border transition-colors active:scale-[0.98] disabled:opacity-50 ${
+                      confirmGlobalTwist === 'unlock'
+                        ? 'bg-amber-400 border-amber-200 text-pine-950 shadow-lg'
+                        : 'pv-btn-brass'
+                    }`}
+                  >
+                    <Unlock className="w-4 h-4 shrink-0" aria-hidden="true" />
+                    <span>
+                      {cloudSyncBusy
+                        ? '正在同步全場手機…'
+                        : confirmGlobalTwist === 'unlock'
+                        ? '⚠️ 再點一次確認！全場手機將立即變色並公開真相'
+                        : '⚡ 一鍵全場反轉（同步所有玩家手機）'}
+                    </span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={cloudSyncBusy}
+                    onClick={() => void handleGlobalTwistTap(false)}
+                    className={`w-full min-h-[48px] py-2.5 px-3 rounded-xl font-extrabold text-xs flex items-center justify-center gap-1.5 border transition-colors active:scale-[0.98] disabled:opacity-50 ${
+                      confirmGlobalTwist === 'relock'
+                        ? 'bg-crimson-700 border-amber-300 text-white shadow-lg'
+                        : 'pv-btn-ghost border-rose-400/60 text-rose-200'
+                    }`}
+                  >
+                    <Lock className="w-4 h-4 shrink-0" aria-hidden="true" />
+                    <span>
+                      {cloudSyncBusy
+                        ? '正在同步全場手機…'
+                        : confirmGlobalTwist === 'relock'
+                        ? '⚠️ 再點一次確認！全場手機將切回上半場'
+                        : '🔒 全場切回上半場（所有手機恢復雪夜模式）'}
+                    </span>
+                  </button>
+                )}
+
+                {cloudTwistError && (
+                  <div
+                    role="alert"
+                    className="rounded-xl bg-crimson-900/80 border border-rose-400/50 px-3 py-2 text-[11px] font-bold text-rose-100 text-center"
+                  >
+                    {cloudTwistError}
+                  </div>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setConfirmGlobalTwist(null);
+                    if (!twistUnlocked) {
+                      audioFX.unlock();
+                      audioFX.playTwistReveal();
+                      onUnlockTwist();
+                      showToast('已預覽本機下半場畫面（未推送至其他手機）');
+                    } else {
+                      audioFX.playTick();
+                      onRelockTwist();
+                      showToast('已僅於本機切回上半場預覽（未推送至其他手機）');
+                    }
+                  }}
+                  className="w-full min-h-[44px] py-2 px-3 rounded-xl pv-btn-ghost text-[11px] font-bold text-[#d3c1cf] flex items-center justify-center gap-1.5"
+                >
+                  <span>
+                    {twistUnlocked
+                      ? '👁️ 僅切回本機預覽（不影響其他手機）'
+                      : '👁️ 僅預覽本機畫面（不影響其他手機）'}
+                  </span>
+                </button>
+              </div>
+            ) : syncConfigured ? (
+              <div className="space-y-2.5">
+                <p className="text-[11px] text-[#e2d3df] leading-relaxed">
+                  登入總控雲端帳號後，即可一鍵讓全場手機即時變色並同步倒數時鐘。
+                </p>
+                <form onSubmit={(e) => void handleCloudSignIn(e)} className="space-y-2">
+                  <input
+                    type="email"
+                    autoComplete="username"
+                    value={cloudEmail}
+                    onChange={(e) => {
+                      setCloudEmail(e.target.value);
+                      setCloudAuthError('');
+                    }}
+                    placeholder="總控電郵"
+                    aria-label="總控雲端電郵"
+                    className="w-full min-h-[44px] px-3 py-2 rounded-xl pv-well border border-gold-500/35 text-xs text-[#f5f3ea] placeholder:text-[#867682] focus:outline-none focus:border-gold-300"
+                  />
+                  <div className="flex gap-2">
+                    <input
+                      type="password"
+                      autoComplete="current-password"
+                      value={cloudPassword}
+                      onChange={(e) => {
+                        setCloudPassword(e.target.value);
+                        setCloudAuthError('');
+                      }}
+                      placeholder="總控雲端密碼"
+                      aria-label="總控雲端密碼"
+                      className="flex-1 min-w-0 min-h-[44px] px-3 py-2 rounded-xl pv-well border border-gold-500/35 text-xs text-[#f5f3ea] placeholder:text-[#867682] focus:outline-none focus:border-gold-300"
+                    />
+                    <button
+                      type="submit"
+                      disabled={cloudAuthBusy}
+                      className="min-h-[44px] px-3.5 py-2 rounded-xl pv-btn-brass font-extrabold text-xs whitespace-nowrap shrink-0 disabled:opacity-50"
+                    >
+                      {cloudAuthBusy ? '登入中…' : '☁️ 登入雲端主控'}
+                    </button>
+                  </div>
+                </form>
+                {cloudAuthError && (
+                  <div
+                    role="alert"
+                    className="rounded-xl bg-crimson-900/80 border border-rose-400/50 px-3 py-2 text-[11px] font-bold text-rose-100 text-center"
+                  >
+                    {cloudAuthError}
+                  </div>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!twistUnlocked) {
+                      audioFX.unlock();
+                      audioFX.playTwistReveal();
+                      onUnlockTwist();
+                    } else {
+                      audioFX.playTick();
+                      onRelockTwist();
+                    }
+                  }}
+                  className="w-full min-h-[44px] py-2 px-3 rounded-xl pv-btn-ghost text-[11px] font-bold text-[#d3c1cf] flex items-center justify-center gap-1.5"
+                >
+                  <span>
+                    {twistUnlocked
+                      ? '🔒 僅本機切回上半場預覽'
+                      : '👁️ 僅預覽本機畫面（不影響其他手機）'}
+                  </span>
+                </button>
+              </div>
             ) : (
-              <button
-                type="button"
-                onClick={() => {
-                  audioFX.playTick();
-                  onRelockTwist();
-                }}
-                className="w-full min-h-[46px] py-2.5 px-3 rounded-xl pv-btn-ghost border-rose-400/60 text-rose-200 font-extrabold text-xs flex items-center justify-center gap-1.5"
-              >
-                <Lock className="w-4 h-4 shrink-0" aria-hidden="true" />
-                <span>🔒 切回上半場畫面（隱藏第三回合後內容）</span>
-              </button>
+              <div className="space-y-2.5">
+                <div className="rounded-xl bg-amber-950/75 border border-amber-400/45 px-3 py-2.5 text-[11px] text-amber-100 leading-relaxed">
+                  尚未接駁 Firebase 雲端即時同步。下方按鈕<span className="font-extrabold text-white">僅會切換本機畫面預覽</span>；要讓其他玩家手機解鎖，請使用下方 ② 發送廣播連結／QR，或開啟「場務與重設」查看接駁設定。
+                </div>
+                {!twistUnlocked ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      audioFX.unlock();
+                      audioFX.playTwistReveal();
+                      onUnlockTwist();
+                    }}
+                    className="w-full min-h-[48px] py-2.5 px-3 rounded-xl pv-btn-brass font-extrabold text-xs flex items-center justify-center gap-1.5"
+                  >
+                    <Unlock className="w-4 h-4 shrink-0" aria-hidden="true" />
+                    <span>🔓 僅預覽本機下半場畫面（不影響其他手機）</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      audioFX.playTick();
+                      onRelockTwist();
+                    }}
+                    className="w-full min-h-[46px] py-2.5 px-3 rounded-xl pv-btn-ghost border-rose-400/60 text-rose-200 font-extrabold text-xs flex items-center justify-center gap-1.5"
+                  >
+                    <Lock className="w-4 h-4 shrink-0" aria-hidden="true" />
+                    <span>🔒 切回上半場畫面（僅限本機預覽）</span>
+                  </button>
+                )}
+              </div>
             )}
           </div>
 
-          {/* Step 2: Copy Full Broadcast & Big QR */}
+          {/* Step 2: Offline Fallback - Copy Full Broadcast & Big QR */}
           <div className="rounded-2xl pv-twist-well p-3.5 space-y-3">
             <div className="text-[11px] font-extrabold text-gold-300 tracking-wide">
-              ② 發送全場廣播與自動解鎖 QR
+              ② 離線後備：發送全場廣播與自動解鎖 QR
             </div>
             <div className="space-y-2">
               <button
@@ -2712,15 +3132,130 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
         </div>
       </BottomSheetModal>
 
-      {/* MODAL G: Field Ops, Print QR Sheet, Backup/Restore, Reset & Logout */}
+      {/* MODAL G: Field Ops, Firebase Sync, Print QR Sheet, Backup/Restore, Reset & Logout */}
       <BottomSheetModal
         open={activeModal === 'settings'}
         onClose={closeModal}
         emoji="⚙️"
         title="場務與重設"
-        subtitle="列印 QR 總表・JSON 備份還原・重設・登出"
+        subtitle="雲端即時同步・列印 QR・備份還原・登出"
       >
         <div className="space-y-3.5 text-xs">
+          {/* 0. Firebase Cloud Realtime Sync Card */}
+          <div className="rounded-2xl pv-well border-emerald-400/35 p-3.5 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="font-extrabold text-emerald-200 flex items-center gap-1.5">
+                <Cloud className="w-4 h-4 text-emerald-300 shrink-0" aria-hidden="true" />
+                <span>☁️ 全場即時同步（Firebase）</span>
+              </div>
+              <span
+                className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold border whitespace-nowrap ${
+                  !syncConfigured
+                    ? 'bg-white/5 border-white/20 text-[#b4cec2]'
+                    : liveStatus === 'connecting' || liveStatus === 'offline'
+                    ? 'bg-amber-950/80 border-amber-400/50 text-amber-200'
+                    : cloudUser
+                    ? 'bg-emerald-950/80 border-emerald-400/55 text-emerald-200'
+                    : 'bg-sky-950/80 border-sky-400/55 text-sky-200'
+                }`}
+              >
+                {!syncConfigured
+                  ? '尚未接駁'
+                  : liveStatus === 'connecting' || liveStatus === 'offline'
+                  ? '連線中／重連中'
+                  : cloudUser
+                  ? '已連線（總控可廣播）'
+                  : '已連線（同步接收）'}
+              </span>
+            </div>
+
+            {!syncConfigured ? (
+              <div className="space-y-2 text-[11px] text-[#bfd8ce] leading-relaxed">
+                <p>
+                  目前尚未填入 Firebase 資料庫設定，網頁以單機模式運行。請依照專案內的{' '}
+                  <span className="font-mono text-gold-200">FIREBASE_SETUP.md</span>{' '}
+                  完成 3 分鐘免費設定，再將設定貼入{' '}
+                  <span className="font-mono text-gold-200">src/lib/firebaseConfig.ts</span>{' '}
+                  或 GitHub Actions Variables 後重新部署，即可一鍵反轉與同步全場時鐘。
+                </p>
+              </div>
+            ) : cloudUser ? (
+              <div className="space-y-2">
+                <div className="rounded-xl bg-pine-950/90 border border-emerald-400/30 px-3 py-2 text-[11px] text-[#dceae3] flex items-center justify-between gap-2">
+                  <span className="text-[#9ec0b1] shrink-0">已登入主控：</span>
+                  <span className="font-mono font-bold text-gold-200 truncate">{cloudUser.email}</span>
+                </div>
+                <button
+                  type="button"
+                  disabled={cloudSyncBusy}
+                  onClick={() => void handlePushNowToCloud()}
+                  className="w-full min-h-[46px] py-2.5 px-3 rounded-xl pv-btn-brass font-extrabold text-xs flex items-center justify-center gap-1.5 disabled:opacity-50"
+                >
+                  <Upload className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  <span>{cloudSyncBusy ? '推送中…' : '📤 立即將本機進度推送到全場'}</span>
+                </button>
+                {cloudAuthError && (
+                  <div role="alert" className="text-rose-300 font-bold text-center text-[11px]">
+                    {cloudAuthError}
+                  </div>
+                )}
+                <button
+                  type="button"
+                  onClick={() => void handleCloudSignOut()}
+                  className="w-full min-h-[44px] py-2 px-3 rounded-xl pv-btn-ghost font-bold text-xs text-[#cfe2d9]"
+                >
+                  登出雲端主控（轉為僅接收同步）
+                </button>
+              </div>
+            ) : (
+              <div className="space-y-2.5">
+                <p className="text-[#b5cdc3] leading-relaxed">
+                  目前可自動接收總控發出的反轉與倒數；只有總控工作人員需要登入電郵密碼，即可掌握全場推播控制權。
+                </p>
+                <form onSubmit={(e) => void handleCloudSignIn(e)} className="space-y-2">
+                  <input
+                    type="email"
+                    autoComplete="username"
+                    value={cloudEmail}
+                    onChange={(e) => {
+                      setCloudEmail(e.target.value);
+                      setCloudAuthError('');
+                    }}
+                    placeholder="總控電郵"
+                    aria-label="總控雲端電郵"
+                    className="w-full min-h-[44px] px-3 py-2 rounded-xl bg-pine-950/95 border border-white/15 text-xs text-[#e4f2eb] placeholder:text-[#7c9b8d] focus:outline-none focus:border-emerald-300"
+                  />
+                  <div className="flex gap-2">
+                    <input
+                      type="password"
+                      autoComplete="current-password"
+                      value={cloudPassword}
+                      onChange={(e) => {
+                        setCloudPassword(e.target.value);
+                        setCloudAuthError('');
+                      }}
+                      placeholder="總控雲端密碼"
+                      aria-label="總控雲端密碼"
+                      className="flex-1 min-w-0 min-h-[44px] px-3 py-2 rounded-xl bg-pine-950/95 border border-white/15 text-xs text-[#e4f2eb] placeholder:text-[#7c9b8d] focus:outline-none focus:border-emerald-300"
+                    />
+                    <button
+                      type="submit"
+                      disabled={cloudAuthBusy}
+                      className="min-h-[44px] px-3.5 py-2 rounded-xl pv-btn-brass font-extrabold text-xs whitespace-nowrap shrink-0 disabled:opacity-50"
+                    >
+                      {cloudAuthBusy ? '登入中…' : '登入主控'}
+                    </button>
+                  </div>
+                </form>
+                {cloudAuthError && (
+                  <div role="alert" className="text-rose-300 font-bold text-center text-[11px]">
+                    {cloudAuthError}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+
           {/* 1. Print 38x38mm QR Sheet (Staff Complete Sheet) */}
           <div className="rounded-2xl pv-well border-gold-500/30 p-3.5 space-y-2.5">
             <div className="font-extrabold text-gold-200 flex items-center gap-1.5">

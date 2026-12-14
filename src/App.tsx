@@ -1,10 +1,17 @@
-import React, { Suspense, lazy, useCallback, useEffect, useState } from 'react';
-import { AlertTriangle, Home, RotateCw } from 'lucide-react';
+import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
+import { AlertTriangle, Home, RotateCw, X } from 'lucide-react';
 import { NavBar, type AppRoute } from './components/NavBar';
 import { ChristmasSnowOverlay } from './components/ChristmasAtmosphere';
 import { HomePage } from './pages/HomePage';
 import { verifyTwistCode } from './lib/prng';
 import { audioFX } from './lib/audio';
+import { isLiveSyncConfigured } from './lib/firebaseConfig';
+import { loadLiveClock, saveLiveClock, type LiveClockState } from './lib/gameClock';
+import {
+  resolveTwistSyncDecision,
+  subscribeLiveState,
+  type LiveConnectionStatus,
+} from './lib/liveSync';
 
 const PuzzlesHubPage = lazy(() =>
   import('./pages/PuzzlesHubPage').then((m) => ({ default: m.PuzzlesHubPage })),
@@ -145,6 +152,17 @@ class RouteErrorBoundary extends React.Component<RouteErrorBoundaryProps, RouteE
 }
 
 const TWIST_STORAGE_KEY = 'polar_village_twist_unlocked';
+const MANUAL_AWAKEN_AT_KEY = 'polar_village_manual_awaken_ms';
+
+function readManualAwakenAtMs(): number {
+  try {
+    const raw = localStorage.getItem(MANUAL_AWAKEN_AT_KEY);
+    const n = raw ? Number(raw) : 0;
+    return Number.isFinite(n) && n > 0 ? n : 0;
+  } catch {
+    return 0;
+  }
+}
 
 function extractAwakenToken(rawHash: string, rawSearch: string): string | null {
   const hashClean = rawHash.replace(/^#\/?/, '');
@@ -207,6 +225,21 @@ export const App: React.FC = () => {
     }
   });
 
+  const [liveStatus, setLiveStatus] = useState<LiveConnectionStatus>(() =>
+    isLiveSyncConfigured() ? 'connecting' : 'unconfigured',
+  );
+  const [serverTimeOffsetMs, setServerTimeOffsetMs] = useState<number>(0);
+  const [liveClock, setLiveClock] = useState<LiveClockState>(() => loadLiveClock());
+  const [cloudClockReady, setCloudClockReady] = useState<boolean>(false);
+  const [cloudTwistUpdatedAtMs, setCloudTwistUpdatedAtMs] = useState<number>(0);
+
+  const routeViewRef = useRef<AppRoute['view']>(route.view);
+  routeViewRef.current = route.view;
+  const twistUnlockedRef = useRef<boolean>(twistUnlocked);
+  twistUnlockedRef.current = twistUnlocked;
+  const serverTimeOffsetRef = useRef<number>(serverTimeOffsetMs);
+  serverTimeOffsetRef.current = serverTimeOffsetMs;
+
   const unlockTwist = useCallback(() => {
     setTwistUnlocked(true);
     try {
@@ -221,14 +254,25 @@ export const App: React.FC = () => {
     setJustAwakened(false);
     try {
       localStorage.removeItem(TWIST_STORAGE_KEY);
+      localStorage.removeItem(MANUAL_AWAKEN_AT_KEY);
     } catch {
       // ignore
     }
   }, []);
 
+  const handleClockChange = useCallback((next: LiveClockState) => {
+    setLiveClock(next);
+    saveLiveClock(next);
+  }, []);
+
   const handleLocationSync = useCallback(() => {
     const token = extractAwakenToken(window.location.hash, window.location.search);
     if (token && verifyTwistCode(token)) {
+      try {
+        localStorage.setItem(MANUAL_AWAKEN_AT_KEY, String(Date.now() + serverTimeOffsetRef.current));
+      } catch {
+        // ignore
+      }
       unlockTwist();
       setJustAwakened(true);
       try {
@@ -256,6 +300,47 @@ export const App: React.FC = () => {
     return () => window.removeEventListener('hashchange', handleLocationSync);
   }, [handleLocationSync]);
 
+  // Mount once: persistent global Firebase Realtime Database listener (if configured)
+  useEffect(() => {
+    return subscribeLiveState({
+      onStatus: setLiveStatus,
+      onServerTimeOffset: setServerTimeOffsetMs,
+      onState: (cloudState) => {
+        if (cloudState) {
+          setCloudTwistUpdatedAtMs(cloudState.twistUpdatedAtMs);
+        }
+
+        const decision = resolveTwistSyncDecision({
+          currentUnlocked: twistUnlockedRef.current,
+          cloudState,
+          localManualAwakenAtMs: readManualAwakenAtMs(),
+          isGmRoute: routeViewRef.current === 'gm',
+        });
+
+        if (decision.action === 'unlock') {
+          unlockTwist();
+          if (decision.triggerReveal) {
+            setJustAwakened(true);
+            try {
+              audioFX.playTwistReveal();
+              navigator.vibrate?.([30, 40, 80]);
+            } catch {
+              // ignore autoplay restrictions before user gesture
+            }
+          }
+        } else if (decision.action === 'relock') {
+          relockTwist();
+        }
+
+        if (cloudState?.clock) {
+          setLiveClock(cloudState.clock);
+          saveLiveClock(cloudState.clock);
+          setCloudClockReady(true);
+        }
+      },
+    });
+  }, [unlockTwist, relockTwist]);
+
   const navigate = (hash: string) => {
     window.location.hash = hash;
     setRoute(parseHash(hash));
@@ -267,33 +352,67 @@ export const App: React.FC = () => {
       ? `${route.view}:${route.slug}`
       : route.view;
 
+  const isInPuzzleScreen = route.view === 'puzzle' || route.view === 'physical';
+  const showFloatingAwakenBanner = justAwakened && twistUnlocked && route.view !== 'home' && route.view !== 'gm';
+
+  const floatingAwakenBanner = showFloatingAwakenBanner ? (
+    <div
+      role="alert"
+      className="fixed top-[calc(env(safe-area-inset-top)+0.5rem)] left-1/2 -translate-x-1/2 w-[calc(100%-1.5rem)] max-w-lg z-40 rounded-2xl bg-gradient-to-r from-crimson-900/95 via-[#3d1124]/95 to-navy-900/95 border border-gold-400/75 px-3 py-2 flex items-center justify-between gap-2 shadow-2xl backdrop-blur-md pv-pop-in"
+    >
+      <button
+        type="button"
+        onClick={() => navigate('#/')}
+        className="min-h-[44px] py-1 text-left text-xs font-extrabold text-gold-200 leading-snug flex-1"
+      >
+        {isInPuzzleScreen
+          ? '⚡ 忘憂魔法失效！完成這題後點此返回主頁查看真相 →'
+          : '⚡ 忘憂魔法失效！點擊查看山村真相 →'}
+      </button>
+      <button
+        type="button"
+        onClick={() => setJustAwakened(false)}
+        aria-label="關閉提示"
+        className="w-11 h-11 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 flex items-center justify-center text-sm font-bold text-gold-200 shrink-0 active:scale-95"
+      >
+        <X className="w-4 h-4" aria-hidden="true" />
+      </button>
+    </div>
+  ) : null;
+
   // Fullscreen distraction-free 100dvh console when playing a web or physical puzzle
   if (route.view === 'puzzle') {
     return (
-      <RouteErrorBoundary
-        resetKey={routeKey}
-        fullscreen
-        twistUnlocked={twistUnlocked}
-        onGoHome={() => navigate('#/')}
-      >
-        <Suspense fallback={<RouteLoadingFallback fullscreen twistUnlocked={twistUnlocked} />}>
-          <PuzzlePage slug={route.slug} onBackHome={() => navigate('#/puzzles')} />
-        </Suspense>
-      </RouteErrorBoundary>
+      <>
+        {floatingAwakenBanner}
+        <RouteErrorBoundary
+          resetKey={routeKey}
+          fullscreen
+          twistUnlocked={twistUnlocked}
+          onGoHome={() => navigate('#/')}
+        >
+          <Suspense fallback={<RouteLoadingFallback fullscreen twistUnlocked={twistUnlocked} />}>
+            <PuzzlePage slug={route.slug} onBackHome={() => navigate('#/puzzles')} />
+          </Suspense>
+        </RouteErrorBoundary>
+      </>
     );
   }
   if (route.view === 'physical') {
     return (
-      <RouteErrorBoundary
-        resetKey={routeKey}
-        fullscreen
-        twistUnlocked={twistUnlocked}
-        onGoHome={() => navigate('#/')}
-      >
-        <Suspense fallback={<RouteLoadingFallback fullscreen twistUnlocked={twistUnlocked} />}>
-          <PhysicalPuzzlePage slug={route.slug} onBackHome={() => navigate('#/puzzles')} />
-        </Suspense>
-      </RouteErrorBoundary>
+      <>
+        {floatingAwakenBanner}
+        <RouteErrorBoundary
+          resetKey={routeKey}
+          fullscreen
+          twistUnlocked={twistUnlocked}
+          onGoHome={() => navigate('#/')}
+        >
+          <Suspense fallback={<RouteLoadingFallback fullscreen twistUnlocked={twistUnlocked} />}>
+            <PhysicalPuzzlePage slug={route.slug} onBackHome={() => navigate('#/puzzles')} />
+          </Suspense>
+        </RouteErrorBoundary>
+      </>
     );
   }
 
@@ -303,6 +422,7 @@ export const App: React.FC = () => {
         twistUnlocked ? 'pv-bg-twist' : 'pv-bg-grid'
       }`}
     >
+      {floatingAwakenBanner}
       <ChristmasSnowOverlay twistUnlocked={twistUnlocked} />
       <div className="flex-1 relative z-10">
         {route.view === 'home' && (
@@ -311,6 +431,9 @@ export const App: React.FC = () => {
             justAwakened={justAwakened}
             onDismissAwakenBanner={() => setJustAwakened(false)}
             onNavigate={navigate}
+            liveClock={cloudClockReady ? liveClock : null}
+            liveStatus={liveStatus}
+            serverTimeOffsetMs={serverTimeOffsetMs}
           />
         )}
         <RouteErrorBoundary
@@ -331,6 +454,11 @@ export const App: React.FC = () => {
                 twistUnlocked={twistUnlocked}
                 onUnlockTwist={unlockTwist}
                 onRelockTwist={relockTwist}
+                liveClock={liveClock}
+                onChangeClock={handleClockChange}
+                liveStatus={liveStatus}
+                serverTimeOffsetMs={serverTimeOffsetMs}
+                cloudTwistUpdatedAtMs={cloudTwistUpdatedAtMs}
               />
             )}
           </Suspense>

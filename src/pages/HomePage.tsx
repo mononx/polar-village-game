@@ -10,6 +10,9 @@ import {
   type RoundId,
 } from '../data/handbook';
 import { audioFX } from '../lib/audio';
+import { computeRemainingSec, type LiveClockState } from '../lib/gameClock';
+import { formatMMSS } from '../lib/storage';
+import type { LiveConnectionStatus } from '../lib/liveSync';
 import { ChristmasGarlandDivider } from '../components/ChristmasAtmosphere';
 import {
   AlertTriangle,
@@ -30,6 +33,9 @@ interface HomePageProps {
   justAwakened?: boolean;
   onDismissAwakenBanner?: () => void;
   onNavigate: (hash: string) => void;
+  liveClock?: LiveClockState | null;
+  liveStatus?: LiveConnectionStatus;
+  serverTimeOffsetMs?: number;
 }
 
 type HomeModalId = 'story' | 'now' | 'map' | 'rules' | null;
@@ -158,6 +164,9 @@ export const HomePage: React.FC<HomePageProps> = ({
   justAwakened = false,
   onDismissAwakenBanner,
   onNavigate,
+  liveClock = null,
+  liveStatus = 'unconfigured',
+  serverTimeOffsetMs = 0,
 }) => {
   const titleTapsRef = useRef<number[]>([]);
   const didAutoOpenStoryRef = useRef<boolean>(false);
@@ -171,6 +180,7 @@ export const HomePage: React.FC<HomePageProps> = ({
   const [activeModal, setActiveModal] = useState<HomeModalId>(null);
   const [selectedRound, setSelectedRound] = useState<RoundId>(() => initialPreview.selectedRound);
   const [selectedPhase, setSelectedPhase] = useState<PhaseKind>(() => initialPreview.selectedPhase);
+  const [followLivePhase, setFollowLivePhase] = useState<boolean>(true);
   const [factionView, setFactionView] = useState<PlayerFactionView>(() => initialPreview.factionView);
   const [nightStatus, setNightStatus] = useState<PlayerNightStatus>('roaming');
   const [openRuleSection, setOpenRuleSection] = useState<RulesAccordionId | null>(() =>
@@ -184,6 +194,32 @@ export const HomePage: React.FC<HomePageProps> = ({
   const [calcUpperBonus, setCalcUpperBonus] = useState(false);
   const [calcWishPuzzle, setCalcWishPuzzle] = useState(false);
   const [calcPartsOwned, setCalcPartsOwned] = useState<0 | 1 | 2>(1);
+
+  const syncedLiveStep = useMemo(() => {
+    if (!liveClock) return null;
+    const step = TIMELINE_STEPS[liveClock.stepIdx];
+    if (!step) return null;
+    if (!twistUnlocked && step.isTwistOrAfter) return null;
+    return step;
+  }, [liveClock, twistUnlocked]);
+
+  const [liveRemSec, setLiveRemSec] = useState<number>(() =>
+    liveClock ? computeRemainingSec(liveClock, Date.now() + serverTimeOffsetMs) : 0,
+  );
+
+  useEffect(() => {
+    if (!liveClock || !syncedLiveStep) {
+      setLiveRemSec(0);
+      return;
+    }
+    const update = () => {
+      setLiveRemSec(computeRemainingSec(liveClock, Date.now() + serverTimeOffsetMs));
+    };
+    update();
+    if (!liveClock.running) return;
+    const id = window.setInterval(update, 1000);
+    return () => window.clearInterval(id);
+  }, [liveClock, syncedLiveStep, serverTimeOffsetMs]);
 
   useEffect(() => {
     if (!twistUnlocked && (selectedRound === 'twist' || selectedRound === 'r3' || selectedRound === 'r4')) {
@@ -214,6 +250,11 @@ export const HomePage: React.FC<HomePageProps> = ({
     if (justAwakened && twistUnlocked) {
       setSelectedRound('twist');
       setSelectedPhase('twist');
+      if (syncedLiveStep && !syncedLiveStep.isTwistOrAfter) {
+        setFollowLivePhase(false);
+      } else {
+        setFollowLivePhase(true);
+      }
       if (!didAutoOpenStoryRef.current) {
         didAutoOpenStoryRef.current = true;
         setActiveModal('story');
@@ -221,7 +262,17 @@ export const HomePage: React.FC<HomePageProps> = ({
     } else if (!justAwakened) {
       didAutoOpenStoryRef.current = false;
     }
-  }, [justAwakened, twistUnlocked]);
+  }, [justAwakened, twistUnlocked, syncedLiveStep]);
+
+  // Auto-follow live phase when following
+  useEffect(() => {
+    if (!syncedLiveStep || !followLivePhase) return;
+    setSelectedRound(syncedLiveStep.roundId);
+    setSelectedPhase(syncedLiveStep.phaseKind);
+    if (syncedLiveStep.roundId !== 'r3' && syncedLiveStep.roundId !== 'r4') {
+      setCalcWishPuzzle(false);
+    }
+  }, [syncedLiveStep, followLivePhase]);
 
   // ESC to close modal + lock background scroll while popup is open
   useEffect(() => {
@@ -307,18 +358,44 @@ export const HomePage: React.FC<HomePageProps> = ({
     [twistUnlocked],
   );
 
+  const syncFollowStateForSelection = (nextRound: RoundId, nextPhase: PhaseKind) => {
+    if (!syncedLiveStep) return;
+    setFollowLivePhase(syncedLiveStep.roundId === nextRound && syncedLiveStep.phaseKind === nextPhase);
+  };
+
   const handleSelectRound = (r: RoundId) => {
     audioFX.unlock();
     audioFX.playTick();
-    setSelectedRound(r);
+    let nextPhase = selectedPhase;
     if (r === 'twist') {
-      setSelectedPhase('twist');
+      nextPhase = 'twist';
     } else if (r === 'r4') {
-      setSelectedPhase('final1');
+      nextPhase = 'final1';
     } else if (selectedPhase === 'twist' || selectedPhase === 'final1' || selectedPhase === 'final2') {
-      setSelectedPhase('day');
+      nextPhase = 'day';
     }
+    setSelectedRound(r);
+    setSelectedPhase(nextPhase);
     if (r !== 'r3' && r !== 'r4') {
+      setCalcWishPuzzle(false);
+    }
+    syncFollowStateForSelection(r, nextPhase);
+  };
+
+  const handleSelectPhase = (phase: PhaseKind) => {
+    audioFX.playTick();
+    setSelectedPhase(phase);
+    syncFollowStateForSelection(selectedRound, phase);
+  };
+
+  const snapToLivePhase = () => {
+    if (!syncedLiveStep) return;
+    audioFX.unlock();
+    audioFX.playTick();
+    setFollowLivePhase(true);
+    setSelectedRound(syncedLiveStep.roundId);
+    setSelectedPhase(syncedLiveStep.phaseKind);
+    if (syncedLiveStep.roundId !== 'r3' && syncedLiveStep.roundId !== 'r4') {
       setCalcWishPuzzle(false);
     }
   };
@@ -461,64 +538,102 @@ export const HomePage: React.FC<HomePageProps> = ({
       </section>
 
       {/* 2. Expedition Telemetry Strip (Tap -> Opens Full "當刻行動" Popup) */}
-      <button
-        type="button"
-        onClick={() => openModal('now')}
-        className={`w-full text-left rounded-2xl ${cardClass} pv-tile px-3.5 py-3 space-y-2.5`}
-      >
-        <div className="flex items-center justify-between gap-2">
-          <span className="text-[11px] font-bold text-gold-300 tracking-wide">
-            📍 查看各時段玩法（點此切換）
-          </span>
-          <span className="inline-flex items-center gap-0.5 px-2.5 py-0.5 rounded-full bg-gold-400/15 border border-gold-400/35 text-[11px] font-bold text-gold-200 shrink-0">
-            <span>切換</span>
-            <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
-          </span>
-        </div>
-
-        <div className="flex items-center gap-2 min-w-0">
-          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-gold-400/20 border border-gold-400/45 text-xs font-extrabold text-gold-200 shrink-0">
-            {livePhaseLabel}
-          </span>
-          <span className="text-xs text-[#f5f3ea] truncate font-semibold">{nowGuide.headline}</span>
-        </div>
-
-        <div className="grid grid-cols-3 gap-1.5">
-          {nowGuide.routeStatus.map((rt) => {
-            const statusWord = getRouteStatusWord(rt.open, rt.detail);
-            return (
-              <div
-                key={rt.label}
-                className={`rounded-xl px-1.5 py-1.5 text-center border flex flex-col items-center justify-center gap-1 min-w-0 ${
-                  rt.open
-                    ? 'bg-emerald-950/55 border-emerald-500/35 text-emerald-100'
-                    : 'bg-rose-950/60 border-rose-500/40 text-rose-100'
-                }`}
-              >
-                <div className="flex items-center justify-center gap-1 text-[11px] font-extrabold leading-tight max-w-full">
+      <div className={`rounded-2xl ${cardClass} pv-tile overflow-hidden`}>
+        <button
+          type="button"
+          onClick={() => openModal('now')}
+          className="w-full text-left px-3.5 py-3 space-y-2.5"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-1.5">
+            <span className="text-[11px] font-bold text-gold-300 tracking-wide">
+              📍 查看各時段玩法（點此切換）
+            </span>
+            <div className="flex items-center gap-1.5 shrink-0">
+              {syncedLiveStep && liveClock && (
+                <span
+                  aria-label={`現場剩餘時間 ${formatMMSS(liveRemSec * 1000)}`}
+                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-mono tabular-nums font-extrabold border whitespace-nowrap ${
+                    liveClock.running
+                      ? 'bg-emerald-950/85 border-emerald-400/60 text-emerald-200'
+                      : 'bg-black/45 border-gold-400/45 text-gold-200'
+                  }`}
+                >
                   <span
                     aria-hidden="true"
-                    className={`w-2 h-2 rounded-full shrink-0 ${rt.open ? 'bg-emerald-400' : 'bg-rose-400'}`}
-                  />
-                  <span className="truncate">{rt.label}</span>
-                </div>
-                <div className="inline-flex items-center justify-center gap-1 max-w-full">
-                  <span
-                    className={`px-1.5 py-0.5 rounded text-[10px] font-extrabold leading-none shrink-0 ${
-                      rt.open
-                        ? 'bg-emerald-400/20 text-emerald-200 border border-emerald-400/35'
-                        : 'bg-rose-400/20 text-rose-200 border border-rose-400/35'
+                    className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                      liveStatus === 'offline'
+                        ? 'bg-amber-400'
+                        : liveClock.running
+                        ? 'bg-emerald-400 pv-live-dot'
+                        : 'bg-gold-300'
                     }`}
-                  >
-                    {statusWord}
-                  </span>
-                  <span className="text-[10px] font-semibold opacity-90 truncate">{rt.detail}</span>
+                  />
+                  <span>現場 {formatMMSS(liveRemSec * 1000)}</span>
+                </span>
+              )}
+              <span className="inline-flex items-center gap-0.5 px-2.5 py-0.5 rounded-full bg-gold-400/15 border border-gold-400/35 text-[11px] font-bold text-gold-200 shrink-0">
+                <span>切換</span>
+                <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
+              </span>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-gold-400/20 border border-gold-400/45 text-xs font-extrabold text-gold-200 shrink-0">
+              {livePhaseLabel}
+            </span>
+            <span className="text-xs text-[#f5f3ea] truncate font-semibold">{nowGuide.headline}</span>
+          </div>
+
+          <div className="grid grid-cols-3 gap-1.5">
+            {nowGuide.routeStatus.map((rt) => {
+              const statusWord = getRouteStatusWord(rt.open, rt.detail);
+              return (
+                <div
+                  key={rt.label}
+                  className={`rounded-xl px-1.5 py-1.5 text-center border flex flex-col items-center justify-center gap-1 min-w-0 ${
+                    rt.open
+                      ? 'bg-emerald-950/55 border-emerald-500/35 text-emerald-100'
+                      : 'bg-rose-950/60 border-rose-500/40 text-rose-100'
+                  }`}
+                >
+                  <div className="flex items-center justify-center gap-1 text-[11px] font-extrabold leading-tight max-w-full">
+                    <span
+                      aria-hidden="true"
+                      className={`w-2 h-2 rounded-full shrink-0 ${rt.open ? 'bg-emerald-400' : 'bg-rose-400'}`}
+                    />
+                    <span className="truncate">{rt.label}</span>
+                  </div>
+                  <div className="inline-flex items-center justify-center gap-1 max-w-full">
+                    <span
+                      className={`px-1.5 py-0.5 rounded text-[10px] font-extrabold leading-none shrink-0 ${
+                        rt.open
+                          ? 'bg-emerald-400/20 text-emerald-200 border border-emerald-400/35'
+                          : 'bg-rose-400/20 text-rose-200 border border-rose-400/35'
+                      }`}
+                    >
+                      {statusWord}
+                    </span>
+                    <span className="text-[10px] font-semibold opacity-90 truncate">{rt.detail}</span>
+                  </div>
                 </div>
-              </div>
-            );
-          })}
-        </div>
-      </button>
+              );
+            })}
+          </div>
+        </button>
+        {syncedLiveStep && !followLivePhase && (
+          <div className="px-3.5 pb-3 pt-0.5">
+            <button
+              type="button"
+              onClick={snapToLivePhase}
+              className="w-full min-h-[44px] px-3 py-1.5 rounded-xl bg-emerald-950/75 hover:bg-emerald-900/80 border border-emerald-400/50 text-[11px] font-extrabold text-emerald-200 flex items-center justify-center gap-1.5 active:scale-[0.98]"
+            >
+              <span aria-hidden="true" className="w-2 h-2 rounded-full bg-emerald-400 pv-live-dot shrink-0" />
+              <span>● 回到現場進度（{formatLivePhaseBadge(syncedLiveStep.roundId, syncedLiveStep.phaseKind)}）</span>
+            </button>
+          </div>
+        )}
+      </div>
 
       {/* 3. 2x2 Tactile Almanac Feature Grid */}
       <section className="grid grid-cols-2 gap-2.5">
@@ -888,6 +1003,48 @@ export const HomePage: React.FC<HomePageProps> = ({
                 {/* MODAL 2: 當刻行動 (Full Interactive Phase Guide + Mini-Calculators) */}
                 {activeModal === 'now' && (
                   <div className="space-y-3">
+                    {syncedLiveStep && liveClock && (
+                      followLivePhase ? (
+                        <div className="rounded-xl bg-emerald-950/65 border border-emerald-400/45 px-3 py-2 flex items-center justify-between gap-2 text-[11px]">
+                          <span className="inline-flex items-center gap-1.5 font-extrabold text-emerald-200">
+                            <span
+                              aria-hidden="true"
+                              className={`w-2 h-2 rounded-full shrink-0 ${
+                                liveStatus === 'offline'
+                                  ? 'bg-amber-400'
+                                  : liveClock.running
+                                  ? 'bg-emerald-400 pv-live-dot'
+                                  : 'bg-gold-300'
+                              }`}
+                            />
+                            <span>目前自動跟隨現場進度</span>
+                          </span>
+                          <span className="font-mono tabular-nums font-extrabold text-gold-200 shrink-0">
+                            剩餘 {formatMMSS(liveRemSec * 1000)}
+                          </span>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={snapToLivePhase}
+                          className="w-full min-h-[44px] rounded-xl bg-emerald-950/80 hover:bg-emerald-900/80 border border-emerald-400/55 px-3 py-2 flex items-center justify-between gap-2 text-xs font-extrabold text-emerald-200 active:scale-[0.98]"
+                        >
+                          <span className="inline-flex items-center gap-1.5 min-w-0">
+                            <span
+                              aria-hidden="true"
+                              className="w-2 h-2 rounded-full bg-emerald-400 pv-live-dot shrink-0"
+                            />
+                            <span className="truncate">
+                              ● 回到現場進度（{formatLivePhaseBadge(syncedLiveStep.roundId, syncedLiveStep.phaseKind)}）
+                            </span>
+                          </span>
+                          <span className="font-mono tabular-nums text-gold-200 shrink-0">
+                            {formatMMSS(liveRemSec * 1000)}
+                          </span>
+                        </button>
+                      )
+                    )}
+
                     {/* Step 1 & Step 2 Recessed Picker Tracks */}
                     <div className="space-y-2">
                       <div className={`rounded-2xl ${wellClass} p-2 space-y-1.5`}>
@@ -940,10 +1097,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                                     key={p.kind}
                                     type="button"
                                     aria-pressed={active}
-                                    onClick={() => {
-                                      audioFX.playTick();
-                                      setSelectedPhase(p.kind);
-                                    }}
+                                    onClick={() => handleSelectPhase(p.kind)}
                                     className={`min-h-[44px] py-2 px-2 rounded-xl text-xs font-extrabold border transition-all active:scale-[0.97] ${
                                       active
                                         ? 'bg-gold-400 text-pine-950 border-gold-200 shadow'
@@ -965,10 +1119,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                                       key={p.kind}
                                       type="button"
                                       aria-pressed={active}
-                                      onClick={() => {
-                                        audioFX.playTick();
-                                        setSelectedPhase(p.kind);
-                                      }}
+                                      onClick={() => handleSelectPhase(p.kind)}
                                       className={`min-h-[46px] py-1.5 px-0.5 rounded-xl text-[11px] sm:text-xs font-extrabold border flex flex-col items-center justify-center leading-tight whitespace-nowrap transition-all active:scale-[0.97] ${
                                         active
                                           ? 'bg-gold-400 text-pine-950 border-gold-200 shadow'
