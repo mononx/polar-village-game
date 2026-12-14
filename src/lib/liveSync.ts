@@ -80,6 +80,13 @@ export function resolveTwistSyncDecision(params: {
   return { action: 'noop', triggerReveal: false };
 }
 
+export function canStaffControlLiveSync(params: {
+  syncConfigured: boolean;
+  isCloudAuthenticated: boolean;
+}): boolean {
+  return !params.syncConfigured || params.isCloudAuthenticated;
+}
+
 export function formatLiveSyncErrorZh(err: unknown): string {
   const rawCode =
     err && typeof err === 'object' && 'code' in err && typeof (err as { code?: unknown }).code === 'string'

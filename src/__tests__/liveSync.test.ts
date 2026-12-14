@@ -8,6 +8,7 @@ import {
 } from '../lib/firebaseConfig';
 import { computeRemainingSec, sanitizeLiveClock, type LiveClockState } from '../lib/gameClock';
 import {
+  canStaffControlLiveSync,
   formatLiveSyncErrorZh,
   parseCloudLiveState,
   resolveTwistSyncDecision,
@@ -254,5 +255,26 @@ describe('Twist Sync Decision & Clock Offset Math', () => {
     expect(liveSyncSource).toContain("import('firebase/app')");
     expect(liveSyncSource).toContain("import('firebase/database')");
     expect(liveSyncSource).toContain("import('firebase/auth')");
+  });
+
+  it('locks global clock and twist controls unless offline mode or authenticated as cloud controller', () => {
+    expect(
+      canStaffControlLiveSync({ syncConfigured: false, isCloudAuthenticated: false }),
+    ).toBe(true);
+    expect(
+      canStaffControlLiveSync({ syncConfigured: true, isCloudAuthenticated: false }),
+    ).toBe(false);
+    expect(
+      canStaffControlLiveSync({ syncConfigured: true, isCloudAuthenticated: true }),
+    ).toBe(true);
+
+    const gmDash = fs.readFileSync(
+      path.resolve(__dirname, '..', 'pages/GmDashboardPage.tsx'),
+      'utf8',
+    );
+    expect(gmDash).toContain('canStaffControlLiveSync');
+    expect(gmDash).toContain('🔒 全場計時由總控統一操作');
+    expect(gmDash).toContain('查看全場時段（18 步總表・唯讀）');
+    expect(gmDash).toContain('🔑 我是總控／後備接手：展開主控登入');
   });
 });

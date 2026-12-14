@@ -1,4 +1,4 @@
-const CACHE_NAME = 'polar-village-cache-v1';
+const CACHE_NAME = 'polar-village-cache-v2';
 
 const APP_SHELL_ASSETS = [
   './',
@@ -44,10 +44,10 @@ self.addEventListener('fetch', (event) => {
   const isNavigation =
     request.mode === 'navigate' || acceptHeader.includes('text/html');
 
-  // HTML navigations: network-first with app-shell cache fallback
+  // HTML navigations: network-first (revalidated) with app-shell cache fallback
   if (isNavigation) {
     event.respondWith(
-      fetch(request)
+      fetch(request, { cache: 'no-cache' })
         .then((response) => {
           if (response && response.ok && response.type === 'basic') {
             const copy = response.clone();

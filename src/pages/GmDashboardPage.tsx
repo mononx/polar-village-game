@@ -13,6 +13,7 @@ import {
 } from '../lib/gameClock';
 import { getFirebaseConfig, isLiveSyncConfigured } from '../lib/firebaseConfig';
 import {
+  canStaffControlLiveSync,
   publishCloudLiveState,
   signInStaffCloud,
   signOutStaffCloud,
@@ -381,6 +382,12 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
   const [cloudSyncBusy, setCloudSyncBusy] = useState<boolean>(false);
   const [cloudTwistError, setCloudTwistError] = useState<string>('');
   const [confirmGlobalTwist, setConfirmGlobalTwist] = useState<'unlock' | 'relock' | null>(null);
+  const [showDeputyCloudLogin, setShowDeputyCloudLogin] = useState<boolean>(false);
+  const isCommandRole = roleId === 'command';
+  const canControlGlobalProgress = canStaffControlLiveSync({
+    syncConfigured,
+    isCloudAuthenticated: Boolean(cloudUser),
+  });
 
   // Persistent Wall-Clock Global Round/Phase Timer (synced from parent App state)
   const [remainingSec, setRemainingSec] = useState<number>(() =>
@@ -1008,6 +1015,7 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
     setConfirmWipe(false);
     setConfirmRestore(false);
     setConfirmGlobalTwist(null);
+    setShowDeputyCloudLogin(false);
     setCloudAuthError('');
     setCloudTwistError('');
     setBackupError('');
@@ -1067,6 +1075,7 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
     setActiveModal(null);
     setUnlocked(false);
     setConfirmGlobalTwist(null);
+    setShowDeputyCloudLogin(false);
     setCloudUser(null);
     void signOutStaffCloud();
     try {
@@ -1083,6 +1092,7 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
   const currentStepPill = formatStaffStepPill(activeStep);
 
   const commitSelectStep = (nextIdx: number, closeStepsModal = false) => {
+    if (!canControlGlobalProgress) return;
     const clamped = Math.max(0, Math.min(TIMELINE_STEPS.length - 1, nextIdx));
     audioFX.playTick();
     setConfirmClockReset(false);
@@ -1101,6 +1111,7 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
   };
 
   const commitToggleDayMode40 = (extended: boolean) => {
+    if (!canControlGlobalProgress) return;
     audioFX.playTick();
     if (activeStep.phaseKind === 'day') {
       setConfirmClockReset(false);
@@ -1166,6 +1177,7 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
   };
 
   const toggleClockRun = () => {
+    if (!canControlGlobalProgress) return;
     audioFX.unlock();
     audioFX.playTick();
     setConfirmClockReset(false);
@@ -1185,6 +1197,7 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
   };
 
   const adjustClockSeconds = (deltaSec: number) => {
+    if (!canControlGlobalProgress) return;
     audioFX.playTick();
     const serverNow = Date.now() + serverTimeOffsetRef.current;
     updateClock((prev) => {
@@ -1611,7 +1624,7 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
           liveRemainingSec={remainingSec}
           liveClockRunning={clock.running}
           onJumpToClock={handleJumpToClock}
-          onOpenTwistModal={() => openModal('twist')}
+          onOpenTwistModal={isCommandRole ? () => openModal('twist') : undefined}
           twistBroadcastText={twistBroadcastText}
         />
       )}
@@ -1631,16 +1644,23 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
                 <span>☁️ 雲端主控中：切換時段與倒數會即時同步到全場手機</span>
               </div>
             ) : syncConfigured ? (
-              <div className="rounded-xl bg-sky-950/70 border border-sky-400/45 px-3 py-1.5 text-[11px] font-bold text-sky-100 flex items-center justify-between gap-2 text-left">
-                <span className="min-w-0">📡 同步接收中：計時自動跟隨總控</span>
-                <button
-                  type="button"
-                  onClick={() => openModal('settings')}
-                  className="min-h-[44px] px-3 py-1.5 rounded-lg pv-btn-brass text-[11px] font-extrabold shrink-0 whitespace-nowrap"
-                >
-                  登入主控
-                </button>
-              </div>
+              isCommandRole ? (
+                <div className="rounded-xl bg-sky-950/70 border border-sky-400/45 px-3 py-1.5 text-[11px] font-bold text-sky-100 flex items-center justify-between gap-2 text-left">
+                  <span className="min-w-0">📡 同步接收中（目前唯讀，計時自動跟隨總控）</span>
+                  <button
+                    type="button"
+                    onClick={() => openModal('settings')}
+                    className="min-h-[44px] px-3 py-1.5 rounded-lg pv-btn-brass text-[11px] font-extrabold shrink-0 whitespace-nowrap"
+                  >
+                    登入總控
+                  </button>
+                </div>
+              ) : (
+                <div className="rounded-xl bg-sky-950/70 border border-sky-400/45 px-3 py-2 text-[11px] font-bold text-sky-100 flex items-center justify-center gap-1.5 text-left">
+                  <span aria-hidden="true" className="w-2 h-2 rounded-full bg-sky-400 pv-live-dot shrink-0" />
+                  <span>📡 由總控統一控時（此畫面自動同步，無須操作）</span>
+                </div>
+              )
             ) : (
               <div className="rounded-xl pv-well border-white/15 px-3 py-1.5 text-[11px] font-semibold text-[#bfd8ce] flex items-center justify-between gap-2 text-left">
                 <span className="min-w-0">單機計時模式（尚未設定雲端同步）</span>
@@ -1653,7 +1673,8 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
                 </button>
               </div>
             )}
-            {/* Schedule & Day Duration Toggle */}
+
+            {/* Schedule & Day Duration Toggle (or read-only indicator when following Command) */}
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
               <span
                 className={`px-2.5 py-1.5 rounded-xl ${
@@ -1663,54 +1684,65 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
                 預計 {activeStep.meetingClock}
                 {clock.extendedDay40 && activeStep.phaseKind === 'day' ? '（40分制）' : ''}
               </span>
-              <div
-                className={`flex gap-1 p-1 rounded-xl ${
-                  twistUnlocked ? 'pv-twist-well' : 'pv-well'
-                } shrink-0`}
-              >
-                <button
-                  type="button"
-                  aria-pressed={!clock.extendedDay40}
-                  onClick={() => {
-                    if (!clock.extendedDay40) return;
-                    if (activeStep.phaseKind !== 'day') {
-                      commitToggleDayMode40(false);
-                      return;
-                    }
-                    guardWhileRunning('day30', '切換為日間 30 分鐘', 'controls', () => commitToggleDayMode40(false));
-                  }}
-                  className={`min-h-[44px] px-2.5 py-1.5 rounded-lg text-[11px] font-extrabold border whitespace-nowrap transition-colors ${
-                    pendingClockAction?.key === 'day30'
-                      ? 'bg-amber-500 text-pine-950 border-amber-200'
-                      : !clock.extendedDay40
-                      ? 'bg-gold-400 text-pine-950 border-gold-200 shadow-sm'
-                      : 'border-transparent text-[#b5cdc3] hover:text-white'
-                  }`}
+
+              {canControlGlobalProgress ? (
+                <div
+                  className={`flex gap-1 p-1 rounded-xl ${
+                    twistUnlocked ? 'pv-twist-well' : 'pv-well'
+                  } shrink-0`}
                 >
-                  日間 30 分鐘
-                </button>
-                <button
-                  type="button"
-                  aria-pressed={clock.extendedDay40}
-                  onClick={() => {
-                    if (clock.extendedDay40) return;
-                    if (activeStep.phaseKind !== 'day') {
-                      commitToggleDayMode40(true);
-                      return;
-                    }
-                    guardWhileRunning('day40', '切換為日間 40 分鐘', 'controls', () => commitToggleDayMode40(true));
-                  }}
-                  className={`min-h-[44px] px-2.5 py-1.5 rounded-lg text-[11px] font-extrabold border whitespace-nowrap transition-colors ${
-                    pendingClockAction?.key === 'day40'
-                      ? 'bg-amber-500 text-pine-950 border-amber-200'
-                      : clock.extendedDay40
-                      ? 'bg-emerald-400 text-pine-950 border-emerald-200 shadow-sm'
-                      : 'border-transparent text-[#b5cdc3] hover:text-white'
-                  }`}
+                  <button
+                    type="button"
+                    aria-pressed={!clock.extendedDay40}
+                    onClick={() => {
+                      if (!clock.extendedDay40) return;
+                      if (activeStep.phaseKind !== 'day') {
+                        commitToggleDayMode40(false);
+                        return;
+                      }
+                      guardWhileRunning('day30', '切換為日間 30 分鐘', 'controls', () => commitToggleDayMode40(false));
+                    }}
+                    className={`min-h-[44px] px-2.5 py-1.5 rounded-lg text-[11px] font-extrabold border whitespace-nowrap transition-colors ${
+                      pendingClockAction?.key === 'day30'
+                        ? 'bg-amber-500 text-pine-950 border-amber-200'
+                        : !clock.extendedDay40
+                        ? 'bg-gold-400 text-pine-950 border-gold-200 shadow-sm'
+                        : 'border-transparent text-[#b5cdc3] hover:text-white'
+                    }`}
+                  >
+                    日間 30 分鐘
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={clock.extendedDay40}
+                    onClick={() => {
+                      if (clock.extendedDay40) return;
+                      if (activeStep.phaseKind !== 'day') {
+                        commitToggleDayMode40(true);
+                        return;
+                      }
+                      guardWhileRunning('day40', '切換為日間 40 分鐘', 'controls', () => commitToggleDayMode40(true));
+                    }}
+                    className={`min-h-[44px] px-2.5 py-1.5 rounded-lg text-[11px] font-extrabold border whitespace-nowrap transition-colors ${
+                      pendingClockAction?.key === 'day40'
+                        ? 'bg-amber-500 text-pine-950 border-amber-200'
+                        : clock.extendedDay40
+                        ? 'bg-emerald-400 text-pine-950 border-emerald-200 shadow-sm'
+                        : 'border-transparent text-[#b5cdc3] hover:text-white'
+                    }`}
+                  >
+                    日間 40 分鐘
+                  </button>
+                </div>
+              ) : (
+                <span
+                  className={`px-2.5 py-1.5 rounded-xl ${
+                    twistUnlocked ? 'pv-twist-well' : 'pv-well'
+                  } text-[11px] font-bold text-[#cfe3da] whitespace-nowrap`}
                 >
-                  日間 40 分鐘
-                </button>
-              </div>
+                  日間 {clock.extendedDay40 ? '40' : '30'} 分鐘制
+                </span>
+              )}
             </div>
 
             <div className="space-y-0.5">
@@ -1757,123 +1789,146 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
               {activeStep.summary}
             </p>
 
-            {/* Inline 2-tap running-clock guard banner */}
-            {pendingClockAction && pendingClockAction.source === 'controls' && (
+            {canControlGlobalProgress ? (
+              <>
+                {/* Inline 2-tap running-clock guard banner */}
+                {pendingClockAction && pendingClockAction.source === 'controls' && (
+                  <div
+                    role="alert"
+                    className="rounded-xl bg-amber-950/90 border border-amber-400/70 px-3 py-2.5 text-left space-y-2 pv-pop-in"
+                  >
+                    <div className="flex items-start gap-1.5 text-xs font-bold text-amber-100 leading-snug">
+                      <AlertTriangle className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" aria-hidden="true" />
+                      <span>倒數進行中，再點一次確認切換（{pendingClockAction.label}）</span>
+                    </div>
+                    <div className="flex gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const action = pendingClockAction;
+                          setPendingClockAction(null);
+                          action.run();
+                        }}
+                        className="flex-1 min-h-[44px] px-3 py-2 rounded-xl bg-amber-400 text-pine-950 text-xs font-extrabold active:scale-[0.98]"
+                      >
+                        確認切換
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          audioFX.playTick();
+                          setPendingClockAction(null);
+                        }}
+                        className="min-h-[44px] px-3.5 py-2 rounded-xl pv-btn-ghost text-xs font-bold"
+                      >
+                        取消
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {/* Main Play / Pause / Prev / Next Controls */}
+                <div className="grid grid-cols-4 gap-2 pt-0.5">
+                  <button
+                    type="button"
+                    disabled={clock.stepIdx === 0}
+                    onClick={() =>
+                      guardWhileRunning('prev', '切回上一段', 'controls', () => commitSelectStep(clock.stepIdx - 1))
+                    }
+                    className={`min-h-[50px] rounded-xl border text-white flex items-center justify-center disabled:opacity-35 active:scale-95 transition-transform ${
+                      pendingClockAction?.key === 'prev'
+                        ? 'bg-amber-500 text-pine-950 border-amber-200'
+                        : 'pv-btn-ghost border-white/15'
+                    }`}
+                    title="上一段"
+                    aria-label="上一段"
+                  >
+                    <SkipBack className="w-4 h-4" aria-hidden="true" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={toggleClockRun}
+                    className={`col-span-2 min-h-[50px] rounded-xl font-extrabold text-sm flex items-center justify-center gap-1.5 shadow active:scale-[0.98] transition-transform ${
+                      clock.running
+                        ? 'bg-crimson-700 text-white border border-rose-300'
+                        : 'pv-btn-brass'
+                    }`}
+                  >
+                    {clock.running ? (
+                      <Pause className="w-4 h-4" aria-hidden="true" />
+                    ) : (
+                      <Play className="w-4 h-4" aria-hidden="true" />
+                    )}
+                    <span>{clock.running ? '暫停倒數' : '開始倒數'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={clock.stepIdx >= TIMELINE_STEPS.length - 1}
+                    onClick={() =>
+                      guardWhileRunning('next', '切至下一段', 'controls', () => commitSelectStep(clock.stepIdx + 1))
+                    }
+                    className={`min-h-[50px] rounded-xl border text-white flex items-center justify-center disabled:opacity-35 active:scale-95 transition-transform ${
+                      pendingClockAction?.key === 'next'
+                        ? 'bg-amber-500 text-pine-950 border-amber-200'
+                        : 'pv-btn-ghost border-white/15'
+                    }`}
+                    title="下一段"
+                    aria-label="下一段"
+                  >
+                    <SkipForward className="w-4 h-4" aria-hidden="true" />
+                  </button>
+                </div>
+
+                {/* Time Adjustment + 2-Tap Reset */}
+                <div className="grid grid-cols-3 gap-1.5 text-xs">
+                  <button
+                    type="button"
+                    onClick={() => adjustClockSeconds(-60)}
+                    className="min-h-[44px] py-2 rounded-xl pv-btn-ghost text-[#dceae3] font-mono tabular-nums font-bold"
+                  >
+                    −1 分
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleResetStepTap}
+                    className={`min-h-[44px] py-2 px-1 rounded-xl border font-extrabold flex items-center justify-center gap-1 transition-colors ${
+                      confirmClockReset
+                        ? 'bg-crimson-700 border-amber-300 text-white shadow'
+                        : 'pv-btn-ghost text-gold-300'
+                    }`}
+                  >
+                    <RotateCcw className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                    <span className="whitespace-nowrap">{confirmClockReset ? '⚠️ 再點重設' : '重設本段'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => adjustClockSeconds(60)}
+                    className="min-h-[44px] py-2 rounded-xl pv-btn-ghost text-[#dceae3] font-mono tabular-nums font-bold"
+                  >
+                    +1 分補時
+                  </button>
+                </div>
+              </>
+            ) : (
               <div
-                role="alert"
-                className="rounded-xl bg-amber-950/90 border border-amber-400/70 px-3 py-2.5 text-left space-y-2 pv-pop-in"
+                className={`rounded-2xl ${
+                  twistUnlocked ? 'pv-twist-well' : 'pv-well'
+                } border border-sky-400/35 px-3.5 py-3 space-y-2.5 text-center`}
               >
-                <div className="flex items-start gap-1.5 text-xs font-bold text-amber-100 leading-snug">
-                  <AlertTriangle className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" aria-hidden="true" />
-                  <span>倒數進行中，再點一次確認切換（{pendingClockAction.label}）</span>
+                <div className="text-xs font-extrabold text-sky-100 leading-relaxed">
+                  🔒 全場計時由總控統一操作，各崗位手機自動同步倒數與任務
                 </div>
-                <div className="flex gap-2">
+                {isCommandRole && (
                   <button
                     type="button"
-                    onClick={() => {
-                      const action = pendingClockAction;
-                      setPendingClockAction(null);
-                      action.run();
-                    }}
-                    className="flex-1 min-h-[44px] px-3 py-2 rounded-xl bg-amber-400 text-pine-950 text-xs font-extrabold active:scale-[0.98]"
+                    onClick={() => openModal('settings')}
+                    className="w-full min-h-[44px] py-2 px-3 rounded-xl pv-btn-brass font-extrabold text-xs flex items-center justify-center gap-1.5"
                   >
-                    確認切換
+                    <span>☁️ 我是總控：點此登入解鎖控場權限</span>
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      audioFX.playTick();
-                      setPendingClockAction(null);
-                    }}
-                    className="min-h-[44px] px-3.5 py-2 rounded-xl pv-btn-ghost text-xs font-bold"
-                  >
-                    取消
-                  </button>
-                </div>
+                )}
               </div>
             )}
-
-            {/* Main Play / Pause / Prev / Next Controls */}
-            <div className="grid grid-cols-4 gap-2 pt-0.5">
-              <button
-                type="button"
-                disabled={clock.stepIdx === 0}
-                onClick={() =>
-                  guardWhileRunning('prev', '切回上一段', 'controls', () => commitSelectStep(clock.stepIdx - 1))
-                }
-                className={`min-h-[50px] rounded-xl border text-white flex items-center justify-center disabled:opacity-35 active:scale-95 transition-transform ${
-                  pendingClockAction?.key === 'prev'
-                    ? 'bg-amber-500 text-pine-950 border-amber-200'
-                    : 'pv-btn-ghost border-white/15'
-                }`}
-                title="上一段"
-                aria-label="上一段"
-              >
-                <SkipBack className="w-4 h-4" aria-hidden="true" />
-              </button>
-              <button
-                type="button"
-                onClick={toggleClockRun}
-                className={`col-span-2 min-h-[50px] rounded-xl font-extrabold text-sm flex items-center justify-center gap-1.5 shadow active:scale-[0.98] transition-transform ${
-                  clock.running
-                    ? 'bg-crimson-700 text-white border border-rose-300'
-                    : 'pv-btn-brass'
-                }`}
-              >
-                {clock.running ? (
-                  <Pause className="w-4 h-4" aria-hidden="true" />
-                ) : (
-                  <Play className="w-4 h-4" aria-hidden="true" />
-                )}
-                <span>{clock.running ? '暫停倒數' : '開始倒數'}</span>
-              </button>
-              <button
-                type="button"
-                disabled={clock.stepIdx >= TIMELINE_STEPS.length - 1}
-                onClick={() =>
-                  guardWhileRunning('next', '切至下一段', 'controls', () => commitSelectStep(clock.stepIdx + 1))
-                }
-                className={`min-h-[50px] rounded-xl border text-white flex items-center justify-center disabled:opacity-35 active:scale-95 transition-transform ${
-                  pendingClockAction?.key === 'next'
-                    ? 'bg-amber-500 text-pine-950 border-amber-200'
-                    : 'pv-btn-ghost border-white/15'
-                }`}
-                title="下一段"
-                aria-label="下一段"
-              >
-                <SkipForward className="w-4 h-4" aria-hidden="true" />
-              </button>
-            </div>
-
-            {/* Time Adjustment + 2-Tap Reset */}
-            <div className="grid grid-cols-3 gap-1.5 text-xs">
-              <button
-                type="button"
-                onClick={() => adjustClockSeconds(-60)}
-                className="min-h-[44px] py-2 rounded-xl pv-btn-ghost text-[#dceae3] font-mono tabular-nums font-bold"
-              >
-                −1 分
-              </button>
-              <button
-                type="button"
-                onClick={handleResetStepTap}
-                className={`min-h-[44px] py-2 px-1 rounded-xl border font-extrabold flex items-center justify-center gap-1 transition-colors ${
-                  confirmClockReset
-                    ? 'bg-crimson-700 border-amber-300 text-white shadow'
-                    : 'pv-btn-ghost text-gold-300'
-                }`}
-              >
-                <RotateCcw className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                <span className="whitespace-nowrap">{confirmClockReset ? '⚠️ 再點重設' : '重設本段'}</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => adjustClockSeconds(60)}
-                className="min-h-[44px] py-2 rounded-xl pv-btn-ghost text-[#dceae3] font-mono tabular-nums font-bold"
-              >
-                +1 分補時
-              </button>
-            </div>
 
             {/* One-tap Broadcast Template + Collapsible Preview for Current Phase */}
             <div className="space-y-2 pt-0.5">
@@ -1925,7 +1980,11 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
               className="w-full min-h-[56px] rounded-2xl pv-gold-card pv-tile px-4 py-3 flex items-center justify-between gap-2 text-left"
             >
               <div className="min-w-0">
-                <div className="text-xs font-extrabold text-gold-200">📋 切換其他時段（18 步總表）</div>
+                <div className="text-xs font-extrabold text-gold-200">
+                  {canControlGlobalProgress
+                    ? '📋 切換其他時段（18 步總表）'
+                    : '📋 查看全場時段（18 步總表・唯讀）'}
+                </div>
                 <div className="text-[11px] text-[#a6c2b6] mt-0.5 truncate">
                   目前第 <span className="font-mono tabular-nums">{clock.stepIdx + 1}</span> /{' '}
                   <span className="font-mono tabular-nums">{TIMELINE_STEPS.length}</span> 步・{currentStepPill}
@@ -2378,8 +2437,12 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
         open={activeModal === 'steps'}
         onClose={closeModal}
         emoji="📋"
-        title="切換其他時段（18 步總表）"
-        subtitle="切換後「我的任務」會自動跟隨目前時段"
+        title={canControlGlobalProgress ? '切換其他時段（18 步總表）' : '全場時段總表（18 步・唯讀）'}
+        subtitle={
+          canControlGlobalProgress
+            ? '切換後「我的任務」會自動跟隨目前時段'
+            : '由總控統一推進進度，本機自動同步'
+        }
       >
         {clock.extendedDay40 && (
           <div className="rounded-xl pv-well border border-emerald-400/35 px-3 py-2 text-[11px] font-bold text-emerald-200 flex items-center justify-between gap-2">
@@ -2388,7 +2451,7 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
           </div>
         )}
 
-        {pendingClockAction?.source === 'list' && (
+        {canControlGlobalProgress && pendingClockAction?.source === 'list' && (
           <div
             role="alert"
             className="rounded-xl bg-amber-950/90 border border-amber-400/70 px-3 py-2.5 text-xs text-amber-100 font-bold flex items-center justify-between gap-2 pv-pop-in"
@@ -2414,6 +2477,44 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
             const actionKey = `step-${i}`;
             const isPendingRow = pendingClockAction?.key === actionKey;
             const isCurrent = i === clock.stepIdx;
+            const rowClass = `w-full min-h-[46px] text-left px-3 py-2 rounded-xl text-xs flex items-center justify-between gap-2 border transition-colors ${
+              isPendingRow && canControlGlobalProgress
+                ? 'bg-amber-500/25 border-amber-300 text-amber-100 font-extrabold'
+                : isCurrent
+                ? 'bg-gold-400/20 border-gold-400 text-gold-200 font-extrabold'
+                : st.phaseKind === 'twist'
+                ? 'pv-twist-well border-rose-500/40 text-rose-200 font-bold'
+                : 'pv-well border-white/10 text-[#cfe3da]'
+            }`;
+            const rowInner = (
+              <>
+                <span className="truncate flex items-center gap-1.5 min-w-0">
+                  <span className="font-mono tabular-nums text-[10px] text-gold-300/80 shrink-0">
+                    {String(i + 1).padStart(2, '0')}
+                  </span>
+                  <span className="truncate">
+                    {isPendingRow && canControlGlobalProgress ? '⚠️ 再點切換：' : isCurrent ? '● ' : ''}
+                    {st.roundLabel}・{st.phaseLabel}
+                  </span>
+                </span>
+                <span className="font-mono tabular-nums shrink-0 text-[11px] text-gold-300">
+                  {st.meetingClock.split('–')[0]} ({mins}分)
+                </span>
+              </>
+            );
+
+            if (!canControlGlobalProgress) {
+              return (
+                <div
+                  key={st.id}
+                  aria-current={isCurrent ? 'step' : undefined}
+                  className={rowClass}
+                >
+                  {rowInner}
+                </div>
+              );
+            }
+
             return (
               <button
                 key={st.id}
@@ -2431,28 +2532,9 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
                     () => commitSelectStep(i, true),
                   );
                 }}
-                className={`w-full min-h-[46px] text-left px-3 py-2 rounded-xl text-xs flex items-center justify-between gap-2 border transition-colors ${
-                  isPendingRow
-                    ? 'bg-amber-500/25 border-amber-300 text-amber-100 font-extrabold'
-                    : isCurrent
-                    ? 'bg-gold-400/20 border-gold-400 text-gold-200 font-extrabold'
-                    : st.phaseKind === 'twist'
-                    ? 'pv-twist-well border-rose-500/40 text-rose-200 font-bold'
-                    : 'pv-well border-white/10 text-[#cfe3da]'
-                }`}
+                className={rowClass}
               >
-                <span className="truncate flex items-center gap-1.5 min-w-0">
-                  <span className="font-mono tabular-nums text-[10px] text-gold-300/80 shrink-0">
-                    {String(i + 1).padStart(2, '0')}
-                  </span>
-                  <span className="truncate">
-                    {isPendingRow ? '⚠️ 再點切換：' : isCurrent ? '● ' : ''}
-                    {st.roundLabel}・{st.phaseLabel}
-                  </span>
-                </span>
-                <span className="font-mono tabular-nums shrink-0 text-[11px] text-gold-300">
-                  {st.meetingClock.split('–')[0]} ({mins}分)
-                </span>
+                {rowInner}
               </button>
             );
           })}
@@ -2615,74 +2697,60 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
                 </button>
               </div>
             ) : syncConfigured ? (
-              <div className="space-y-2.5">
-                <p className="text-[11px] text-[#e2d3df] leading-relaxed">
-                  登入總控雲端帳號後，即可一鍵讓全場手機即時變色並同步倒數時鐘。
-                </p>
-                <form onSubmit={(e) => void handleCloudSignIn(e)} className="space-y-2">
-                  <input
-                    type="email"
-                    autoComplete="username"
-                    value={cloudEmail}
-                    onChange={(e) => {
-                      setCloudEmail(e.target.value);
-                      setCloudAuthError('');
-                    }}
-                    placeholder="總控電郵"
-                    aria-label="總控雲端電郵"
-                    className="w-full min-h-[44px] px-3 py-2 rounded-xl pv-well border border-gold-500/35 text-xs text-[#f5f3ea] placeholder:text-[#867682] focus:outline-none focus:border-gold-300"
-                  />
-                  <div className="flex gap-2">
+              isCommandRole ? (
+                <div className="space-y-2.5">
+                  <p className="text-[11px] text-[#e2d3df] leading-relaxed">
+                    登入總控雲端帳號後，即可一鍵讓全場手機即時變色並同步倒數時鐘（避免僅切換本機而忘記全場推送）。
+                  </p>
+                  <form onSubmit={(e) => void handleCloudSignIn(e)} className="space-y-2">
                     <input
-                      type="password"
-                      autoComplete="current-password"
-                      value={cloudPassword}
+                      type="email"
+                      autoComplete="username"
+                      value={cloudEmail}
                       onChange={(e) => {
-                        setCloudPassword(e.target.value);
+                        setCloudEmail(e.target.value);
                         setCloudAuthError('');
                       }}
-                      placeholder="總控雲端密碼"
-                      aria-label="總控雲端密碼"
-                      className="flex-1 min-w-0 min-h-[44px] px-3 py-2 rounded-xl pv-well border border-gold-500/35 text-xs text-[#f5f3ea] placeholder:text-[#867682] focus:outline-none focus:border-gold-300"
+                      placeholder="總控電郵"
+                      aria-label="總控雲端電郵"
+                      className="w-full min-h-[44px] px-3 py-2 rounded-xl pv-well border border-gold-500/35 text-xs text-[#f5f3ea] placeholder:text-[#867682] focus:outline-none focus:border-gold-300"
                     />
-                    <button
-                      type="submit"
-                      disabled={cloudAuthBusy}
-                      className="min-h-[44px] px-3.5 py-2 rounded-xl pv-btn-brass font-extrabold text-xs whitespace-nowrap shrink-0 disabled:opacity-50"
+                    <div className="flex gap-2">
+                      <input
+                        type="password"
+                        autoComplete="current-password"
+                        value={cloudPassword}
+                        onChange={(e) => {
+                          setCloudPassword(e.target.value);
+                          setCloudAuthError('');
+                        }}
+                        placeholder="總控雲端密碼"
+                        aria-label="總控雲端密碼"
+                        className="flex-1 min-w-0 min-h-[44px] px-3 py-2 rounded-xl pv-well border border-gold-500/35 text-xs text-[#f5f3ea] placeholder:text-[#867682] focus:outline-none focus:border-gold-300"
+                      />
+                      <button
+                        type="submit"
+                        disabled={cloudAuthBusy}
+                        className="min-h-[44px] px-3.5 py-2 rounded-xl pv-btn-brass font-extrabold text-xs whitespace-nowrap shrink-0 disabled:opacity-50"
+                      >
+                        {cloudAuthBusy ? '登入中…' : '☁️ 登入雲端主控'}
+                      </button>
+                    </div>
+                  </form>
+                  {cloudAuthError && (
+                    <div
+                      role="alert"
+                      className="rounded-xl bg-crimson-900/80 border border-rose-400/50 px-3 py-2 text-[11px] font-bold text-rose-100 text-center"
                     >
-                      {cloudAuthBusy ? '登入中…' : '☁️ 登入雲端主控'}
-                    </button>
-                  </div>
-                </form>
-                {cloudAuthError && (
-                  <div
-                    role="alert"
-                    className="rounded-xl bg-crimson-900/80 border border-rose-400/50 px-3 py-2 text-[11px] font-bold text-rose-100 text-center"
-                  >
-                    {cloudAuthError}
-                  </div>
-                )}
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (!twistUnlocked) {
-                      audioFX.unlock();
-                      audioFX.playTwistReveal();
-                      onUnlockTwist();
-                    } else {
-                      audioFX.playTick();
-                      onRelockTwist();
-                    }
-                  }}
-                  className="w-full min-h-[44px] py-2 px-3 rounded-xl pv-btn-ghost text-[11px] font-bold text-[#d3c1cf] flex items-center justify-center gap-1.5"
-                >
-                  <span>
-                    {twistUnlocked
-                      ? '🔒 僅本機切回上半場預覽'
-                      : '👁️ 僅預覽本機畫面（不影響其他手機）'}
-                  </span>
-                </button>
-              </div>
+                      {cloudAuthError}
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <div className="rounded-xl bg-sky-950/70 border border-sky-400/40 px-3 py-2.5 text-[11px] text-sky-100 leading-relaxed">
+                  📡 第三回合真相揭曉由總控統一推送至全場手機，其他崗位無須手動操作。如總控指示改用離線後備，可使用下方 ② 連結或 QR。
+                </div>
+              )
             ) : (
               <div className="space-y-2.5">
                 <div className="rounded-xl bg-amber-950/75 border border-amber-400/45 px-3 py-2.5 text-[11px] text-amber-100 leading-relaxed">
@@ -3209,48 +3277,81 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
               </div>
             ) : (
               <div className="space-y-2.5">
-                <p className="text-[#b5cdc3] leading-relaxed">
-                  目前可自動接收總控發出的反轉與倒數；只有總控工作人員需要登入電郵密碼，即可掌握全場推播控制權。
-                </p>
-                <form onSubmit={(e) => void handleCloudSignIn(e)} className="space-y-2">
-                  <input
-                    type="email"
-                    autoComplete="username"
-                    value={cloudEmail}
-                    onChange={(e) => {
-                      setCloudEmail(e.target.value);
-                      setCloudAuthError('');
-                    }}
-                    placeholder="總控電郵"
-                    aria-label="總控雲端電郵"
-                    className="w-full min-h-[44px] px-3 py-2 rounded-xl bg-pine-950/95 border border-white/15 text-xs text-[#e4f2eb] placeholder:text-[#7c9b8d] focus:outline-none focus:border-emerald-300"
-                  />
-                  <div className="flex gap-2">
-                    <input
-                      type="password"
-                      autoComplete="current-password"
-                      value={cloudPassword}
-                      onChange={(e) => {
-                        setCloudPassword(e.target.value);
-                        setCloudAuthError('');
-                      }}
-                      placeholder="總控雲端密碼"
-                      aria-label="總控雲端密碼"
-                      className="flex-1 min-w-0 min-h-[44px] px-3 py-2 rounded-xl bg-pine-950/95 border border-white/15 text-xs text-[#e4f2eb] placeholder:text-[#7c9b8d] focus:outline-none focus:border-emerald-300"
-                    />
+                {isCommandRole || showDeputyCloudLogin ? (
+                  <>
+                    <p className="text-[#b5cdc3] leading-relaxed">
+                      目前可自動接收總控發出的反轉與倒數；只有總控工作人員需要登入電郵密碼，即可掌握全場推播控制權。
+                    </p>
+                    <form onSubmit={(e) => void handleCloudSignIn(e)} className="space-y-2">
+                      <input
+                        type="email"
+                        autoComplete="username"
+                        value={cloudEmail}
+                        onChange={(e) => {
+                          setCloudEmail(e.target.value);
+                          setCloudAuthError('');
+                        }}
+                        placeholder="總控電郵"
+                        aria-label="總控雲端電郵"
+                        className="w-full min-h-[44px] px-3 py-2 rounded-xl bg-pine-950/95 border border-white/15 text-xs text-[#e4f2eb] placeholder:text-[#7c9b8d] focus:outline-none focus:border-emerald-300"
+                      />
+                      <div className="flex gap-2">
+                        <input
+                          type="password"
+                          autoComplete="current-password"
+                          value={cloudPassword}
+                          onChange={(e) => {
+                            setCloudPassword(e.target.value);
+                            setCloudAuthError('');
+                          }}
+                          placeholder="總控雲端密碼"
+                          aria-label="總控雲端密碼"
+                          className="flex-1 min-w-0 min-h-[44px] px-3 py-2 rounded-xl bg-pine-950/95 border border-white/15 text-xs text-[#e4f2eb] placeholder:text-[#7c9b8d] focus:outline-none focus:border-emerald-300"
+                        />
+                        <button
+                          type="submit"
+                          disabled={cloudAuthBusy}
+                          className="min-h-[44px] px-3.5 py-2 rounded-xl pv-btn-brass font-extrabold text-xs whitespace-nowrap shrink-0 disabled:opacity-50"
+                        >
+                          {cloudAuthBusy ? '登入中…' : '登入主控'}
+                        </button>
+                      </div>
+                    </form>
+                    {cloudAuthError && (
+                      <div role="alert" className="text-rose-300 font-bold text-center text-[11px]">
+                        {cloudAuthError}
+                      </div>
+                    )}
+                    {!isCommandRole && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          audioFX.playTick();
+                          setShowDeputyCloudLogin(false);
+                          setCloudAuthError('');
+                        }}
+                        className="w-full min-h-[44px] py-2 px-3 rounded-xl pv-btn-ghost font-bold text-[11px] text-[#b5cdc3]"
+                      >
+                        收合主控登入
+                      </button>
+                    )}
+                  </>
+                ) : (
+                  <>
+                    <p className="text-[#b5cdc3] leading-relaxed">
+                      目前為自動接收同步模式（由總控統一發號施令，一般崗位無須登入）。
+                    </p>
                     <button
-                      type="submit"
-                      disabled={cloudAuthBusy}
-                      className="min-h-[44px] px-3.5 py-2 rounded-xl pv-btn-brass font-extrabold text-xs whitespace-nowrap shrink-0 disabled:opacity-50"
+                      type="button"
+                      onClick={() => {
+                        audioFX.playTick();
+                        setShowDeputyCloudLogin(true);
+                      }}
+                      className="w-full min-h-[44px] py-2 px-3 rounded-xl pv-btn-ghost font-bold text-[11px] text-gold-200 flex items-center justify-center gap-1.5"
                     >
-                      {cloudAuthBusy ? '登入中…' : '登入主控'}
+                      <span>🔑 我是總控／後備接手：展開主控登入</span>
                     </button>
-                  </div>
-                </form>
-                {cloudAuthError && (
-                  <div role="alert" className="text-rose-300 font-bold text-center text-[11px]">
-                    {cloudAuthError}
-                  </div>
+                  </>
                 )}
               </div>
             )}
