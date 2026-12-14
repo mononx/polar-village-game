@@ -338,6 +338,35 @@ describe('2-Tier Staff Auth Roles & Multi-Staff Dusk Auction Sync', () => {
       },
     });
   });
+
+  it('parses /duskAuctions houses cleanly when Firebase RTDB coerces integer keys 1..5 into a sparse/dense Array', () => {
+    const firebaseSparseArray = [
+      null,
+      { attendance: 13, minBid: 7, updatedAtMs: 1765200002000, updatedBy: '上層關主' },
+      undefined,
+      { attendance: 4, minBid: 5, updatedAtMs: 1765200003000, updatedBy: '總控' },
+      undefined,
+      { attendance: 6, minBid: 4, updatedAtMs: 1765200004000, updatedBy: '下層關主' },
+    ];
+
+    const parsed = parseCloudDuskAuctions({
+      n1: {
+        bedsPerHouse: 4,
+        houses: firebaseSparseArray,
+      },
+    });
+
+    expect(parsed).toEqual({
+      n1: {
+        bedsPerHouse: 4,
+        houses: {
+          1: { attendance: 13, minBid: 7, updatedAtMs: 1765200002000, updatedBy: '上層關主' },
+          3: { attendance: 4, minBid: 5, updatedAtMs: 1765200003000, updatedBy: '總控' },
+          5: { attendance: 6, minBid: 4, updatedAtMs: 1765200004000, updatedBy: '下層關主' },
+        },
+      },
+    });
+  });
 });
 
 describe('Player Score Submission, Review Parsing, Leaderboard Sorting & RTDB Rules Schema', () => {

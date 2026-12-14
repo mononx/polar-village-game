@@ -172,59 +172,50 @@ export const DuskAuctionPanel: React.FC<DuskAuctionPanelProps> = ({
     return subscribeDuskAuctions({
       onData: (remote: CloudDuskAuctions | null) => {
         setCloudError('');
-        if (!remote) return;
+        if (!remote) {
+          const emptyNights = createDefaultAllNights();
+          nightsRef.current = emptyNights;
+          setNights(emptyNights);
+          setCloudMeta(createEmptyMetaMap());
+          return;
+        }
 
-        setNights((prev) => {
-          const next: AllNightsState = { ...prev };
-          for (const nk of ['n1', 'n2', 'n3'] as const) {
-            const remoteNight = remote[nk];
-            if (!remoteNight) continue;
-            const beds: 3 | 4 = remoteNight.bedsPerHouse === 3 ? 3 : 4;
-            next[nk] = {
-              bedsPerHouse: beds,
-              houses: INITIAL_CHECKPOINTS.map((cp) => {
-                const hid = cp.id as HouseId;
-                const rh = remoteNight.houses?.[hid];
-                const prevH = prev[nk].houses.find((item) => item.id === hid);
-                if (rh) {
-                  return {
-                    id: cp.id,
-                    name: `煙囪屋 ${cp.id}`,
-                    attendance: rh.attendance,
-                    minBid: rh.minBid,
-                    beds,
-                  };
-                }
-                return {
-                  id: cp.id,
-                  name: `煙囪屋 ${cp.id}`,
-                  attendance: prevH?.attendance ?? 0,
-                  minBid: prevH?.minBid ?? 0,
-                  beds,
-                };
-              }),
-            };
-          }
-          return next;
-        });
+        const nextNights: AllNightsState = {
+          n1: createDefaultNight(4),
+          n2: createDefaultNight(4),
+          n3: createDefaultNight(4),
+        };
+        const nextMeta: CloudHouseMetaMap = createEmptyMetaMap();
 
-        setCloudMeta((prev) => {
-          const next: CloudHouseMetaMap = { n1: { ...prev.n1 }, n2: { ...prev.n2 }, n3: { ...prev.n3 } };
-          for (const nk of ['n1', 'n2', 'n3'] as const) {
-            const remoteNight = remote[nk];
-            if (!remoteNight?.houses) continue;
-            for (const hid of [1, 2, 3, 4, 5] as const) {
-              const rh = remoteNight.houses[hid];
+        for (const nk of ['n1', 'n2', 'n3'] as const) {
+          const remoteNight = remote[nk];
+          if (!remoteNight) continue;
+          const beds: 3 | 4 = remoteNight.bedsPerHouse === 3 ? 3 : 4;
+          nextNights[nk] = {
+            bedsPerHouse: beds,
+            houses: INITIAL_CHECKPOINTS.map((cp) => {
+              const hid = cp.id as HouseId;
+              const rh = remoteNight.houses?.[hid];
               if (rh) {
-                next[nk][hid] = {
+                nextMeta[nk][hid] = {
                   updatedAtMs: rh.updatedAtMs,
                   updatedBy: rh.updatedBy,
                 };
               }
-            }
-          }
-          return next;
-        });
+              return {
+                id: cp.id,
+                name: `煙囪屋 ${cp.id}`,
+                attendance: rh?.attendance ?? 0,
+                minBid: rh?.minBid ?? 0,
+                beds,
+              };
+            }),
+          };
+        }
+
+        nightsRef.current = nextNights;
+        setNights(nextNights);
+        setCloudMeta(nextMeta);
       },
       onError: (errMsg) => {
         setCloudError(errMsg);
@@ -283,13 +274,16 @@ export const DuskAuctionPanel: React.FC<DuskAuctionPanelProps> = ({
 
   const setBedsPerHouse = (beds: 3 | 4) => {
     audioFX.playTick();
-    setNights((prev) => ({
+    const prev = nightsRef.current;
+    const nextNights: AllNightsState = {
       ...prev,
       [activeNight]: {
         bedsPerHouse: beds,
         houses: prev[activeNight].houses.map((h) => ({ ...h, beds })),
       },
-    }));
+    };
+    nightsRef.current = nextNights;
+    setNights(nextNights);
     if (isCloudStaff) {
       const nowMs = Date.now() + serverTimeOffsetRef.current;
       void publishDuskBedsUpdate({
@@ -323,7 +317,8 @@ export const DuskAuctionPanel: React.FC<DuskAuctionPanelProps> = ({
     audioFX.playTick();
     clearHouseDebounce(activeNight, id);
     const maxVal = field === 'attendance' ? 99 : 999;
-    const targetHouse = nightsRef.current[activeNight].houses.find((h) => h.id === id);
+    const prev = nightsRef.current;
+    const targetHouse = prev[activeNight].houses.find((h) => h.id === id);
     if (!targetHouse) return;
     const nextVal = Math.max(0, Math.min(maxVal, targetHouse[field] + delta));
     const nextAttendance = field === 'attendance' ? nextVal : targetHouse.attendance;
@@ -331,16 +326,18 @@ export const DuskAuctionPanel: React.FC<DuskAuctionPanelProps> = ({
 
     const cellKey = `${activeNight}:${id}:${field}`;
     if (focusedCellKey === cellKey) {
-      setDraftValues((prev) => ({ ...prev, [cellKey]: String(nextVal) }));
+      setDraftValues((currDrafts) => ({ ...currDrafts, [cellKey]: String(nextVal) }));
     }
 
-    setNights((prev) => ({
+    const nextNights: AllNightsState = {
       ...prev,
       [activeNight]: {
         ...prev[activeNight],
         houses: prev[activeNight].houses.map((h) => (h.id === id ? { ...h, [field]: nextVal } : h)),
       },
-    }));
+    };
+    nightsRef.current = nextNights;
+    setNights(nextNights);
 
     syncSingleHouseToCloud(activeNight, id as HouseId, nextAttendance, nextMinBid);
   };
@@ -353,17 +350,20 @@ export const DuskAuctionPanel: React.FC<DuskAuctionPanelProps> = ({
     const parsed = rawValue === '' ? 0 : Math.floor(Number(rawValue));
     const safeVal = Number.isFinite(parsed) ? Math.max(0, Math.min(maxVal, parsed)) : 0;
 
-    const targetHouse = nightsRef.current[activeNight].houses.find((h) => h.id === id);
+    const prev = nightsRef.current;
+    const targetHouse = prev[activeNight].houses.find((h) => h.id === id);
     const nextAttendance = field === 'attendance' ? safeVal : targetHouse?.attendance ?? 0;
     const nextMinBid = field === 'minBid' ? safeVal : targetHouse?.minBid ?? 0;
 
-    setNights((prev) => ({
+    const nextNights: AllNightsState = {
       ...prev,
       [activeNight]: {
         ...prev[activeNight],
         houses: prev[activeNight].houses.map((h) => (h.id === id ? { ...h, [field]: safeVal } : h)),
       },
-    }));
+    };
+    nightsRef.current = nextNights;
+    setNights(nextNights);
 
     if (isCloudStaff) {
       if (debounceTimersRef.current[cellKey] !== undefined) {
@@ -410,11 +410,15 @@ export const DuskAuctionPanel: React.FC<DuskAuctionPanelProps> = ({
     }
     audioFX.playTick();
     setConfirmReset(false);
-    const beds = nightsRef.current[activeNight].bedsPerHouse;
-    setNights((prev) => ({
+    const prev = nightsRef.current;
+    const beds = prev[activeNight].bedsPerHouse;
+    const nextNights: AllNightsState = {
       ...prev,
-      [activeNight]: createDefaultNight(prev[activeNight].bedsPerHouse),
-    }));
+      [activeNight]: createDefaultNight(beds),
+    };
+    nightsRef.current = nextNights;
+    setNights(nextNights);
+    setCloudMeta((currMeta) => ({ ...currMeta, [activeNight]: {} }));
     if (isCloudStaff) {
       const nowMs = Date.now() + serverTimeOffsetRef.current;
       void resetCloudDuskNight({
@@ -494,7 +498,7 @@ export const DuskAuctionPanel: React.FC<DuskAuctionPanelProps> = ({
                 <span className="truncate">
                   {liveStatus === 'offline'
                     ? '雲端訊號重連中，恢復後會自動同步'
-                    : `🟢 雲端即時協作中（${cloudRole === 'command' ? '總控' : '關主'}）`}
+                    : `雲端即時協作中（${cloudRole === 'command' ? '總控' : '關主'}）`}
                 </span>
               </div>
               <span className="px-2 py-0.5 rounded-full bg-black/35 border border-emerald-400/40 font-mono tabular-nums font-extrabold text-emerald-100 shrink-0 whitespace-nowrap">

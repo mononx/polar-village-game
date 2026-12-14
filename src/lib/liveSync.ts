@@ -443,13 +443,15 @@ export function parseCloudDuskAuctions(raw: unknown): CloudDuskAuctions | null {
     const bedsUpdatedBy = sanitizeUpdatedBy(nightObj.bedsUpdatedBy);
 
     const houses: Partial<Record<1 | 2 | 3 | 4 | 5, CloudDuskHouse>> = {};
-    const rawHouses =
-      nightObj.houses && typeof nightObj.houses === 'object' && !Array.isArray(nightObj.houses)
-        ? (nightObj.houses as Record<string, unknown>)
-        : {};
+    const rawHouses = nightObj.houses;
+    const isHouseCollection = Boolean(rawHouses && typeof rawHouses === 'object');
 
     for (const hid of HOUSE_IDS) {
-      const hRaw = rawHouses[String(hid)];
+      const hRaw = isHouseCollection
+        ? Array.isArray(rawHouses)
+          ? rawHouses[hid]
+          : (rawHouses as Record<string, unknown>)[String(hid)]
+        : undefined;
       if (!hRaw || typeof hRaw !== 'object' || Array.isArray(hRaw)) continue;
       const hObj = hRaw as Record<string, unknown>;
       const updatedBy = sanitizeUpdatedBy(hObj.updatedBy);
