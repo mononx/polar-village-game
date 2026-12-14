@@ -14,10 +14,15 @@ import {
 import { getFirebaseConfig, isLiveSyncConfigured } from '../lib/firebaseConfig';
 import {
   canStaffControlLiveSync,
+  getStaffCloudRole,
   publishCloudLiveState,
   signInStaffCloud,
   signOutStaffCloud,
+  subscribePlayerScoresAndReviews,
   subscribeStaffCloudAuth,
+  type CloudPlayerScore,
+  type CloudScoreReview,
+  type CloudScoreReviewsState,
   type LiveAuthUser,
   type LiveConnectionStatus,
 } from '../lib/liveSync';
@@ -31,6 +36,7 @@ import { ChristmasGarlandDivider } from '../components/ChristmasAtmosphere';
 import { StaffHandbookPanel } from '../components/gm/StaffHandbookPanel';
 import { DuskAuctionPanel } from '../components/gm/DuskAuctionPanel';
 import { AreaControlPanel } from '../components/gm/AreaControlPanel';
+import { PlayerScoreOverviewPanel } from '../components/gm/PlayerScoreOverviewPanel';
 import { BottomSheetModal } from '../components/ui/BottomSheetModal';
 import {
   AlertTriangle,
@@ -373,9 +379,13 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
   const [activeModal, setActiveModal] = useState<GmModalId>(null);
 
   // Firebase Cloud Realtime Sync Auth & Control state
+  const firebaseCfg = useMemo(() => getFirebaseConfig(), []);
+  const defaultFieldStaffEmail = firebaseCfg.defaultFieldStaffEmail || 'staff@polar-village.hk';
   const syncConfigured = useMemo(() => isLiveSyncConfigured(), []);
   const [cloudUser, setCloudUser] = useState<LiveAuthUser | null>(null);
-  const [cloudEmail, setCloudEmail] = useState<string>(() => getFirebaseConfig().defaultStaffEmail);
+  const [cloudEmail, setCloudEmail] = useState<string>(() =>
+    roleId === 'command' ? firebaseCfg.defaultStaffEmail : defaultFieldStaffEmail,
+  );
   const [cloudPassword, setCloudPassword] = useState<string>('');
   const [cloudAuthBusy, setCloudAuthBusy] = useState<boolean>(false);
   const [cloudAuthError, setCloudAuthError] = useState<string>('');
@@ -383,10 +393,23 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
   const [cloudTwistError, setCloudTwistError] = useState<string>('');
   const [confirmGlobalTwist, setConfirmGlobalTwist] = useState<'unlock' | 'relock' | null>(null);
   const [showDeputyCloudLogin, setShowDeputyCloudLogin] = useState<boolean>(false);
+  const [settlementSubTab, setSettlementSubTab] = useState<'overview' | 'calc'>('overview');
+  const [cloudPlayerScores, setCloudPlayerScores] = useState<CloudPlayerScore[]>([]);
+  const [cloudScoreReviews, setCloudScoreReviews] = useState<CloudScoreReviewsState>({
+    officialWinner: 'auto',
+    players: {},
+  });
+  const [cloudScoreError, setCloudScoreError] = useState<string>('');
   const isCommandRole = roleId === 'command';
+  const cloudRole = useMemo(
+    () => getStaffCloudRole(cloudUser, firebaseCfg.defaultStaffEmail),
+    [cloudUser, firebaseCfg.defaultStaffEmail],
+  );
+  const isCloudCommand = cloudRole === 'command';
+  const isCloudStaff = cloudRole === 'command' || cloudRole === 'staff';
   const canControlGlobalProgress = canStaffControlLiveSync({
     syncConfigured,
-    isCloudAuthenticated: Boolean(cloudUser),
+    isCloudAuthenticated: isCloudCommand,
   });
 
   // Persistent Wall-Clock Global Round/Phase Timer (synced from parent App state)
@@ -447,8 +470,8 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
   const activeRoleShortTag = STAFF_ROLES.find((r) => r.id === roleId)?.shortTag ?? '總控';
   const clockRef = useRef<LiveClockState>(clock);
   clockRef.current = clock;
-  const cloudUserRef = useRef<LiveAuthUser | null>(cloudUser);
-  cloudUserRef.current = cloudUser;
+  const isCloudCommandRef = useRef<boolean>(isCloudCommand);
+  isCloudCommandRef.current = isCloudCommand;
   const twistUnlockedRef = useRef<boolean>(twistUnlocked);
   twistUnlockedRef.current = twistUnlocked;
   const cloudTwistUpdatedAtRef = useRef<number>(cloudTwistUpdatedAtMs);
@@ -705,6 +728,31 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
   }, [unlocked, syncConfigured]);
 
   useEffect(() => {
+    if (cloudUser || cloudPassword) return;
+    setCloudEmail(roleId === 'command' ? firebaseCfg.defaultStaffEmail : defaultFieldStaffEmail);
+  }, [roleId, cloudUser, cloudPassword, firebaseCfg.defaultStaffEmail, defaultFieldStaffEmail]);
+
+  useEffect(() => {
+    if (!unlocked || !syncConfigured || !isCloudStaff) {
+      setCloudPlayerScores([]);
+      setCloudScoreReviews({ officialWinner: 'auto', players: {} });
+      setCloudScoreError('');
+      return;
+    }
+    return subscribePlayerScoresAndReviews({
+      onScores: (scores) => {
+        setCloudScoreError('');
+        setCloudPlayerScores(scores);
+      },
+      onReviews: (rev) => {
+        setCloudScoreError('');
+        setCloudScoreReviews(rev);
+      },
+      onError: (err) => setCloudScoreError(err),
+    });
+  }, [unlocked, syncConfigured, isCloudStaff]);
+
+  useEffect(() => {
     if (loginCdUntil <= 0) return;
     const now = Date.now();
     setLoginNowMs(now);
@@ -797,11 +845,34 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
     }, 2800);
   };
 
+  const handleLoadScoreIntoCalc = (entry: CloudPlayerScore, review: CloudScoreReview | null) => {
+    const redNoseRed = Boolean(review?.redNoseFromRed);
+    const redNoseBlue = !redNoseRed && Boolean(review?.redNoseFromBlue);
+    const effectiveFaction: TeamFaction = redNoseRed ? 'blue' : entry.faction;
+    const effectiveWon =
+      cloudScoreReviews.officialWinner === 'auto'
+        ? entry.teamWon
+        : effectiveFaction === cloudScoreReviews.officialWinner;
+    setCalcFaction(effectiveFaction);
+    setCalcTeamWon(effectiveWon);
+    setCalcBoardedSled(effectiveFaction === 'red' ? entry.boardedSled : false);
+    setCalcHonorStickers(entry.honorStickers);
+    setCalcCoins(entry.remainingCoins);
+    setCalcGifts(entry.premiumGifts);
+    setCalcLore(entry.lostLoreFragments);
+    setCalcCoal(entry.coalCards);
+    setCalcWokeSanta(Boolean(review?.wokeSanta));
+    setCalcRedNoseRed(redNoseRed);
+    setCalcRedNoseBlue(redNoseBlue);
+    setSettlementSubTab('calc');
+    showToast(`已將【${entry.playerName}】的分數資料帶入算盤！`);
+  };
+
   const updateClock = (updater: (prev: LiveClockState) => LiveClockState, shouldSync = true) => {
     const next = updater(clockRef.current);
     clockRef.current = next;
     onChangeClock(next);
-    if (shouldSync && cloudUserRef.current && liveStatus !== 'unconfigured') {
+    if (shouldSync && isCloudCommandRef.current && liveStatus !== 'unconfigured') {
       const serverNow = Date.now() + serverTimeOffsetRef.current;
       void publishCloudLiveState({
         twistUnlocked: twistUnlockedRef.current,
@@ -827,8 +898,14 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
     if (res.ok) {
       setCloudUser(res.user);
       setCloudPassword('');
+      setShowDeputyCloudLogin(false);
       audioFX.playTick();
-      showToast('☁️ 已登入雲端主控，切換時段與反轉會同步全場！');
+      const signedRole = getStaffCloudRole(res.user, firebaseCfg.defaultStaffEmail);
+      showToast(
+        signedRole === 'command'
+          ? '☁️ 已登入總控，切換時段與反轉會同步全場！'
+          : '☁️ 已登入關主協作帳號，可即時同步煙囪屋與查看分數總覽！',
+      );
     } else {
       audioFX.playError();
       setCloudAuthError(res.error);
@@ -840,7 +917,8 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
     await signOutStaffCloud();
     setCloudUser(null);
     setConfirmGlobalTwist(null);
-    showToast('已登出雲端主控，改為接收同步模式');
+    setShowDeputyCloudLogin(false);
+    showToast('已登出雲端帳號，改為接收同步模式');
   };
 
   const handleGlobalTwistTap = async (targetUnlock: boolean) => {
@@ -996,7 +1074,7 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
             baseRemainingSec: 0,
             startedAtMs: null,
           }),
-          Boolean(cloudUserRef.current),
+          isCloudCommandRef.current,
         );
       }
     }, 500);
@@ -1458,11 +1536,18 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
         pillClass: 'bg-amber-950/80 border-amber-400/55 text-amber-200',
       };
     }
-    if (cloudUser) {
+    if (isCloudCommand) {
       return {
         label: '☁️ 雲端主控',
         dotClass: 'bg-emerald-400 pv-live-dot',
         pillClass: 'bg-emerald-950/80 border-emerald-400/55 text-emerald-200',
+      };
+    }
+    if (cloudRole === 'staff') {
+      return {
+        label: '☁️ 關主連線',
+        dotClass: 'bg-emerald-400 pv-live-dot',
+        pillClass: 'bg-teal-950/85 border-emerald-400/55 text-emerald-200',
       };
     }
     return {
@@ -1638,7 +1723,7 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
             } pv-hero-plaque p-4 text-center space-y-3.5`}
           >
             {/* Compact 1-line Cloud Sync Status Strip */}
-            {cloudUser ? (
+            {isCloudCommand ? (
               <div className="rounded-xl bg-emerald-950/70 border border-emerald-400/45 px-3 py-2 text-[11px] font-bold text-emerald-200 flex items-center justify-center gap-1.5 text-left">
                 <span aria-hidden="true" className="w-2 h-2 rounded-full bg-emerald-400 pv-live-dot shrink-0" />
                 <span>☁️ 雲端主控中：切換時段與倒數會即時同步到全場手機</span>
@@ -1646,7 +1731,11 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
             ) : syncConfigured ? (
               isCommandRole ? (
                 <div className="rounded-xl bg-sky-950/70 border border-sky-400/45 px-3 py-1.5 text-[11px] font-bold text-sky-100 flex items-center justify-between gap-2 text-left">
-                  <span className="min-w-0">📡 同步接收中（目前唯讀，計時自動跟隨總控）</span>
+                  <span className="min-w-0">
+                    {cloudRole === 'staff'
+                      ? '📡 目前為關主帳號（計時須總控帳號操作）'
+                      : '📡 同步接收中（目前唯讀，計時自動跟隨總控）'}
+                  </span>
                   <button
                     type="button"
                     onClick={() => openModal('settings')}
@@ -2031,12 +2120,45 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
                 <ChevronRight className="w-4 h-4 text-gold-300" aria-hidden="true" />
               </div>
             </button>
+
+            {twistUnlocked && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSettlementSubTab('overview');
+                  openModal('settlement');
+                }}
+                className="w-full min-h-[56px] rounded-2xl pv-twist-card pv-tile px-4 py-3 flex items-center justify-between gap-2 text-left"
+              >
+                <div className="min-w-0">
+                  <div className="text-xs font-extrabold text-gold-200">
+                    📊 全場玩家分數總覽（已交 {cloudPlayerScores.length} 人）
+                  </div>
+                  <div className="text-[11px] text-[#d5c3d1] mt-0.5 truncate">
+                    即時排行榜・核實成績・終局結算算盤
+                  </div>
+                </div>
+                <ChevronRight className="w-4 h-4 text-gold-300 shrink-0" aria-hidden="true" />
+              </button>
+            )}
           </div>
         </section>
       )}
 
       {/* TAB 3: 煙囪暗拍 */}
-      {tab === 'dusk' && <DuskAuctionPanel key={restoreRevision} />}
+      {tab === 'dusk' && (
+        <DuskAuctionPanel
+          key={restoreRevision}
+          syncConfigured={syncConfigured}
+          liveStatus={liveStatus}
+          cloudRole={cloudRole}
+          roleId={roleId}
+          roleShortTag={activeRoleShortTag}
+          serverTimeOffsetMs={serverTimeOffsetMs}
+          onOpenCloudLogin={() => openModal('settings')}
+          onToast={showToast}
+        />
+      )}
 
       {/* TAB 4: 據點佔領 */}
       {tab === 'area' && <AreaControlPanel key={restoreRevision} />}
@@ -2323,6 +2445,48 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
             </div>
           )}
 
+          {/* Prominent Live Player Score Overview Entry Card */}
+          <button
+            type="button"
+            onClick={() => {
+              setSettlementSubTab('overview');
+              openModal('settlement');
+            }}
+            className="w-full min-h-[64px] rounded-2xl pv-twist-card pv-tile border border-gold-400/55 p-3.5 text-left flex items-center justify-between gap-2.5"
+          >
+            <div className="flex items-center gap-3 min-w-0">
+              <span className="w-10 h-10 rounded-xl bg-gold-400/15 border border-gold-400/45 flex items-center justify-center text-gold-200 shadow-inner shrink-0">
+                <Award className="w-5 h-5" strokeWidth={2} aria-hidden="true" />
+              </span>
+              <div className="min-w-0">
+                <div className="font-serif text-[15px] font-extrabold text-gold-200 truncate">
+                  🏆 全場玩家分數總覽（即時排行榜）
+                </div>
+                <div className="text-xs text-[#d5c3d1] leading-snug truncate mt-0.5">
+                  玩家提交即時匯入・官方勝方判定與核實
+                </div>
+              </div>
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <span
+                className={`text-[10px] font-mono tabular-nums font-extrabold px-2 py-0.5 rounded-full border whitespace-nowrap ${
+                  !syncConfigured
+                    ? 'bg-black/40 border-white/20 text-[#d5c3d1]'
+                    : isCloudStaff
+                    ? 'bg-emerald-950/85 border-emerald-400/60 text-emerald-200'
+                    : 'bg-sky-950/80 border-sky-400/50 text-sky-200'
+                }`}
+              >
+                {!syncConfigured
+                  ? '單機模式'
+                  : isCloudStaff
+                  ? `已交 ${cloudPlayerScores.length} 人`
+                  : '須登入雲端'}
+              </span>
+              <ChevronRight className="w-4 h-4 text-gold-400/80 shrink-0" aria-hidden="true" />
+            </div>
+          </button>
+
           {/* 2x2 Tactile Pop-Up Tool Grid (matching HomePage Almanac UX!) */}
           <div className="grid grid-cols-2 gap-2.5">
             <button
@@ -2357,7 +2521,10 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
 
             <button
               type="button"
-              onClick={() => openModal('settlement')}
+              onClick={() => {
+                setSettlementSubTab('calc');
+                openModal('settlement');
+              }}
               className="rounded-2xl pv-twist-card pv-tile p-3.5 text-left flex flex-col justify-between min-h-[124px]"
             >
               <div className="flex items-start justify-between gap-1.5">
@@ -2608,18 +2775,18 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
               </div>
               <span
                 className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold border whitespace-nowrap ${
-                  cloudUser
+                  isCloudCommand
                     ? 'bg-emerald-950/80 border-emerald-400/55 text-emerald-200'
                     : syncConfigured
                     ? 'bg-sky-950/80 border-sky-400/55 text-sky-200'
                     : 'bg-amber-950/75 border-amber-400/50 text-amber-200'
                 }`}
               >
-                {cloudUser ? '☁️ 已連線主控' : syncConfigured ? '須登入主控' : '尚未接駁雲端'}
+                {isCloudCommand ? '☁️ 已連線主控' : syncConfigured ? '須登入主控' : '尚未接駁雲端'}
               </span>
             </div>
 
-            {cloudUser ? (
+            {isCloudCommand ? (
               <div className="space-y-2">
                 {!twistUnlocked ? (
                   <button
@@ -2699,9 +2866,24 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
             ) : syncConfigured ? (
               isCommandRole ? (
                 <div className="space-y-2.5">
-                  <p className="text-[11px] text-[#e2d3df] leading-relaxed">
-                    登入總控雲端帳號後，即可一鍵讓全場手機即時變色並同步倒數時鐘（避免僅切換本機而忘記全場推送）。
-                  </p>
+                  {cloudRole === 'staff' ? (
+                    <div className="rounded-xl bg-amber-950/75 border border-amber-400/50 px-3 py-2 text-[11px] text-amber-100 leading-relaxed flex items-center justify-between gap-2">
+                      <span>目前登入的是關主協作帳號；僅「總控帳號」可推播全場反轉。</span>
+                      {cloudEmail.trim().toLowerCase() !== firebaseCfg.defaultStaffEmail.trim().toLowerCase() && (
+                        <button
+                          type="button"
+                          onClick={() => setCloudEmail(firebaseCfg.defaultStaffEmail)}
+                          className="min-h-[36px] px-2.5 py-1 rounded-lg pv-btn-brass text-[10px] font-extrabold shrink-0 whitespace-nowrap"
+                        >
+                          帶入總控電郵
+                        </button>
+                      )}
+                    </div>
+                  ) : (
+                    <p className="text-[11px] text-[#e2d3df] leading-relaxed">
+                      登入總控雲端帳號後，即可一鍵讓全場手機即時變色並同步倒數時鐘（避免僅切換本機而忘記全場推送）。
+                    </p>
+                  )}
                   <form onSubmit={(e) => void handleCloudSignIn(e)} className="space-y-2">
                     <input
                       type="email"
@@ -2917,255 +3099,313 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
         )}
       </BottomSheetModal>
 
-      {/* MODAL E: 18:00 Full Settlement Calculator + Secret Story Bonuses */}
+      {/* MODAL E: 18:00 Player Score Overview & Full Settlement Calculator */}
       <BottomSheetModal
         open={activeModal === 'settlement'}
         onClose={closeModal}
         variant="twist"
         emoji="🏆"
-        title="終局結算算盤（18:00）"
-        subtitle="個人算分＋隱藏劇情加分登記"
+        title="終局結算與分數總覽（18:00）"
+        subtitle="即時玩家排行榜・個人算盤・隱藏加分登記"
       >
         <div className="space-y-3.5 text-xs">
-          {/* Score Result Banner */}
-          <div className="rounded-2xl pv-twist-well border-gold-400/50 p-3.5 text-center space-y-1">
-            <div className="text-[11px] text-[#d3c1cf] tabular-nums">
-              最終個人結算分（含劇情加分 +{staffCalcRes.storyBonus}）
-            </div>
-            <div className="font-mono tabular-nums text-4xl font-extrabold text-gold-200">
-              {staffCalcRes.finalScore} <span className="text-sm text-gold-400">分</span>
-            </div>
-            {staffCalcRes.penaltyApplied && (
-              <div className="text-xs text-amber-300 font-bold tabular-nums">
-                原始 {staffCalcRes.rawScore} × 60%（紅隊未登車 −40%）
-              </div>
-            )}
-            <div className="text-xs font-extrabold text-emerald-300">{staffCalcRes.personalOutcome}</div>
+          {/* 2-Tab Sub-Switcher: Live Overview vs Single-Player Manual Calculator */}
+          <div
+            className="grid grid-cols-2 gap-1.5 p-1 rounded-xl pv-twist-well"
+            role="tablist"
+            aria-label="結算模式切換"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={settlementSubTab === 'overview'}
+              onClick={() => {
+                audioFX.playTick();
+                setSettlementSubTab('overview');
+              }}
+              className={`min-h-[44px] py-2 px-2 rounded-lg text-xs font-extrabold border whitespace-nowrap transition-colors ${
+                settlementSubTab === 'overview'
+                  ? 'pv-btn-brass'
+                  : 'bg-transparent border-transparent text-[#d3c1cf] hover:text-white'
+              }`}
+            >
+              📊 全場分數總覽 ({cloudPlayerScores.length})
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={settlementSubTab === 'calc'}
+              onClick={() => {
+                audioFX.playTick();
+                setSettlementSubTab('calc');
+              }}
+              className={`min-h-[44px] py-2 px-2 rounded-lg text-xs font-extrabold border whitespace-nowrap transition-colors ${
+                settlementSubTab === 'calc'
+                  ? 'pv-btn-brass'
+                  : 'bg-transparent border-transparent text-[#d3c1cf] hover:text-white'
+              }`}
+            >
+              🧮 單人手動算盤
+            </button>
           </div>
 
-          {/* Step 1: Faction & Team Outcome */}
-          <div className="space-y-2">
-            <div className="text-[11px] font-extrabold text-gold-300 tracking-wide">① 選擇陣營與勝負狀態</div>
-            <div className="grid grid-cols-2 gap-1 p-1 rounded-xl pv-twist-well">
-              <button
-                type="button"
-                aria-pressed={calcFaction === 'red'}
-                onClick={() => {
-                  audioFX.playTick();
-                  setCalcFaction('red');
-                  setCalcRedNoseRed(false);
-                  setCalcRedNoseBlue(false);
-                }}
-                className={`min-h-[44px] py-2 rounded-lg text-xs font-extrabold border transition-colors ${
-                  calcFaction === 'red'
-                    ? 'bg-crimson-800 border-rose-400 text-white shadow'
-                    : 'bg-transparent border-transparent text-[#c8bac6] hover:text-white'
-                }`}
-              >
-                🔴 紅隊・壞細路
-              </button>
-              <button
-                type="button"
-                aria-pressed={calcFaction === 'blue'}
-                onClick={() => {
-                  audioFX.playTick();
-                  setCalcFaction('blue');
-                }}
-                className={`min-h-[44px] py-2 rounded-lg text-xs font-extrabold border transition-colors ${
-                  calcFaction === 'blue'
-                    ? 'bg-navy-800 border-sky-400 text-white shadow'
-                    : 'bg-transparent border-transparent text-[#c8bac6] hover:text-white'
-                }`}
-              >
-                🔵 藍隊・洗心者
-              </button>
-            </div>
+          {settlementSubTab === 'overview' ? (
+            <PlayerScoreOverviewPanel
+              syncConfigured={syncConfigured}
+              liveStatus={liveStatus}
+              cloudRole={cloudRole}
+              roleShortTag={activeRoleShortTag}
+              serverTimeOffsetMs={serverTimeOffsetMs}
+              scores={cloudPlayerScores}
+              reviews={cloudScoreReviews}
+              syncError={cloudScoreError}
+              onOpenCloudLogin={() => openModal('settings')}
+              onLoadIntoCalculator={handleLoadScoreIntoCalc}
+              onToast={showToast}
+            />
+          ) : (
+            <div className="space-y-3.5">
+              {/* Score Result Banner */}
+              <div className="rounded-2xl pv-twist-well border-gold-400/50 p-3.5 text-center space-y-1">
+                <div className="text-[11px] text-[#d3c1cf] tabular-nums">
+                  最終個人結算分（含劇情加分 +{staffCalcRes.storyBonus}）
+                </div>
+                <div className="font-mono tabular-nums text-4xl font-extrabold text-gold-200">
+                  {staffCalcRes.finalScore} <span className="text-sm text-gold-400">分</span>
+                </div>
+                {staffCalcRes.penaltyApplied && (
+                  <div className="text-xs text-amber-300 font-bold tabular-nums">
+                    原始 {staffCalcRes.rawScore} × 60%（紅隊未登車 −40%）
+                  </div>
+                )}
+                <div className="text-xs font-extrabold text-emerald-300">{staffCalcRes.personalOutcome}</div>
+              </div>
 
-            <div className="grid grid-cols-2 gap-1.5">
-              <label className="flex items-center gap-2 min-h-[44px] rounded-xl pv-twist-well border-white/15 px-3 py-2 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={calcTeamWon}
-                  onChange={(e) => setCalcTeamWon(e.target.checked)}
-                  className="accent-[#dfb860] w-4 h-4 shrink-0"
-                />
-                <span className="font-bold text-[#f5f3ea]">所屬陣營勝出</span>
-              </label>
-              {calcFaction === 'red' && (
-                <label className="flex items-center gap-2 min-h-[44px] rounded-xl pv-twist-well border-white/15 px-3 py-2 cursor-pointer">
+              {/* Step 1: Faction & Team Outcome */}
+              <div className="space-y-2">
+                <div className="text-[11px] font-extrabold text-gold-300 tracking-wide">① 選擇陣營與勝負狀態</div>
+                <div className="grid grid-cols-2 gap-1 p-1 rounded-xl pv-twist-well">
+                  <button
+                    type="button"
+                    aria-pressed={calcFaction === 'red'}
+                    onClick={() => {
+                      audioFX.playTick();
+                      setCalcFaction('red');
+                      setCalcRedNoseRed(false);
+                      setCalcRedNoseBlue(false);
+                    }}
+                    className={`min-h-[44px] py-2 rounded-lg text-xs font-extrabold border transition-colors ${
+                      calcFaction === 'red'
+                        ? 'bg-crimson-800 border-rose-400 text-white shadow'
+                        : 'bg-transparent border-transparent text-[#c8bac6] hover:text-white'
+                    }`}
+                  >
+                    🔴 紅隊・壞細路
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={calcFaction === 'blue'}
+                    onClick={() => {
+                      audioFX.playTick();
+                      setCalcFaction('blue');
+                    }}
+                    className={`min-h-[44px] py-2 rounded-lg text-xs font-extrabold border transition-colors ${
+                      calcFaction === 'blue'
+                        ? 'bg-navy-800 border-sky-400 text-white shadow'
+                        : 'bg-transparent border-transparent text-[#c8bac6] hover:text-white'
+                    }`}
+                  >
+                    🔵 藍隊・洗心者
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-2 gap-1.5">
+                  <label className="flex items-center gap-2 min-h-[44px] rounded-xl pv-twist-well border-white/15 px-3 py-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={calcTeamWon}
+                      onChange={(e) => setCalcTeamWon(e.target.checked)}
+                      className="accent-[#dfb860] w-4 h-4 shrink-0"
+                    />
+                    <span className="font-bold text-[#f5f3ea]">所屬陣營勝出</span>
+                  </label>
+                  {calcFaction === 'red' && (
+                    <label className="flex items-center gap-2 min-h-[44px] rounded-xl pv-twist-well border-white/15 px-3 py-2 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={calcBoardedSled}
+                        onChange={(e) => setCalcBoardedSled(e.target.checked)}
+                        className="accent-[#dfb860] w-4 h-4 shrink-0"
+                      />
+                      <span className="font-bold text-[#f5f3ea]">成功登上雪橇 (+8)</span>
+                    </label>
+                  )}
+                </div>
+              </div>
+
+              {/* Step 2: Hoisted Steppers */}
+              <div className="space-y-1.5">
+                <div className="text-[11px] font-extrabold text-gold-300 tracking-wide">② 點算物資與卡面</div>
+                <div className="rounded-2xl pv-twist-well px-3.5 py-1">
+                  <StaffStepper label="金色榮譽貢獻貼紙" hint="每張 +2 分" value={calcHonorStickers} onChange={setCalcHonorStickers} />
+                  <StaffStepper label="剩餘薑餅幣" hint="每枚 +1 分" value={calcCoins} onChange={setCalcCoins} />
+                  <StaffStepper label="商店高階禮物卡" hint="每張 +3 分" value={calcGifts} onChange={setCalcGifts} />
+                  <StaffStepper label="不同「失落村史」碎片" hint="達 3 張起每張 +2 分" value={calcLore} onChange={setCalcLore} />
+                  <StaffStepper label="負面「煤炭卡」" hint="每張 −5 分" value={calcCoal} onChange={setCalcCoal} />
+                </div>
+              </div>
+
+              {/* Step 3: Secret Stamped Bonuses */}
+              <div className="rounded-2xl pv-twist-well border-gold-500/35 p-3.5 space-y-2">
+                <div className="font-extrabold text-gold-300">③ 隱藏劇情加分（須工作人員核實蓋章）</div>
+                <label className="flex items-center gap-2.5 min-h-[44px] py-1 cursor-pointer text-[#f5f3ea]">
                   <input
                     type="checkbox"
-                    checked={calcBoardedSled}
-                    onChange={(e) => setCalcBoardedSled(e.target.checked)}
+                    checked={calcWokeSanta}
+                    onChange={(e) => setCalcWokeSanta(e.target.checked)}
                     className="accent-[#dfb860] w-4 h-4 shrink-0"
                   />
-                  <span className="font-bold text-[#f5f3ea]">成功登上雪橇 (+8)</span>
+                  <span>喚醒聖誕老人獲「聖誕手令」（+15 分）</span>
                 </label>
-              )}
-            </div>
-          </div>
+                <label className="flex items-center gap-2.5 min-h-[44px] py-1 cursor-pointer text-[#f5f3ea]">
+                  <input
+                    type="checkbox"
+                    checked={calcRedNoseRed}
+                    onChange={(e) => {
+                      const checked = e.target.checked;
+                      setCalcRedNoseRed(checked);
+                      if (checked) {
+                        setCalcRedNoseBlue(false);
+                        setCalcFaction('blue');
+                      }
+                    }}
+                    className="accent-[#dfb860] w-4 h-4 shrink-0"
+                  />
+                  <span>紅隊反水覺醒紅鼻子隊長（+15 分）</span>
+                </label>
+                {calcRedNoseRed && (
+                  <div
+                    role="status"
+                    className="rounded-xl bg-navy-900/85 border border-sky-400/45 px-3 py-2 text-[11px] font-semibold text-sky-200 leading-relaxed pv-pop-in"
+                  >
+                    ℹ️ 紅隊反水覺醒後已轉屬藍隊陣營：已自動切換為「藍隊・洗心者」計分，不套用紅隊雪橇加分或未登車 −40% 扣分。
+                  </div>
+                )}
+                <label className="flex items-center gap-2.5 min-h-[44px] py-1 cursor-pointer text-[#f5f3ea]">
+                  <input
+                    type="checkbox"
+                    checked={calcRedNoseBlue}
+                    onChange={(e) => {
+                      const checked = e.target.checked;
+                      setCalcRedNoseBlue(checked);
+                      if (checked) {
+                        setCalcRedNoseRed(false);
+                        setCalcFaction('blue');
+                      }
+                    }}
+                    className="accent-[#dfb860] w-4 h-4 shrink-0"
+                  />
+                  <span>藍隊覺醒紅鼻子隊長（+10 分）</span>
+                </label>
+              </div>
 
-          {/* Step 2: Hoisted Steppers */}
-          <div className="space-y-1.5">
-            <div className="text-[11px] font-extrabold text-gold-300 tracking-wide">② 點算物資與卡面</div>
-            <div className="rounded-2xl pv-twist-well px-3.5 py-1">
-              <StaffStepper label="金色榮譽貢獻貼紙" hint="每張 +2 分" value={calcHonorStickers} onChange={setCalcHonorStickers} />
-              <StaffStepper label="剩餘薑餅幣" hint="每枚 +1 分" value={calcCoins} onChange={setCalcCoins} />
-              <StaffStepper label="商店高階禮物卡" hint="每張 +3 分" value={calcGifts} onChange={setCalcGifts} />
-              <StaffStepper label="不同「失落村史」碎片" hint="達 3 張起每張 +2 分" value={calcLore} onChange={setCalcLore} />
-              <StaffStepper label="負面「煤炭卡」" hint="每張 −5 分" value={calcCoal} onChange={setCalcCoal} />
-            </div>
-          </div>
-
-          {/* Step 3: Secret Stamped Bonuses */}
-          <div className="rounded-2xl pv-twist-well border-gold-500/35 p-3.5 space-y-2">
-            <div className="font-extrabold text-gold-300">③ 隱藏劇情加分（須工作人員核實蓋章）</div>
-            <label className="flex items-center gap-2.5 min-h-[44px] py-1 cursor-pointer text-[#f5f3ea]">
-              <input
-                type="checkbox"
-                checked={calcWokeSanta}
-                onChange={(e) => setCalcWokeSanta(e.target.checked)}
-                className="accent-[#dfb860] w-4 h-4 shrink-0"
-              />
-              <span>喚醒聖誕老人獲「聖誕手令」（+15 分）</span>
-            </label>
-            <label className="flex items-center gap-2.5 min-h-[44px] py-1 cursor-pointer text-[#f5f3ea]">
-              <input
-                type="checkbox"
-                checked={calcRedNoseRed}
-                onChange={(e) => {
-                  const checked = e.target.checked;
-                  setCalcRedNoseRed(checked);
-                  if (checked) {
-                    setCalcRedNoseBlue(false);
-                    setCalcFaction('blue');
-                  }
-                }}
-                className="accent-[#dfb860] w-4 h-4 shrink-0"
-              />
-              <span>紅隊反水覺醒紅鼻子隊長（+15 分）</span>
-            </label>
-            {calcRedNoseRed && (
-              <div
-                role="status"
-                className="rounded-xl bg-navy-900/85 border border-sky-400/45 px-3 py-2 text-[11px] font-semibold text-sky-200 leading-relaxed pv-pop-in"
+              <button
+                type="button"
+                onClick={resetStaffCalc}
+                className="w-full min-h-[46px] py-2.5 px-3 rounded-xl pv-btn-ghost text-xs font-extrabold"
               >
-                ℹ️ 紅隊反水覺醒後已轉屬藍隊陣營：已自動切換為「藍隊・洗心者」計分，不套用紅隊雪橇加分或未登車 −40% 扣分。
-              </div>
-            )}
-            <label className="flex items-center gap-2.5 min-h-[44px] py-1 cursor-pointer text-[#f5f3ea]">
-              <input
-                type="checkbox"
-                checked={calcRedNoseBlue}
-                onChange={(e) => {
-                  const checked = e.target.checked;
-                  setCalcRedNoseBlue(checked);
-                  if (checked) {
-                    setCalcRedNoseRed(false);
-                    setCalcFaction('blue');
-                  }
-                }}
-                className="accent-[#dfb860] w-4 h-4 shrink-0"
-              />
-              <span>藍隊覺醒紅鼻子隊長（+10 分）</span>
-            </label>
-          </div>
+                重設算盤，計算下一位玩家
+              </button>
 
-          <button
-            type="button"
-            onClick={resetStaffCalc}
-            className="w-full min-h-[46px] py-2.5 px-3 rounded-xl pv-btn-ghost text-xs font-extrabold"
-          >
-            重設算盤，計算下一位玩家
-          </button>
+              {/* Step 4: Event-Day 1-of-1 Claim Log */}
+              <div className="pt-2.5 border-t border-white/10 space-y-2.5">
+                <div className="font-extrabold text-rose-200">④ 全場唯一得主備忘（防重複發獎）</div>
 
-          {/* Step 4: Event-Day 1-of-1 Claim Log */}
-          <div className="pt-2.5 border-t border-white/10 space-y-2.5">
-            <div className="font-extrabold text-rose-200">④ 全場唯一得主備忘（防重複發獎）</div>
-
-            <div className="rounded-2xl pv-twist-well border-gold-500/30 p-3 space-y-2">
-              <label className="flex items-start gap-2.5 min-h-[44px] py-1 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={secretClaims.santaClaimed}
-                  onChange={(e) => setSecretClaims((prev) => ({ ...prev, santaClaimed: e.target.checked }))}
-                  className="accent-[#dfb860] mt-0.5 w-4 h-4 shrink-0"
-                />
-                <div className="flex-1">
-                  <div className="font-extrabold text-gold-200">
-                    🎅 喚醒聖誕老人（+15 分・可逆轉 1 個據點）
-                  </div>
-                  <div className="text-[11px] text-[#d3c1cf]">
-                    由龐萬倫 202 店主秘密頒發並蓋章
-                  </div>
+                <div className="rounded-2xl pv-twist-well border-gold-500/30 p-3 space-y-2">
+                  <label className="flex items-start gap-2.5 min-h-[44px] py-1 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={secretClaims.santaClaimed}
+                      onChange={(e) => setSecretClaims((prev) => ({ ...prev, santaClaimed: e.target.checked }))}
+                      className="accent-[#dfb860] mt-0.5 w-4 h-4 shrink-0"
+                    />
+                    <div className="flex-1">
+                      <div className="font-extrabold text-gold-200">
+                        🎅 喚醒聖誕老人（+15 分・可逆轉 1 個據點）
+                      </div>
+                      <div className="text-[11px] text-[#d3c1cf]">
+                        由龐萬倫 202 店主秘密頒發並蓋章
+                      </div>
+                    </div>
+                  </label>
+                  {secretClaims.santaClaimed && (
+                    <input
+                      type="text"
+                      aria-label="喚醒聖誕老人得主姓名或組別"
+                      value={secretClaims.santaHolder}
+                      onChange={(e) => setSecretClaims((prev) => ({ ...prev, santaHolder: e.target.value }))}
+                      placeholder="填寫得主姓名或組別"
+                      className="w-full min-h-[44px] px-3 py-2 rounded-xl pv-well border-gold-500/40 text-xs text-[#f5f3ea] placeholder:text-[#7c9b8d] focus:outline-none focus:border-gold-300"
+                    />
+                  )}
                 </div>
-              </label>
-              {secretClaims.santaClaimed && (
-                <input
-                  type="text"
-                  aria-label="喚醒聖誕老人得主姓名或組別"
-                  value={secretClaims.santaHolder}
-                  onChange={(e) => setSecretClaims((prev) => ({ ...prev, santaHolder: e.target.value }))}
-                  placeholder="填寫得主姓名或組別"
-                  className="w-full min-h-[44px] px-3 py-2 rounded-xl pv-well border-gold-500/40 text-xs text-[#f5f3ea] placeholder:text-[#7c9b8d] focus:outline-none focus:border-gold-300"
-                />
-              )}
-            </div>
 
-            <div className="rounded-2xl pv-twist-well border-rose-400/35 p-3 space-y-2.5">
-              <div className="font-extrabold text-rose-200">
-                🔴 紅鼻子隊長覺醒（Inno 330 獄卒暗號「紅鼻歸隊」核實）
+                <div className="rounded-2xl pv-twist-well border-rose-400/35 p-3 space-y-2.5">
+                  <div className="font-extrabold text-rose-200">
+                    🔴 紅鼻子隊長覺醒（Inno 330 獄卒暗號「紅鼻歸隊」核實）
+                  </div>
+                  <div className="grid grid-cols-3 gap-1.5 text-[11px]">
+                    <button
+                      type="button"
+                      aria-pressed={secretClaims.redNoseMode === 'none'}
+                      onClick={() => setSecretClaims((prev) => ({ ...prev, redNoseMode: 'none' }))}
+                      className={`min-h-[44px] py-1.5 px-1.5 rounded-xl border font-bold transition-colors ${
+                        secretClaims.redNoseMode === 'none'
+                          ? 'bg-pine-900 border-white/40 text-white'
+                          : 'pv-well border-white/10 text-[#b4cec2]'
+                      }`}
+                    >
+                      尚未覺醒
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={secretClaims.redNoseMode === 'from_red'}
+                      onClick={() => setSecretClaims((prev) => ({ ...prev, redNoseMode: 'from_red' }))}
+                      className={`min-h-[44px] py-1.5 px-1.5 rounded-xl border font-bold transition-colors ${
+                        secretClaims.redNoseMode === 'from_red'
+                          ? 'bg-crimson-800 border-gold-300 text-gold-200'
+                          : 'pv-well border-white/10 text-[#d3c1cf]'
+                      }`}
+                    >
+                      紅隊反水 +15
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={secretClaims.redNoseMode === 'from_blue'}
+                      onClick={() => setSecretClaims((prev) => ({ ...prev, redNoseMode: 'from_blue' }))}
+                      className={`min-h-[44px] py-1.5 px-1.5 rounded-xl border font-bold transition-colors ${
+                        secretClaims.redNoseMode === 'from_blue'
+                          ? 'bg-navy-800 border-sky-300 text-sky-100'
+                          : 'pv-well border-white/10 text-[#d3c1cf]'
+                      }`}
+                    >
+                      藍隊覺醒 +10
+                    </button>
+                  </div>
+                  {secretClaims.redNoseMode !== 'none' && (
+                    <input
+                      type="text"
+                      aria-label="紅鼻子隊長玩家姓名或編號"
+                      value={secretClaims.redNoseHolder}
+                      onChange={(e) => setSecretClaims((prev) => ({ ...prev, redNoseHolder: e.target.value }))}
+                      placeholder="填寫紅鼻子隊長玩家姓名或編號"
+                      className="w-full min-h-[44px] px-3 py-2 rounded-xl pv-well border-rose-400/40 text-xs text-[#f5f3ea] placeholder:text-[#7c9b8d] focus:outline-none focus:border-rose-300"
+                    />
+                  )}
+                </div>
               </div>
-              <div className="grid grid-cols-3 gap-1.5 text-[11px]">
-                <button
-                  type="button"
-                  aria-pressed={secretClaims.redNoseMode === 'none'}
-                  onClick={() => setSecretClaims((prev) => ({ ...prev, redNoseMode: 'none' }))}
-                  className={`min-h-[44px] py-1.5 px-1.5 rounded-xl border font-bold transition-colors ${
-                    secretClaims.redNoseMode === 'none'
-                      ? 'bg-pine-900 border-white/40 text-white'
-                      : 'pv-well border-white/10 text-[#b4cec2]'
-                  }`}
-                >
-                  尚未覺醒
-                </button>
-                <button
-                  type="button"
-                  aria-pressed={secretClaims.redNoseMode === 'from_red'}
-                  onClick={() => setSecretClaims((prev) => ({ ...prev, redNoseMode: 'from_red' }))}
-                  className={`min-h-[44px] py-1.5 px-1.5 rounded-xl border font-bold transition-colors ${
-                    secretClaims.redNoseMode === 'from_red'
-                      ? 'bg-crimson-800 border-gold-300 text-gold-200'
-                      : 'pv-well border-white/10 text-[#d3c1cf]'
-                  }`}
-                >
-                  紅隊反水 +15
-                </button>
-                <button
-                  type="button"
-                  aria-pressed={secretClaims.redNoseMode === 'from_blue'}
-                  onClick={() => setSecretClaims((prev) => ({ ...prev, redNoseMode: 'from_blue' }))}
-                  className={`min-h-[44px] py-1.5 px-1.5 rounded-xl border font-bold transition-colors ${
-                    secretClaims.redNoseMode === 'from_blue'
-                      ? 'bg-navy-800 border-sky-300 text-sky-100'
-                      : 'pv-well border-white/10 text-[#d3c1cf]'
-                  }`}
-                >
-                  藍隊覺醒 +10
-                </button>
-              </div>
-              {secretClaims.redNoseMode !== 'none' && (
-                <input
-                  type="text"
-                  aria-label="紅鼻子隊長玩家姓名或編號"
-                  value={secretClaims.redNoseHolder}
-                  onChange={(e) => setSecretClaims((prev) => ({ ...prev, redNoseHolder: e.target.value }))}
-                  placeholder="填寫紅鼻子隊長玩家姓名或編號"
-                  className="w-full min-h-[44px] px-3 py-2 rounded-xl pv-well border-rose-400/40 text-xs text-[#f5f3ea] placeholder:text-[#7c9b8d] focus:outline-none focus:border-rose-300"
-                />
-              )}
             </div>
-          </div>
+          )}
         </div>
       </BottomSheetModal>
 
@@ -3222,8 +3462,10 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
                     ? 'bg-white/5 border-white/20 text-[#b4cec2]'
                     : liveStatus === 'connecting' || liveStatus === 'offline'
                     ? 'bg-amber-950/80 border-amber-400/50 text-amber-200'
-                    : cloudUser
+                    : isCloudCommand
                     ? 'bg-emerald-950/80 border-emerald-400/55 text-emerald-200'
+                    : cloudRole === 'staff'
+                    ? 'bg-teal-950/85 border-emerald-400/55 text-emerald-200'
                     : 'bg-sky-950/80 border-sky-400/55 text-sky-200'
                 }`}
               >
@@ -3231,8 +3473,10 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
                   ? '尚未接駁'
                   : liveStatus === 'connecting' || liveStatus === 'offline'
                   ? '連線中／重連中'
-                  : cloudUser
+                  : isCloudCommand
                   ? '已連線（總控可廣播）'
+                  : cloudRole === 'staff'
+                  ? '已連線（關主協作中）'
                   : '已連線（同步接收）'}
               </span>
             </div>
@@ -3247,7 +3491,7 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
                   或 GitHub Actions Variables 後重新部署，即可一鍵反轉與同步全場時鐘。
                 </p>
               </div>
-            ) : cloudUser ? (
+            ) : isCloudCommand && cloudUser ? (
               <div className="space-y-2">
                 <div className="rounded-xl bg-pine-950/90 border border-emerald-400/30 px-3 py-2 text-[11px] text-[#dceae3] flex items-center justify-between gap-2">
                   <span className="text-[#9ec0b1] shrink-0">已登入主控：</span>
@@ -3275,9 +3519,246 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
                   登出雲端主控（轉為僅接收同步）
                 </button>
               </div>
+            ) : cloudRole === 'staff' && cloudUser ? (
+              <div className="space-y-2.5">
+                <div className="rounded-xl bg-pine-950/90 border border-emerald-400/35 px-3 py-2 text-[11px] text-[#dceae3] flex items-center justify-between gap-2">
+                  <span className="text-[#9ec0b1] shrink-0">已登入關主協作：</span>
+                  <span className="font-mono font-bold text-emerald-200 truncate">{cloudUser.email}</span>
+                </div>
+                <div className="rounded-xl bg-emerald-950/55 border border-emerald-400/35 px-3 py-2 text-[11px] text-emerald-100 leading-relaxed">
+                  ✅ 已可即時填寫煙囪屋數據與查看玩家分數總覽；全場計時與反轉仍由總控統一操作。
+                </div>
+
+                {!showDeputyCloudLogin ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      audioFX.playTick();
+                      setCloudEmail(firebaseCfg.defaultStaffEmail);
+                      setCloudAuthError('');
+                      setShowDeputyCloudLogin(true);
+                    }}
+                    className="w-full min-h-[44px] py-2 px-3 rounded-xl pv-btn-ghost font-bold text-[11px] text-gold-200 flex items-center justify-center gap-1.5"
+                  >
+                    <span>🔑 我是總控／後備接手：展開主控登入</span>
+                  </button>
+                ) : (
+                  <div className="rounded-xl bg-pine-950/85 border border-gold-500/35 p-3 space-y-2">
+                    <div className="text-[11px] font-extrabold text-gold-200">
+                      📡 切換為總控雲端帳號
+                    </div>
+                    <form onSubmit={(e) => void handleCloudSignIn(e)} className="space-y-2">
+                      <input
+                        type="email"
+                        autoComplete="username"
+                        value={cloudEmail}
+                        onChange={(e) => {
+                          setCloudEmail(e.target.value);
+                          setCloudAuthError('');
+                        }}
+                        placeholder="總控電郵"
+                        aria-label="總控雲端電郵"
+                        className="w-full min-h-[44px] px-3 py-2 rounded-xl bg-pine-950/95 border border-white/15 text-xs text-[#e4f2eb] placeholder:text-[#7c9b8d] focus:outline-none focus:border-emerald-300"
+                      />
+                      <div className="flex gap-2">
+                        <input
+                          type="password"
+                          autoComplete="current-password"
+                          value={cloudPassword}
+                          onChange={(e) => {
+                            setCloudPassword(e.target.value);
+                            setCloudAuthError('');
+                          }}
+                          placeholder="總控雲端密碼"
+                          aria-label="總控雲端密碼"
+                          className="flex-1 min-w-0 min-h-[44px] px-3 py-2 rounded-xl bg-pine-950/95 border border-white/15 text-xs text-[#e4f2eb] placeholder:text-[#7c9b8d] focus:outline-none focus:border-emerald-300"
+                        />
+                        <button
+                          type="submit"
+                          disabled={cloudAuthBusy}
+                          className="min-h-[44px] px-3.5 py-2 rounded-xl pv-btn-brass font-extrabold text-xs whitespace-nowrap shrink-0 disabled:opacity-50"
+                        >
+                          {cloudAuthBusy ? '登入中…' : '登入主控'}
+                        </button>
+                      </div>
+                    </form>
+                    {cloudAuthError && (
+                      <div role="alert" className="text-rose-300 font-bold text-center text-[11px]">
+                        {cloudAuthError}
+                      </div>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        audioFX.playTick();
+                        setShowDeputyCloudLogin(false);
+                        setCloudAuthError('');
+                      }}
+                      className="w-full min-h-[44px] py-2 px-3 rounded-xl pv-btn-ghost font-bold text-[11px] text-[#b5cdc3]"
+                    >
+                      收合主控登入
+                    </button>
+                  </div>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => void handleCloudSignOut()}
+                  className="w-full min-h-[44px] py-2 px-3 rounded-xl pv-btn-ghost font-bold text-xs text-[#cfe2d9]"
+                >
+                  登出雲端帳號（轉為僅接收同步）
+                </button>
+              </div>
             ) : (
               <div className="space-y-2.5">
-                {isCommandRole || showDeputyCloudLogin ? (
+                {isCommandRole ? (
+                  <>
+                    <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-pine-950/90 border border-white/10">
+                      <button
+                        type="button"
+                        aria-pressed={
+                          cloudEmail.trim().toLowerCase() === firebaseCfg.defaultStaffEmail.trim().toLowerCase()
+                        }
+                        onClick={() => {
+                          audioFX.playTick();
+                          setCloudEmail(firebaseCfg.defaultStaffEmail);
+                          setCloudAuthError('');
+                        }}
+                        className={`min-h-[44px] px-2 py-1.5 rounded-lg text-[11px] font-extrabold border transition-colors ${
+                          cloudEmail.trim().toLowerCase() === firebaseCfg.defaultStaffEmail.trim().toLowerCase()
+                            ? 'pv-btn-brass'
+                            : 'bg-transparent border-transparent text-[#b5cdc3] hover:text-white'
+                        }`}
+                      >
+                        📡 總控帳號
+                      </button>
+                      <button
+                        type="button"
+                        aria-pressed={
+                          cloudEmail.trim().toLowerCase() === defaultFieldStaffEmail.trim().toLowerCase()
+                        }
+                        onClick={() => {
+                          audioFX.playTick();
+                          setCloudEmail(defaultFieldStaffEmail);
+                          setCloudAuthError('');
+                        }}
+                        className={`min-h-[44px] px-2 py-1.5 rounded-lg text-[11px] font-extrabold border transition-colors ${
+                          cloudEmail.trim().toLowerCase() === defaultFieldStaffEmail.trim().toLowerCase()
+                            ? 'pv-btn-brass'
+                            : 'bg-transparent border-transparent text-[#b5cdc3] hover:text-white'
+                        }`}
+                      >
+                        🏠 關主帳號
+                      </button>
+                    </div>
+                    <p className="text-[#b5cdc3] leading-relaxed">
+                      {cloudEmail.trim().toLowerCase() === defaultFieldStaffEmail.trim().toLowerCase()
+                        ? '關主帳號可即時填寫煙囪屋與查看分數總覽；全場計時與反轉仍須總控帳號。'
+                        : '目前可自動接收總控發出的反轉與倒數；登入總控帳號即可掌握全場推播與計時控制權。'}
+                    </p>
+                    <form onSubmit={(e) => void handleCloudSignIn(e)} className="space-y-2">
+                      <input
+                        type="email"
+                        autoComplete="username"
+                        value={cloudEmail}
+                        onChange={(e) => {
+                          setCloudEmail(e.target.value);
+                          setCloudAuthError('');
+                        }}
+                        placeholder="總控／關主電郵"
+                        aria-label="雲端帳號電郵"
+                        className="w-full min-h-[44px] px-3 py-2 rounded-xl bg-pine-950/95 border border-white/15 text-xs text-[#e4f2eb] placeholder:text-[#7c9b8d] focus:outline-none focus:border-emerald-300"
+                      />
+                      <div className="flex gap-2">
+                        <input
+                          type="password"
+                          autoComplete="current-password"
+                          value={cloudPassword}
+                          onChange={(e) => {
+                            setCloudPassword(e.target.value);
+                            setCloudAuthError('');
+                          }}
+                          placeholder="雲端登入密碼"
+                          aria-label="雲端登入密碼"
+                          className="flex-1 min-w-0 min-h-[44px] px-3 py-2 rounded-xl bg-pine-950/95 border border-white/15 text-xs text-[#e4f2eb] placeholder:text-[#7c9b8d] focus:outline-none focus:border-emerald-300"
+                        />
+                        <button
+                          type="submit"
+                          disabled={cloudAuthBusy}
+                          className="min-h-[44px] px-3.5 py-2 rounded-xl pv-btn-brass font-extrabold text-xs whitespace-nowrap shrink-0 disabled:opacity-50"
+                        >
+                          {cloudAuthBusy ? '登入中…' : '登入雲端'}
+                        </button>
+                      </div>
+                    </form>
+                    {cloudAuthError && (
+                      <div role="alert" className="text-rose-300 font-bold text-center text-[11px]">
+                        {cloudAuthError}
+                      </div>
+                    )}
+                  </>
+                ) : !showDeputyCloudLogin ? (
+                  <>
+                    <div className="font-extrabold text-gold-200 text-[11px]">
+                      🏠 關主協作登入（同步煙囪屋＆分數總覽）
+                    </div>
+                    <p className="text-[#b5cdc3] leading-relaxed">
+                      登入共用關主帳號後，即可即時回報與查看 5 間煙囪屋數據及玩家分數總覽（不會改動全場計時與反轉）。
+                    </p>
+                    <form onSubmit={(e) => void handleCloudSignIn(e)} className="space-y-2">
+                      <input
+                        type="email"
+                        autoComplete="username"
+                        value={cloudEmail}
+                        onChange={(e) => {
+                          setCloudEmail(e.target.value);
+                          setCloudAuthError('');
+                        }}
+                        placeholder="關主協作電郵"
+                        aria-label="關主協作電郵"
+                        className="w-full min-h-[44px] px-3 py-2 rounded-xl bg-pine-950/95 border border-white/15 text-xs text-[#e4f2eb] placeholder:text-[#7c9b8d] focus:outline-none focus:border-emerald-300"
+                      />
+                      <div className="flex gap-2">
+                        <input
+                          type="password"
+                          autoComplete="current-password"
+                          value={cloudPassword}
+                          onChange={(e) => {
+                            setCloudPassword(e.target.value);
+                            setCloudAuthError('');
+                          }}
+                          placeholder="關主協作密碼"
+                          aria-label="關主協作密碼"
+                          className="flex-1 min-w-0 min-h-[44px] px-3 py-2 rounded-xl bg-pine-950/95 border border-white/15 text-xs text-[#e4f2eb] placeholder:text-[#7c9b8d] focus:outline-none focus:border-emerald-300"
+                        />
+                        <button
+                          type="submit"
+                          disabled={cloudAuthBusy}
+                          className="min-h-[44px] px-3.5 py-2 rounded-xl pv-btn-brass font-extrabold text-xs whitespace-nowrap shrink-0 disabled:opacity-50"
+                        >
+                          {cloudAuthBusy ? '登入中…' : '登入關主協作'}
+                        </button>
+                      </div>
+                    </form>
+                    {cloudAuthError && (
+                      <div role="alert" className="text-rose-300 font-bold text-center text-[11px]">
+                        {cloudAuthError}
+                      </div>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        audioFX.playTick();
+                        setCloudEmail(firebaseCfg.defaultStaffEmail);
+                        setCloudAuthError('');
+                        setShowDeputyCloudLogin(true);
+                      }}
+                      className="w-full min-h-[44px] py-2 px-3 rounded-xl pv-btn-ghost font-bold text-[11px] text-gold-200 flex items-center justify-center gap-1.5"
+                    >
+                      <span>🔑 我是總控／後備接手：展開主控登入</span>
+                    </button>
+                  </>
+                ) : (
                   <>
                     <p className="text-[#b5cdc3] leading-relaxed">
                       目前可自動接收總控發出的反轉與倒數；只有總控工作人員需要登入電郵密碼，即可掌握全場推播控制權。
@@ -3322,34 +3803,17 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
                         {cloudAuthError}
                       </div>
                     )}
-                    {!isCommandRole && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          audioFX.playTick();
-                          setShowDeputyCloudLogin(false);
-                          setCloudAuthError('');
-                        }}
-                        className="w-full min-h-[44px] py-2 px-3 rounded-xl pv-btn-ghost font-bold text-[11px] text-[#b5cdc3]"
-                      >
-                        收合主控登入
-                      </button>
-                    )}
-                  </>
-                ) : (
-                  <>
-                    <p className="text-[#b5cdc3] leading-relaxed">
-                      目前為自動接收同步模式（由總控統一發號施令，一般崗位無須登入）。
-                    </p>
                     <button
                       type="button"
                       onClick={() => {
                         audioFX.playTick();
-                        setShowDeputyCloudLogin(true);
+                        setShowDeputyCloudLogin(false);
+                        setCloudEmail(defaultFieldStaffEmail);
+                        setCloudAuthError('');
                       }}
-                      className="w-full min-h-[44px] py-2 px-3 rounded-xl pv-btn-ghost font-bold text-[11px] text-gold-200 flex items-center justify-center gap-1.5"
+                      className="w-full min-h-[44px] py-2 px-3 rounded-xl pv-btn-ghost font-bold text-[11px] text-[#b5cdc3]"
                     >
-                      <span>🔑 我是總控／後備接手：展開主控登入</span>
+                      收合主控登入
                     </button>
                   </>
                 )}

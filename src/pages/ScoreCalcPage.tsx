@@ -1,11 +1,77 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { calculatePlayerScore, type TeamFaction } from '../lib/scoring';
-import { BookOpen, QrCode, Lock, Check, Minus, Plus } from 'lucide-react';
+import { isLiveSyncConfigured } from '../lib/firebaseConfig';
+import {
+  getOrCreatePlayerScoreId,
+  submitPlayerScoreToCloud,
+  type CloudPlayerScore,
+  type LiveConnectionStatus,
+} from '../lib/liveSync';
+import { BookOpen, QrCode, Lock, Check, Minus, Plus, Cloud, Upload } from 'lucide-react';
 import { ChristmasGarlandDivider } from '../components/ChristmasAtmosphere';
+
+const SCORE_DRAFT_STORAGE_KEY = 'polar_player_score_draft_v1';
 
 interface ScoreCalcPageProps {
   twistUnlocked: boolean;
   onNavigate?: (hash: string) => void;
+  liveStatus?: LiveConnectionStatus;
+  serverTimeOffsetMs?: number;
+}
+
+interface StoredScoreDraft {
+  playerName: string;
+  playerGroup: string;
+  faction: TeamFaction;
+  teamWon: boolean;
+  boardedSled: boolean;
+  honorStickers: number;
+  remainingCoins: number;
+  lostLoreFragments: number;
+  premiumGifts: number;
+  coalCards: number;
+}
+
+const DEFAULT_DRAFT: StoredScoreDraft = {
+  playerName: '',
+  playerGroup: '',
+  faction: 'red',
+  teamWon: true,
+  boardedSled: false,
+  honorStickers: 0,
+  remainingCoins: 0,
+  lostLoreFragments: 0,
+  premiumGifts: 0,
+  coalCards: 0,
+};
+
+function clampNonNeg(v: unknown, max: number): number {
+  const n = typeof v === 'number' ? v : Number(v);
+  if (!Number.isFinite(n)) return 0;
+  return Math.max(0, Math.min(max, Math.floor(n)));
+}
+
+function loadScoreDraft(): StoredScoreDraft {
+  try {
+    const raw = localStorage.getItem(SCORE_DRAFT_STORAGE_KEY);
+    if (!raw) return DEFAULT_DRAFT;
+    const parsed = JSON.parse(raw) as Partial<StoredScoreDraft>;
+    const faction: TeamFaction = parsed.faction === 'blue' ? 'blue' : 'red';
+    return {
+      playerName: typeof parsed.playerName === 'string' ? parsed.playerName.slice(0, 32) : '',
+      playerGroup: typeof parsed.playerGroup === 'string' ? parsed.playerGroup.slice(0, 24) : '',
+      faction,
+      teamWon: typeof parsed.teamWon === 'boolean' ? parsed.teamWon : true,
+      boardedSled: faction === 'red' ? Boolean(parsed.boardedSled) : false,
+      honorStickers: clampNonNeg(parsed.honorStickers, 999),
+      remainingCoins: clampNonNeg(parsed.remainingCoins, 999),
+      lostLoreFragments: clampNonNeg(parsed.lostLoreFragments, 99),
+      premiumGifts: clampNonNeg(parsed.premiumGifts, 999),
+      coalCards: clampNonNeg(parsed.coalCards, 99),
+    };
+  } catch {
+    return DEFAULT_DRAFT;
+  }
 }
 
 interface StepperProps {
@@ -46,16 +112,165 @@ const Stepper: React.FC<StepperProps> = ({ label, hint, value, onChange }) => (
   </div>
 );
 
-export const ScoreCalcPage: React.FC<ScoreCalcPageProps> = ({ twistUnlocked, onNavigate }) => {
-  const [faction, setFaction] = useState<TeamFaction>('red');
-  const [teamWon, setTeamWon] = useState(true);
-  const [honorStickers, setHonorStickers] = useState(0);
-  const [remainingCoins, setRemainingCoins] = useState(0);
-  const [lostLoreFragments, setLostLoreFragments] = useState(0);
-  const [premiumGifts, setPremiumGifts] = useState(0);
-  const [coalCards, setCoalCards] = useState(0);
-  const [boardedSled, setBoardedSled] = useState(false);
+export const ScoreCalcPage: React.FC<ScoreCalcPageProps> = ({
+  twistUnlocked,
+  onNavigate,
+  liveStatus = 'unconfigured',
+  serverTimeOffsetMs = 0,
+}) => {
+  const initialDraft = useMemo(() => loadScoreDraft(), []);
+  const playerId = useMemo(() => getOrCreatePlayerScoreId(), []);
+  const syncConfigured = useMemo(() => isLiveSyncConfigured(), []);
+
+  const [playerName, setPlayerName] = useState<string>(initialDraft.playerName);
+  const [playerGroup, setPlayerGroup] = useState<string>(initialDraft.playerGroup);
+  const [nameBlurred, setNameBlurred] = useState(false);
+
+  const [faction, setFaction] = useState<TeamFaction>(initialDraft.faction);
+  const [teamWon, setTeamWon] = useState<boolean>(initialDraft.teamWon);
+  const [honorStickers, setHonorStickers] = useState<number>(initialDraft.honorStickers);
+  const [remainingCoins, setRemainingCoins] = useState<number>(initialDraft.remainingCoins);
+  const [lostLoreFragments, setLostLoreFragments] = useState<number>(initialDraft.lostLoreFragments);
+  const [premiumGifts, setPremiumGifts] = useState<number>(initialDraft.premiumGifts);
+  const [coalCards, setCoalCards] = useState<number>(initialDraft.coalCards);
+  const [boardedSled, setBoardedSled] = useState<boolean>(initialDraft.boardedSled);
   const [showBreakdown, setShowBreakdown] = useState(false);
+
+  const [syncBusy, setSyncBusy] = useState(false);
+  const [syncError, setSyncError] = useState('');
+  const [lastSyncedAtMs, setLastSyncedAtMs] = useState<number | null>(null);
+  const [lastSyncedSig, setLastSyncedSig] = useState<string>('');
+
+  const isMountedRef = useRef(true);
+  const serverTimeOffsetRef = useRef(serverTimeOffsetMs);
+  serverTimeOffsetRef.current = serverTimeOffsetMs;
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    try {
+      const payload: StoredScoreDraft = {
+        playerName,
+        playerGroup,
+        faction,
+        teamWon,
+        boardedSled: faction === 'red' ? boardedSled : false,
+        honorStickers,
+        remainingCoins,
+        lostLoreFragments,
+        premiumGifts,
+        coalCards,
+      };
+      localStorage.setItem(SCORE_DRAFT_STORAGE_KEY, JSON.stringify(payload));
+    } catch {
+      // ignore storage quota errors
+    }
+  }, [
+    playerName,
+    playerGroup,
+    faction,
+    teamWon,
+    boardedSled,
+    honorStickers,
+    remainingCoins,
+    lostLoreFragments,
+    premiumGifts,
+    coalCards,
+  ]);
+
+  const currentPayload = useMemo<CloudPlayerScore>(
+    () => ({
+      playerId,
+      playerName: playerName.trim(),
+      playerGroup: playerGroup.trim(),
+      faction,
+      teamWon,
+      boardedSled: faction === 'red' ? boardedSled : false,
+      honorStickers,
+      remainingCoins,
+      premiumGifts,
+      lostLoreFragments,
+      coalCards,
+      updatedAtMs: Date.now() + serverTimeOffsetRef.current,
+    }),
+    [
+      playerId,
+      playerName,
+      playerGroup,
+      faction,
+      teamWon,
+      boardedSled,
+      honorStickers,
+      remainingCoins,
+      premiumGifts,
+      lostLoreFragments,
+      coalCards,
+    ],
+  );
+
+  const currentPayloadSig = useMemo(
+    () =>
+      JSON.stringify({
+        playerName: currentPayload.playerName,
+        playerGroup: currentPayload.playerGroup,
+        faction: currentPayload.faction,
+        teamWon: currentPayload.teamWon,
+        boardedSled: currentPayload.boardedSled,
+        honorStickers: currentPayload.honorStickers,
+        remainingCoins: currentPayload.remainingCoins,
+        premiumGifts: currentPayload.premiumGifts,
+        lostLoreFragments: currentPayload.lostLoreFragments,
+        coalCards: currentPayload.coalCards,
+      }),
+    [currentPayload],
+  );
+
+  const performCloudSync = useCallback(
+    async (payload: CloudPlayerScore, sig: string) => {
+      if (!syncConfigured || !twistUnlocked || !payload.playerName) return;
+      setSyncBusy(true);
+      setSyncError('');
+      const res = await submitPlayerScoreToCloud({
+        ...payload,
+        updatedAtMs: Date.now() + serverTimeOffsetRef.current,
+      });
+      if (!isMountedRef.current) return;
+      setSyncBusy(false);
+      if (res.ok) {
+        setLastSyncedSig(sig);
+        setLastSyncedAtMs(Date.now());
+      } else {
+        setSyncError(res.error);
+      }
+    },
+    [syncConfigured, twistUnlocked],
+  );
+
+  // Debounced auto-sync (800ms) whenever player name is present and payload changed
+  useEffect(() => {
+    if (!syncConfigured || !twistUnlocked) return;
+    if (!currentPayload.playerName) return;
+    if (currentPayloadSig === lastSyncedSig) return;
+
+    const timer = window.setTimeout(() => {
+      void performCloudSync(currentPayload, currentPayloadSig);
+    }, 800);
+    return () => window.clearTimeout(timer);
+  }, [syncConfigured, twistUnlocked, currentPayload, currentPayloadSig, lastSyncedSig, performCloudSync]);
+
+  const handleManualSync = () => {
+    setNameBlurred(true);
+    if (!currentPayload.playerName) {
+      setSyncError('請先填寫玩家姓名或暱稱後再同步');
+      return;
+    }
+    void performCloudSync(currentPayload, currentPayloadSig);
+  };
 
   const handleReset = () => {
     setHonorStickers(0);
@@ -198,6 +413,11 @@ export const ScoreCalcPage: React.FC<ScoreCalcPageProps> = ({ twistUnlocked, onN
       <span className="text-emerald-300 font-semibold">{`集齊 3 張起每張 +2 分（已達標：+${lostLoreFragments * 2} 分）`}</span>
     );
 
+  const hasName = currentPayload.playerName.length > 0;
+  const isUpToDate = hasName && lastSyncedAtMs !== null && currentPayloadSig === lastSyncedSig;
+  const showNameError = nameBlurred && !hasName;
+  const lastSyncClock = lastSyncedAtMs ? new Date(lastSyncedAtMs).toTimeString().slice(0, 8) : '';
+
   return (
     <div className="max-w-lg mx-auto px-3.5 pt-4 pb-8 space-y-3.5">
       <header className="flex items-center justify-between gap-2 px-0.5">
@@ -307,6 +527,131 @@ export const ScoreCalcPage: React.FC<ScoreCalcPageProps> = ({ twistUnlocked, onN
 
       {/* Faction & Score Inputs */}
       <section className="rounded-2xl pv-twist-card p-4 space-y-3.5">
+        {/* Player Identity & Real-Time GM Sync Strip */}
+        <div className="rounded-2xl pv-twist-well border border-gold-500/30 p-3 space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <div className="text-xs font-extrabold text-gold-200 flex items-center gap-1.5">
+              <Cloud className="w-3.5 h-3.5 text-gold-300 shrink-0" aria-hidden="true" />
+              <span>玩家姓名與即時同步</span>
+            </div>
+            {syncConfigured && (
+              <span
+                className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold border whitespace-nowrap ${
+                  syncBusy
+                    ? 'bg-amber-950/80 border-amber-400/55 text-amber-200'
+                    : isUpToDate
+                    ? 'bg-emerald-950/80 border-emerald-400/55 text-emerald-200'
+                    : liveStatus === 'offline'
+                    ? 'bg-crimson-900/80 border-rose-400/55 text-rose-200'
+                    : 'bg-black/40 border-white/20 text-[#d3c1cf]'
+                }`}
+              >
+                {syncBusy
+                  ? '同步中…'
+                  : isUpToDate
+                  ? '☁️ 已同步 GM'
+                  : liveStatus === 'offline'
+                  ? '等待連線'
+                  : '自動同步'}
+              </span>
+            )}
+          </div>
+
+          <div className="grid grid-cols-[1.35fr_1fr] gap-2">
+            <div className="min-w-0 space-y-1">
+              <label htmlFor="score-player-name" className="block text-[11px] font-bold text-[#e6d6e3]">
+                玩家姓名／暱稱 <span className="text-rose-300">*</span>
+              </label>
+              <input
+                id="score-player-name"
+                name="playerName"
+                type="text"
+                maxLength={32}
+                required
+                autoComplete="name"
+                enterKeyHint="done"
+                aria-invalid={showNameError ? 'true' : undefined}
+                aria-describedby="score-sync-status"
+                value={playerName}
+                onBlur={() => setNameBlurred(true)}
+                onChange={(e) => {
+                  setPlayerName(e.target.value);
+                  if (syncError) setSyncError('');
+                }}
+                placeholder="例：陳小明（必填同步）"
+                className={`w-full min-w-0 min-h-[44px] px-3 py-2 rounded-xl bg-black/45 border text-base sm:text-xs font-bold text-[#f5f3ea] placeholder:text-[#867682] focus:outline-none ${
+                  showNameError
+                    ? 'border-rose-400 focus:border-rose-300'
+                    : 'border-white/15 focus:border-gold-300'
+                }`}
+              />
+            </div>
+
+            <div className="min-w-0 space-y-1">
+              <label htmlFor="score-player-group" className="block text-[11px] font-bold text-[#cbb8c6]">
+                組別／編號
+              </label>
+              <input
+                id="score-player-group"
+                name="playerGroup"
+                type="text"
+                maxLength={24}
+                enterKeyHint="done"
+                value={playerGroup}
+                onChange={(e) => {
+                  setPlayerGroup(e.target.value);
+                  if (syncError) setSyncError('');
+                }}
+                placeholder="選填，例：第2組"
+                className="w-full min-w-0 min-h-[44px] px-3 py-2 rounded-xl bg-black/45 border border-white/15 text-base sm:text-xs font-bold text-[#f5f3ea] placeholder:text-[#867682] focus:outline-none focus:border-gold-300"
+              />
+            </div>
+          </div>
+
+          {syncConfigured ? (
+            <>
+              <div
+                id="score-sync-status"
+                role="status"
+                aria-live="polite"
+                className={`text-[11px] leading-snug font-semibold ${
+                  syncError
+                    ? 'text-rose-300'
+                    : isUpToDate
+                    ? 'text-emerald-300'
+                    : showNameError
+                    ? 'text-amber-300'
+                    : 'text-[#cbb8c6]'
+                }`}
+              >
+                {syncError
+                  ? `⚠️ ${syncError}`
+                  : syncBusy
+                  ? '☁️ 正在同步分數給工作人員…'
+                  : isUpToDate
+                  ? `☁️ 已即時同步給工作人員（${lastSyncClock}），修改項目會自動更新`
+                  : hasName
+                  ? '☁️ 已準備好自動即時同步給工作人員（其他玩家無法查看）'
+                  : '填寫姓名後將自動即時同步給工作人員，其他玩家無法查看'}
+              </div>
+
+              <button
+                type="button"
+                disabled={!hasName || syncBusy}
+                onClick={handleManualSync}
+                className="w-full min-h-[44px] px-3 py-2 rounded-xl pv-btn-brass font-extrabold text-xs flex items-center justify-center gap-1.5 disabled:opacity-45"
+              >
+                <Upload className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <span>{syncBusy ? '同步中…' : '📤 立即同步分數給工作人員'}</span>
+              </button>
+            </>
+          ) : (
+            <div id="score-sync-status" className="text-[11px] text-[#cbb8c6] leading-snug">
+              目前為單機計算模式，結算時請直接出示上方分數給工作人員核對。
+            </div>
+          )}
+        </div>
+
         {/* Segmented Faction Switcher */}
         <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl pv-twist-well">
           <button
@@ -420,3 +765,4 @@ export const ScoreCalcPage: React.FC<ScoreCalcPageProps> = ({ twistUnlocked, onN
     </div>
   );
 };
+

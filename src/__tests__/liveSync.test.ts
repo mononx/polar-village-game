@@ -8,10 +8,19 @@ import {
 } from '../lib/firebaseConfig';
 import { computeRemainingSec, sanitizeLiveClock, type LiveClockState } from '../lib/gameClock';
 import {
+  canStaffCollaborate,
   canStaffControlLiveSync,
+  evaluateSubmittedPlayerScore,
   formatLiveSyncErrorZh,
+  getStaffCloudRole,
+  isValidPlayerScoreId,
+  parseCloudDuskAuctions,
   parseCloudLiveState,
+  parseCloudPlayerScores,
+  parseCloudScoreReviews,
   resolveTwistSyncDecision,
+  sanitizePlayerScoreSubmission,
+  sortEvaluatedPlayerScores,
 } from '../lib/liveSync';
 import { TIMELINE_STEPS } from '../data/handbook';
 
@@ -276,5 +285,280 @@ describe('Twist Sync Decision & Clock Offset Math', () => {
     expect(gmDash).toContain('🔒 全場計時由總控統一操作');
     expect(gmDash).toContain('查看全場時段（18 步總表・唯讀）');
     expect(gmDash).toContain('🔑 我是總控／後備接手：展開主控登入');
+    expect(gmDash).toContain('isCloudCommand');
+    expect(gmDash).toContain('PlayerScoreOverviewPanel');
+    expect(gmDash).toContain('DuskAuctionPanel');
   });
 });
+
+describe('2-Tier Staff Auth Roles & Multi-Staff Dusk Auction Sync', () => {
+  it('resolves command vs field staff roles case-insensitively and gates collaboration accurately', () => {
+    expect(getStaffCloudRole(null, 'gm@polar-village.hk')).toBe('none');
+    expect(getStaffCloudRole({ uid: '1', email: 'GM@POLAR-VILLAGE.HK ' }, 'gm@polar-village.hk')).toBe(
+      'command',
+    );
+    expect(getStaffCloudRole({ uid: '2', email: 'staff@polar-village.hk' }, 'gm@polar-village.hk')).toBe(
+      'staff',
+    );
+
+    expect(canStaffCollaborate({ syncConfigured: false, cloudRole: 'none' })).toBe(true);
+    expect(canStaffCollaborate({ syncConfigured: true, cloudRole: 'none' })).toBe(false);
+    expect(canStaffCollaborate({ syncConfigured: true, cloudRole: 'staff' })).toBe(true);
+    expect(canStaffCollaborate({ syncConfigured: true, cloudRole: 'command' })).toBe(true);
+  });
+
+  it('parses valid /duskAuctions payloads, clamps bounds, ignores invalid keys, and returns null when empty', () => {
+    expect(parseCloudDuskAuctions(null)).toBeNull();
+    expect(parseCloudDuskAuctions({})).toBeNull();
+    expect(parseCloudDuskAuctions({ invalidNight: { bedsPerHouse: 4 } })).toBeNull();
+
+    const parsed = parseCloudDuskAuctions({
+      n1: {
+        bedsPerHouse: 3,
+        bedsUpdatedAtMs: 1765200001000,
+        bedsUpdatedBy: '總控',
+        houses: {
+          '1': { attendance: -5, minBid: 1500, updatedAtMs: 1765200002000, updatedBy: '點1-2' },
+          '2': { attendance: 120, minBid: 7.9, updatedAtMs: 0 },
+          '9': { attendance: 10, minBid: 5, updatedAtMs: 100 },
+        },
+      },
+      n4: { bedsPerHouse: 4 },
+    });
+
+    expect(parsed).toEqual({
+      n1: {
+        bedsPerHouse: 3,
+        bedsUpdatedAtMs: 1765200001000,
+        bedsUpdatedBy: '總控',
+        houses: {
+          1: { attendance: 0, minBid: 999, updatedAtMs: 1765200002000, updatedBy: '點1-2' },
+          2: { attendance: 99, minBid: 7, updatedAtMs: 0 },
+        },
+      },
+    });
+  });
+});
+
+describe('Player Score Submission, Review Parsing, Leaderboard Sorting & RTDB Rules Schema', () => {
+  it('validates playerScoreId format and sanitizes player score submissions strictly', () => {
+    expect(isValidPlayerScoreId('pv_0123456789abcdef')).toBe(true);
+    expect(isValidPlayerScoreId('pv_abc-123_XYZ')).toBe(true);
+    expect(isValidPlayerScoreId('pv_short')).toBe(false);
+    expect(isValidPlayerScoreId('bad_0123456789abcdef')).toBe(false);
+    expect(isValidPlayerScoreId('pv_has space_1234')).toBe(false);
+
+    // Rejects blank/whitespace names
+    expect(
+      sanitizePlayerScoreSubmission({
+        playerName: '   ',
+        playerGroup: '第1組',
+        faction: 'red',
+        teamWon: true,
+        boardedSled: true,
+        honorStickers: 3,
+        remainingCoins: 2,
+        premiumGifts: 1,
+        lostLoreFragments: 0,
+        coalCards: 0,
+        updatedAtMs: 1765200000000,
+      }),
+    ).toBeNull();
+
+    // Clamps values, clears boardedSled when blue, and keeps exact 11 RTDB fields
+    const sanitizedBlue = sanitizePlayerScoreSubmission({
+      playerId: 'pv_ignored_here',
+      playerName: '  陳小明  ',
+      playerGroup: '   ',
+      faction: 'blue',
+      teamWon: false,
+      boardedSled: true,
+      honorStickers: 1500,
+      remainingCoins: -4,
+      premiumGifts: 2.8,
+      lostLoreFragments: 120,
+      coalCards: 200,
+      updatedAtMs: 1765200005000,
+    });
+
+    expect(sanitizedBlue).toEqual({
+      playerName: '陳小明',
+      playerGroup: '',
+      faction: 'blue',
+      teamWon: false,
+      boardedSled: false,
+      honorStickers: 999,
+      remainingCoins: 0,
+      premiumGifts: 2,
+      lostLoreFragments: 99,
+      coalCards: 99,
+      updatedAtMs: 1765200005000,
+    });
+    expect(Object.keys(sanitizedBlue!).sort()).toEqual([
+      'boardedSled',
+      'coalCards',
+      'faction',
+      'honorStickers',
+      'lostLoreFragments',
+      'playerGroup',
+      'playerName',
+      'premiumGifts',
+      'remainingCoins',
+      'teamWon',
+      'updatedAtMs',
+    ]);
+  });
+
+  it('evaluates officialWinner overrides, redNoseFromRed faction flip, and leaderboard ranking accurately', () => {
+    const rawScores = parseCloudPlayerScores({
+      pv_alice_000001: {
+        playerName: 'Alice',
+        playerGroup: 'A組',
+        faction: 'red',
+        teamWon: false,
+        boardedSled: false,
+        honorStickers: 5, // 10
+        remainingCoins: 10, // 10 -> raw 20 -> unboarded * 0.6 if team won = 12
+        premiumGifts: 0,
+        lostLoreFragments: 0,
+        coalCards: 0,
+        updatedAtMs: 1000,
+      },
+      pv_bob_00000002: {
+        playerName: 'Bob',
+        playerGroup: 'B組',
+        faction: 'red',
+        teamWon: false,
+        boardedSled: true,
+        honorStickers: 4, // 8
+        remainingCoins: 2, // 2
+        premiumGifts: 0,
+        lostLoreFragments: 0,
+        coalCards: 0,
+        updatedAtMs: 2000,
+      },
+      pv_carol_000003: {
+        playerName: 'Carol',
+        playerGroup: 'C組',
+        faction: 'blue',
+        teamWon: false,
+        boardedSled: false,
+        honorStickers: 2, // 4
+        remainingCoins: 1, // 1
+        premiumGifts: 0,
+        lostLoreFragments: 0,
+        coalCards: 0,
+        updatedAtMs: 3000,
+      },
+      invalid_key_skip: {
+        playerName: 'Hacker',
+        playerGroup: '',
+        faction: 'blue',
+        teamWon: true,
+        boardedSled: false,
+        honorStickers: 99,
+        remainingCoins: 99,
+        premiumGifts: 99,
+        lostLoreFragments: 0,
+        coalCards: 0,
+        updatedAtMs: 500,
+      },
+    });
+    expect(rawScores).toHaveLength(3);
+
+    const parsedReviews = parseCloudScoreReviews({
+      officialWinner: 'blue',
+      metaUpdatedAtMs: 5000,
+      metaUpdatedBy: '總控',
+      players: {
+        pv_bob_00000002: {
+          verified: true,
+          wokeSanta: true,
+          redNoseFromRed: true,
+          redNoseFromBlue: true, // normalized to false since redNoseFromRed wins
+          updatedAtMs: 6000,
+          updatedBy: '獄卒6',
+        },
+      },
+    });
+
+    expect(parsedReviews.officialWinner).toBe('blue');
+    expect(parsedReviews.players.pv_bob_00000002.redNoseFromBlue).toBe(false);
+
+    // Evaluate under officialWinner = 'blue'
+    const evaluated = sortEvaluatedPlayerScores(
+      rawScores.map((entry) =>
+        evaluateSubmittedPlayerScore(entry, parsedReviews.players[entry.playerId], parsedReviews.officialWinner),
+      ),
+    );
+
+    // Bob flipped red->blue via redNoseFromRed (+15 + 15 wokeSanta + 8 + 2 = 40), no red sled bonus/penalty, blue won -> #1
+    expect(evaluated[0].entry.playerName).toBe('Bob');
+    expect(evaluated[0].effectiveFaction).toBe('blue');
+    expect(evaluated[0].effectiveTeamWon).toBe(true);
+    expect(evaluated[0].score.finalScore).toBe(40);
+    expect(evaluated[0].score.eligibleForMainRanking).toBe(true);
+
+    // Carol (blue) inherits teamWon=true under officialWinner='blue' -> #2 (eligible)
+    expect(evaluated[1].entry.playerName).toBe('Carol');
+    expect(evaluated[1].score.eligibleForMainRanking).toBe(true);
+    expect(evaluated[1].score.finalScore).toBe(5);
+
+    // Alice (red, unboarded, team lost) -> ineligible -> ranked after Carol despite 20 raw score
+    expect(evaluated[2].entry.playerName).toBe('Alice');
+    expect(evaluated[2].score.eligibleForMainRanking).toBe(false);
+    expect(evaluated[2].score.finalScore).toBe(20);
+
+    // Evaluate Alice under officialWinner = 'red' -> red -40% unboarded penalty triggers (20 * 0.6 = 12)
+    const aliceUnderRedWin = evaluateSubmittedPlayerScore(rawScores[0], undefined, 'red');
+    expect(aliceUnderRedWin.effectiveTeamWon).toBe(true);
+    expect(aliceUnderRedWin.score.penaltyApplied).toBe(true);
+    expect(aliceUnderRedWin.score.finalScore).toBe(12);
+  });
+
+  it('FIREBASE_SETUP.md contains valid JSON RTDB security rules covering all 4 collections and exact 11 player score fields', () => {
+    const setupMd = fs.readFileSync(path.resolve(__dirname, '../../FIREBASE_SETUP.md'), 'utf8');
+    const jsonMatch = setupMd.match(/```json\s*([\s\S]*?)```/);
+    expect(jsonMatch).not.toBeNull();
+    const rulesDoc = JSON.parse(jsonMatch![1]) as {
+      rules: Record<string, Record<string, unknown>>;
+    };
+
+    expect(rulesDoc.rules['.read']).toBe(false);
+    expect(rulesDoc.rules['.write']).toBe(false);
+    expect(rulesDoc.rules.liveState).toBeDefined();
+    expect(rulesDoc.rules.duskAuctions).toBeDefined();
+    expect(rulesDoc.rules.playerScores).toBeDefined();
+    expect(rulesDoc.rules.scoreReviews).toBeDefined();
+
+    const playerNodeRule = (rulesDoc.rules.playerScores as Record<string, Record<string, unknown>>).$playerId;
+    expect(playerNodeRule.$other).toEqual({ '.validate': false });
+    for (const field of [
+      'playerName',
+      'playerGroup',
+      'faction',
+      'teamWon',
+      'boardedSled',
+      'honorStickers',
+      'remainingCoins',
+      'premiumGifts',
+      'lostLoreFragments',
+      'coalCards',
+      'updatedAtMs',
+    ]) {
+      expect(playerNodeRule[field], `Missing RTDB rule key ${field}`).toBeDefined();
+    }
+  });
+
+  it('ScoreCalcPage.tsx supports cloud score sync while keeping zero story spoilers', () => {
+    const scoreCalc = fs.readFileSync(path.resolve(__dirname, '..', 'pages/ScoreCalcPage.tsx'), 'utf8');
+    expect(scoreCalc).toContain('submitPlayerScoreToCloud');
+    expect(scoreCalc).toContain('getOrCreatePlayerScoreId');
+    expect(scoreCalc).toContain('玩家姓名與即時同步');
+    expect(scoreCalc).toContain('📤 立即同步分數給工作人員');
+    expect(scoreCalc).not.toContain('關鍵劇情推手加分');
+    expect(scoreCalc).not.toContain('喚醒聖誕老人');
+    expect(scoreCalc).not.toContain('紅鼻子隊長');
+  });
+});
+

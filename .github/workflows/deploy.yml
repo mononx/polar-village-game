@@ -34,6 +34,7 @@ jobs:
           VITE_FIREBASE_PROJECT_ID: ${{ vars.VITE_FIREBASE_PROJECT_ID }}
           VITE_FIREBASE_APP_ID: ${{ vars.VITE_FIREBASE_APP_ID }}
           VITE_FIREBASE_GM_EMAIL: ${{ vars.VITE_FIREBASE_GM_EMAIL }}
+          VITE_FIREBASE_STAFF_EMAIL: ${{ vars.VITE_FIREBASE_STAFF_EMAIL }}
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist

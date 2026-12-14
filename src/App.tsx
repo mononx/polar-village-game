@@ -447,7 +447,12 @@ export const App: React.FC = () => {
             )}
             {route.view === 'verify' && <VerifierPage twistUnlocked={twistUnlocked} />}
             {route.view === 'score' && (
-              <ScoreCalcPage twistUnlocked={twistUnlocked} onNavigate={navigate} />
+              <ScoreCalcPage
+                twistUnlocked={twistUnlocked}
+                onNavigate={navigate}
+                liveStatus={liveStatus}
+                serverTimeOffsetMs={serverTimeOffsetMs}
+              />
             )}
             {route.view === 'gm' && (
               <GmDashboardPage
