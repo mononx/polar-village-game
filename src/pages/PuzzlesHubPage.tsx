@@ -153,7 +153,7 @@ export const PuzzlesHubPage: React.FC<PuzzlesHubPageProps> = ({
                   setCodeInput(e.target.value);
                   if (errorMsg) setErrorMsg(null);
                 }}
-                placeholder="例：S101、逃R1.1"
+                placeholder="例：T000、S101、逃R1.1"
                 autoComplete="off"
                 autoCorrect="off"
                 autoCapitalize="characters"
@@ -179,6 +179,20 @@ export const PuzzlesHubPage: React.FC<PuzzlesHubPageProps> = ({
               </div>
             )}
           </form>
+
+          <button
+            type="button"
+            onClick={() => {
+              audioFX.unlock();
+              audioFX.playTick();
+              const t000 = findPuzzleRouteByCode('T000');
+              if (t000) onNavigate(t000.route);
+            }}
+            className="w-full min-h-[44px] px-3.5 py-2 rounded-xl pv-btn-ghost text-xs font-extrabold text-gold-200 flex items-center justify-between gap-2"
+          >
+            <span>🧪 開始測試任務 T000（免解謎全流程測試）</span>
+            <ArrowRight className="w-3.5 h-3.5 text-gold-300 shrink-0" aria-hidden="true" />
+          </button>
         </section>
       </div>
 

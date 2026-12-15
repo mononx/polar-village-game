@@ -155,7 +155,10 @@
       },
       "missions": {
         ".read": true,
-        ".write": "auth != null && auth.token.email == 'gm@polar-village.hk'"
+        ".write": "auth != null && auth.token.email == 'gm@polar-village.hk'",
+        "t000": {
+          ".write": "auth != null && (auth.token.email == 'gm@polar-village.hk' || (!data.exists() && newData.exists() && newData.child('id').val() == 't000' && newData.hasChildren(['id', 'title', 'subtitle', 'minRound', 'requiresFinalOpen', 'requiresTwist', 'targetScope', 'order', 'active', 'updatedAtMs'])))"
+        }
       },
       "gmMissions": {
         ".read": "auth != null && (auth.token.email == 'gm@polar-village.hk' || auth.token.email == 'staff@polar-village.hk')",
@@ -180,6 +183,9 @@
           },
           "clues": {
             ".read": "(auth != null && $cardSerial.matches(/^PV-(0[1-9]|[12][0-9]|30)$/) && (!root.child('playerBindings/' + $cardSerial).exists() || root.child('playerBindings/' + $cardSerial + '/ownerUid').val() == auth.uid)) || (auth != null && (auth.token.email == 'gm@polar-village.hk' || auth.token.email == 'staff@polar-village.hk'))",
+            "t000": {
+              ".write": "auth != null && $cardSerial.matches(/^PV-(0[1-9]|[12][0-9]|30)$/) && (!root.child('playerBindings/' + $cardSerial).exists() || root.child('playerBindings/' + $cardSerial + '/ownerUid').val() == auth.uid) && !data.exists() && newData.exists() && newData.hasChildren(['missionId', 'missionTitle', 'clueTitle', 'clueBody', 'clueTag', 'unlockedAtMs', 'unlockedRound', 'vaultKey']) && newData.child('missionId').val() == 't000' && newData.child('clueTitle').isString() && newData.child('clueBody').isString() && newData.child('unlockedAtMs').isNumber()"
+            },
             "$missionId": {
               ".write": "$cardSerial.matches(/^PV-(0[1-9]|[12][0-9]|30)$/) && auth != null && (!root.child('playerBindings/' + $cardSerial).exists() || root.child('playerBindings/' + $cardSerial + '/ownerUid').val() == auth.uid) && !data.exists() && newData.exists() && newData.hasChildren(['missionId', 'missionTitle', 'clueTitle', 'clueBody', 'clueTag', 'unlockedAtMs', 'unlockedRound', 'vaultKey']) && newData.child('missionId').val() == $missionId && newData.child('missionTitle').isString() && newData.child('missionTitle').val().length <= 80 && newData.child('clueTitle').isString() && newData.child('clueTitle').val().length <= 80 && newData.child('clueBody').isString() && newData.child('clueBody').val().length <= 2000 && newData.child('clueTag').isString() && newData.child('clueTag').val().length <= 24 && newData.child('unlockedAtMs').isNumber() && newData.child('unlockedRound').isNumber() && newData.child('vaultKey').isString() && newData.child('vaultKey').val().matches(/^[a-f0-9]{32}$/) && root.child('personalPlot/vault/' + $missionId + '/' + newData.child('vaultKey').val()).exists() && (!root.child('personalPlot/vault/' + $missionId + '/' + newData.child('vaultKey').val() + '/cardScope').exists() || root.child('personalPlot/vault/' + $missionId + '/' + newData.child('vaultKey').val() + '/cardScope').val() == 'ALL' || root.child('personalPlot/vault/' + $missionId + '/' + newData.child('vaultKey').val() + '/cardScope').val() == $cardSerial) && newData.child('clueTitle').val() == root.child('personalPlot/vault/' + $missionId + '/' + newData.child('vaultKey').val() + '/clueTitle').val() && newData.child('clueBody').val() == root.child('personalPlot/vault/' + $missionId + '/' + newData.child('vaultKey').val() + '/clueBody').val()",
               "$other": { ".validate": false }
@@ -235,7 +241,7 @@
         ".read": "auth != null && (auth.token.email == 'gm@polar-village.hk' || auth.token.email == 'staff@polar-village.hk')",
         "$itemId": {
           ".read": "auth != null",
-          ".write": "(auth != null && (auth.token.email == 'gm@polar-village.hk' || auth.token.email == 'staff@polar-village.hk')) || (auth != null && data.exists() && newData.exists() && data.child('status').val() == 'valid' && data.child('usedCount').val() < data.child('maxUses').val() && newData.child('usedCount').val() == data.child('usedCount').val() + 1 && newData.child('maxUses').val() == data.child('maxUses').val() && (!data.child('lockToOwner').exists() || data.child('lockToOwner').val() != true || root.child('playerBindings/' + data.child('ownerId').val() + '/ownerUid').val() == auth.uid) && (!data.child('expiresAt').exists() || now < data.child('expiresAt').val()))",
+          ".write": "auth != null && (auth.token.email == 'gm@polar-village.hk' || auth.token.email == 'staff@polar-village.hk' || (data.exists() && newData.exists() && data.child('status').val() == 'valid' && data.child('usedCount').val() < data.child('maxUses').val() && newData.child('usedCount').val() == data.child('usedCount').val() + 1 && newData.child('maxUses').val() == data.child('maxUses').val() && (!data.child('lockToOwner').exists() || data.child('lockToOwner').val() != true || root.child('playerBindings/' + data.child('ownerId').val() + '/ownerUid').val() == auth.uid) && (!data.child('expiresAt').exists() || now < data.child('expiresAt').val())) || (!data.exists() && newData.exists() && newData.child('status').val() == 'valid' && newData.child('usedCount').val() == 0 && (($itemId == 'TEST-ITEM-01' && newData.child('maxUses').val() == 5) || ($itemId == 'TEST-ITEM-02' && newData.child('maxUses').val() == 1))))",
           ".validate": "newData.hasChildren(['id', 'name', 'status', 'usedCount', 'maxUses', 'updatedAtMs']) && newData.child('usedCount').isNumber() && newData.child('maxUses').isNumber() && newData.child('maxUses').val() >= 1 && newData.child('usedCount').val() >= 0 && newData.child('usedCount').val() <= newData.child('maxUses').val() && (newData.child('status').val() == 'expired' || (newData.child('usedCount').val() >= newData.child('maxUses').val() && newData.child('status').val() == 'exhausted') || (newData.child('usedCount').val() < newData.child('maxUses').val() && newData.child('status').val() == 'valid'))"
         }
       },
@@ -345,10 +351,10 @@
 ```
 
 呢份規則確保：
-- 任何玩家手機都可以**即時免登入讀取** `/liveState`（自動反轉＋跟隨時鐘）、`/announcements`（即時公告欄）及 `/areaControlPublic`（參加者唯讀「據點現況」4 項資訊），並且只能**寫入自己部手機嗰一筆** `/playerScores/$playerId`；一旦 GM 標記 `verified: true`，資料庫立即鎖定禁止再擅自改分。
+- 任何玩家手機都可以**即時免登入讀取** `/liveState`（自動反轉＋跟隨時鐘）、`/announcements`（即時公告欄）及 `/areaControlPublic`（參加者唯讀「據點現況」4 項資訊）。
 - 透過 Firebase **Anonymous（匿名登入）** 把 `PV-01..PV-30` 一次性綁定到玩家本機 `auth.uid`：**任何人均無法切號碼偷看其他玩家嘅個人線索或修改他人資料**。
-- `personalPlot/vault` 及 `secretScripts/vault` 禁止列出清單：唯有符合資格／首名兌換者先可以讀取正文；《幕後劇本》被人領取後會回傳中性拒絕，**絕對唔會洩漏劇本內容或持有人身份**。
-- `itemSystem` 強制每次使用只准 `usedCount + 1`，一旦達到 `maxUses` 必須同時把 `status` 更新為 `'exhausted'`，且禁止玩家重設或重複消耗。
+- `personalPlot/vault` 及 `secretScripts/vault` 禁止列出清單：唯有符合資格／首名兌換者先可以讀取正文；《幕後劇本》被人領取後會回傳中性拒絕，**絕對唔會洩漏劇本內容或持有人身份**；另開放全流程測試任務 `personalPlot/missions/t000` 與對應一次性測試線索 `personalPlot/unlocks/$cardSerial/clues/t000` 供 `T000` 自動寫入。
+- `itemSystem` 強制每次使用只准 `usedCount + 1`，一旦達到 `maxUses` 必須同時把 `status` 更新為 `'exhausted'`，且禁止玩家重設或重複消耗（並容許系統在不存在時冪等建立 `TEST-ITEM-01` 與 `TEST-ITEM-02` 測試道具，不覆蓋已存在紀錄）。
 - `snitchSystem/gmFactions` 嚴格禁止任何參加者讀取；玩家只可寫入 1 筆 `attempts`（資料庫校驗對象不重複且非本人），再由伺服器規則對 `verifiedPicks` 盲測核對，全中才允許進入 `won_unclaimed`，否則僅得寫入 `failed`；核銷完成後單向鎖死為 `won_claimed`。
 - `prizeRedemptions` 與 `gameLedger/claims` 使用 `!data.exists()` 與原子狀態鎖：`pending -> redeemed` 僅允許寫入一次，兩位 GM 同時掃同一 QR 亦只有第一位核銷成功。
 - `staff@polar-village.hk`（關主）可現場核銷兌獎與篤灰獎勵、協作煙囪／據點、發佈／管理公告、確認道具劇情與查看分數，但**完全無法修改 `/liveState`、勝方總裁決、保密陣營庫或清空數據**；`gm@polar-village.hk`（總控）掌握全部管理及彩排一鍵清空權限。
@@ -370,13 +376,13 @@
 
 ## 步驟 6：活動前 1 分鐘實測清單
 
-1. **手機 A（玩家）**：打開首頁 `#/`（底部為 `資訊查詢 / 遊戲互動 / 據點現況 / 公告欄`），試開 **資訊查詢 → 1. 線索冊** 綁定村民證編號同姓名。
+1. **手機 A（玩家）**：打開首頁 `#/`（底部為 `資訊查詢 / 遊戲互動 / 據點現況 / 公告欄`），進入 **遊戲互動 → 1. 進行任務**，點選「🧪 開始測試任務 T000」或輸入 `T000` → 綁定村民證並按「✅ 完成任務」，確認自動寫入 `T000` 測試線索、自動進入兌獎畫面並可在 **資訊查詢 → 1. 線索冊** 即時看見該筆測試線索。
 2. **手機 B（總控）**：打開 `#/gm` → **總控崗位 → 場務與重設**，用 `gm@polar-village.hk` 登入雲端主控：
-   - 切去 **🎁 兌獎 / ⚙️ 捷徑 → 🎒 獨立道具** 點「載入示範道具」（`ITEM-ONCE-01` 與 `ITEM-MULTI-05`）。
+   - 切去 **🎁 兌獎 / ⚙️ 捷徑 → 🎒 獨立道具** 確認已自動初始化 `TEST-ITEM-01`（`0/5`）與 `TEST-ITEM-02`（`0/1`），亦點「載入示範道具」。
    - 切去 **🕵️ 篤灰總覽** 點「✨ 同步官方 30 位村民陣營至保密庫」。
    - 切去底部 **公告欄** 直接發佈一則測試公告（確認 GM 權限下顯示發佈表單，手機 A 只有唯讀列表＋未讀紅點）。
-3. **手機 C／手機 A 實測道具與篤灰**：
-   - 手機 A 打開 **遊戲互動 → 2. 道具 → 2.1 查詢道具狀態** 輸入 `ITEM-MULTI-05`（顯示綠色 `0/5`）→ 切至 `2.2 使用道具` 使用 1 次（即時變 `1/5`）；改查 `ITEM-ONCE-01` 用 1 次後立即變紅色 `已失效` 且按鈕鎖死（F5 重整仍鎖死）。
+3. **手機 C／手機 A 實測測試道具與篤灰**：
+   - 手機 A 打開 **遊戲互動 → 2. 道具 → 2.1 查詢道具狀態** 輸入 `TEST-ITEM-01`（顯示綠色 `0/5`）→ 切至 `2.2 使用道具` 使用 1 次（即時變 `1/5` 並顯示最後使用時間）；改查 `TEST-ITEM-02` 用 1 次後立即變紅色 `已失效` 且按鈕鎖死為 `Disabled`（F5 重整仍鎖死）。
    - 手機 A 打開 **遊戲互動 → 3. 篤灰**，選擇 5 位參加者送出，測試全部猜錯後外層按鈕永久變為禁用（或猜對後跳轉 Legendary 兌獎畫面，由手機 B 掃碼核銷）。
    - 手機 B 點 **資訊查詢 → 2. 規則手冊**，確認頂部出現「GM 身分保留中・返回 GM 控場台」，返回後精準回到 GM 畫面。
 4. **彩排完畢復原**：手機 B（總控）於分數總覽、個人劇情、煙囪屋、據點佔領及篤灰總覽執行一鍵清空／重設，全場即恢復正式開場狀態！

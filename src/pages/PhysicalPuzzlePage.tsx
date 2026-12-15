@@ -6,11 +6,13 @@ import {
 } from '../data/physicalPuzzles';
 import { PuzzleShell, type PuzzleRenderContext, type PuzzleShellMeta } from '../components/PuzzleShell';
 import { audioFX } from '../lib/audio';
+import { ensureTestTaskT000InCloud } from '../lib/personalPlot';
 import { AlertCircle, CheckCircle2, FileText, Snowflake, X } from 'lucide-react';
 
 interface PhysicalPuzzlePageProps {
   slug: string;
   onBackHome: () => void;
+  onNavigate?: (hash: string) => void;
 }
 
 interface PhysicalSavedState {
@@ -24,23 +26,36 @@ function toShellMeta(def: PhysicalPuzzleDef): PuzzleShellMeta {
   return {
     slug: def.slug,
     code: def.code,
+    lookupCode: def.lookupCode,
     category: def.category,
     stage: def.stage,
     title: def.title,
-    subtitle: `實體題紙作答・編號 ${def.lookupCode}`,
+    subtitle: def.directComplete
+      ? `全流程測試任務・編號 ${def.lookupCode}`
+      : `實體題紙作答・編號 ${def.lookupCode}`,
     durationSec: def.durationSec,
     resetLabel: '清空輸入',
     seeded: false,
-    rewardText: isHighReward
+    directComplete: def.directComplete,
+    autoClue: def.autoClue,
+    rewardText: def.directComplete
+      ? '測試獎勵：自動寫入 T000 測試線索並進入任務完成兌獎畫面'
+      : isHighReward
       ? '高額題獎賞：1–2 人每人 6 幣｜3–5 人全隊共 32 幣＋普通技能卡'
       : '一般題獎賞：1–2 人每人 3 幣｜3–5 人全隊共 20 幣（本部上層 1–2 每人 +1 幣）＋線索卡＋普通技能卡',
-    introHeading: '【請對照現場實體題紙作答】',
+    introHeading: def.directComplete ? '【全流程測試任務・直接完成】' : '【請對照現場實體題紙作答】',
     introText: def.prompt,
-    rulesBullets: [
-      '按下「開始挑戰」後即啟動 5 分鐘倒數，請與隊友一起看實體題紙解謎。',
-      '解出答案後在手機輸入並按「提交答案」（大小寫、全半形與空格均不影響）。',
-      '若答錯須稍等 8 秒後再試；答對後請保留畫面，直接找關主確認領獎。',
-    ],
+    rulesBullets: def.directComplete
+      ? [
+          '此為系統全流程驗證任務 T000，不須現場實體題紙或解謎操作。',
+          '輸入或確認臨時村民證編號與名稱後，點選「完成任務」即可。',
+          '系統會即時將測試線索寫入 Firebase 線索庫，並自動跳轉至「任務完成兌獎畫面」。',
+        ]
+      : [
+          '按下「開始挑戰」後即啟動 5 分鐘倒數，請與隊友一起看實體題紙解謎。',
+          '解出答案後在手機輸入並按「提交答案」（大小寫、全半形與空格均不影響）。',
+          '若答錯須稍等 8 秒後再試；答對後請保留畫面，直接找關主確認領獎。',
+        ],
     gmQuickAnswer: `正確答案：${def.acceptedAnswers.join(' / ')}（題紙編號：${def.lookupCode}）`,
     gmHints: [{ stuck: '現場提示', tip: def.hint }],
     featured: false,
@@ -208,9 +223,15 @@ const PhysicalPuzzleBody: React.FC<{
   );
 };
 
-export const PhysicalPuzzlePage: React.FC<PhysicalPuzzlePageProps> = ({ slug, onBackHome }) => {
+export const PhysicalPuzzlePage: React.FC<PhysicalPuzzlePageProps> = ({ slug, onBackHome, onNavigate }) => {
   const def = useMemo(() => getPhysicalPuzzle(slug), [slug]);
   const meta = useMemo(() => (def ? toShellMeta(def) : null), [def]);
+
+  useEffect(() => {
+    if (def?.slug === 't000') {
+      void ensureTestTaskT000InCloud();
+    }
+  }, [def?.slug]);
 
   if (!def || !meta) {
     return (
@@ -236,7 +257,7 @@ export const PhysicalPuzzlePage: React.FC<PhysicalPuzzlePageProps> = ({ slug, on
   }
 
   return (
-    <PuzzleShell<PhysicalSavedState> meta={meta} onBackHome={onBackHome}>
+    <PuzzleShell<PhysicalSavedState> meta={meta} onBackHome={onBackHome} onNavigate={onNavigate}>
       {(ctx) => <PhysicalPuzzleBody def={def} ctx={ctx} />}
     </PuzzleShell>
   );

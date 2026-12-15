@@ -714,12 +714,10 @@ describe('Zero-Spoiler Participant Guarantees & Twist Auto-Unlock Validation', (
     expect(homePage).toContain('山村輿圖');
     expect(homePage).toContain('規則速查');
 
-    const scoreCalc = readSrc('pages/ScoreCalcPage.tsx');
-    expect(scoreCalc).not.toContain('關鍵劇情推手加分');
-    expect(scoreCalc).not.toContain('喚醒聖誕老人');
-    expect(scoreCalc).not.toContain('紅鼻子隊長');
-    expect(scoreCalc).toContain('if (!twistUnlocked)');
-    expect(scoreCalc).toContain('↺ 歸零重算');
+    expect(fs.existsSync(path.resolve(__dirname, '..', 'pages/ScoreCalcPage.tsx'))).toBe(false);
+    expect(readSrc('App.tsx')).not.toContain('ScoreCalcPage');
+    expect(readSrc('NavBar.tsx'.replace('NavBar', 'components/NavBar'))).not.toContain('#/score');
+    expect(homePage).not.toContain('終局積分試算');
 
     const puzzlesHub = readSrc('pages/PuzzlesHubPage.tsx');
     expect(puzzlesHub).not.toContain('PUZZLE_REGISTRY');
@@ -836,7 +834,6 @@ describe('Zero-Spoiler Participant Guarantees & Twist Auto-Unlock Validation', (
       'pages/HomePage.tsx',
       'pages/PuzzlesHubPage.tsx',
       'pages/PhysicalPuzzlePage.tsx',
-      'pages/ScoreCalcPage.tsx',
       'components/NavBar.tsx',
     ];
 
@@ -877,7 +874,6 @@ describe('Zero-Spoiler Participant Guarantees & Twist Auto-Unlock Validation', (
       'pages/HomePage.tsx',
       'pages/PuzzlesHubPage.tsx',
       'pages/PhysicalPuzzlePage.tsx',
-      'pages/ScoreCalcPage.tsx',
       'components/PuzzleShell.tsx',
       'components/GmPinModal.tsx',
       'pages/GmDashboardPage.tsx',
@@ -909,11 +905,6 @@ describe('Zero-Spoiler Participant Guarantees & Twist Auto-Unlock Validation', (
     expect(homePage).toContain('夜晚');
     expect(homePage).toContain('破曉');
     expect(homePage).toContain('📍 查看各時段玩法（點此切換）');
-
-    const scoreCalc = readSrc('pages/ScoreCalcPage.tsx');
-    expect(scoreCalc).toContain('🏆 我方贏得團隊勝利');
-    expect(scoreCalc).toContain('📜 失落村史碎片');
-    expect(scoreCalc).toContain('🛷 成功登上極地雪橇 (+8)');
 
     const gmPinModal = readSrc('components/GmPinModal.tsx');
     expect(gmPinModal).toContain('🔄 重設此題（清除倒數與作答紀錄）');
@@ -1029,6 +1020,10 @@ describe('Physical Puzzles, Answer Normalization & Unified Code Routing', () => 
     expect(findPuzzleRouteByCode('#/q/yuan-r4-2')?.route).toBe('#/q/yuan-r4-2');
     expect(findPuzzleRouteByCode('#/claim/tao-r2-1')?.route).toBe('#/q/tao-r2-1');
     expect(findPuzzleRouteByCode('w403')?.route).toBe('#/q/yuan-r4-3');
+    expect(findPuzzleRouteByCode('T000')?.route).toBe('#/q/t000');
+    expect(findPuzzleRouteByCode('https://mononx.github.io/polar-village-game/#/q/t000')?.route).toBe('#/q/t000');
+    expect(getPhysicalPuzzle('T000')?.directComplete).toBe(true);
+    expect(getPhysicalPuzzle('t000')?.autoClue?.missionId).toBe('t000');
 
     // Invalid codes rejected cleanly
     expect(findPuzzleRouteByCode('')).toBeNull();
@@ -1079,22 +1074,6 @@ describe('Progressive Disclosure UX Contracts (Participant & Staff)', () => {
     expect(shell).toContain('const showFullStats = hasReloadWarning || solvedStatsExpanded');
     expect(shell).toContain('畫面正常 ✓（詳情 ▾）');
     expect(shell).toContain('請關主核對時間紀錄');
-  });
-
-  it('ScoreCalcPage.tsx provides a sticky live score card with expandable itemized score breakdown', () => {
-    const scoreCalc = readSrc('pages/ScoreCalcPage.tsx');
-    expect(scoreCalc).toContain('sticky top-2 z-20 backdrop-blur-md');
-    expect(scoreCalc).toContain('const [showBreakdown, setShowBreakdown] = useState(false)');
-    expect(scoreCalc).toContain('📋 查看計分明細 ▾');
-    expect(scoreCalc).toContain('📋 收合計分明細 ▴');
-    expect(scoreCalc).toContain('🏅 榮譽貼紙');
-    expect(scoreCalc).toContain('🍪 剩餘薑餅幣');
-    expect(scoreCalc).toContain('🎁 高階禮物卡');
-    expect(scoreCalc).toContain('📜 失落村史');
-    expect(scoreCalc).toContain('🛷 登上雪橇');
-    expect(scoreCalc).toContain('🪨 煤炭卡');
-    expect(scoreCalc).toContain('× 60% 未登車扣減');
-    expect(scoreCalc).toContain('最終總分');
   });
 
   it('GmDashboardPage.tsx enforces Privacy Veil on answers and lifted role-aware smart staff tabs', () => {

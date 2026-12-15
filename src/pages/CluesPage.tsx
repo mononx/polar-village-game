@@ -5,11 +5,13 @@ import type { LiveClockState } from '../lib/gameClock';
 import type { LiveConnectionStatus } from '../lib/liveSync';
 import {
   DEFAULT_PLOT_CONFIG,
+  TEST_TASK_T000_ID,
   isValidCardSerialFormat,
   normalizeCardSerial,
-  parsePlayerCluesList,
+  readLocalCachedClues,
   redeemMissionClueInCloud,
   resolveEffectiveGameRound,
+  saveLocalCachedClues,
   savePlayerClueProfileInCloud,
   subscribePlayerClueUnlocks,
   subscribePlotPublicState,
@@ -17,6 +19,7 @@ import {
   type PlotConfig,
   type PublicPlotMission,
 } from '../lib/personalPlot';
+import { PLAYER_IDENTITY_EVENT } from '../lib/playerIdentity';
 import { audioFX } from '../lib/audio';
 import { ChristmasGarlandDivider } from '../components/ChristmasAtmosphere';
 import { SecretScriptsPlayerSection } from '../components/SecretScriptsPlayerSection';
@@ -35,8 +38,6 @@ import {
 } from 'lucide-react';
 
 const CLUE_IDENTITY_STORAGE_KEY = 'polar_player_clue_identity_v1';
-const CLUE_CACHE_KEY_PREFIX = 'polar_player_clues_cache_v1_';
-const SCORE_DRAFT_STORAGE_KEY = 'polar_player_score_draft_v1';
 
 interface CluePlayerIdentity {
   cardSerial: string;
@@ -69,40 +70,6 @@ function loadSavedIdentity(): CluePlayerIdentity | null {
   }
 }
 
-function readDraftPlayerNameFallback(): string {
-  try {
-    const raw = localStorage.getItem(SCORE_DRAFT_STORAGE_KEY);
-    if (!raw) return '';
-    const parsed = JSON.parse(raw) as { playerName?: unknown };
-    return typeof parsed.playerName === 'string' ? parsed.playerName.trim().slice(0, 32) : '';
-  } catch {
-    return '';
-  }
-}
-
-function loadCachedClues(cardSerial: string): PlayerUnlockedClue[] {
-  try {
-    const raw = localStorage.getItem(`${CLUE_CACHE_KEY_PREFIX}${cardSerial}`);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw) as unknown;
-    return parsePlayerCluesList(parsed);
-  } catch {
-    return [];
-  }
-}
-
-function saveCachedClues(cardSerial: string, clues: PlayerUnlockedClue[]): void {
-  try {
-    const asMap: Record<string, PlayerUnlockedClue> = {};
-    for (const c of clues) {
-      asMap[c.missionId] = c;
-    }
-    localStorage.setItem(`${CLUE_CACHE_KEY_PREFIX}${cardSerial}`, JSON.stringify(asMap));
-  } catch {
-    // ignore storage errors
-  }
-}
-
 function formatClockHM(ms: number): string {
   if (!Number.isFinite(ms) || ms <= 0) return '—';
   return new Date(ms).toTimeString().slice(0, 5);
@@ -119,7 +86,6 @@ export const CluesPage: React.FC<CluesPageProps> = ({
 }) => {
   const syncConfigured = useMemo(() => isLiveSyncConfigured(), []);
   const initialIdentity = useMemo(() => loadSavedIdentity(), []);
-  const fallbackName = useMemo(() => readDraftPlayerNameFallback(), []);
 
   const [clueTab, setClueTab] = useState<'missions' | 'scripts'>(() =>
     initialScriptCode ? 'scripts' : 'missions',
@@ -127,13 +93,13 @@ export const CluesPage: React.FC<CluesPageProps> = ({
   const [identity, setIdentity] = useState<CluePlayerIdentity | null>(initialIdentity);
   const [editingIdentity, setEditingIdentity] = useState<boolean>(() => !initialIdentity);
   const [draftSerial, setDraftSerial] = useState<string>(initialIdentity?.cardSerial ?? '');
-  const [draftName, setDraftName] = useState<string>(initialIdentity?.playerName ?? fallbackName);
+  const [draftName, setDraftName] = useState<string>(initialIdentity?.playerName ?? '');
   const [identityError, setIdentityError] = useState<string>('');
 
   const [config, setConfig] = useState<PlotConfig>({ ...DEFAULT_PLOT_CONFIG });
   const [missions, setMissions] = useState<PublicPlotMission[]>([]);
   const [unlockedClues, setUnlockedClues] = useState<PlayerUnlockedClue[]>(() =>
-    initialIdentity ? loadCachedClues(initialIdentity.cardSerial) : [],
+    initialIdentity ? readLocalCachedClues(initialIdentity.cardSerial) : [],
   );
   const [selectedMissionId, setSelectedMissionId] = useState<string>('');
   const [codeInput, setCodeInput] = useState<string>('');
@@ -144,7 +110,7 @@ export const CluesPage: React.FC<CluesPageProps> = ({
   } | null>(null);
   const [unlockSyncError, setUnlockSyncError] = useState<string>('');
   const [expandedMissionId, setExpandedMissionId] = useState<string | null>(() =>
-    initialIdentity ? loadCachedClues(initialIdentity.cardSerial)[0]?.missionId ?? null : null,
+    initialIdentity ? readLocalCachedClues(initialIdentity.cardSerial)[0]?.missionId ?? null : null,
   );
 
   const serverTimeOffsetRef = useRef<number>(serverTimeOffsetMs);
@@ -163,6 +129,31 @@ export const CluesPage: React.FC<CluesPageProps> = ({
     }
   }, [initialScriptCode]);
 
+  // Keep player identity reactive when updated in T000 or other views
+  useEffect(() => {
+    const syncIdentity = () => {
+      const latest = loadSavedIdentity();
+      setIdentity((prev) => {
+        if (!latest && !prev) return prev;
+        if (latest && prev && latest.cardSerial === prev.cardSerial && latest.playerName === prev.playerName) {
+          return prev;
+        }
+        return latest;
+      });
+      if (latest) {
+        setDraftSerial(latest.cardSerial);
+        setDraftName(latest.playerName);
+        setEditingIdentity(false);
+      }
+    };
+    window.addEventListener(PLAYER_IDENTITY_EVENT, syncIdentity);
+    window.addEventListener('storage', syncIdentity);
+    return () => {
+      window.removeEventListener(PLAYER_IDENTITY_EVENT, syncIdentity);
+      window.removeEventListener('storage', syncIdentity);
+    };
+  }, []);
+
   // Public plot config & active mission list (no clue bodies or codes in this listener)
   useEffect(() => {
     return subscribePlotPublicState({
@@ -178,7 +169,7 @@ export const CluesPage: React.FC<CluesPageProps> = ({
       setUnlockSyncError('');
       return;
     }
-    const cached = loadCachedClues(identity.cardSerial);
+    const cached = readLocalCachedClues(identity.cardSerial);
     setUnlockedClues(cached);
     setUnlockSyncError('');
     setExpandedMissionId((curr) => curr ?? cached[0]?.missionId ?? null);
@@ -187,7 +178,7 @@ export const CluesPage: React.FC<CluesPageProps> = ({
       onClues: (remoteClues) => {
         setUnlockSyncError('');
         setUnlockedClues(remoteClues);
-        saveCachedClues(identity.cardSerial, remoteClues);
+        saveLocalCachedClues(identity.cardSerial, remoteClues);
         if (remoteClues.length > 0) {
           setExpandedMissionId((curr) =>
             curr && remoteClues.some((c) => c.missionId === curr) ? curr : remoteClues[0].missionId,
@@ -201,7 +192,7 @@ export const CluesPage: React.FC<CluesPageProps> = ({
   }, [identity]);
 
   const visibleMissions = useMemo(
-    () => missions.filter((m) => m.active && (!m.requiresTwist || twistUnlocked)),
+    () => missions.filter((m) => m.active && m.id !== TEST_TASK_T000_ID && (!m.requiresTwist || twistUnlocked)),
     [missions, twistUnlocked],
   );
 
@@ -320,7 +311,7 @@ export const CluesPage: React.FC<CluesPageProps> = ({
           const next = [res.clue, ...filtered].sort(
             (a, b) => b.unlockedAtMs - a.unlockedAtMs || a.missionId.localeCompare(b.missionId),
           );
-          saveCachedClues(identity.cardSerial, next);
+          saveLocalCachedClues(identity.cardSerial, next);
           return next;
         });
       } else {

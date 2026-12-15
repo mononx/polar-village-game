@@ -59,9 +59,6 @@ const AreaStatusPage = lazy(() =>
 const AnnouncementsPage = lazy(() =>
   import('./pages/AnnouncementsPage').then((m) => ({ default: m.AnnouncementsPage })),
 );
-const ScoreCalcPage = lazy(() =>
-  import('./pages/ScoreCalcPage').then((m) => ({ default: m.ScoreCalcPage })),
-);
 const GmDashboardPage = lazy(() =>
   import('./pages/GmDashboardPage').then((m) => ({ default: m.GmDashboardPage })),
 );
@@ -274,7 +271,6 @@ function parseHash(rawHash: string): AppRoute {
     const claimToken = query?.get('t')?.trim() || undefined;
     return { view: 'snitch', claimCard, claimToken };
   }
-  if (clean === 'score') return { view: 'score' };
   if (clean === 'gm' || clean === 'staff') {
     const tab = query?.get('tab')?.trim() || undefined;
     const sub = query?.get('sub')?.trim() || undefined;
@@ -581,6 +577,7 @@ export const App: React.FC = () => {
             <PhysicalPuzzlePage
               slug={route.slug}
               onBackHome={() => navigate(isGmMode ? '#/gm?tab=tools' : '#/puzzles')}
+              onNavigate={navigate}
             />
           </Suspense>
         </RouteErrorBoundary>
@@ -684,14 +681,6 @@ export const App: React.FC = () => {
                 onBack={backToHomeOrGm}
                 onGoToGmLogin={() => navigate('#/gm')}
                 onReadAnnouncements={setLastReadAnnMs}
-              />
-            )}
-            {effectiveView === 'score' && (
-              <ScoreCalcPage
-                twistUnlocked={twistUnlocked}
-                onNavigate={navigate}
-                liveStatus={liveStatus}
-                serverTimeOffsetMs={serverTimeOffsetMs}
               />
             )}
             {effectiveView === 'gm' && (

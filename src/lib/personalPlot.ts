@@ -1,10 +1,13 @@
 import { isValidOfficialCardSerial } from '../data/cards';
 import type { LiveClockState } from './gameClock';
 import { isLiveSyncConfigured } from './firebaseConfig';
-import { formatLiveSyncErrorZh, getFirebaseDatabaseLazy } from './liveSync';
+import { formatLiveSyncErrorZh, getFirebaseAuthLazy, getFirebaseDatabaseLazy } from './liveSync';
 import { bindPlayerCardInCloud, ensurePlayerCloudAuth } from './playerIdentity';
 
 export const PERSONAL_PLOT_ROOT = 'personalPlot';
+export const TEST_TASK_T000_ID = 't000';
+export const CLUE_CACHE_KEY_PREFIX = 'polar_player_clues_cache_v1_';
+export const LOCAL_CLUES_EVENT = 'polar-local-clues-change';
 
 export type PlotTargetScope = 'all' | 'red' | 'blue' | 'cards';
 
@@ -390,6 +393,39 @@ export function parsePlayerCluesList(raw: unknown): PlayerUnlockedClue[] {
 }
 
 
+export function readLocalCachedClues(cardSerial: string): PlayerUnlockedClue[] {
+  const norm = normalizeCardSerial(cardSerial);
+  if (!CARD_SERIAL_RE.test(norm)) return [];
+  try {
+    const raw = localStorage.getItem(`${CLUE_CACHE_KEY_PREFIX}${norm}`);
+    if (!raw) return [];
+    return parsePlayerCluesList(JSON.parse(raw) as unknown);
+  } catch {
+    return [];
+  }
+}
+
+export function saveLocalCachedClues(cardSerial: string, clues: PlayerUnlockedClue[]): void {
+  const norm = normalizeCardSerial(cardSerial);
+  if (!CARD_SERIAL_RE.test(norm)) return;
+  try {
+    const asMap: Record<string, PlayerUnlockedClue> = {};
+    for (const c of clues) {
+      asMap[c.missionId] = c;
+    }
+    localStorage.setItem(`${CLUE_CACHE_KEY_PREFIX}${norm}`, JSON.stringify(asMap));
+  } catch {
+    // ignore storage errors
+  }
+  if (typeof window !== 'undefined') {
+    try {
+      window.dispatchEvent(new CustomEvent(LOCAL_CLUES_EVENT, { detail: norm }));
+    } catch {
+      // ignore
+    }
+  }
+}
+
 export function subscribePlotPublicState(callbacks: {
   onConfig: (config: PlotConfig) => void;
   onMissions: (missions: PublicPlotMission[]) => void;
@@ -458,9 +494,21 @@ export function subscribePlayerClueUnlocks(
   },
 ): () => void {
   const normSerial = normalizeCardSerial(cardSerial);
-  if (!isLiveSyncConfigured() || !CARD_SERIAL_RE.test(normSerial)) {
+  if (!CARD_SERIAL_RE.test(normSerial)) {
     callbacks.onClues([]);
     return () => {};
+  }
+
+  if (!isLiveSyncConfigured()) {
+    const emitLocal = () => callbacks.onClues(readLocalCachedClues(normSerial));
+    emitLocal();
+    if (typeof window === 'undefined') return () => {};
+    window.addEventListener(LOCAL_CLUES_EVENT, emitLocal);
+    window.addEventListener('storage', emitLocal);
+    return () => {
+      window.removeEventListener(LOCAL_CLUES_EVENT, emitLocal);
+      window.removeEventListener('storage', emitLocal);
+    };
   }
 
   let disposed = false;
@@ -744,6 +792,198 @@ export async function redeemMissionClueInCloud(params: {
       ok: false,
       reason: 'network',
       message: '網路訊號不穩，未能核對驗證碼，請稍候重試（線索簿維持不變）。',
+    };
+  }
+}
+
+export async function ensureTestTaskT000InCloud(
+  nowMs = Date.now(),
+): Promise<{ ok: true; created: boolean } | { ok: false; error: string }> {
+  if (!isLiveSyncConfigured()) {
+    return { ok: true, created: false };
+  }
+  const ts = Math.max(1, Math.floor(Number.isFinite(nowMs) ? nowMs : Date.now()));
+  try {
+    const auth = await getFirebaseAuthLazy();
+    if (!auth.currentUser) {
+      const authRes = await ensurePlayerCloudAuth();
+      if (!authRes.ok) {
+        return { ok: false, error: authRes.error };
+      }
+    }
+
+    const [db, { get, ref, runTransaction }] = await Promise.all([
+      getFirebaseDatabaseLazy(),
+      import('firebase/database'),
+    ]);
+    const missionRef = ref(db, `${PERSONAL_PLOT_ROOT}/missions/${TEST_TASK_T000_ID}`);
+    const existing = await get(missionRef);
+    if (existing.exists()) {
+      return { ok: true, created: false };
+    }
+
+    const tx = await runTransaction(missionRef, (curr) => {
+      if (curr !== null && curr !== undefined) return undefined;
+      return {
+        id: TEST_TASK_T000_ID,
+        title: 'T000・測試任務（全流程驗證）',
+        subtitle: '於【進行任務】掃碼或輸入 T000 即可一鍵完成並自動寫入線索庫',
+        minRound: 1,
+        requiresFinalOpen: false,
+        requiresTwist: false,
+        targetScope: 'all',
+        order: 0,
+        active: true,
+        updatedAtMs: ts,
+      };
+    });
+    return { ok: true, created: Boolean(tx.committed) };
+  } catch (err) {
+    return { ok: false, error: formatLiveSyncErrorZh(err) };
+  }
+}
+
+export async function unlockTaskAutoClueInCloud(params: {
+  cardSerial: string;
+  playerName: string;
+  missionId: string;
+  missionTitle: string;
+  clueTitle: string;
+  clueBody: string;
+  clueTag: string;
+  unlockedRound?: 1 | 2 | 3 | 4;
+  nowMs?: number;
+}): Promise<RedeemClueResult> {
+  const normSerial = normalizeCardSerial(params.cardSerial);
+  const cleanName = params.playerName.trim().slice(0, 32);
+  const missionId = params.missionId.trim().toLowerCase();
+  if (
+    !CARD_SERIAL_RE.test(normSerial) ||
+    !isValidOfficialCardSerial(normSerial) ||
+    !cleanName ||
+    !isValidMissionId(missionId)
+  ) {
+    return {
+      ok: false,
+      reason: 'invalid_identity',
+      message: '請先填妥正確的臨時村民證編號與玩家名稱。',
+    };
+  }
+
+  const ts = Math.max(1, Math.floor(Number.isFinite(params.nowMs) ? (params.nowMs as number) : Date.now()));
+  const vaultKey = computeClueVaultKey(missionId, missionId.toUpperCase(), 'ALL');
+  const newClue: PlayerUnlockedClue = {
+    missionId,
+    missionTitle: params.missionTitle.trim().slice(0, 80) || missionId.toUpperCase(),
+    clueTitle: params.clueTitle.trim().slice(0, 80),
+    clueBody: params.clueBody.trim().slice(0, 2000),
+    clueTag: params.clueTag.trim().slice(0, 24) || '任務線索',
+    unlockedAtMs: ts,
+    unlockedRound: params.unlockedRound ?? 1,
+    vaultKey,
+  };
+
+  const existingLocal = readLocalCachedClues(normSerial);
+  const alreadyLocal = existingLocal.find((c) => c.missionId === missionId);
+  if (!alreadyLocal) {
+    saveLocalCachedClues(normSerial, [newClue, ...existingLocal]);
+  }
+
+  if (!isLiveSyncConfigured()) {
+    return {
+      ok: true,
+      status: alreadyLocal ? 'already_unlocked' : 'unlocked',
+      clue: alreadyLocal ?? newClue,
+      message: alreadyLocal
+        ? '你已解鎖過此測試線索，已同步於線索冊顯示。'
+        : '已自動寫入線索庫！前往【資訊查詢 → 1. 線索冊】即可查看。',
+    };
+  }
+
+  const bindRes = await bindPlayerCardInCloud({
+    cardSerial: normSerial,
+    playerName: cleanName,
+    nowMs: ts,
+  });
+  if (!bindRes.ok) {
+    return {
+      ok: false,
+      reason: bindRes.reason === 'bound_other_device' ? 'invalid_identity' : 'network',
+      message: bindRes.error,
+    };
+  }
+
+  try {
+    const [db, { get, ref, serverTimestamp, set }] = await Promise.all([
+      getFirebaseDatabaseLazy(),
+      import('firebase/database'),
+    ]);
+
+    try {
+      await set(ref(db, `${PERSONAL_PLOT_ROOT}/unlocks/${normSerial}/profile`), {
+        playerName: cleanName,
+        updatedAtMs: serverTimestamp(),
+      });
+    } catch {
+      // Non-fatal profile timestamp update
+    }
+
+    const clueRef = ref(db, `${PERSONAL_PLOT_ROOT}/unlocks/${normSerial}/clues/${missionId}`);
+    const existingSnap = await get(clueRef).catch(() => null);
+    if (existingSnap?.exists()) {
+      const parsedExisting = parseSingleUnlockedClue(missionId, existingSnap.val()) ?? newClue;
+      const merged = [parsedExisting, ...readLocalCachedClues(normSerial).filter((c) => c.missionId !== missionId)];
+      saveLocalCachedClues(normSerial, merged);
+      return {
+        ok: true,
+        status: 'already_unlocked',
+        clue: parsedExisting,
+        message: '此任務線索已寫入 Firebase 線索庫，無需重複領取。',
+      };
+    }
+
+    try {
+      await set(clueRef, {
+        ...newClue,
+        unlockedAtMs: serverTimestamp(),
+      });
+      return {
+        ok: true,
+        status: 'unlocked',
+        clue: newClue,
+        message: '已成功寫入 Firebase 個人線索庫！',
+      };
+    } catch (err) {
+      if (isPermissionDeniedErr(err)) {
+        const retrySnap = await get(clueRef).catch(() => null);
+        if (retrySnap?.exists()) {
+          const parsedExisting = parseSingleUnlockedClue(missionId, retrySnap.val()) ?? newClue;
+          const merged = [parsedExisting, ...readLocalCachedClues(normSerial).filter((c) => c.missionId !== missionId)];
+          saveLocalCachedClues(normSerial, merged);
+          return {
+            ok: true,
+            status: 'already_unlocked',
+            clue: parsedExisting,
+            message: '此任務線索已寫入 Firebase 線索庫！',
+          };
+        }
+        return {
+          ok: false,
+          reason: 'not_open',
+          message: 'Firebase 尚未發佈最新版個人線索規則（personalPlot/unlocks/.../clues/t000），請總控先到 Firebase Console Publish 更新規則。',
+        };
+      }
+      return {
+        ok: false,
+        reason: 'network',
+        message: '寫入 Firebase 線索庫失敗，請稍候重試。',
+      };
+    }
+  } catch {
+    return {
+      ok: false,
+      reason: 'network',
+      message: '網路連線異常，暫時未能寫入 Firebase 線索庫。',
     };
   }
 }

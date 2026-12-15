@@ -34,11 +34,23 @@ import {
   parseAnnouncementsList,
 } from '../lib/announcements';
 import {
+  TESTING_GAME_ITEMS,
+  ensureTestingItemsInitializedInCloud,
   extractItemIdFromScan,
   isValidItemId,
   parseGameItemRecord,
   resolveEffectiveItemStatus,
+  useGameItemInCloud,
 } from '../lib/itemSystem';
+import {
+  TEST_TASK_T000_ID,
+  readLocalCachedClues,
+  unlockTaskAutoClueInCloud,
+} from '../lib/personalPlot';
+import {
+  findPuzzleRouteByCode,
+  getPhysicalPuzzle,
+} from '../data/physicalPuzzles';
 import {
   DEFAULT_SNITCH_TARGET_COUNT,
   parseSnitchConfig,
@@ -510,5 +522,168 @@ describe('Security, Zero-Spoiler, Zero-Leak & RTDB Rules Contracts', () => {
     expect(String(snitch.gmFactions['.read'])).toContain('gm@polar-village.hk');
     expect(snitch.attempts.$cardSerial['.write']).toContain('!data.exists()');
     expect(snitch.submissions.$cardSerial.verifiedPicks.$idx['.validate']).toContain('gmFactions');
+  });
+
+  it('completely removes 終局積分試算 page, route, and navigation buttons', () => {
+    expect(fs.existsSync(path.resolve(__dirname, '..', 'pages/ScoreCalcPage.tsx'))).toBe(false);
+    for (const rel of ['App.tsx', 'components/NavBar.tsx', 'pages/HomePage.tsx']) {
+      const src = fs.readFileSync(path.resolve(__dirname, '..', rel), 'utf8');
+      expect(src).not.toContain('ScoreCalcPage');
+      expect(src).not.toContain('#/score');
+      expect(src).not.toContain('終局積分試算');
+    }
+  });
+
+  it('T000 supports QR/code routing, direct completion, automatic local/cloud clue write, and RTDB rules', async () => {
+    const t000 = getPhysicalPuzzle('t000');
+    expect(t000).toBeDefined();
+    expect(t000?.directComplete).toBe(true);
+    expect(t000?.autoClue?.missionId).toBe(TEST_TASK_T000_ID);
+
+    expect(findPuzzleRouteByCode('T000')?.route).toBe('#/q/t000');
+    expect(findPuzzleRouteByCode('t000')?.route).toBe('#/q/t000');
+    expect(findPuzzleRouteByCode('https://mononx.github.io/polar-village-game/#/q/t000')?.route).toBe(
+      '#/q/t000',
+    );
+
+    const store = new Map<string, string>();
+    vi.stubGlobal('localStorage', {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        store.set(k, v);
+      },
+      removeItem: (k: string) => {
+        store.delete(k);
+      },
+    });
+    try {
+      const first = await unlockTaskAutoClueInCloud({
+        cardSerial: 'PV-03',
+        playerName: '測試員03',
+        missionId: t000!.autoClue!.missionId,
+        missionTitle: t000!.autoClue!.missionTitle,
+        clueTitle: t000!.autoClue!.clueTitle,
+        clueBody: t000!.autoClue!.clueBody,
+        clueTag: t000!.autoClue!.clueTag,
+        nowMs: 1_765_500_000_000,
+      });
+      expect(first.ok).toBe(true);
+      if (first.ok) {
+        expect(first.status).toBe('unlocked');
+      }
+
+      const cached = readLocalCachedClues('PV-03');
+      expect(cached).toHaveLength(1);
+      expect(cached[0].missionId).toBe('t000');
+      expect(cached[0].clueTitle).toBe('測試線索：極地雪印認證（T000）');
+
+      const second = await unlockTaskAutoClueInCloud({
+        cardSerial: 'PV-03',
+        playerName: '測試員03',
+        missionId: t000!.autoClue!.missionId,
+        missionTitle: t000!.autoClue!.missionTitle,
+        clueTitle: t000!.autoClue!.clueTitle,
+        clueBody: t000!.autoClue!.clueBody,
+        clueTag: t000!.autoClue!.clueTag,
+        nowMs: 1_765_500_005_000,
+      });
+      expect(second.ok).toBe(true);
+      if (second.ok) {
+        expect(second.status).toBe('already_unlocked');
+      }
+      expect(readLocalCachedClues('PV-03')).toHaveLength(1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+
+    const md = fs.readFileSync(path.resolve(__dirname, '../..', 'FIREBASE_SETUP.md'), 'utf8');
+    const jsonMatch = md.match(/```json\s*([\s\S]*?)```/);
+    const parsed = JSON.parse(jsonMatch![1]) as {
+      rules: {
+        personalPlot: {
+          missions: { t000: { '.write': string } };
+          unlocks: { $cardSerial: { clues: { t000: { '.write': string } } } };
+        };
+      };
+    };
+    expect(parsed.rules.personalPlot.missions.t000['.write']).toContain("newData.child('id').val() == 't000'");
+    expect(parsed.rules.personalPlot.unlocks.$cardSerial.clues.t000['.write']).toContain('!data.exists()');
+    expect(parsed.rules.personalPlot.unlocks.$cardSerial.clues.t000['.write'].length).toBeLessThanOrEqual(950);
+  });
+
+  it('TEST-ITEM-01 (5 uses) & TEST-ITEM-02 (1 use) initialize idempotently, increment +1 without overwriting, and lock at cap', async () => {
+    expect(TESTING_GAME_ITEMS.map((i) => i.id)).toEqual(['TEST-ITEM-01', 'TEST-ITEM-02']);
+    expect(TESTING_GAME_ITEMS[0]).toMatchObject({ name: '測試用多次道具', status: 'valid', usedCount: 0, maxUses: 5 });
+    expect(TESTING_GAME_ITEMS[1]).toMatchObject({ name: '測試用單次道具', status: 'valid', usedCount: 0, maxUses: 1 });
+
+    const store = new Map<string, string>();
+    vi.stubGlobal('localStorage', {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        store.set(k, v);
+      },
+      removeItem: (k: string) => {
+        store.delete(k);
+      },
+    });
+    try {
+      const init1 = await ensureTestingItemsInitializedInCloud(1_765_500_000_000);
+      expect(init1).toEqual({ ok: true, createdIds: ['TEST-ITEM-01', 'TEST-ITEM-02'] });
+
+      const useMulti = await useGameItemInCloud({
+        itemId: 'TEST-ITEM-01',
+        actorCard: 'PV-03',
+        actorName: '測試員03',
+        nowMs: 1_765_500_010_000,
+      });
+      expect(useMulti.ok).toBe(true);
+      if (useMulti.ok) {
+        expect(useMulti.item.usedCount).toBe(1);
+        expect(useMulti.item.maxUses).toBe(5);
+        expect(useMulti.item.status).toBe('valid');
+      }
+
+      const useSingle = await useGameItemInCloud({
+        itemId: 'TEST-ITEM-02',
+        actorCard: 'PV-03',
+        actorName: '測試員03',
+        nowMs: 1_765_500_020_000,
+      });
+      expect(useSingle.ok).toBe(true);
+      if (useSingle.ok) {
+        expect(useSingle.item.usedCount).toBe(1);
+        expect(useSingle.item.maxUses).toBe(1);
+        expect(useSingle.item.status).toBe('exhausted');
+      }
+
+      // Calling init again must NOT overwrite usedCount/status
+      const init2 = await ensureTestingItemsInitializedInCloud(1_765_500_030_000);
+      expect(init2).toEqual({ ok: true, createdIds: [] });
+
+      const retryExhausted = await useGameItemInCloud({
+        itemId: 'TEST-ITEM-02',
+        actorCard: 'PV-03',
+        actorName: '測試員03',
+        nowMs: 1_765_500_040_000,
+      });
+      expect(retryExhausted.ok).toBe(false);
+      if (!retryExhausted.ok) {
+        expect(retryExhausted.reason).toBe('exhausted');
+      }
+    } finally {
+      vi.unstubAllGlobals();
+    }
+
+    const md = fs.readFileSync(path.resolve(__dirname, '../..', 'FIREBASE_SETUP.md'), 'utf8');
+    const jsonMatch = md.match(/```json\s*([\s\S]*?)```/);
+    const parsed = JSON.parse(jsonMatch![1]) as {
+      rules: {
+        itemSystem: { items: { $itemId: { '.write': string } } };
+      };
+    };
+    const itemWrite = parsed.rules.itemSystem.items.$itemId['.write'];
+    expect(itemWrite).toContain('TEST-ITEM-01');
+    expect(itemWrite).toContain('TEST-ITEM-02');
+    expect(itemWrite.length).toBeLessThanOrEqual(950);
   });
 });

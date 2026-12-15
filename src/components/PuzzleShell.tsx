@@ -1,8 +1,11 @@
 import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { PuzzleMeta } from '../puzzles/registry';
+import type { AutoClueReward } from '../data/physicalPuzzles';
 import { isValidOfficialCardSerial } from '../data/cards';
 import { isLiveSyncConfigured } from '../lib/firebaseConfig';
+import { unlockTaskAutoClueInCloud } from '../lib/personalPlot';
 import {
+  bindPlayerCardInCloud,
   isValidCardSerialFormat,
   loadPlayerIdentity,
   normalizeCardSerial,
@@ -33,7 +36,19 @@ import { audioFX } from '../lib/audio';
 import { randomSeed4 } from '../lib/prng';
 import { useTraumaShake } from '../lib/shake';
 import { ChristmasGarlandDivider } from './ChristmasAtmosphere';
-import { ChevronLeft, Clock, IdCard, QrCode, RotateCcw, ShieldCheck, Volume2, VolumeX } from 'lucide-react';
+import {
+  AlertCircle,
+  CheckCircle2,
+  ChevronLeft,
+  Clock,
+  IdCard,
+  QrCode,
+  RotateCcw,
+  ScrollText,
+  ShieldCheck,
+  Volume2,
+  VolumeX,
+} from 'lucide-react';
 
 const GmPinModal = lazy(() =>
   import('./GmPinModal').then((m) => ({ default: m.GmPinModal })),
@@ -41,6 +56,9 @@ const GmPinModal = lazy(() =>
 
 export type PuzzleShellMeta = Omit<PuzzleMeta, 'category'> & {
   category: PuzzleMeta['category'] | '失落村史';
+  lookupCode?: string;
+  directComplete?: boolean;
+  autoClue?: AutoClueReward;
 };
 
 export interface PuzzleRenderContext<TState> {
@@ -56,6 +74,7 @@ export interface PuzzleRenderContext<TState> {
 interface PuzzleShellProps<TState> {
   meta: PuzzleShellMeta;
   onBackHome: () => void;
+  onNavigate?: (hash: string) => void;
   hideBackButton?: boolean;
   children: (ctx: PuzzleRenderContext<TState>) => React.ReactNode;
 }
@@ -65,24 +84,12 @@ const GM_HOLD_MS = 3000;
 const CLAIM_HOLD_MS = 1500;
 const SEEN_RULES_STORAGE_KEY = 'polar_puzzle_seen_rules_v1';
 const PRIZE_CACHE_PREFIX = 'polar_prize_cache_v1_';
-const SCORE_DRAFT_STORAGE_KEY = 'polar_player_score_draft_v1';
 
 function hasSeenPuzzleRules(): boolean {
   try {
     return localStorage.getItem(SEEN_RULES_STORAGE_KEY) === '1';
   } catch {
     return false;
-  }
-}
-
-function readDraftPlayerNameFallback(): string {
-  try {
-    const raw = localStorage.getItem(SCORE_DRAFT_STORAGE_KEY);
-    if (!raw) return '';
-    const parsed = JSON.parse(raw) as { playerName?: unknown };
-    return typeof parsed.playerName === 'string' ? parsed.playerName.trim().slice(0, 32) : '';
-  } catch {
-    return '';
   }
 }
 
@@ -117,6 +124,7 @@ function clearCachedPrizeRecord(recordKey: string): void {
 export function PuzzleShell<TState>({
   meta,
   onBackHome,
+  onNavigate,
   hideBackButton = false,
   children,
 }: PuzzleShellProps<TState>) {
@@ -143,10 +151,15 @@ export function PuzzleShell<TState>({
   const [playerIdentity, setPlayerIdentity] = useState<PlayerIdentity | null>(initialIdentity);
   const [draftSerial, setDraftSerial] = useState<string>(initialIdentity?.cardSerial ?? '');
   const [draftName, setDraftName] = useState<string>(
-    () => initialIdentity?.playerName ?? readDraftPlayerNameFallback(),
+    () => initialIdentity?.playerName ?? '',
   );
   const [bindBusy, setBindBusy] = useState(false);
   const [bindError, setBindError] = useState('');
+  const [directCompleteBusy, setDirectCompleteBusy] = useState(false);
+  const [directCompleteError, setDirectCompleteError] = useState('');
+  const [editingDirectId, setEditingDirectId] = useState<boolean>(() => !initialIdentity);
+  const [autoClueStatus, setAutoClueStatus] = useState<'idle' | 'writing' | 'saved' | 'error'>('idle');
+  const [autoClueError, setAutoClueError] = useState('');
   const [prizeRecord, setPrizeRecord] = useState<PrizeRedemptionRecord | null>(null);
   const [prizeLoading, setPrizeLoading] = useState(false);
   const [prizeError, setPrizeError] = useState('');
@@ -189,9 +202,14 @@ export function PuzzleShell<TState>({
     setSolvedStatsExpanded(false);
     setPlayerIdentity(latestId);
     setDraftSerial(latestId?.cardSerial ?? '');
-    setDraftName(latestId?.playerName ?? readDraftPlayerNameFallback());
+    setDraftName(latestId?.playerName ?? '');
     setBindBusy(false);
     setBindError('');
+    setDirectCompleteBusy(false);
+    setDirectCompleteError('');
+    setEditingDirectId(!latestId);
+    setAutoClueStatus('idle');
+    setAutoClueError('');
     setPrizeRecord(null);
     setPrizeLoading(false);
     setPrizeError('');
@@ -343,6 +361,7 @@ export function PuzzleShell<TState>({
       const next: PuzzleSession<TState> = {
         ...prev,
         status: 'solved',
+        startedAtMs: prev.startedAtMs ?? now,
         solvedAtMs: now,
         summaryNote: summaryNote ?? prev.summaryNote,
       };
@@ -350,6 +369,128 @@ export function PuzzleShell<TState>({
       return next;
     });
   }, []);
+
+  const handleRetryAutoClue = useCallback(async () => {
+    if (!meta.autoClue || !playerIdentity) return;
+    const now = Date.now();
+    setAutoClueStatus('writing');
+    setAutoClueError('');
+    const clueRes = await unlockTaskAutoClueInCloud({
+      cardSerial: playerIdentity.cardSerial,
+      playerName: playerIdentity.playerName,
+      missionId: meta.autoClue.missionId,
+      missionTitle: meta.autoClue.missionTitle,
+      clueTitle: meta.autoClue.clueTitle,
+      clueBody: meta.autoClue.clueBody,
+      clueTag: meta.autoClue.clueTag,
+      unlockedRound: 1,
+      nowMs: now,
+    });
+    setAutoClueStatus(clueRes.ok ? 'saved' : 'error');
+    setAutoClueError(clueRes.ok ? '' : clueRes.message);
+  }, [meta.autoClue, playerIdentity]);
+
+  useEffect(() => {
+    if (session.status !== 'solved' || !meta.autoClue || !playerIdentity || autoClueStatus !== 'idle') {
+      return;
+    }
+    void handleRetryAutoClue();
+  }, [session.status, meta.autoClue, playerIdentity, autoClueStatus, handleRetryAutoClue]);
+
+  const handleDirectCompleteSubmit = async (e?: React.FormEvent) => {
+    e?.preventDefault();
+    if (directCompleteBusy) return;
+    audioFX.unlock();
+
+    const useBound = playerIdentity && !editingDirectId;
+    const rawSerial = useBound ? playerIdentity.cardSerial : draftSerial;
+    const rawName = useBound ? playerIdentity.playerName : draftName;
+    const normSerial = normalizeCardSerial(rawSerial);
+    const cleanName = rawName.trim().slice(0, 32);
+
+    if (!isValidCardSerialFormat(normSerial) || !isValidOfficialCardSerial(normSerial)) {
+      audioFX.playError();
+      setDirectCompleteError('請先輸入有效臨時村民證編號（例如 PV-03）。');
+      serialInputRef.current?.focus();
+      return;
+    }
+    if (!cleanName) {
+      audioFX.playError();
+      setDirectCompleteError('請先輸入你的參加者姓名／暱稱，以便顯示於兌獎畫面。');
+      return;
+    }
+
+    setDirectCompleteBusy(true);
+    setDirectCompleteError('');
+
+    const now = Date.now();
+    if (syncConfigured) {
+      const bindRes = await bindPlayerCardInCloud({
+        cardSerial: normSerial,
+        playerName: cleanName,
+        nowMs: now,
+      });
+      if (!bindRes.ok) {
+        setDirectCompleteBusy(false);
+        audioFX.playError();
+        setDirectCompleteError(bindRes.error);
+        return;
+      }
+    }
+
+    const nextId: PlayerIdentity = { cardSerial: normSerial, playerName: cleanName };
+    savePlayerIdentity(nextId);
+    setPlayerIdentity(nextId);
+    setDraftSerial(normSerial);
+    setDraftName(cleanName);
+    setEditingDirectId(false);
+
+    if (meta.autoClue) {
+      setAutoClueStatus('writing');
+      setAutoClueError('');
+      const clueRes = await unlockTaskAutoClueInCloud({
+        cardSerial: normSerial,
+        playerName: cleanName,
+        missionId: meta.autoClue.missionId,
+        missionTitle: meta.autoClue.missionTitle,
+        clueTitle: meta.autoClue.clueTitle,
+        clueBody: meta.autoClue.clueBody,
+        clueTag: meta.autoClue.clueTag,
+        unlockedRound: 1,
+        nowMs: now,
+      });
+      setAutoClueStatus(clueRes.ok ? 'saved' : 'error');
+      setAutoClueError(clueRes.ok ? '' : clueRes.message);
+    }
+
+    if (syncConfigured) {
+      const isHigh = meta.category === '願力匯聚';
+      const rewardTxt = isHigh
+        ? '👥 1–2人：每人 🍪6 幣｜3–5人：全隊共 🍪32 幣 ＋ 🃏普通技能卡'
+        : '👥 1–2人：每人 🍪3 幣｜3–5人：全隊共 🍪20 幣（本部上層 1–2 每人 +1 幣）＋ 📜線索卡 ＋ 🃏普通技能卡';
+      const prizeRes = await ensurePrizeRedemptionRecordInCloud({
+        cardSerial: normSerial,
+        playerName: cleanName,
+        puzzleSlug: meta.slug,
+        puzzleTitle: `${meta.code}・${meta.title}`,
+        rewardText: meta.autoClue ? `${meta.autoClue.clueTitle}（測試任務獎勵）` : rewardTxt,
+        elapsedSec: 0,
+        reloadCount: session.reloadCount || 0,
+        nowMs: now,
+      });
+      if (prizeRes.ok) {
+        ensuredKeyRef.current = `${prizeRes.record.recordKey}:${prizeRetryNonce}`;
+        prevPrizeStatusRef.current = prizeRes.record.status;
+        setPrizeRecord(prizeRes.record);
+        saveCachedPrizeRecord(prizeRes.record);
+        setPrizeError('');
+        setPrizeErrorReason('');
+      }
+    }
+
+    setDirectCompleteBusy(false);
+    markSolved(`已完成任務 ${meta.lookupCode || meta.code}`);
+  };
 
   const handleBoardReset = () => {
     if (session.status !== 'playing') return;
@@ -420,6 +561,10 @@ export function PuzzleShell<TState>({
       meta.seeded ? randomSeed4(prevSeed) : null,
     );
     setSession(fresh);
+    setDirectCompleteBusy(false);
+    setDirectCompleteError('');
+    setAutoClueStatus('idle');
+    setAutoClueError('');
     setPrizeRecord(null);
     setPrizeLoading(false);
     setPrizeError('');
@@ -868,19 +1013,125 @@ export function PuzzleShell<TState>({
                 )}
               </div>
 
-              <div className="space-y-2.5">
-                <p className="text-center text-xs font-medium text-amber-200/90 leading-snug">
-                  請確認已領取題紙並與隊友準備好再按，開始後無法暫停。
-                </p>
-                <button
-                  type="button"
-                  onClick={startChallenge}
-                  className="w-full min-h-[54px] py-3.5 px-5 rounded-2xl pv-btn-brass font-extrabold text-base tracking-wide"
-                >
-                  開始挑戰 <span className="font-mono tabular-nums ml-1">{formatMMSS(meta.durationSec * 1000)}</span>
-                </button>
-                <p className="text-center text-[11px] text-[#9cb8ab] leading-relaxed">{meta.rewardText}</p>
-              </div>
+              {meta.directComplete ? (
+                <form onSubmit={(e) => void handleDirectCompleteSubmit(e)} className="space-y-3">
+                  {meta.autoClue && (
+                    <div className="rounded-xl bg-emerald-950/60 border border-emerald-400/45 p-3 space-y-1 text-xs">
+                      <div className="font-extrabold text-emerald-200">
+                        📜 完成後將自動寫入線索庫
+                      </div>
+                      <div className="text-[#e6f1ec] font-bold">{meta.autoClue.clueTitle}</div>
+                    </div>
+                  )}
+
+                  {playerIdentity && !editingDirectId ? (
+                    <div className="rounded-xl pv-well border border-gold-500/35 px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs">
+                      <div className="min-w-0 flex items-center gap-2">
+                        <IdCard className="w-4 h-4 text-gold-300 shrink-0" aria-hidden="true" />
+                        <span className="px-2 py-0.5 rounded bg-gold-400/20 border border-gold-400/50 font-mono font-extrabold text-gold-200 shrink-0">
+                          {playerIdentity.cardSerial}
+                        </span>
+                        <span className="font-extrabold text-white truncate">{playerIdentity.playerName}</span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          audioFX.playTick();
+                          setDraftSerial(playerIdentity.cardSerial);
+                          setDraftName(playerIdentity.playerName);
+                          setDirectCompleteError('');
+                          setEditingDirectId(true);
+                        }}
+                        className="min-h-[36px] px-2.5 py-1 rounded-lg pv-btn-ghost text-[11px] font-bold text-gold-200 shrink-0"
+                      >
+                        更換身分
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="rounded-2xl pv-gold-card p-3.5 space-y-2.5 text-xs">
+                      <div className="font-extrabold text-gold-200 flex items-center gap-1.5">
+                        <IdCard className="w-4 h-4 text-gold-300 shrink-0" aria-hidden="true" />
+                        <span>填寫臨時村民證與名稱（寫入個人線索庫用）</span>
+                      </div>
+                      <div className="grid grid-cols-2 gap-2">
+                        <div className="space-y-1">
+                          <label htmlFor="t000-serial" className="block text-[11px] font-bold text-[#c7ddd3]">
+                            村民證編號
+                          </label>
+                          <input
+                            ref={serialInputRef}
+                            id="t000-serial"
+                            type="text"
+                            required
+                            autoCorrect="off"
+                            autoCapitalize="characters"
+                            spellCheck={false}
+                            value={draftSerial}
+                            onChange={(e) => {
+                              setDraftSerial(e.target.value);
+                              if (directCompleteError) setDirectCompleteError('');
+                            }}
+                            placeholder="例如 PV-03"
+                            className="w-full min-h-[44px] px-3 py-2 rounded-xl pv-well border border-gold-500/45 font-mono text-sm font-bold text-white focus:outline-none focus:border-gold-300"
+                          />
+                        </div>
+                        <div className="space-y-1">
+                          <label htmlFor="t000-name" className="block text-[11px] font-bold text-[#c7ddd3]">
+                            參加者名稱
+                          </label>
+                          <input
+                            id="t000-name"
+                            type="text"
+                            required
+                            maxLength={32}
+                            value={draftName}
+                            onChange={(e) => {
+                              setDraftName(e.target.value);
+                              if (directCompleteError) setDirectCompleteError('');
+                            }}
+                            placeholder="輸入你的名稱"
+                            className="w-full min-h-[44px] px-3 py-2 rounded-xl pv-well border border-gold-500/45 text-sm font-bold text-white focus:outline-none focus:border-gold-300"
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {directCompleteError && (
+                    <div
+                      role="alert"
+                      className="rounded-xl bg-crimson-900/85 border border-rose-400/60 px-3 py-2 flex items-start gap-2 text-xs font-bold text-rose-100"
+                    >
+                      <AlertCircle className="w-4 h-4 text-rose-300 shrink-0 mt-0.5" aria-hidden="true" />
+                      <span>{directCompleteError}</span>
+                    </div>
+                  )}
+
+                  <button
+                    type="submit"
+                    disabled={directCompleteBusy}
+                    className="w-full min-h-[54px] py-3.5 px-5 rounded-2xl font-extrabold text-base tracking-wide text-pine-950 bg-gradient-to-b from-emerald-300 via-emerald-400 to-emerald-500 border border-emerald-200/60 shadow-[inset_0_1px_0_rgba(255,255,255,0.4),0_8px_22px_rgba(0,0,0,0.4)] flex items-center justify-center gap-2 active:scale-[0.985] disabled:opacity-55 transition-all"
+                  >
+                    <CheckCircle2 className="w-5 h-5 shrink-0" strokeWidth={2.4} aria-hidden="true" />
+                    <span>{directCompleteBusy ? '寫入 Firebase 線索庫中…' : '✅ 完成任務'}</span>
+                  </button>
+                  <p className="text-center text-[11px] text-[#9cb8ab] leading-relaxed">{meta.rewardText}</p>
+                </form>
+              ) : (
+                <div className="space-y-2.5">
+                  <p className="text-center text-xs font-medium text-amber-200/90 leading-snug">
+                    請確認已領取題紙並與隊友準備好再按，開始後無法暫停。
+                  </p>
+                  <button
+                    type="button"
+                    onClick={startChallenge}
+                    className="w-full min-h-[54px] py-3.5 px-5 rounded-2xl pv-btn-brass font-extrabold text-base tracking-wide"
+                  >
+                    開始挑戰 <span className="font-mono tabular-nums ml-1">{formatMMSS(meta.durationSec * 1000)}</span>
+                  </button>
+                  <p className="text-center text-[11px] text-[#9cb8ab] leading-relaxed">{meta.rewardText}</p>
+                </div>
+              )}
             </section>
           )}
 
@@ -1018,6 +1269,85 @@ export function PuzzleShell<TState>({
                   </div>
                 </div>
               </div>
+
+              {/* Dedicated Task Completion & Auto-Clue Redemption Card (e.g. T000) */}
+              {meta.autoClue && (
+                <div className="rounded-2xl pv-gold-card border-emerald-400/60 p-3.5 space-y-2.5 text-xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-serif text-sm font-extrabold text-gold-200 flex items-center gap-1.5">
+                      <ScrollText className="w-4 h-4 text-emerald-300 shrink-0" aria-hidden="true" />
+                      <span>任務完成兌獎畫面</span>
+                    </span>
+                    <span
+                      className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold border shrink-0 ${
+                        autoClueStatus === 'saved'
+                          ? 'bg-emerald-950/90 border-emerald-400/65 text-emerald-200'
+                          : autoClueStatus === 'error'
+                          ? 'bg-crimson-900/90 border-rose-400/65 text-rose-100'
+                          : 'bg-amber-950/85 border-amber-400/55 text-amber-200'
+                      }`}
+                    >
+                      {autoClueStatus === 'saved'
+                        ? '✓ 已寫入線索庫'
+                        : autoClueStatus === 'error'
+                        ? '⚠ 寫入待重試'
+                        : '⏳ 寫入線索庫中…'}
+                    </span>
+                  </div>
+
+                  <div className="rounded-xl pv-well p-3 space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[#9cb8ab]">任務編號：</span>
+                      <strong className="font-mono text-gold-200">{meta.lookupCode || meta.code}</strong>
+                    </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[#9cb8ab] shrink-0">獲得線索：</span>
+                      <strong className="text-emerald-200 text-right">{meta.autoClue.clueTitle}</strong>
+                    </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[#9cb8ab] shrink-0">參加者名稱：</span>
+                      <strong className="text-white text-right">
+                        {playerIdentity
+                          ? `${playerIdentity.playerName}（${playerIdentity.cardSerial}）`
+                          : '尚未綁定村民證'}
+                      </strong>
+                    </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[#9cb8ab]">核銷狀態：</span>
+                      <strong className={isClaimedAnywhere ? 'text-emerald-300' : 'text-amber-300'}>
+                        {isClaimedAnywhere ? '✅ 已核銷領獎' : '🟡 待 GM 核銷領獎'}
+                      </strong>
+                    </div>
+                  </div>
+
+                  {autoClueStatus === 'error' && autoClueError && (
+                    <div className="rounded-xl bg-crimson-900/80 border border-rose-400/55 px-3 py-2 space-y-2 text-[11px] text-rose-100">
+                      <div>{autoClueError}</div>
+                      <button
+                        type="button"
+                        onClick={() => void handleRetryAutoClue()}
+                        className="w-full min-h-[38px] px-3 py-1.5 rounded-lg pv-btn-brass text-xs font-extrabold"
+                      >
+                        🔄 重新寫入 Firebase 線索庫
+                      </button>
+                    </div>
+                  )}
+
+                  {onNavigate && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        audioFX.playTick();
+                        onNavigate('#/clues');
+                      }}
+                      className="w-full min-h-[44px] px-3.5 py-2 rounded-xl pv-btn-brass text-xs font-extrabold flex items-center justify-center gap-1.5"
+                    >
+                      <ScrollText className="w-4 h-4 shrink-0" aria-hidden="true" />
+                      <span>📜 立即前往「線索冊」查看新線索</span>
+                    </button>
+                  )}
+                </div>
+              )}
 
               {/* GM Reward Quick-Reference Card */}
               <div className="rounded-2xl pv-gold-card p-3.5 space-y-2">

@@ -690,45 +690,10 @@ export interface EvaluatedPlayerScore {
   verified: boolean;
 }
 
-const PLAYER_SCORE_ID_STORAGE_KEY = 'polar_player_score_id_v1';
 const PLAYER_SCORE_ID_RE = /^pv_[a-zA-Z0-9_-]{9,33}$/;
 
 export function isValidPlayerScoreId(id: string): boolean {
   return typeof id === 'string' && PLAYER_SCORE_ID_RE.test(id);
-}
-
-export function getOrCreatePlayerScoreId(): string {
-  try {
-    const saved = localStorage.getItem(PLAYER_SCORE_ID_STORAGE_KEY);
-    if (saved && isValidPlayerScoreId(saved)) return saved;
-  } catch {
-    // ignore storage errors
-  }
-
-  let hex = '';
-  try {
-    if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
-      const bytes = new Uint8Array(8);
-      crypto.getRandomValues(bytes);
-      hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
-    }
-  } catch {
-    hex = '';
-  }
-  if (!hex) {
-    hex = `${Math.random().toString(16).slice(2)}${Math.random().toString(16).slice(2)}`
-      .replace(/[^a-f0-9]/gi, '0')
-      .slice(0, 16)
-      .padEnd(16, '0');
-  }
-
-  const nextId = `pv_${hex}`;
-  try {
-    localStorage.setItem(PLAYER_SCORE_ID_STORAGE_KEY, nextId);
-  } catch {
-    // ignore storage errors
-  }
-  return nextId;
 }
 
 export function sanitizePlayerScoreSubmission(
@@ -896,46 +861,6 @@ export function sortEvaluatedPlayerScores(list: EvaluatedPlayerScore[]): Evaluat
     }
     return a.entry.playerName.localeCompare(b.entry.playerName, 'zh-Hant');
   });
-}
-
-export async function submitPlayerScoreToCloud(
-  params: CloudPlayerScore,
-): Promise<{ ok: true } | { ok: false; error: string; locked?: boolean }> {
-  if (!isLiveSyncConfigured()) {
-    return { ok: false, error: '尚未設定 Firebase 雲端資料庫' };
-  }
-  if (!isValidPlayerScoreId(params.playerId)) {
-    return { ok: false, error: '裝置識別碼無效，請重新整理頁面後重試' };
-  }
-
-  const sanitized = sanitizePlayerScoreSubmission(params);
-  if (!sanitized) {
-    return { ok: false, error: '請先填寫玩家姓名或暱稱後再同步' };
-  }
-
-  try {
-    const [db, { ref, set }] = await Promise.all([
-      getFirebaseDatabaseLazy(),
-      import('firebase/database'),
-    ]);
-
-    await set(ref(db, `${PLAYER_SCORES_PATH}/${params.playerId}`), sanitized);
-    return { ok: true };
-  } catch (err) {
-    const code =
-      err && typeof err === 'object' && 'code' in err && typeof (err as { code?: unknown }).code === 'string'
-        ? (err as { code: string }).code
-        : '';
-    const msg = err instanceof Error ? err.message : String(err ?? '');
-    if (`${code} ${msg}`.toUpperCase().includes('PERMISSION_DENIED')) {
-      return {
-        ok: false,
-        locked: true,
-        error: '此分數已由工作人員核實鎖定（核實後禁止自行竄改），如需更正請親臨總控台由工作人員處理。',
-      };
-    }
-    return { ok: false, error: formatLiveSyncErrorZh(err) };
-  }
 }
 
 export function subscribePlayerScoresAndReviews(callbacks: {

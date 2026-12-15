@@ -25,6 +25,33 @@ export interface GameItemRecord {
   updatedAtMs: number;
 }
 
+export const TESTING_GAME_ITEMS: readonly GameItemRecord[] = [
+  {
+    id: 'TEST-ITEM-01',
+    name: '測試用多次道具',
+    description: '系統測試專用（多次使用型）：最多可使用 5 次，每次使用即時於 Firebase 次數 +1。',
+    status: 'valid',
+    usedCount: 0,
+    maxUses: 5,
+    ownerId: '',
+    lockToOwner: false,
+    lastUsedAt: null,
+    updatedAtMs: 1,
+  },
+  {
+    id: 'TEST-ITEM-02',
+    name: '測試用單次道具',
+    description: '系統測試專用（單次使用型）：使用 1 次即耗盡為已失效並永久鎖定按鈕。',
+    status: 'valid',
+    usedCount: 0,
+    maxUses: 1,
+    ownerId: '',
+    lockToOwner: false,
+    lastUsedAt: null,
+    updatedAtMs: 1,
+  },
+];
+
 export interface ItemUsageLogRecord {
   id: string;
   itemId: string;
@@ -664,5 +691,69 @@ export async function useGameItemInCloud(params: {
     return { ok: true, item: updatedItem };
   } catch (err) {
     return { ok: false, reason: 'network', error: formatLiveSyncErrorZh(err) };
+  }
+}
+
+export async function ensureTestingItemsInitializedInCloud(
+  nowMs = Date.now(),
+): Promise<{ ok: true; createdIds: string[] } | { ok: false; error: string }> {
+  const ts = Math.max(1, Math.floor(Number.isFinite(nowMs) ? nowMs : Date.now()));
+  const createdIds: string[] = [];
+
+  if (!isLiveSyncConfigured()) {
+    const map = readLocalFallbackItemsMap();
+    let changed = false;
+    for (const def of TESTING_GAME_ITEMS) {
+      if (!map[def.id]) {
+        map[def.id] = {
+          ...def,
+          updatedAtMs: ts,
+        };
+        createdIds.push(def.id);
+        changed = true;
+      }
+    }
+    if (changed) {
+      writeLocalFallbackItemsMap(map);
+    }
+    return { ok: true, createdIds };
+  }
+
+  try {
+    const auth = await getFirebaseAuthLazy();
+    if (!auth.currentUser) {
+      const authRes = await ensurePlayerCloudAuth();
+      if (!authRes.ok) {
+        return { ok: false, error: authRes.error };
+      }
+    }
+
+    const [db, { get, ref, runTransaction }] = await Promise.all([
+      getFirebaseDatabaseLazy(),
+      import('firebase/database'),
+    ]);
+
+    for (const def of TESTING_GAME_ITEMS) {
+      const itemRef = ref(db, `${ITEM_SYSTEM_ROOT}/items/${def.id}`);
+      const existing = await get(itemRef);
+      if (existing.exists()) continue;
+
+      const tx = await runTransaction(itemRef, (currentRaw) => {
+        if (currentRaw !== null && currentRaw !== undefined) {
+          return undefined;
+        }
+        return {
+          ...def,
+          updatedAtMs: ts,
+        };
+      });
+      if (tx.committed) {
+        createdIds.push(def.id);
+      }
+    }
+
+    return { ok: true, createdIds };
+  } catch (err) {
+    return { ok: false, error: formatLiveSyncErrorZh(err) };
   }
 }

@@ -602,25 +602,16 @@ describe('Player Score Submission, Review Parsing, Leaderboard Sorting & RTDB Ru
     }
   });
 
-  it('ScoreCalcPage.tsx supports cloud score sync while keeping zero story spoilers', () => {
-    const scoreCalc = fs.readFileSync(path.resolve(__dirname, '..', 'pages/ScoreCalcPage.tsx'), 'utf8');
-    expect(scoreCalc).toContain('submitPlayerScoreToCloud');
-    expect(scoreCalc).toContain('getOrCreatePlayerScoreId');
-    expect(scoreCalc).toContain('玩家姓名與即時同步');
-    expect(scoreCalc).toContain('📤 立即同步分數給工作人員');
-    expect(scoreCalc).not.toContain('關鍵劇情推手加分');
-    expect(scoreCalc).not.toContain('喚醒聖誕老人');
-    expect(scoreCalc).not.toContain('紅鼻子隊長');
-  });
+  it('GM view hosts full-page 玩家分數總覽 without player 終局積分試算 page', () => {
+    expect(fs.existsSync(path.resolve(__dirname, '..', 'pages/ScoreCalcPage.tsx'))).toBe(false);
 
-  it('GM view hides the player 積分試算 tab & legacy manual calculator and promotes full-page 玩家分數總覽', () => {
     const navBar = fs.readFileSync(path.resolve(__dirname, '..', 'components/NavBar.tsx'), 'utf8');
     expect(navBar).toContain("label: '資訊查詢'");
     expect(navBar).toContain("label: '遊戲互動'");
     expect(navBar).toContain("label: '據點現況'");
     expect(navBar).toContain("label: '公告欄'");
-    expect(navBar).toContain('終局積分試算與提交');
-    expect(navBar).toContain('isGmMode ?');
+    expect(navBar).not.toContain('終局積分試算');
+    expect(navBar).not.toContain('#/score');
 
     const gmDash = fs.readFileSync(path.resolve(__dirname, '..', 'pages/GmDashboardPage.tsx'), 'utf8');
     expect(gmDash).toContain("tab === 'scores'");

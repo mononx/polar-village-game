@@ -316,7 +316,7 @@ export const PlayerScoreOverviewPanel: React.FC<PlayerScoreOverviewPanelProps> =
           尚未設定 Firebase 雲端資料庫
         </div>
         <p className="text-[#d3c1cf] leading-relaxed">
-          接駁 Firebase Realtime Database 後，玩家在「終局積分試算（#/score）」輸入的分數就會自動即時匯入此總覽表。
+          接駁 Firebase Realtime Database 後，官方事件入帳與雲端成績紀錄便會自動即時匯入此總覽表。
         </p>
       </div>
     );
@@ -818,7 +818,7 @@ export const PlayerScoreOverviewPanel: React.FC<PlayerScoreOverviewPanelProps> =
               </div>
               <div className="text-[11px]">
                 {evaluatedSorted.length === 0
-                  ? '請提醒玩家打開「終局積分試算（#/score）」並填寫姓名後，分數便會即時顯示於此。'
+                  ? '目前雲端尚無玩家分數紀錄，現場可於上方「官方事件入帳」即時記分。'
                   : '可嘗試清除搜尋字詞或切換上方篩選分類。'}
               </div>
             </div>

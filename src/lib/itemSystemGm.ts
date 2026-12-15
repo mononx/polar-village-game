@@ -4,6 +4,7 @@ import { isValidCardSerialFormat, normalizeCardSerial } from './playerIdentity';
 import {
   ITEM_SYSTEM_ROOT,
   LOCAL_ITEMS_EVENT,
+  TESTING_GAME_ITEMS,
   isValidItemId,
   normalizeItemId,
   parseAllGameItems,
@@ -18,6 +19,7 @@ import {
 } from './itemSystem';
 
 export const DEMO_GAME_ITEMS: GameItemRecord[] = [
+  ...TESTING_GAME_ITEMS.map((item) => ({ ...item })),
   {
     id: 'ITEM-ONCE-01',
     name: '一次性免死金牌（示範）',

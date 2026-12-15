@@ -1,5 +1,13 @@
 import { PUZZLE_REGISTRY } from '../puzzles/registry';
 
+export interface AutoClueReward {
+  missionId: string;
+  missionTitle: string;
+  clueTitle: string;
+  clueBody: string;
+  clueTag: string;
+}
+
 export interface PhysicalPuzzleDef {
   slug: string;
   code: string;
@@ -12,6 +20,8 @@ export interface PhysicalPuzzleDef {
   acceptedAnswers: string[];
   durationSec: number;
   hint: string;
+  directComplete?: boolean;
+  autoClue?: AutoClueReward;
 }
 
 /**
@@ -21,6 +31,29 @@ export interface PhysicalPuzzleDef {
  * and present the live GM reward-redemption & claim-stamp screen to staff.
  */
 export const PHYSICAL_PUZZLES: PhysicalPuzzleDef[] = [
+  {
+    slug: 't000',
+    code: 'T000',
+    lookupCode: 'T000',
+    stage: 'R1',
+    category: '失落村史',
+    title: '測試任務（全流程驗證）',
+    prompt:
+      '【全流程測試任務】此為系統測試專用題目，無須現場解謎。確認綁定臨時村民證與參加者名稱後點擊下方「完成任務」，系統將自動把測試線索寫入 Firebase 線索庫並跳轉兌獎畫面。',
+    answerPlaceholder: '輸入 T000 或 PASS 快速通過',
+    acceptedAnswers: ['T000', 'PASS', '完成任務'],
+    durationSec: 300,
+    hint: '點擊下方「完成任務」按鈕或輸入 T000 即可完成全流程測試。',
+    directComplete: true,
+    autoClue: {
+      missionId: 't000',
+      missionTitle: 'T000・測試任務（全流程驗證）',
+      clueTitle: '測試線索：極地雪印認證（T000）',
+      clueBody:
+        '【全流程測試完成】你已透過任務 T000 自動解鎖此筆測試線索，並已同步寫入個人 Firebase 線索庫。請向現場 GM 出示任務完成兌獎畫面進行核銷領獎。',
+      clueTag: '測試線索',
+    },
+  },
   {
     slug: 'shi-r1-1',
     code: '史 R1.1',
@@ -164,8 +197,12 @@ function normalizeAnswer(raw: string): string {
 }
 
 function normalizeCodeStrict(raw: string): string {
-  return toHalfWidth(raw)
-    .trim()
+  let s = toHalfWidth(raw).trim();
+  const hashIdx = s.indexOf('#');
+  if (hashIdx >= 0) {
+    s = s.slice(hashIdx);
+  }
+  return s
     .replace(/^#?\/?(?:p|q|claim)\//i, '')
     .replace(/\s+/g, '')
     .toUpperCase();
@@ -176,7 +213,10 @@ function normalizeCodeLoose(raw: string): string {
 }
 
 export function getPhysicalPuzzle(slug: string): PhysicalPuzzleDef | undefined {
-  return PHYSICAL_PUZZLES.find((p) => p.slug === slug);
+  const clean = slug.trim().toLowerCase();
+  return PHYSICAL_PUZZLES.find(
+    (p) => p.slug === clean || p.lookupCode.toLowerCase() === clean,
+  );
 }
 
 export function verifyPhysicalAnswer(puzzle: PhysicalPuzzleDef, input: string): boolean {

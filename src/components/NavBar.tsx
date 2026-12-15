@@ -4,7 +4,6 @@ import {
   ArrowRight,
   Backpack,
   BookOpen,
-  Calculator,
   ChevronRight,
   Compass,
   Lock,
@@ -34,7 +33,6 @@ export type AppRoute =
   | { view: 'snitch'; claimCard?: string; claimToken?: string }
   | { view: 'area' }
   | { view: 'announcements' }
-  | { view: 'score' }
   | { view: 'gm'; tab?: string; sub?: string; redeemKey?: string; redeemToken?: string };
 
 interface NavBarProps {
@@ -97,7 +95,6 @@ export const NavBar: React.FC<NavBarProps> = ({
     openSheet === 'info' ||
     activeView === 'home' ||
     activeView === 'clues' ||
-    activeView === 'score' ||
     (activeView === 'gm' && activeGmTab === 'clues');
 
   const isInteractActive =
@@ -330,7 +327,7 @@ export const NavBar: React.FC<NavBarProps> = ({
               <ChevronRight className="w-4 h-4 text-emerald-300 shrink-0" aria-hidden="true" />
             </button>
 
-            {isGmMode ? (
+            {isGmMode && (
               <button
                 type="button"
                 onClick={() => navigateAndClose('#/gm', false)}
@@ -342,20 +339,6 @@ export const NavBar: React.FC<NavBarProps> = ({
                 </span>
                 <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
               </button>
-            ) : (
-              twistUnlocked && (
-                <button
-                  type="button"
-                  onClick={() => navigateAndClose('#/score', false)}
-                  className="w-full min-h-[46px] rounded-xl pv-btn-ghost px-3.5 py-2 flex items-center justify-between gap-2 text-xs font-extrabold text-gold-200"
-                >
-                  <span className="flex items-center gap-2">
-                    <Calculator className="w-4 h-4 text-gold-300" aria-hidden="true" />
-                    <span>終局積分試算與提交</span>
-                  </span>
-                  <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
-                </button>
-              )
             )}
           </div>
         )}

@@ -20,7 +20,6 @@ import {
   ArrowRight,
   Backpack,
   BookOpen,
-  Calculator,
   ChevronDown,
   ChevronRight,
   Compass,
@@ -769,7 +768,7 @@ export const HomePage: React.FC<HomePageProps> = ({
       </section>
 
       {/* 4. Tactile Bottom Quick-Action Row */}
-      <div className={`grid ${twistUnlocked ? 'grid-cols-2' : 'grid-cols-1'} gap-2.5`}>
+      <div className="grid grid-cols-1 gap-2.5">
         <button
           type="button"
           onClick={() => onNavigate('#/puzzles')}
@@ -778,16 +777,6 @@ export const HomePage: React.FC<HomePageProps> = ({
           <QrCode className="w-4 h-4 shrink-0" strokeWidth={2.3} aria-hidden="true" />
           <span>{twistUnlocked ? '掃碼／輸編號' : '掃碼或輸入題目編號'}</span>
         </button>
-        {twistUnlocked && (
-          <button
-            type="button"
-            onClick={() => onNavigate('#/score')}
-            className="min-h-[52px] py-3 px-4 rounded-2xl pv-btn-ghost font-extrabold text-sm flex items-center justify-center gap-2"
-          >
-            <Calculator className="w-4 h-4 shrink-0" strokeWidth={2.2} aria-hidden="true" />
-            <span>終局積分試算</span>
-          </button>
-        )}
       </div>
 
       {/* 5. Portal Bottom-Sheet / Centered Pop-Up Modal (z-50 above NavBar z-30) */}
@@ -1020,17 +1009,6 @@ export const HomePage: React.FC<HomePageProps> = ({
                         🎒 查看暗箱佔點效率表與雪橇座位
                       </button>
                     </div>
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setActiveModal(null);
-                        onNavigate('#/score');
-                      }}
-                      className="w-full min-h-[48px] py-3 px-4 rounded-xl pv-btn-brass font-extrabold text-sm flex items-center justify-center gap-1.5"
-                    >
-                      🧮 前往終局積分試算
-                    </button>
                   </div>
                 )}
 

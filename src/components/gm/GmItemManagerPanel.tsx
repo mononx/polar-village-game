@@ -15,6 +15,7 @@ import { isLiveSyncConfigured } from '../../lib/firebaseConfig';
 import type { LiveConnectionStatus, StaffCloudRole } from '../../lib/liveSync';
 import { renderQrDataUrl } from '../../lib/playerIdentity';
 import {
+  ensureTestingItemsInitializedInCloud,
   normalizeItemId,
   resolveEffectiveItemStatus,
   type GameItemRecord,
@@ -88,6 +89,9 @@ export const GmItemManagerPanel: React.FC<GmItemManagerPanelProps> = ({
       setLogs([]);
       return;
     }
+    if (canEdit) {
+      void ensureTestingItemsInitializedInCloud(Date.now() + serverTimeOffsetRef.current);
+    }
     return subscribeAllGameItemsGm({
       onItems: (next) => {
         setSyncError('');
@@ -96,7 +100,7 @@ export const GmItemManagerPanel: React.FC<GmItemManagerPanelProps> = ({
       onLogs: (nextLogs) => setLogs(nextLogs),
       onError: (err) => setSyncError(err),
     });
-  }, [syncConfigured, cloudRole]);
+  }, [syncConfigured, cloudRole, canEdit]);
 
   useEffect(() => {
     if (!confirmDeleteId) return;

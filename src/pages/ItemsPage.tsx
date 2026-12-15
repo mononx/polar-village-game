@@ -30,6 +30,7 @@ import {
   type PlayerIdentity,
 } from '../lib/playerIdentity';
 import {
+  ensureTestingItemsInitializedInCloud,
   extractItemIdFromScan,
   fetchGameItemOnce,
   isValidItemId,
@@ -126,6 +127,10 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
       }
     }
   }, [initialItemId]);
+
+  useEffect(() => {
+    void ensureTestingItemsInitializedInCloud(Date.now() + serverTimeOffsetRef.current);
+  }, []);
 
   useEffect(() => {
     if (!isGmMode || !syncConfigured) {
@@ -235,11 +240,14 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
     setActionAlert(null);
     if (!isValidItemId(target)) {
       audioFX.playError();
-      setItemError('請輸入有效的道具序號（例如 ITEM-MULTI-05）');
+      setItemError('請輸入有效的道具序號（例如 TEST-ITEM-01）');
       return;
     }
     setItemError('');
     setItemIdInput(target);
+    if (target === 'TEST-ITEM-01' || target === 'TEST-ITEM-02') {
+      await ensureTestingItemsInitializedInCloud(Date.now() + serverTimeOffsetRef.current);
+    }
     setActiveItemId(target);
     const immediate = await fetchGameItemOnce(target);
     if (!immediate.ok) {
@@ -543,7 +551,7 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
                   type="text"
                   value={itemIdInput}
                   onChange={(e) => setItemIdInput(normalizeItemId(e.target.value))}
-                  placeholder="輸入道具序號（例如 ITEM-MULTI-05）"
+                  placeholder="輸入道具序號（例如 TEST-ITEM-01、TEST-ITEM-02）"
                   autoComplete="off"
                   spellCheck={false}
                   className={`flex-1 min-w-0 min-h-[48px] px-3 py-2 rounded-xl ${wellClass} border border-gold-500/40 font-mono text-sm font-bold text-white focus:outline-none focus:border-gold-300`}
@@ -568,6 +576,28 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
                 </button>
               </div>
             </form>
+
+            {/* Quick-fill testing items */}
+            <div className="space-y-1.5 pt-0.5">
+              <div className="text-[11px] font-bold text-[#9cb8ab]">快速帶入測試道具：</div>
+              <div className="flex flex-wrap gap-1.5">
+                {[
+                  { id: 'TEST-ITEM-01', label: '🧪 TEST-ITEM-01（多次 5 次）' },
+                  { id: 'TEST-ITEM-02', label: '🧪 TEST-ITEM-02（單次 1 次）' },
+                ].map((preset) => (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    onClick={() => void handleQuerySubmit(undefined, preset.id)}
+                    className={`min-h-[36px] px-2.5 py-1 rounded-lg border font-mono text-[11px] font-extrabold ${
+                      activeItemId === preset.id ? 'pv-btn-brass' : `${wellClass} border-gold-500/35 text-gold-200`
+                    }`}
+                  >
+                    {preset.label}
+                  </button>
+                ))}
+              </div>
+            </div>
 
             {itemError && (
               <div
