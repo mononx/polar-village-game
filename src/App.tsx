@@ -1,5 +1,5 @@
 import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
-import { AlertTriangle, Home, RotateCw, X } from 'lucide-react';
+import { AlertTriangle, Award, Home, RotateCw, X } from 'lucide-react';
 import { NavBar, type AppRoute } from './components/NavBar';
 import { ChristmasSnowOverlay } from './components/ChristmasAtmosphere';
 import { HomePage } from './pages/HomePage';
@@ -232,6 +232,25 @@ export const App: React.FC = () => {
   const [liveClock, setLiveClock] = useState<LiveClockState>(() => loadLiveClock());
   const [cloudClockReady, setCloudClockReady] = useState<boolean>(false);
   const [cloudTwistUpdatedAtMs, setCloudTwistUpdatedAtMs] = useState<number>(0);
+  const [gmNavState, setGmNavState] = useState<{
+    unlocked: boolean;
+    scoresActive: boolean;
+    scoresCount: number;
+  }>({ unlocked: false, scoresActive: false, scoresCount: 0 });
+  const [gmOpenScoresSignal, setGmOpenScoresSignal] = useState<number>(0);
+
+  const handleGmNavStateChange = useCallback(
+    (next: { unlocked: boolean; scoresActive: boolean; scoresCount: number }) => {
+      setGmNavState((prev) =>
+        prev.unlocked === next.unlocked &&
+        prev.scoresActive === next.scoresActive &&
+        prev.scoresCount === next.scoresCount
+          ? prev
+          : next,
+      );
+    },
+    [],
+  );
 
   const routeViewRef = useRef<AppRoute['view']>(route.view);
   routeViewRef.current = route.view;
@@ -464,12 +483,35 @@ export const App: React.FC = () => {
                 liveStatus={liveStatus}
                 serverTimeOffsetMs={serverTimeOffsetMs}
                 cloudTwistUpdatedAtMs={cloudTwistUpdatedAtMs}
+                openScoresSignal={gmOpenScoresSignal}
+                onGmNavStateChange={handleGmNavStateChange}
               />
             )}
           </Suspense>
         </RouteErrorBoundary>
       </div>
-      <NavBar activeView={route.view} onNavigate={navigate} twistUnlocked={twistUnlocked} />
+      <NavBar
+        activeView={route.view}
+        onNavigate={navigate}
+        twistUnlocked={twistUnlocked}
+        hideScoreTab={route.view === 'gm'}
+        customThirdTab={
+          route.view === 'gm' && gmNavState.unlocked
+            ? {
+                id: 'gm-scores',
+                label: '玩家分數總覽',
+                icon: <Award className="w-[18px] h-[18px]" strokeWidth={2.1} aria-hidden="true" />,
+                active: gmNavState.scoresActive,
+                badge: gmNavState.scoresCount > 0 ? gmNavState.scoresCount : undefined,
+                onClick: () => {
+                  audioFX.unlock();
+                  audioFX.playTick();
+                  setGmOpenScoresSignal((n) => n + 1);
+                },
+              }
+            : undefined
+        }
+      />
     </div>
   );
 };

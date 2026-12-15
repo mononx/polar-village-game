@@ -21,12 +21,10 @@ import {
   subscribePlayerScoresAndReviews,
   subscribeStaffCloudAuth,
   type CloudPlayerScore,
-  type CloudScoreReview,
   type CloudScoreReviewsState,
   type LiveAuthUser,
   type LiveConnectionStatus,
 } from '../lib/liveSync';
-import { calculatePlayerScore, type TeamFaction } from '../lib/scoring';
 import { clearPuzzleSession, formatMMSS } from '../lib/storage';
 import { audioFX } from '../lib/audio';
 import { PUZZLE_REGISTRY } from '../puzzles/registry';
@@ -75,7 +73,6 @@ const STAFF_SHOW_ALL_TABS_KEY = 'polar_staff_show_all_tabs_v1';
 const GM_SESSION_TTL_MS = 12 * 60 * 60 * 1000; // 12 hours
 const GM_LOGIN_MAX_ATTEMPTS = 3;
 const GM_LOGIN_LOCKOUT_MS = 5000;
-const SECRET_CLAIMS_STORAGE_KEY = 'polar_staff_secret_claims_v1';
 const ANSWER_VEIL_AUTO_HIDE_SEC = 25;
 
 const GM_BACKUP_KEYS = [
@@ -87,15 +84,14 @@ const GM_BACKUP_KEYS = [
   'polar_gm_area_log_v1',
   'polar_gm_total_stickers_v1',
   'polar_gm_drawn_omen_v1',
-  'polar_staff_secret_claims_v1',
   'polar_gm_area_mode_v1',
   'polar_gm_area_decree_v1',
   'polar_gm_area_decree_target_v1',
 ] as const;
 
-type GmTab = 'handbook' | 'clock' | 'dusk' | 'area' | 'tools';
+type GmTab = 'handbook' | 'clock' | 'dusk' | 'area' | 'tools' | 'scores';
 type DirectPuzzleKind = 'all' | 'web' | 'physical';
-type GmModalId = 'steps' | 'omen' | 'twist' | 'puzzleQr' | 'settlement' | 'verify' | 'settings' | null;
+type GmModalId = 'steps' | 'omen' | 'twist' | 'puzzleQr' | 'verify' | 'settings' | null;
 
 const ALL_GM_TABS: readonly { id: GmTab; label: string; emoji: string }[] = [
   { id: 'handbook', label: '我的任務', emoji: '🎯' },
@@ -130,13 +126,8 @@ export interface GmDashboardPageProps {
   liveStatus: LiveConnectionStatus;
   serverTimeOffsetMs: number;
   cloudTwistUpdatedAtMs: number;
-}
-
-interface SecretClaimState {
-  santaClaimed: boolean;
-  santaHolder: string;
-  redNoseMode: 'none' | 'from_red' | 'from_blue';
-  redNoseHolder: string;
+  openScoresSignal?: number;
+  onGmNavStateChange?: (state: { unlocked: boolean; scoresActive: boolean; scoresCount: number }) => void;
 }
 
 interface PendingClockAction {
@@ -146,14 +137,7 @@ interface PendingClockAction {
   run: () => void;
 }
 
-const DEFAULT_SECRET_CLAIMS: SecretClaimState = {
-  santaClaimed: false,
-  santaHolder: '',
-  redNoseMode: 'none',
-  redNoseHolder: '',
-};
-
-const VALID_GM_TABS: readonly GmTab[] = ['handbook', 'clock', 'dusk', 'area', 'tools'];
+const VALID_GM_TABS: readonly GmTab[] = ['handbook', 'clock', 'dusk', 'area', 'tools', 'scores'];
 
 function formatStaffStepPill(step: TimelineStep): string {
   if (step.phaseKind === 'twist') return '中場反轉・真相揭曉';
@@ -248,16 +232,6 @@ function loadSavedOmen(): (typeof OMEN_CARDS)[number] | null {
   return null;
 }
 
-function loadSecretClaims(): SecretClaimState {
-  try {
-    const raw = localStorage.getItem(SECRET_CLAIMS_STORAGE_KEY);
-    if (raw) return { ...DEFAULT_SECRET_CLAIMS, ...(JSON.parse(raw) as Partial<SecretClaimState>) };
-  } catch {
-    // ignore
-  }
-  return DEFAULT_SECRET_CLAIMS;
-}
-
 function loadShowAllTabs(): boolean {
   try {
     return localStorage.getItem(STAFF_SHOW_ALL_TABS_KEY) === '1';
@@ -304,59 +278,6 @@ const generateQrDataUrl = (text: string): Promise<string> =>
     color: { dark: '#0b221a', light: '#fffdf7' },
   });
 
-interface StaffStepperProps {
-  label: string;
-  hint: string;
-  value: number;
-  onChange: (v: number) => void;
-}
-
-const StaffStepper: React.FC<StaffStepperProps> = ({ label, hint, value, onChange }) => (
-  <div className="flex items-center justify-between gap-2 py-2.5 border-b border-white/10 last:border-0">
-    <div className="min-w-0">
-      <div className="text-xs font-bold text-[#f5f3ea]">{label}</div>
-      <div className="text-[11px] text-[#b4cec2]">{hint}</div>
-    </div>
-    <div className="flex items-center gap-1.5 shrink-0">
-      <button
-        type="button"
-        aria-label={`${label} 減 1`}
-        onClick={() => {
-          audioFX.playTick();
-          onChange(Math.max(0, value - 1));
-        }}
-        className="w-11 h-11 rounded-xl pv-btn-ghost font-extrabold text-base flex items-center justify-center"
-      >
-        −
-      </button>
-      <input
-        type="number"
-        inputMode="numeric"
-        min={0}
-        aria-label={label}
-        value={value}
-        onFocus={(e) => e.currentTarget.select()}
-        onChange={(e) => {
-          const parsed = e.target.value === '' ? 0 : Math.floor(Number(e.target.value));
-          onChange(Number.isFinite(parsed) ? Math.max(0, parsed) : 0);
-        }}
-        className="w-12 h-11 px-1 rounded-xl pv-well border border-gold-500/35 text-center font-mono tabular-nums font-extrabold text-sm text-gold-200 focus:outline-none focus:border-gold-300 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-      />
-      <button
-        type="button"
-        aria-label={`${label} 加 1`}
-        onClick={() => {
-          audioFX.playTick();
-          onChange(value + 1);
-        }}
-        className="w-11 h-11 rounded-xl pv-btn-brass font-extrabold text-base flex items-center justify-center"
-      >
-        +
-      </button>
-    </div>
-  </div>
-);
-
 export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
   twistUnlocked,
   onUnlockTwist,
@@ -366,6 +287,8 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
   liveStatus,
   serverTimeOffsetMs,
   cloudTwistUpdatedAtMs,
+  openScoresSignal = 0,
+  onGmNavStateChange,
 }) => {
   const [pin, setPin] = useState('');
   const [unlocked, setUnlocked] = useState<boolean>(isGmSessionUnlocked);
@@ -393,7 +316,6 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
   const [cloudTwistError, setCloudTwistError] = useState<string>('');
   const [confirmGlobalTwist, setConfirmGlobalTwist] = useState<'unlock' | 'relock' | null>(null);
   const [showDeputyCloudLogin, setShowDeputyCloudLogin] = useState<boolean>(false);
-  const [settlementSubTab, setSettlementSubTab] = useState<'overview' | 'calc'>('overview');
   const [cloudPlayerScores, setCloudPlayerScores] = useState<CloudPlayerScore[]>([]);
   const [cloudScoreReviews, setCloudScoreReviews] = useState<CloudScoreReviewsState>({
     officialWinner: 'auto',
@@ -451,21 +373,7 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
   const [answerPinned, setAnswerPinned] = useState(false);
   const [answerHideLeftSec, setAnswerHideLeftSec] = useState(ANSWER_VEIL_AUTO_HIDE_SEC);
 
-  // Staff-only secret bonus tracker (event-day 1-of-1 claim log)
-  const [secretClaims, setSecretClaims] = useState<SecretClaimState>(loadSecretClaims);
-
-  // Staff-only full final settlement calculator (includes secret stamped bonuses)
-  const [calcFaction, setCalcFaction] = useState<TeamFaction>('red');
-  const [calcTeamWon, setCalcTeamWon] = useState(true);
-  const [calcBoardedSled, setCalcBoardedSled] = useState(true);
-  const [calcHonorStickers, setCalcHonorStickers] = useState(6);
-  const [calcCoins, setCalcCoins] = useState(4);
-  const [calcGifts, setCalcGifts] = useState(0);
-  const [calcLore, setCalcLore] = useState(0);
-  const [calcCoal, setCalcCoal] = useState(0);
-  const [calcWokeSanta, setCalcWokeSanta] = useState(false);
-  const [calcRedNoseRed, setCalcRedNoseRed] = useState(false);
-  const [calcRedNoseBlue, setCalcRedNoseBlue] = useState(false);
+  const lastOpenScoresSignalRef = useRef<number>(openScoresSignal);
 
   const activeRoleShortTag = STAFF_ROLES.find((r) => r.id === roleId)?.shortTag ?? '總控';
   const clockRef = useRef<LiveClockState>(clock);
@@ -558,35 +466,12 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
     [baseUrl, selectedDirectPuzzle],
   );
 
-  const staffCalcRes = useMemo(
-    () =>
-      calculatePlayerScore({
-        faction: calcFaction,
-        teamWon: calcTeamWon,
-        boardedSled: calcBoardedSled,
-        honorStickers: calcHonorStickers,
-        remainingCoins: calcCoins,
-        premiumGifts: calcGifts,
-        lostLoreFragments: calcLore,
-        coalCards: calcCoal,
-        wokeSanta: calcWokeSanta,
-        redNoseFromRed: calcRedNoseRed,
-        redNoseFromBlue: calcRedNoseBlue,
-      }),
-    [
-      calcFaction,
-      calcTeamWon,
-      calcBoardedSled,
-      calcHonorStickers,
-      calcCoins,
-      calcGifts,
-      calcLore,
-      calcCoal,
-      calcWokeSanta,
-      calcRedNoseRed,
-      calcRedNoseBlue,
-    ],
-  );
+  const openScoresTab = () => {
+    audioFX.playTick();
+    setActiveModal(null);
+    setTab('scores');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
 
   const hideAnswerVeil = () => {
     setAnswerRevealed(false);
@@ -637,13 +522,34 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
     }
   }, [showAllTabs, unlocked]);
 
-  // Gracefully switch to 'handbook' if current tab is not in the visible subset
+  // Gracefully switch to 'handbook' if current tab is not in the visible subset ('scores' is accessed via bottom bar / shortcuts)
   useEffect(() => {
     if (!unlocked) return;
-    if (!visibleTabs.some((t) => t.id === tab)) {
+    if (tab !== 'scores' && !visibleTabs.some((t) => t.id === tab)) {
       setTab('handbook');
     }
   }, [visibleTabs, tab, unlocked]);
+
+  // Report unlocked/active/count state to App bottom NavBar
+  useEffect(() => {
+    onGmNavStateChange?.({
+      unlocked,
+      scoresActive: unlocked && tab === 'scores',
+      scoresCount: unlocked && isCloudStaff ? cloudPlayerScores.length : 0,
+    });
+  }, [unlocked, tab, isCloudStaff, cloudPlayerScores.length, onGmNavStateChange]);
+
+  // Open full-page Player Score Overview when bottom bar tab is clicked
+  useEffect(() => {
+    if (openScoresSignal > lastOpenScoresSignalRef.current) {
+      lastOpenScoresSignalRef.current = openScoresSignal;
+      if (unlocked) {
+        setActiveModal(null);
+        setTab('scores');
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
+    }
+  }, [openScoresSignal, unlocked]);
 
   // Auto-re-veil answer when leaving the 查答案 tab
   useEffect(() => {
@@ -825,15 +731,6 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
     };
   }, [unlocked, activeModal, selectedDirectFullUrl]);
 
-  useEffect(() => {
-    if (!unlocked) return;
-    try {
-      localStorage.setItem(SECRET_CLAIMS_STORAGE_KEY, JSON.stringify(secretClaims));
-    } catch {
-      // ignore
-    }
-  }, [secretClaims, unlocked]);
-
   const showToast = (notice: string) => {
     setCopyToast(notice);
     if (copyToastTimerRef.current !== null) {
@@ -843,29 +740,6 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
       setCopyToast('');
       copyToastTimerRef.current = null;
     }, 2800);
-  };
-
-  const handleLoadScoreIntoCalc = (entry: CloudPlayerScore, review: CloudScoreReview | null) => {
-    const redNoseRed = Boolean(review?.redNoseFromRed);
-    const redNoseBlue = !redNoseRed && Boolean(review?.redNoseFromBlue);
-    const effectiveFaction: TeamFaction = redNoseRed ? 'blue' : entry.faction;
-    const effectiveWon =
-      cloudScoreReviews.officialWinner === 'auto'
-        ? entry.teamWon
-        : effectiveFaction === cloudScoreReviews.officialWinner;
-    setCalcFaction(effectiveFaction);
-    setCalcTeamWon(effectiveWon);
-    setCalcBoardedSled(effectiveFaction === 'red' ? entry.boardedSled : false);
-    setCalcHonorStickers(entry.honorStickers);
-    setCalcCoins(entry.remainingCoins);
-    setCalcGifts(entry.premiumGifts);
-    setCalcLore(entry.lostLoreFragments);
-    setCalcCoal(entry.coalCards);
-    setCalcWokeSanta(Boolean(review?.wokeSanta));
-    setCalcRedNoseRed(redNoseRed);
-    setCalcRedNoseBlue(redNoseBlue);
-    setSettlementSubTab('calc');
-    showToast(`已將【${entry.playerName}】的分數資料帶入算盤！`);
   };
 
   const updateClock = (updater: (prev: LiveClockState) => LiveClockState, shouldSync = true) => {
@@ -1297,21 +1171,6 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
     }
   };
 
-  const resetStaffCalc = () => {
-    audioFX.playTick();
-    setCalcFaction('red');
-    setCalcTeamWon(true);
-    setCalcBoardedSled(true);
-    setCalcHonorStickers(0);
-    setCalcCoins(0);
-    setCalcGifts(0);
-    setCalcLore(0);
-    setCalcCoal(0);
-    setCalcWokeSanta(false);
-    setCalcRedNoseRed(false);
-    setCalcRedNoseBlue(false);
-  };
-
   const handleWipeAllPuzzlesTap = () => {
     if (!confirmWipe) {
       audioFX.playWarningTick();
@@ -1432,10 +1291,9 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
     onChangeClock(nextClock);
     setRemainingSec(computeRemainingSec(nextClock, Date.now() + serverTimeOffsetRef.current));
     setDrawnOmen(loadSavedOmen());
-    setSecretClaims(loadSecretClaims());
     setRestoreRevision((n) => n + 1);
     setBackupJsonInput('');
-    setBackupNotice(`✅ 已還原 ${restoredCount} 項控場資料（計時、下半場狀態、暗拍、據點、貼紙、事件卡與加分備忘均已同步）！`);
+    setBackupNotice(`✅ 已還原 ${restoredCount} 項控場資料（計時、下半場狀態、暗拍、據點、貼紙與已抽事件卡均已同步）！`);
     audioFX.playVictory();
   };
 
@@ -2124,18 +1982,15 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
             {twistUnlocked && (
               <button
                 type="button"
-                onClick={() => {
-                  setSettlementSubTab('overview');
-                  openModal('settlement');
-                }}
+                onClick={openScoresTab}
                 className="w-full min-h-[56px] rounded-2xl pv-twist-card pv-tile px-4 py-3 flex items-center justify-between gap-2 text-left"
               >
                 <div className="min-w-0">
                   <div className="text-xs font-extrabold text-gold-200">
-                    📊 全場玩家分數總覽（已交 {cloudPlayerScores.length} 人）
+                    🏆 全場玩家分數總覽（已交 {cloudPlayerScores.length} 人）
                   </div>
                   <div className="text-[11px] text-[#d5c3d1] mt-0.5 truncate">
-                    即時排行榜・核實成績・終局結算算盤
+                    即時排行榜・官方勝方判定・核實與隱藏加分
                   </div>
                 </div>
                 <ChevronRight className="w-4 h-4 text-gold-300 shrink-0" aria-hidden="true" />
@@ -2445,48 +2300,6 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
             </div>
           )}
 
-          {/* Prominent Live Player Score Overview Entry Card */}
-          <button
-            type="button"
-            onClick={() => {
-              setSettlementSubTab('overview');
-              openModal('settlement');
-            }}
-            className="w-full min-h-[64px] rounded-2xl pv-twist-card pv-tile border border-gold-400/55 p-3.5 text-left flex items-center justify-between gap-2.5"
-          >
-            <div className="flex items-center gap-3 min-w-0">
-              <span className="w-10 h-10 rounded-xl bg-gold-400/15 border border-gold-400/45 flex items-center justify-center text-gold-200 shadow-inner shrink-0">
-                <Award className="w-5 h-5" strokeWidth={2} aria-hidden="true" />
-              </span>
-              <div className="min-w-0">
-                <div className="font-serif text-[15px] font-extrabold text-gold-200 truncate">
-                  🏆 全場玩家分數總覽（即時排行榜）
-                </div>
-                <div className="text-xs text-[#d5c3d1] leading-snug truncate mt-0.5">
-                  玩家提交即時匯入・官方勝方判定與核實
-                </div>
-              </div>
-            </div>
-            <div className="flex items-center gap-1.5 shrink-0">
-              <span
-                className={`text-[10px] font-mono tabular-nums font-extrabold px-2 py-0.5 rounded-full border whitespace-nowrap ${
-                  !syncConfigured
-                    ? 'bg-black/40 border-white/20 text-[#d5c3d1]'
-                    : isCloudStaff
-                    ? 'bg-emerald-950/85 border-emerald-400/60 text-emerald-200'
-                    : 'bg-sky-950/80 border-sky-400/50 text-sky-200'
-                }`}
-              >
-                {!syncConfigured
-                  ? '單機模式'
-                  : isCloudStaff
-                  ? `已交 ${cloudPlayerScores.length} 人`
-                  : '須登入雲端'}
-              </span>
-              <ChevronRight className="w-4 h-4 text-gold-400/80 shrink-0" aria-hidden="true" />
-            </div>
-          </button>
-
           {/* 2x2 Tactile Pop-Up Tool Grid (matching HomePage Almanac UX!) */}
           <div className="grid grid-cols-2 gap-2.5">
             <button
@@ -2521,27 +2334,36 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
 
             <button
               type="button"
-              onClick={() => {
-                setSettlementSubTab('calc');
-                openModal('settlement');
-              }}
+              onClick={openScoresTab}
               className="rounded-2xl pv-twist-card pv-tile p-3.5 text-left flex flex-col justify-between min-h-[124px]"
             >
               <div className="flex items-start justify-between gap-1.5">
                 <span className="w-10 h-10 rounded-xl bg-gold-400/15 border border-gold-400/40 flex items-center justify-center text-gold-200 shadow-inner">
                   <Award className="w-5 h-5" strokeWidth={2} aria-hidden="true" />
                 </span>
-                <span className="text-[10px] font-mono tabular-nums font-bold px-2 py-0.5 rounded-full bg-black/40 border border-gold-500/35 text-gold-300">
-                  18:00 算分
+                <span
+                  className={`text-[10px] font-mono tabular-nums font-extrabold px-2 py-0.5 rounded-full border whitespace-nowrap ${
+                    !syncConfigured
+                      ? 'bg-black/40 border-white/20 text-[#d5c3d1]'
+                      : isCloudStaff
+                      ? 'bg-emerald-950/85 border-emerald-400/60 text-emerald-200'
+                      : 'bg-sky-950/80 border-sky-400/50 text-sky-200'
+                  }`}
+                >
+                  {!syncConfigured
+                    ? '單機模式'
+                    : isCloudStaff
+                    ? `已交 ${cloudPlayerScores.length} 人`
+                    : '須登入雲端'}
                 </span>
               </div>
               <div className="space-y-1 pt-2.5">
                 <div className="font-serif text-[15px] font-extrabold text-gold-200 flex items-center justify-between">
-                  <span>終局結算算盤</span>
+                  <span>玩家分數總覽</span>
                   <ChevronRight className="w-3.5 h-3.5 text-gold-400/80" aria-hidden="true" />
                 </div>
                 <div className="text-xs text-[#d5c3d1] leading-snug">
-                  含秘密劇情加分登記
+                  即時排行榜・勝方判定與核實
                 </div>
               </div>
             </button>
@@ -2593,6 +2415,45 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
                 </div>
               </div>
             </button>
+          </div>
+        </section>
+      )}
+
+      {/* TAB 6 (Bottom Bar Dedicated): 全場玩家分數總覽 */}
+      {tab === 'scores' && (
+        <section className="space-y-3">
+          <div className="rounded-2xl pv-twist-card p-4 space-y-3.5 text-xs">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="w-9 h-9 rounded-xl bg-gold-400/15 border border-gold-400/45 flex items-center justify-center text-gold-200 shrink-0">
+                  <Award className="w-4 h-4" strokeWidth={2.1} aria-hidden="true" />
+                </span>
+                <div className="min-w-0">
+                  <h2 className="font-serif font-extrabold text-gold-200 text-base tracking-wide truncate">
+                    🏆 全場玩家分數總覽
+                  </h2>
+                  <p className="text-[11px] text-[#d5c3d1] truncate">
+                    玩家提交即時匯入・勝方判定・核實與唯一加分
+                  </p>
+                </div>
+              </div>
+              <span className="px-2.5 py-0.5 rounded-full pv-twist-well font-mono tabular-nums text-[11px] font-bold text-gold-200 shrink-0 whitespace-nowrap">
+                {isCloudStaff ? `${cloudPlayerScores.length} / 30` : '18:00 總覽'}
+              </span>
+            </div>
+
+            <PlayerScoreOverviewPanel
+              syncConfigured={syncConfigured}
+              liveStatus={liveStatus}
+              cloudRole={cloudRole}
+              roleShortTag={activeRoleShortTag}
+              serverTimeOffsetMs={serverTimeOffsetMs}
+              scores={cloudPlayerScores}
+              reviews={cloudScoreReviews}
+              syncError={cloudScoreError}
+              onOpenCloudLogin={() => openModal('settings')}
+              onToast={showToast}
+            />
           </div>
         </section>
       )}
@@ -3099,316 +2960,6 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
         )}
       </BottomSheetModal>
 
-      {/* MODAL E: 18:00 Player Score Overview & Full Settlement Calculator */}
-      <BottomSheetModal
-        open={activeModal === 'settlement'}
-        onClose={closeModal}
-        variant="twist"
-        emoji="🏆"
-        title="終局結算與分數總覽（18:00）"
-        subtitle="即時玩家排行榜・個人算盤・隱藏加分登記"
-      >
-        <div className="space-y-3.5 text-xs">
-          {/* 2-Tab Sub-Switcher: Live Overview vs Single-Player Manual Calculator */}
-          <div
-            className="grid grid-cols-2 gap-1.5 p-1 rounded-xl pv-twist-well"
-            role="tablist"
-            aria-label="結算模式切換"
-          >
-            <button
-              type="button"
-              role="tab"
-              aria-selected={settlementSubTab === 'overview'}
-              onClick={() => {
-                audioFX.playTick();
-                setSettlementSubTab('overview');
-              }}
-              className={`min-h-[44px] py-2 px-2 rounded-lg text-xs font-extrabold border whitespace-nowrap transition-colors ${
-                settlementSubTab === 'overview'
-                  ? 'pv-btn-brass'
-                  : 'bg-transparent border-transparent text-[#d3c1cf] hover:text-white'
-              }`}
-            >
-              📊 全場分數總覽 ({cloudPlayerScores.length})
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={settlementSubTab === 'calc'}
-              onClick={() => {
-                audioFX.playTick();
-                setSettlementSubTab('calc');
-              }}
-              className={`min-h-[44px] py-2 px-2 rounded-lg text-xs font-extrabold border whitespace-nowrap transition-colors ${
-                settlementSubTab === 'calc'
-                  ? 'pv-btn-brass'
-                  : 'bg-transparent border-transparent text-[#d3c1cf] hover:text-white'
-              }`}
-            >
-              🧮 單人手動算盤
-            </button>
-          </div>
-
-          {settlementSubTab === 'overview' ? (
-            <PlayerScoreOverviewPanel
-              syncConfigured={syncConfigured}
-              liveStatus={liveStatus}
-              cloudRole={cloudRole}
-              roleShortTag={activeRoleShortTag}
-              serverTimeOffsetMs={serverTimeOffsetMs}
-              scores={cloudPlayerScores}
-              reviews={cloudScoreReviews}
-              syncError={cloudScoreError}
-              onOpenCloudLogin={() => openModal('settings')}
-              onLoadIntoCalculator={handleLoadScoreIntoCalc}
-              onToast={showToast}
-            />
-          ) : (
-            <div className="space-y-3.5">
-              {/* Score Result Banner */}
-              <div className="rounded-2xl pv-twist-well border-gold-400/50 p-3.5 text-center space-y-1">
-                <div className="text-[11px] text-[#d3c1cf] tabular-nums">
-                  最終個人結算分（含劇情加分 +{staffCalcRes.storyBonus}）
-                </div>
-                <div className="font-mono tabular-nums text-4xl font-extrabold text-gold-200">
-                  {staffCalcRes.finalScore} <span className="text-sm text-gold-400">分</span>
-                </div>
-                {staffCalcRes.penaltyApplied && (
-                  <div className="text-xs text-amber-300 font-bold tabular-nums">
-                    原始 {staffCalcRes.rawScore} × 60%（紅隊未登車 −40%）
-                  </div>
-                )}
-                <div className="text-xs font-extrabold text-emerald-300">{staffCalcRes.personalOutcome}</div>
-              </div>
-
-              {/* Step 1: Faction & Team Outcome */}
-              <div className="space-y-2">
-                <div className="text-[11px] font-extrabold text-gold-300 tracking-wide">① 選擇陣營與勝負狀態</div>
-                <div className="grid grid-cols-2 gap-1 p-1 rounded-xl pv-twist-well">
-                  <button
-                    type="button"
-                    aria-pressed={calcFaction === 'red'}
-                    onClick={() => {
-                      audioFX.playTick();
-                      setCalcFaction('red');
-                      setCalcRedNoseRed(false);
-                      setCalcRedNoseBlue(false);
-                    }}
-                    className={`min-h-[44px] py-2 rounded-lg text-xs font-extrabold border transition-colors ${
-                      calcFaction === 'red'
-                        ? 'bg-crimson-800 border-rose-400 text-white shadow'
-                        : 'bg-transparent border-transparent text-[#c8bac6] hover:text-white'
-                    }`}
-                  >
-                    🔴 紅隊・壞細路
-                  </button>
-                  <button
-                    type="button"
-                    aria-pressed={calcFaction === 'blue'}
-                    onClick={() => {
-                      audioFX.playTick();
-                      setCalcFaction('blue');
-                    }}
-                    className={`min-h-[44px] py-2 rounded-lg text-xs font-extrabold border transition-colors ${
-                      calcFaction === 'blue'
-                        ? 'bg-navy-800 border-sky-400 text-white shadow'
-                        : 'bg-transparent border-transparent text-[#c8bac6] hover:text-white'
-                    }`}
-                  >
-                    🔵 藍隊・洗心者
-                  </button>
-                </div>
-
-                <div className="grid grid-cols-2 gap-1.5">
-                  <label className="flex items-center gap-2 min-h-[44px] rounded-xl pv-twist-well border-white/15 px-3 py-2 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={calcTeamWon}
-                      onChange={(e) => setCalcTeamWon(e.target.checked)}
-                      className="accent-[#dfb860] w-4 h-4 shrink-0"
-                    />
-                    <span className="font-bold text-[#f5f3ea]">所屬陣營勝出</span>
-                  </label>
-                  {calcFaction === 'red' && (
-                    <label className="flex items-center gap-2 min-h-[44px] rounded-xl pv-twist-well border-white/15 px-3 py-2 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={calcBoardedSled}
-                        onChange={(e) => setCalcBoardedSled(e.target.checked)}
-                        className="accent-[#dfb860] w-4 h-4 shrink-0"
-                      />
-                      <span className="font-bold text-[#f5f3ea]">成功登上雪橇 (+8)</span>
-                    </label>
-                  )}
-                </div>
-              </div>
-
-              {/* Step 2: Hoisted Steppers */}
-              <div className="space-y-1.5">
-                <div className="text-[11px] font-extrabold text-gold-300 tracking-wide">② 點算物資與卡面</div>
-                <div className="rounded-2xl pv-twist-well px-3.5 py-1">
-                  <StaffStepper label="金色榮譽貢獻貼紙" hint="每張 +2 分" value={calcHonorStickers} onChange={setCalcHonorStickers} />
-                  <StaffStepper label="剩餘薑餅幣" hint="每枚 +1 分" value={calcCoins} onChange={setCalcCoins} />
-                  <StaffStepper label="商店高階禮物卡" hint="每張 +3 分" value={calcGifts} onChange={setCalcGifts} />
-                  <StaffStepper label="不同「失落村史」碎片" hint="達 3 張起每張 +2 分" value={calcLore} onChange={setCalcLore} />
-                  <StaffStepper label="負面「煤炭卡」" hint="每張 −5 分" value={calcCoal} onChange={setCalcCoal} />
-                </div>
-              </div>
-
-              {/* Step 3: Secret Stamped Bonuses */}
-              <div className="rounded-2xl pv-twist-well border-gold-500/35 p-3.5 space-y-2">
-                <div className="font-extrabold text-gold-300">③ 隱藏劇情加分（須工作人員核實蓋章）</div>
-                <label className="flex items-center gap-2.5 min-h-[44px] py-1 cursor-pointer text-[#f5f3ea]">
-                  <input
-                    type="checkbox"
-                    checked={calcWokeSanta}
-                    onChange={(e) => setCalcWokeSanta(e.target.checked)}
-                    className="accent-[#dfb860] w-4 h-4 shrink-0"
-                  />
-                  <span>喚醒聖誕老人獲「聖誕手令」（+15 分）</span>
-                </label>
-                <label className="flex items-center gap-2.5 min-h-[44px] py-1 cursor-pointer text-[#f5f3ea]">
-                  <input
-                    type="checkbox"
-                    checked={calcRedNoseRed}
-                    onChange={(e) => {
-                      const checked = e.target.checked;
-                      setCalcRedNoseRed(checked);
-                      if (checked) {
-                        setCalcRedNoseBlue(false);
-                        setCalcFaction('blue');
-                      }
-                    }}
-                    className="accent-[#dfb860] w-4 h-4 shrink-0"
-                  />
-                  <span>紅隊反水覺醒紅鼻子隊長（+15 分）</span>
-                </label>
-                {calcRedNoseRed && (
-                  <div
-                    role="status"
-                    className="rounded-xl bg-navy-900/85 border border-sky-400/45 px-3 py-2 text-[11px] font-semibold text-sky-200 leading-relaxed pv-pop-in"
-                  >
-                    ℹ️ 紅隊反水覺醒後已轉屬藍隊陣營：已自動切換為「藍隊・洗心者」計分，不套用紅隊雪橇加分或未登車 −40% 扣分。
-                  </div>
-                )}
-                <label className="flex items-center gap-2.5 min-h-[44px] py-1 cursor-pointer text-[#f5f3ea]">
-                  <input
-                    type="checkbox"
-                    checked={calcRedNoseBlue}
-                    onChange={(e) => {
-                      const checked = e.target.checked;
-                      setCalcRedNoseBlue(checked);
-                      if (checked) {
-                        setCalcRedNoseRed(false);
-                        setCalcFaction('blue');
-                      }
-                    }}
-                    className="accent-[#dfb860] w-4 h-4 shrink-0"
-                  />
-                  <span>藍隊覺醒紅鼻子隊長（+10 分）</span>
-                </label>
-              </div>
-
-              <button
-                type="button"
-                onClick={resetStaffCalc}
-                className="w-full min-h-[46px] py-2.5 px-3 rounded-xl pv-btn-ghost text-xs font-extrabold"
-              >
-                重設算盤，計算下一位玩家
-              </button>
-
-              {/* Step 4: Event-Day 1-of-1 Claim Log */}
-              <div className="pt-2.5 border-t border-white/10 space-y-2.5">
-                <div className="font-extrabold text-rose-200">④ 全場唯一得主備忘（防重複發獎）</div>
-
-                <div className="rounded-2xl pv-twist-well border-gold-500/30 p-3 space-y-2">
-                  <label className="flex items-start gap-2.5 min-h-[44px] py-1 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={secretClaims.santaClaimed}
-                      onChange={(e) => setSecretClaims((prev) => ({ ...prev, santaClaimed: e.target.checked }))}
-                      className="accent-[#dfb860] mt-0.5 w-4 h-4 shrink-0"
-                    />
-                    <div className="flex-1">
-                      <div className="font-extrabold text-gold-200">
-                        🎅 喚醒聖誕老人（+15 分・可逆轉 1 個據點）
-                      </div>
-                      <div className="text-[11px] text-[#d3c1cf]">
-                        由龐萬倫 202 店主秘密頒發並蓋章
-                      </div>
-                    </div>
-                  </label>
-                  {secretClaims.santaClaimed && (
-                    <input
-                      type="text"
-                      aria-label="喚醒聖誕老人得主姓名或組別"
-                      value={secretClaims.santaHolder}
-                      onChange={(e) => setSecretClaims((prev) => ({ ...prev, santaHolder: e.target.value }))}
-                      placeholder="填寫得主姓名或組別"
-                      className="w-full min-h-[44px] px-3 py-2 rounded-xl pv-well border-gold-500/40 text-xs text-[#f5f3ea] placeholder:text-[#7c9b8d] focus:outline-none focus:border-gold-300"
-                    />
-                  )}
-                </div>
-
-                <div className="rounded-2xl pv-twist-well border-rose-400/35 p-3 space-y-2.5">
-                  <div className="font-extrabold text-rose-200">
-                    🔴 紅鼻子隊長覺醒（Inno 330 獄卒暗號「紅鼻歸隊」核實）
-                  </div>
-                  <div className="grid grid-cols-3 gap-1.5 text-[11px]">
-                    <button
-                      type="button"
-                      aria-pressed={secretClaims.redNoseMode === 'none'}
-                      onClick={() => setSecretClaims((prev) => ({ ...prev, redNoseMode: 'none' }))}
-                      className={`min-h-[44px] py-1.5 px-1.5 rounded-xl border font-bold transition-colors ${
-                        secretClaims.redNoseMode === 'none'
-                          ? 'bg-pine-900 border-white/40 text-white'
-                          : 'pv-well border-white/10 text-[#b4cec2]'
-                      }`}
-                    >
-                      尚未覺醒
-                    </button>
-                    <button
-                      type="button"
-                      aria-pressed={secretClaims.redNoseMode === 'from_red'}
-                      onClick={() => setSecretClaims((prev) => ({ ...prev, redNoseMode: 'from_red' }))}
-                      className={`min-h-[44px] py-1.5 px-1.5 rounded-xl border font-bold transition-colors ${
-                        secretClaims.redNoseMode === 'from_red'
-                          ? 'bg-crimson-800 border-gold-300 text-gold-200'
-                          : 'pv-well border-white/10 text-[#d3c1cf]'
-                      }`}
-                    >
-                      紅隊反水 +15
-                    </button>
-                    <button
-                      type="button"
-                      aria-pressed={secretClaims.redNoseMode === 'from_blue'}
-                      onClick={() => setSecretClaims((prev) => ({ ...prev, redNoseMode: 'from_blue' }))}
-                      className={`min-h-[44px] py-1.5 px-1.5 rounded-xl border font-bold transition-colors ${
-                        secretClaims.redNoseMode === 'from_blue'
-                          ? 'bg-navy-800 border-sky-300 text-sky-100'
-                          : 'pv-well border-white/10 text-[#d3c1cf]'
-                      }`}
-                    >
-                      藍隊覺醒 +10
-                    </button>
-                  </div>
-                  {secretClaims.redNoseMode !== 'none' && (
-                    <input
-                      type="text"
-                      aria-label="紅鼻子隊長玩家姓名或編號"
-                      value={secretClaims.redNoseHolder}
-                      onChange={(e) => setSecretClaims((prev) => ({ ...prev, redNoseHolder: e.target.value }))}
-                      placeholder="填寫紅鼻子隊長玩家姓名或編號"
-                      className="w-full min-h-[44px] px-3 py-2 rounded-xl pv-well border-rose-400/40 text-xs text-[#f5f3ea] placeholder:text-[#7c9b8d] focus:outline-none focus:border-rose-300"
-                    />
-                  )}
-                </div>
-              </div>
-            </div>
-          )}
-        </div>
-      </BottomSheetModal>
-
       {/* MODAL F: Anti-Counterfeit Verifier Shortcut */}
       <BottomSheetModal
         open={activeModal === 'verify'}
@@ -3844,7 +3395,7 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
           <div className="rounded-2xl pv-well border-sky-400/35 p-3.5 space-y-2.5">
             <div className="font-extrabold text-sky-200">💾 備份／還原控場資料 (JSON)</div>
             <p className="text-[#b5cdc3] leading-relaxed">
-              一鍵複製本機全部控場狀態（全場計時、下半場解鎖狀態、煙囪暗拍、5 據點結界與紀錄、累計貼紙數、已抽事件卡與唯一得主備忘），10 秒內可轉移至備用工作人員手機。
+              一鍵複製本機全部控場狀態（全場計時、下半場解鎖狀態、煙囪暗拍、5 據點結界與紀錄、累計貼紙數與已抽事件卡），10 秒內可轉移至備用工作人員手機。
             </p>
             <button
               type="button"

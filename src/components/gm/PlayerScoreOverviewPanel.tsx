@@ -17,7 +17,6 @@ import {
 } from '../../lib/liveSync';
 import {
   Award,
-  Calculator,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
@@ -41,7 +40,6 @@ export interface PlayerScoreOverviewPanelProps {
   reviews: CloudScoreReviewsState;
   syncError: string;
   onOpenCloudLogin: () => void;
-  onLoadIntoCalculator?: (entry: CloudPlayerScore, review: CloudScoreReview | null) => void;
   onToast?: (msg: string) => void;
 }
 
@@ -60,7 +58,6 @@ export const PlayerScoreOverviewPanel: React.FC<PlayerScoreOverviewPanelProps> =
   reviews,
   syncError,
   onOpenCloudLogin,
-  onLoadIntoCalculator,
   onToast,
 }) => {
   const [filterKind, setFilterKind] = useState<ScoreFilterKind>('all');
@@ -127,6 +124,14 @@ export const PlayerScoreOverviewPanel: React.FC<PlayerScoreOverviewPanelProps> =
       blueTop,
       leader,
     };
+  }, [evaluatedSorted]);
+
+  const secretClaimSummary = useMemo(() => {
+    const santaHolders = evaluatedSorted.filter((i) => i.review?.wokeSanta);
+    const redNoseHolders = evaluatedSorted.filter(
+      (i) => i.review?.redNoseFromRed || i.review?.redNoseFromBlue,
+    );
+    return { santaHolders, redNoseHolders };
   }, [evaluatedSorted]);
 
   const filteredList = useMemo(() => {
@@ -750,27 +755,12 @@ export const PlayerScoreOverviewPanel: React.FC<PlayerScoreOverviewPanelProps> =
                     </div>
 
                     {/* Row Utilities */}
-                    <div className="grid grid-cols-2 gap-1.5 pt-1">
-                      {onLoadIntoCalculator && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            audioFX.playTick();
-                            onLoadIntoCalculator(entry, review);
-                          }}
-                          className="min-h-[44px] px-3 py-1.5 rounded-xl pv-btn-ghost text-[11px] font-extrabold text-gold-200 flex items-center justify-center gap-1.5"
-                        >
-                          <Calculator className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                          <span>🧮 帶入算盤</span>
-                        </button>
-                      )}
+                    <div className="pt-1">
                       <button
                         type="button"
                         disabled={isItemBusy}
                         onClick={() => void handleDeleteTap(entry.playerId, entry.playerName)}
-                        className={`min-h-[44px] px-3 py-1.5 rounded-xl border text-[11px] font-extrabold flex items-center justify-center gap-1.5 transition-colors disabled:opacity-50 ${
-                          !onLoadIntoCalculator ? 'col-span-2' : ''
-                        } ${
+                        className={`w-full min-h-[44px] px-3 py-1.5 rounded-xl border text-[11px] font-extrabold flex items-center justify-center gap-1.5 transition-colors disabled:opacity-50 ${
                           confirmDeleteId === entry.playerId
                             ? 'bg-crimson-700 border-amber-300 text-white shadow'
                             : 'pv-btn-ghost border-rose-500/40 text-rose-200'
@@ -789,6 +779,61 @@ export const PlayerScoreOverviewPanel: React.FC<PlayerScoreOverviewPanelProps> =
           })}
         </div>
       )}
+
+      {/* Synced Event-Day 1-of-1 Hidden Story Bonus Status */}
+      <div className="rounded-2xl pv-twist-well border-gold-500/35 p-3 space-y-2">
+        <div className="font-extrabold text-gold-200 flex items-center justify-between gap-2">
+          <span>🌟 全場唯一隱藏加分核實狀態（全體工作人員同步）</span>
+        </div>
+        <div className="space-y-1.5 text-[11px]">
+          <div className="rounded-xl bg-black/35 border border-white/10 px-3 py-2 flex items-center justify-between gap-2">
+            <span className="font-bold text-gold-200 shrink-0">🎅 喚醒聖誕老人 (+15)</span>
+            <span
+              className={`font-extrabold truncate ${
+                secretClaimSummary.santaHolders.length > 0 ? 'text-emerald-300' : 'text-[#a896a4]'
+              }`}
+            >
+              {secretClaimSummary.santaHolders.length > 0
+                ? secretClaimSummary.santaHolders.map((i) => i.entry.playerName).join('、')
+                : '尚未核實頒發'}
+            </span>
+          </div>
+          {secretClaimSummary.santaHolders.length > 1 && (
+            <div
+              role="alert"
+              className="rounded-xl bg-amber-950/85 border border-amber-400/60 px-3 py-1.5 text-[11px] font-bold text-amber-200"
+            >
+              ⚠️ 注意：目前有 {secretClaimSummary.santaHolders.length} 人標記「喚醒聖誕老人」，請確認全場應僅限 1 位得主。
+            </div>
+          )}
+
+          <div className="rounded-xl bg-black/35 border border-white/10 px-3 py-2 flex items-center justify-between gap-2">
+            <span className="font-bold text-rose-200 shrink-0">🦌 紅鼻子隊長 (+15/+10)</span>
+            <span
+              className={`font-extrabold truncate ${
+                secretClaimSummary.redNoseHolders.length > 0 ? 'text-emerald-300' : 'text-[#a896a4]'
+              }`}
+            >
+              {secretClaimSummary.redNoseHolders.length > 0
+                ? secretClaimSummary.redNoseHolders
+                    .map(
+                      (i) =>
+                        `${i.entry.playerName} (${i.review?.redNoseFromRed ? '反水+15' : '藍+10'})`,
+                    )
+                    .join('、')
+                : '尚未覺醒核實'}
+            </span>
+          </div>
+          {secretClaimSummary.redNoseHolders.length > 1 && (
+            <div
+              role="alert"
+              className="rounded-xl bg-amber-950/85 border border-amber-400/60 px-3 py-1.5 text-[11px] font-bold text-amber-200"
+            >
+              ⚠️ 注意：目前有 {secretClaimSummary.redNoseHolders.length} 人標記「紅鼻子隊長」，請確認全場應僅限 1 位得主。
+            </div>
+          )}
+        </div>
+      </div>
 
       {/* Bottom Export & Rehearsal Reset Utilities */}
       <div className="space-y-2 pt-1 border-t border-white/10">

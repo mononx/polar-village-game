@@ -589,5 +589,25 @@ describe('Player Score Submission, Review Parsing, Leaderboard Sorting & RTDB Ru
     expect(scoreCalc).not.toContain('喚醒聖誕老人');
     expect(scoreCalc).not.toContain('紅鼻子隊長');
   });
+
+  it('GM view hides the player 積分試算 tab & legacy manual calculator and promotes full-page 玩家分數總覽', () => {
+    const appTsx = fs.readFileSync(path.resolve(__dirname, '..', 'App.tsx'), 'utf8');
+    expect(appTsx).toContain("hideScoreTab={route.view === 'gm'}");
+    expect(appTsx).toContain("label: '玩家分數總覽'");
+
+    const gmDash = fs.readFileSync(path.resolve(__dirname, '..', 'pages/GmDashboardPage.tsx'), 'utf8');
+    expect(gmDash).toContain("tab === 'scores'");
+    expect(gmDash).toContain('PlayerScoreOverviewPanel');
+    expect(gmDash).not.toContain('終局結算算盤');
+    expect(gmDash).not.toContain('單人手動算盤');
+    expect(gmDash).not.toContain('帶入算盤');
+
+    const overviewPanel = fs.readFileSync(
+      path.resolve(__dirname, '..', 'components/gm/PlayerScoreOverviewPanel.tsx'),
+      'utf8',
+    );
+    expect(overviewPanel).not.toContain('帶入算盤');
+    expect(overviewPanel).toContain('全場唯一隱藏加分核實狀態');
+  });
 });
 
