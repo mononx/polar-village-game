@@ -31,6 +31,7 @@ import {
 } from '../lib/playerIdentity';
 import {
   ensureTestingItemsInitializedInCloud,
+  evaluatePublicItemAvailability,
   extractItemIdFromScan,
   fetchGameItemOnce,
   isValidItemId,
@@ -40,6 +41,7 @@ import {
   subscribePlayerBoundItems,
   useGameItemInCloud,
   type GameItemRecord,
+  type PublicItemAvailability,
 } from '../lib/itemSystem';
 import { ChristmasGarlandDivider } from '../components/ChristmasAtmosphere';
 import { QrScannerModal } from '../components/QrScannerModal';
@@ -62,6 +64,34 @@ function formatClockHMS(ms: number | null): string {
   return new Date(ms).toTimeString().slice(0, 8);
 }
 
+function syncItemsUrlHash(params: {
+  mode: 'status' | 'use' | 'manage';
+  itemId?: string;
+  isGmMode: boolean;
+}): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const query = new URLSearchParams();
+    query.set('mode', params.mode === 'use' ? 'use' : 'status');
+    if (params.mode !== 'manage' && params.itemId && isValidItemId(params.itemId)) {
+      query.set('id', params.itemId);
+    }
+    if (params.isGmMode) {
+      query.set('role', 'gm');
+    }
+    const nextHash = `#/items?${query.toString()}`;
+    if (window.location.hash !== nextHash) {
+      window.history.replaceState(
+        null,
+        '',
+        `${window.location.pathname}${window.location.search}${nextHash}`,
+      );
+    }
+  } catch {
+    // ignore history errors
+  }
+}
+
 export const ItemsPage: React.FC<ItemsPageProps> = ({
   initialMode = 'status',
   initialItemId = '',
@@ -75,40 +105,57 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
   const syncConfigured = useMemo(() => isLiveSyncConfigured(), []);
   const firebaseCfg = useMemo(() => getFirebaseConfig(), []);
   const initialIdentity = useMemo(() => loadPlayerIdentity(), []);
+  const parsedInitialId = useMemo(
+    () => (initialItemId ? extractItemIdFromScan(initialItemId) : ''),
+    [initialItemId],
+  );
 
   const [tabMode, setTabMode] = useState<'status' | 'use' | 'manage'>(() =>
     initialMode === 'use' ? 'use' : 'status',
   );
   const [cloudRole, setCloudRole] = useState<StaffCloudRole>('none');
 
+  // === 2.1 Public Binary Status Check State (strictly isolated; stores NO name/desc/owner/counts) ===
+  const [statusInput, setStatusInput] = useState<string>(() =>
+    initialMode !== 'use' ? parsedInitialId : '',
+  );
+  const [statusActiveId, setStatusActiveId] = useState<string>(() =>
+    initialMode !== 'use' && parsedInitialId && isValidItemId(parsedInitialId) ? parsedInitialId : '',
+  );
+  const [statusAvailability, setStatusAvailability] = useState<PublicItemAvailability | null>(null);
+  const [statusLoaded, setStatusLoaded] = useState<boolean>(false);
+  const [statusError, setStatusError] = useState<string>('');
+  const [statusVerifiedAtMs, setStatusVerifiedAtMs] = useState<number>(() => Date.now());
+
+  // === 2.2 Independent Item Consumption State (strictly isolated from 2.1) ===
   const [identity, setIdentity] = useState<PlayerIdentity | null>(initialIdentity);
   const [editingIdentity, setEditingIdentity] = useState<boolean>(false);
   const [draftSerial, setDraftSerial] = useState<string>(initialIdentity?.cardSerial ?? '');
   const [draftName, setDraftName] = useState<string>(initialIdentity?.playerName ?? '');
   const [identityError, setIdentityError] = useState<string>('');
   const [identityBusy, setIdentityBusy] = useState<boolean>(false);
-
   const [boundItemIds, setBoundItemIds] = useState<string[]>([]);
-  const [itemIdInput, setItemIdInput] = useState<string>(() =>
-    initialItemId ? extractItemIdFromScan(initialItemId) : '',
-  );
-  const [activeItemId, setActiveItemId] = useState<string>(() =>
-    initialItemId && isValidItemId(extractItemIdFromScan(initialItemId))
-      ? extractItemIdFromScan(initialItemId)
-      : '',
-  );
-  const [itemData, setItemData] = useState<GameItemRecord | null>(null);
-  const [itemLoaded, setItemLoaded] = useState<boolean>(false);
-  const [itemError, setItemError] = useState<string>('');
-  const [scannerOpen, setScannerOpen] = useState<boolean>(false);
-  const [liveVerifiedAtMs, setLiveVerifiedAtMs] = useState<number>(() => Date.now());
 
+  const [useInput, setUseInput] = useState<string>(() =>
+    initialMode === 'use' ? parsedInitialId : '',
+  );
+  const [useActiveId, setUseActiveId] = useState<string>(() =>
+    initialMode === 'use' && parsedInitialId && isValidItemId(parsedInitialId) ? parsedInitialId : '',
+  );
+  const [useItemData, setUseItemData] = useState<GameItemRecord | null>(null);
+  const [useItemLoaded, setUseItemLoaded] = useState<boolean>(false);
+  const [useItemError, setUseItemError] = useState<string>('');
+  const [useVerifiedAtMs, setUseVerifiedAtMs] = useState<number>(() => Date.now());
   const [confirmUseOpen, setConfirmUseOpen] = useState<boolean>(false);
+  const [usePreCheckBusy, setUsePreCheckBusy] = useState<boolean>(false);
   const [useBusy, setUseBusy] = useState<boolean>(false);
-  const [actionAlert, setActionAlert] = useState<{ ok: boolean; message: string } | null>(null);
+  const [useActionAlert, setUseActionAlert] = useState<{ ok: boolean; message: string } | null>(null);
+
+  const [scannerOpen, setScannerOpen] = useState<boolean>(false);
 
   const serverTimeOffsetRef = useRef(serverTimeOffsetMs);
   serverTimeOffsetRef.current = serverTimeOffsetMs;
+  const useLockRef = useRef<boolean>(false);
 
   useEffect(() => {
     setTabMode((prev) => {
@@ -118,15 +165,28 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
   }, [initialMode, isGmMode]);
 
   useEffect(() => {
-    if (!initialItemId) return;
-    const norm = extractItemIdFromScan(initialItemId);
-    if (norm) {
-      setItemIdInput(norm);
-      if (isValidItemId(norm)) {
-        setActiveItemId(norm);
+    if (!parsedInitialId) return;
+    if (initialMode === 'use') {
+      setUseInput(parsedInitialId);
+      if (isValidItemId(parsedInitialId)) {
+        setUseActiveId(parsedInitialId);
+      }
+    } else {
+      setStatusInput(parsedInitialId);
+      if (isValidItemId(parsedInitialId)) {
+        setStatusActiveId(parsedInitialId);
       }
     }
-  }, [initialItemId]);
+  }, [initialMode, parsedInitialId]);
+
+  useEffect(() => {
+    if (tabMode === 'manage') return;
+    syncItemsUrlHash({
+      mode: tabMode,
+      itemId: tabMode === 'use' ? useActiveId : statusActiveId,
+      isGmMode,
+    });
+  }, [tabMode, useActiveId, statusActiveId, isGmMode]);
 
   useEffect(() => {
     void ensureTestingItemsInitializedInCloud(Date.now() + serverTimeOffsetRef.current);
@@ -142,58 +202,113 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
     });
   }, [isGmMode, syncConfigured, firebaseCfg.defaultStaffEmail]);
 
+  // 2.2 Bound item IDs helper (only used inside 2.2 Use tab)
   useEffect(() => {
     if (!identity) {
       setBoundItemIds([]);
       return;
     }
     return subscribePlayerBoundItems(identity.cardSerial, {
-      onIds: (ids) => {
-        setBoundItemIds(ids);
-        if (!activeItemId && ids.length > 0) {
-          setItemIdInput(ids[0]);
-          setActiveItemId(ids[0]);
-        }
-      },
+      onIds: setBoundItemIds,
       onError: () => {
         // non-fatal
       },
     });
-  }, [identity, activeItemId]);
+  }, [identity]);
 
+  // 2.1 Live Subscription (projects immediately into binary valid | invalid only)
   useEffect(() => {
-    if (!activeItemId) {
-      setItemData(null);
-      setItemLoaded(false);
+    if (!statusActiveId) {
+      setStatusAvailability(null);
+      setStatusLoaded(false);
       return;
     }
-    setItemLoaded(false);
-    setItemError('');
-    return subscribeGameItem(activeItemId, {
+    setStatusLoaded(false);
+    setStatusError('');
+    return subscribeGameItem(statusActiveId, {
       onItem: (next) => {
-        setItemData(next);
-        setItemLoaded(true);
-        setLiveVerifiedAtMs(Date.now() + serverTimeOffsetRef.current);
+        const now = Date.now() + serverTimeOffsetRef.current;
+        setStatusAvailability(evaluatePublicItemAvailability(next, now));
+        setStatusLoaded(true);
+        setStatusVerifiedAtMs(now);
       },
       onError: (err) => {
-        setItemError(err);
-        setItemLoaded(true);
+        setStatusError(err);
+        setStatusLoaded(true);
       },
     });
-  }, [activeItemId]);
+  }, [statusActiveId]);
 
-  // Keep live anti-screenshot verification clock ticking every 1s while viewing an item
   useEffect(() => {
-    if (!itemData) return;
+    if (!statusActiveId || !statusLoaded) return;
     const id = window.setInterval(() => {
-      setLiveVerifiedAtMs(Date.now() + serverTimeOffsetRef.current);
+      setStatusVerifiedAtMs(Date.now() + serverTimeOffsetRef.current);
     }, 1000);
     return () => window.clearInterval(id);
-  }, [itemData]);
+  }, [statusActiveId, statusLoaded]);
+
+  // 2.2 Live Subscription (dedicated to item consumption)
+  useEffect(() => {
+    if (!useActiveId) {
+      setUseItemData(null);
+      setUseItemLoaded(false);
+      return;
+    }
+    setUseItemLoaded(false);
+    setUseItemError('');
+    return subscribeGameItem(useActiveId, {
+      onItem: (next) => {
+        setUseItemData(next);
+        setUseItemLoaded(true);
+        setUseVerifiedAtMs(Date.now() + serverTimeOffsetRef.current);
+      },
+      onError: (err) => {
+        setUseItemError(err);
+        setUseItemLoaded(true);
+      },
+    });
+  }, [useActiveId]);
+
+  useEffect(() => {
+    if (!useItemData) return;
+    const id = window.setInterval(() => {
+      setUseVerifiedAtMs(Date.now() + serverTimeOffsetRef.current);
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [useItemData]);
 
   const cardClass = twistUnlocked ? 'pv-twist-card' : 'pv-gold-card';
   const wellClass = twistUnlocked ? 'pv-twist-well' : 'pv-well';
 
+  // === 2.1 Public Status Query Handler ===
+  const handleStatusQuerySubmit = async (e?: React.FormEvent, explicitId?: string) => {
+    e?.preventDefault();
+    audioFX.unlock();
+    const target = normalizeItemId(explicitId ?? extractItemIdFromScan(statusInput));
+    if (!isValidItemId(target)) {
+      audioFX.playError();
+      setStatusError('請輸入有效道具序號（3–32 位英數字與橫線）');
+      return;
+    }
+    setStatusError('');
+    setStatusInput(target);
+    if (target === 'TEST-ITEM-01' || target === 'TEST-ITEM-02') {
+      await ensureTestingItemsInitializedInCloud(Date.now() + serverTimeOffsetRef.current);
+    }
+    setStatusActiveId(target);
+    const immediate = await fetchGameItemOnce(target);
+    if (!immediate.ok) {
+      setStatusError(immediate.error);
+    } else {
+      const now = Date.now() + serverTimeOffsetRef.current;
+      setStatusAvailability(evaluatePublicItemAvailability(immediate.item, now));
+      setStatusLoaded(true);
+      setStatusVerifiedAtMs(now);
+      audioFX.playTick();
+    }
+  };
+
+  // === 2.2 Identity Binding & Item Load / Pre-Check / Atomic Use Handlers ===
   const handleBindIdentity = async (e: React.FormEvent) => {
     e.preventDefault();
     if (identityBusy) return;
@@ -233,124 +348,135 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
     audioFX.playTick();
   };
 
-  const handleQuerySubmit = async (e?: React.FormEvent, explicitId?: string) => {
+  const handleUseLookupSubmit = async (e?: React.FormEvent, explicitId?: string) => {
     e?.preventDefault();
     audioFX.unlock();
-    const target = normalizeItemId(explicitId ?? extractItemIdFromScan(itemIdInput));
-    setActionAlert(null);
+    const target = normalizeItemId(explicitId ?? extractItemIdFromScan(useInput));
+    setUseActionAlert(null);
     if (!isValidItemId(target)) {
       audioFX.playError();
-      setItemError('請輸入有效的道具序號（例如 TEST-ITEM-01）');
+      setUseItemError('請輸入有效的道具序號（例如 TEST-ITEM-01）');
       return;
     }
-    setItemError('');
-    setItemIdInput(target);
+    setUseItemError('');
+    setUseInput(target);
     if (target === 'TEST-ITEM-01' || target === 'TEST-ITEM-02') {
       await ensureTestingItemsInitializedInCloud(Date.now() + serverTimeOffsetRef.current);
     }
-    setActiveItemId(target);
+    setUseActiveId(target);
     const immediate = await fetchGameItemOnce(target);
     if (!immediate.ok) {
-      setItemError(immediate.error);
+      setUseItemError(immediate.error);
     } else {
-      setItemData(immediate.item);
-      setItemLoaded(true);
-      setLiveVerifiedAtMs(Date.now() + serverTimeOffsetRef.current);
+      setUseItemData(immediate.item);
+      setUseItemLoaded(true);
+      setUseVerifiedAtMs(Date.now() + serverTimeOffsetRef.current);
       audioFX.playTick();
     }
   };
 
-  const effectiveStatus = itemData
-    ? resolveEffectiveItemStatus(itemData, Date.now() + serverTimeOffsetRef.current)
+  const useEffectiveStatus = useItemData
+    ? resolveEffectiveItemStatus(useItemData, Date.now() + serverTimeOffsetRef.current)
     : null;
-  const remainingUses = itemData ? Math.max(0, itemData.maxUses - itemData.usedCount) : 0;
-  const canConsumeNow = Boolean(itemData && effectiveStatus === 'valid' && remainingUses > 0 && !useBusy);
+  const useRemaining = useItemData ? Math.max(0, useItemData.maxUses - useItemData.usedCount) : 0;
+  const canConsumeNow = Boolean(
+    useItemData &&
+      useEffectiveStatus === 'valid' &&
+      useRemaining > 0 &&
+      !useBusy &&
+      !usePreCheckBusy,
+  );
 
   const handleAttemptUseClick = async () => {
-    if (!itemData || useBusy) return;
+    if (!useItemData || useBusy || usePreCheckBusy || useLockRef.current) return;
     audioFX.unlock();
-    setActionAlert(null);
-    // Pre-use live verification check against Firebase
-    const latestRes = await fetchGameItemOnce(itemData.id);
-    if (!latestRes.ok) {
-      audioFX.playError();
-      setActionAlert({ ok: false, message: latestRes.error });
-      return;
+    setUseActionAlert(null);
+    setUsePreCheckBusy(true);
+    try {
+      // Pre-use live verification against Firebase
+      const latestRes = await fetchGameItemOnce(useItemData.id);
+      if (!latestRes.ok) {
+        audioFX.playError();
+        setUseActionAlert({ ok: false, message: latestRes.error });
+        return;
+      }
+      const now = Date.now() + serverTimeOffsetRef.current;
+      if (!latestRes.item || evaluatePublicItemAvailability(latestRes.item, now) !== 'valid') {
+        setUseItemData(latestRes.item);
+        audioFX.playError();
+        setUseActionAlert({ ok: false, message: '⛔ 此道具已失效！無法使用。' });
+        return;
+      }
+      setUseItemData(latestRes.item);
+      audioFX.playTick();
+      setConfirmUseOpen(true);
+    } finally {
+      setUsePreCheckBusy(false);
     }
-    if (!latestRes.item) {
-      audioFX.playError();
-      setItemData(null);
-      setActionAlert({ ok: false, message: '此道具已不存在或已被移除。' });
-      return;
-    }
-    setItemData(latestRes.item);
-    const latestEff = resolveEffectiveItemStatus(
-      latestRes.item,
-      Date.now() + serverTimeOffsetRef.current,
-    );
-    if (latestEff !== 'valid' || latestRes.item.usedCount >= latestRes.item.maxUses) {
-      audioFX.playError();
-      setActionAlert({ ok: false, message: '⛔ 此道具已失效或次數已用盡，無法再次使用！' });
-      return;
-    }
-    audioFX.playTick();
-    setConfirmUseOpen(true);
   };
 
   const handleConfirmUse = async () => {
-    if (!itemData || useBusy) return;
+    if (!useItemData || useBusy || useLockRef.current) return;
+    useLockRef.current = true;
     setConfirmUseOpen(false);
     setUseBusy(true);
-    setActionAlert(null);
+    setUseActionAlert(null);
 
-    const res = await useGameItemInCloud({
-      itemId: itemData.id,
-      actorCard: identity?.cardSerial,
-      actorName: identity?.playerName || (isGmMode ? 'GM 總控' : undefined),
-      isGmStaff: isGmMode && cloudRole !== 'none',
-      nowMs: Date.now() + serverTimeOffsetRef.current,
-    });
-    setUseBusy(false);
+    try {
+      const now = Date.now() + serverTimeOffsetRef.current;
+      const res = await useGameItemInCloud({
+        itemId: useItemData.id,
+        actorCard: identity?.cardSerial,
+        actorName: identity?.playerName || (isGmMode ? 'GM 總控' : undefined),
+        isGmStaff: isGmMode && cloudRole !== 'none',
+        nowMs: now,
+      });
 
-    if (!res.ok) {
-      audioFX.playError();
-      if (res.latestItem) {
-        setItemData(res.latestItem);
+      if (!res.ok) {
+        audioFX.playError();
+        if (res.latestItem !== undefined) {
+          setUseItemData(res.latestItem);
+        }
+        setUseActionAlert({
+          ok: false,
+          message:
+            res.reason === 'exhausted' || res.reason === 'expired' || res.reason === 'not_found'
+              ? '⛔ 此道具已失效（已達使用上限或過期），無法使用。'
+              : res.error,
+        });
+        return;
       }
-      setActionAlert({ ok: false, message: res.error });
-      return;
-    }
 
-    setItemData(res.item);
-    const nextEff = resolveEffectiveItemStatus(res.item, Date.now() + serverTimeOffsetRef.current);
-    audioFX.playVictory();
-    setActionAlert({
-      ok: true,
-      message:
-        nextEff === 'exhausted'
-          ? `✅ 已成功使用「${res.item.name}」！目前使用 ${res.item.usedCount}/${res.item.maxUses} 次，此道具已用盡並立即鎖定為已失效。`
-          : `✅ 已成功使用「${res.item.name}」（目前 ${res.item.usedCount}/${res.item.maxUses} 次，剩餘 ${res.item.maxUses - res.item.usedCount} 次）。`,
-    });
+      setUseItemData(res.item);
+      const nextAvailability = evaluatePublicItemAvailability(
+        res.item,
+        Date.now() + serverTimeOffsetRef.current,
+      );
+      audioFX.playVictory();
+      setUseActionAlert({
+        ok: true,
+        message:
+          nextAvailability === 'invalid'
+            ? `✅ 道具使用成功！已達使用上限（${res.item.usedCount}/${res.item.maxUses}），此道具已立即失效並鎖定按鈕。`
+            : `✅ 道具使用成功（目前 ${res.item.usedCount}/${res.item.maxUses} 次，剩餘 ${res.item.maxUses - res.item.usedCount} 次）。`,
+      });
+    } finally {
+      setUseBusy(false);
+      useLockRef.current = false;
+    }
   };
 
-  const statusBadgeUi = (() => {
-    if (!itemData || !effectiveStatus) return null;
-    if (effectiveStatus === 'valid') {
+  const useStatusBadgeUi = (() => {
+    if (!useItemData || !useEffectiveStatus) return null;
+    if (useEffectiveStatus === 'valid' && useItemData.usedCount < useItemData.maxUses) {
       return {
-        label: `✅ 可使用（已使用 ${itemData.usedCount}/${itemData.maxUses} 次）`,
+        label: `✅ 可使用（已使用 ${useItemData.usedCount}/${useItemData.maxUses} 次）`,
         boxClass: 'bg-emerald-950/90 border-emerald-400/75 text-emerald-100',
         barClass: 'from-emerald-400 to-teal-300',
       };
     }
-    if (effectiveStatus === 'expired') {
-      return {
-        label: `⌛ 已過期（已使用 ${itemData.usedCount}/${itemData.maxUses} 次）`,
-        boxClass: 'bg-crimson-900/90 border-rose-400/75 text-rose-100',
-        barClass: 'from-rose-500 to-amber-500',
-      };
-    }
     return {
-      label: `⛔ 已失效（已使用 ${itemData.usedCount}/${itemData.maxUses} 次）`,
+      label: `❌ 已失效（已使用 ${useItemData.usedCount}/${useItemData.maxUses} 次）`,
       boxClass: 'bg-crimson-900/90 border-rose-400/80 text-rose-100',
       barClass: 'from-rose-600 to-crimson-500',
     };
@@ -373,7 +499,7 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
         </button>
 
         <h1 className="font-serif text-lg font-extrabold text-gold-200 tracking-wide truncate">
-          道具狀態與使用
+          {tabMode === 'status' ? '2.1 查詢道具狀態' : tabMode === 'use' ? '2.2 使用道具' : '道具後台管理'}
         </h1>
 
         <span
@@ -390,13 +516,17 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
         </span>
       </header>
 
-      {/* Hero + Mode Switcher */}
+      {/* Hero + Separate Mode Switcher */}
       <section className={`rounded-2xl ${cardClass} pv-hero-plaque p-4 space-y-3 text-center`}>
         <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-black/35 border border-gold-500/30 text-[10px] font-mono font-bold tracking-[0.16em] text-gold-300">
           <Backpack className="w-3 h-3" aria-hidden="true" />
-          <span>即時雲端驗證・次數核銷系統</span>
+          <span>
+            {tabMode === 'status' ? '公開場上驗證・極簡二元狀態' : '獨立道具核銷・交易鎖保護'}
+          </span>
         </div>
-        <h2 className="font-serif text-xl font-extrabold text-gold-200">獨立道具驗證台</h2>
+        <h2 className="font-serif text-xl font-extrabold text-gold-200">
+          {tabMode === 'status' ? '查詢道具狀態' : tabMode === 'use' ? '使用道具' : '獨立道具管理'}
+        </h2>
         <ChristmasGarlandDivider twistUnlocked={twistUnlocked} />
 
         <div className={`grid ${isGmMode ? 'grid-cols-3' : 'grid-cols-2'} gap-1 p-1 rounded-xl ${wellClass}`}>
@@ -454,9 +584,109 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
             onOpenCloudLogin={onGoToGmLogin}
           />
         </section>
-      ) : (
+      ) : tabMode === 'status' ? (
+        /* ==================== 2.1 公開場上查詢（嚴格極簡二元狀態） ==================== */
         <>
-          {/* Optional Player Card Identity Strip */}
+          <section className={`rounded-2xl ${cardClass} p-4 space-y-3 text-xs`}>
+            <form onSubmit={(e) => void handleStatusQuerySubmit(e)} className="space-y-2.5">
+              <label htmlFor="item-status-query" className="block font-serif font-extrabold text-sm text-gold-200">
+                輸入任意道具序號驗證場上狀態
+              </label>
+              <p className="text-[11px] text-[#b4cec2] leading-relaxed">
+                不限持有人，任何玩家皆可輸入序號查驗他人或自己手中的道具目前是否有效；為保護情報，僅會顯示可使用或已失效。
+              </p>
+              <div className="flex items-stretch gap-2">
+                <input
+                  id="item-status-query"
+                  type="text"
+                  value={statusInput}
+                  onChange={(e) => setStatusInput(normalizeItemId(e.target.value))}
+                  placeholder="輸入道具序號（例如 TEST-ITEM-01）"
+                  autoComplete="off"
+                  spellCheck={false}
+                  className={`flex-1 min-w-0 min-h-[48px] px-3 py-2 rounded-xl ${wellClass} border border-gold-500/40 font-mono text-sm font-bold text-white focus:outline-none focus:border-gold-300`}
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    audioFX.playTick();
+                    setScannerOpen(true);
+                  }}
+                  aria-label="相機掃描道具 QR"
+                  className="min-h-[48px] px-3 rounded-xl pv-btn-ghost font-extrabold flex items-center justify-center shrink-0"
+                >
+                  <Camera className="w-4 h-4" aria-hidden="true" />
+                </button>
+                <button
+                  type="submit"
+                  className="min-h-[48px] px-4 rounded-xl pv-btn-brass font-extrabold flex items-center gap-1 shrink-0"
+                >
+                  <Search className="w-4 h-4" aria-hidden="true" />
+                  <span>查詢狀態</span>
+                </button>
+              </div>
+            </form>
+
+            {/* Quick preset serials ONLY (no names, no counts) */}
+            <div className="space-y-1.5 pt-0.5">
+              <div className="text-[11px] font-bold text-[#9cb8ab]">快速查詢測試序號：</div>
+              <div className="flex flex-wrap gap-1.5">
+                {['TEST-ITEM-01', 'TEST-ITEM-02'].map((presetId) => (
+                  <button
+                    key={presetId}
+                    type="button"
+                    onClick={() => void handleStatusQuerySubmit(undefined, presetId)}
+                    className={`min-h-[36px] px-2.5 py-1 rounded-lg border font-mono text-[11px] font-extrabold ${
+                      statusActiveId === presetId ? 'pv-btn-brass' : `${wellClass} border-gold-500/35 text-gold-200`
+                    }`}
+                  >
+                    🧪 {presetId}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {statusError && (
+              <div
+                role="alert"
+                className="rounded-xl bg-crimson-900/80 border border-rose-400/55 px-3 py-2 text-xs font-bold text-rose-100"
+              >
+                {statusError}
+              </div>
+            )}
+          </section>
+
+          {/* Strictly Binary Status Result Card: ONLY Serial, Timestamp & ✅ 可使用 / ❌ 已失效 */}
+          {statusActiveId && statusLoaded && statusAvailability && !statusError && (
+            <section
+              aria-label="公開道具二元狀態結果"
+              className={`rounded-2xl ${cardClass} p-4 space-y-3.5 text-xs`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-mono text-sm font-extrabold text-gold-200">{statusActiveId}</span>
+                <span className="inline-flex items-center gap-1 px-2 py-1 rounded-full bg-black/40 border border-white/15 font-mono tabular-nums text-[10px] font-bold text-emerald-200 shrink-0">
+                  <Clock className="w-3 h-3" aria-hidden="true" />
+                  <span>即時 {formatClockHMS(statusVerifiedAtMs)}</span>
+                </span>
+              </div>
+
+              <div
+                role="status"
+                className={`rounded-2xl border-2 px-4 py-6 text-center font-serif text-2xl font-extrabold tracking-wide shadow-inner ${
+                  statusAvailability === 'valid'
+                    ? 'bg-emerald-950/90 border-emerald-400/80 text-emerald-100'
+                    : 'bg-crimson-900/90 border-rose-400/85 text-rose-100'
+                }`}
+              >
+                {statusAvailability === 'valid' ? '✅ 可使用' : '❌ 已失效'}
+              </div>
+            </section>
+          )}
+        </>
+      ) : (
+        /* ==================== 2.2 使用道具（獨立核銷介面＋防連點） ==================== */
+        <>
+          {/* Optional Player Card Identity Strip (only in 2.2 Use tab) */}
           {!isGmMode && (
             <section className={`rounded-2xl ${cardClass} p-3.5 text-xs space-y-2.5`}>
               {identity && !editingIdentity ? (
@@ -478,7 +708,7 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
                 <form onSubmit={handleBindIdentity} className="space-y-2">
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-bold text-gold-200">
-                      {identity ? '更改目前村民證資料' : '綁定村民證（可一鍵查看自己持有之專屬道具）'}
+                      {identity ? '更改目前村民證資料' : '綁定村民證（可快速帶入自己登記的道具）'}
                     </span>
                     {identity && (
                       <button
@@ -519,15 +749,15 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
 
               {boundItemIds.length > 0 && (
                 <div className="pt-2 border-t border-white/10 space-y-1.5">
-                  <div className="text-[11px] font-bold text-gold-300">你名下已登記的道具（點此即時載入）：</div>
+                  <div className="text-[11px] font-bold text-gold-300">你名下已登記的道具（點此選擇使用）：</div>
                   <div className="flex flex-wrap gap-1.5">
                     {boundItemIds.map((id) => (
                       <button
                         key={id}
                         type="button"
-                        onClick={() => void handleQuerySubmit(undefined, id)}
+                        onClick={() => void handleUseLookupSubmit(undefined, id)}
                         className={`min-h-[34px] px-2.5 py-1 rounded-lg border font-mono text-[11px] font-extrabold ${
-                          activeItemId === id ? 'pv-btn-brass' : `${wellClass} border-gold-500/35 text-gold-200`
+                          useActiveId === id ? 'pv-btn-brass' : `${wellClass} border-gold-500/35 text-gold-200`
                         }`}
                       >
                         {id}
@@ -539,18 +769,18 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
             </section>
           )}
 
-          {/* Item Serial Query Input */}
+          {/* Item Selection Form for 2.2 Consumption */}
           <section className={`rounded-2xl ${cardClass} p-4 space-y-3 text-xs`}>
-            <form onSubmit={(e) => void handleQuerySubmit(e)} className="space-y-2.5">
-              <label htmlFor="item-id-query" className="block font-serif font-extrabold text-sm text-gold-200">
-                輸入道具序號或掃描 QR Code
+            <form onSubmit={(e) => void handleUseLookupSubmit(e)} className="space-y-2.5">
+              <label htmlFor="item-use-query" className="block font-serif font-extrabold text-sm text-gold-200">
+                輸入或選擇要使用的道具序號
               </label>
               <div className="flex items-stretch gap-2">
                 <input
-                  id="item-id-query"
+                  id="item-use-query"
                   type="text"
-                  value={itemIdInput}
-                  onChange={(e) => setItemIdInput(normalizeItemId(e.target.value))}
+                  value={useInput}
+                  onChange={(e) => setUseInput(normalizeItemId(e.target.value))}
                   placeholder="輸入道具序號（例如 TEST-ITEM-01、TEST-ITEM-02）"
                   autoComplete="off"
                   spellCheck={false}
@@ -571,15 +801,15 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
                   type="submit"
                   className="min-h-[48px] px-4 rounded-xl pv-btn-brass font-extrabold flex items-center gap-1 shrink-0"
                 >
-                  <Search className="w-4 h-4" aria-hidden="true" />
-                  <span>查詢</span>
+                  <Sparkles className="w-4 h-4" aria-hidden="true" />
+                  <span>載入</span>
                 </button>
               </div>
             </form>
 
-            {/* Quick-fill testing items */}
+            {/* Quick-fill testing items in 2.2 */}
             <div className="space-y-1.5 pt-0.5">
-              <div className="text-[11px] font-bold text-[#9cb8ab]">快速帶入測試道具：</div>
+              <div className="text-[11px] font-bold text-[#9cb8ab]">快速選擇測試道具：</div>
               <div className="flex flex-wrap gap-1.5">
                 {[
                   { id: 'TEST-ITEM-01', label: '🧪 TEST-ITEM-01（多次 5 次）' },
@@ -588,9 +818,9 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
                   <button
                     key={preset.id}
                     type="button"
-                    onClick={() => void handleQuerySubmit(undefined, preset.id)}
+                    onClick={() => void handleUseLookupSubmit(undefined, preset.id)}
                     className={`min-h-[36px] px-2.5 py-1 rounded-lg border font-mono text-[11px] font-extrabold ${
-                      activeItemId === preset.id ? 'pv-btn-brass' : `${wellClass} border-gold-500/35 text-gold-200`
+                      useActiveId === preset.id ? 'pv-btn-brass' : `${wellClass} border-gold-500/35 text-gold-200`
                     }`}
                   >
                     {preset.label}
@@ -599,149 +829,121 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
               </div>
             </div>
 
-            {itemError && (
+            {useItemError && (
               <div
                 role="alert"
                 className="rounded-xl bg-crimson-900/80 border border-rose-400/55 px-3 py-2 text-xs font-bold text-rose-100"
               >
-                {itemError}
+                {useItemError}
               </div>
             )}
 
-            {actionAlert && (
+            {useActionAlert && (
               <div
                 role="status"
                 className={`rounded-xl px-3.5 py-2.5 border text-xs font-extrabold ${
-                  actionAlert.ok
+                  useActionAlert.ok
                     ? 'bg-emerald-950/90 border-emerald-400/65 text-emerald-100'
                     : 'bg-crimson-900/90 border-rose-400/70 text-rose-100'
                 }`}
               >
-                {actionAlert.message}
+                {useActionAlert.message}
               </div>
             )}
           </section>
 
-          {/* Live Verified Item Detail Card */}
-          {activeItemId && itemLoaded && !itemData && !itemError && (
-            <div className={`rounded-2xl ${wellClass} p-5 text-center space-y-1.5 text-xs`}>
+          {useActiveId && useItemLoaded && !useItemData && !useItemError && (
+            <div className="rounded-2xl bg-crimson-900/80 border border-rose-400/60 p-5 text-center space-y-2 text-xs">
               <XCircle className="w-7 h-7 text-rose-300 mx-auto" aria-hidden="true" />
-              <div className="font-bold text-rose-100">查無道具序號「{activeItemId}」</div>
-              <p className="text-[#a5c1b5]">請確認序號拼寫正確，或請工作人員確認是否已在雲端道具庫建檔。</p>
+              <div className="font-bold text-rose-100">⛔ 此道具已失效或不存在（{useActiveId}）</div>
+              <p className="text-rose-200/85">無法對未建立或無效的序號進行核銷使用。</p>
             </div>
           )}
 
-          {itemData && statusBadgeUi && (
-            <section aria-label="道具即時狀態詳情" className={`rounded-2xl ${cardClass} p-4 space-y-3.5 text-xs`}>
+          {useItemData && useStatusBadgeUi && (
+            <section aria-label="使用道具操作區" className={`rounded-2xl ${cardClass} p-4 space-y-3.5 text-xs`}>
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0 space-y-1">
-                  <div className="font-mono text-[11px] font-bold text-gold-300">{itemData.id}</div>
+                  <div className="font-mono text-[11px] font-bold text-gold-300">{useItemData.id}</div>
                   <h3 className="font-serif text-lg font-extrabold text-gold-200 leading-snug">
-                    {itemData.name}
+                    {useItemData.name}
                   </h3>
                 </div>
                 <span className="inline-flex items-center gap-1 px-2 py-1 rounded-full bg-black/40 border border-white/15 font-mono tabular-nums text-[10px] font-bold text-emerald-200 shrink-0">
                   <Clock className="w-3 h-3" aria-hidden="true" />
-                  <span>即時 {formatClockHMS(liveVerifiedAtMs)}</span>
+                  <span>即時 {formatClockHMS(useVerifiedAtMs)}</span>
                 </span>
               </div>
 
-              {itemData.description && (
+              {useItemData.description && (
                 <p className={`rounded-xl ${wellClass} p-3 text-xs text-[#e8f0ec] leading-relaxed`}>
-                  {itemData.description}
+                  {useItemData.description}
                 </p>
               )}
 
-              {/* Prominent Anti-Screenshot Status Badge */}
-              <div className={`rounded-xl border-2 px-3.5 py-2.5 font-extrabold text-sm text-center ${statusBadgeUi.boxClass}`}>
-                {statusBadgeUi.label}
+              <div className={`rounded-xl border-2 px-3.5 py-2.5 font-extrabold text-sm text-center ${useStatusBadgeUi.boxClass}`}>
+                {useStatusBadgeUi.label}
               </div>
 
-              {/* Usage Meter */}
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between font-mono tabular-nums text-[11px] text-[#cfe3da]">
-                  <span>已消耗次數：{itemData.usedCount} / {itemData.maxUses}</span>
-                  <span>剩餘：{remainingUses} 次</span>
+                  <span>已使用次數：{useItemData.usedCount} / {useItemData.maxUses}</span>
+                  <span>剩餘：{useRemaining} 次</span>
                 </div>
                 <div className={`h-2.5 w-full rounded-full ${wellClass} overflow-hidden p-[2px]`}>
                   <div
-                    className={`h-full rounded-full bg-gradient-to-r ${statusBadgeUi.barClass} transition-all duration-200`}
+                    className={`h-full rounded-full bg-gradient-to-r ${useStatusBadgeUi.barClass} transition-all duration-200`}
                     style={{
-                      width: `${Math.min(100, Math.round((itemData.usedCount / Math.max(1, itemData.maxUses)) * 100))}%`,
+                      width: `${Math.min(100, Math.round((useItemData.usedCount / Math.max(1, useItemData.maxUses)) * 100))}%`,
                     }}
                   />
                 </div>
               </div>
 
-              {/* Ownership & Last Used Metadata */}
               <div className={`rounded-xl ${wellClass} p-3 space-y-1 text-[11px] text-[#bfd7cd] font-mono`}>
                 <div className="flex items-center justify-between gap-2">
-                  <span>持有人識別 (ownerId)：</span>
-                  <strong className="text-gold-200">{itemData.ownerId || '不限個人（現場公開序號）'}</strong>
-                </div>
-                <div className="flex items-center justify-between gap-2">
                   <span>最後使用時間 (lastUsedAt)：</span>
-                  <strong className="text-white">{formatClockHMS(itemData.lastUsedAt)}</strong>
+                  <strong className="text-white">{formatClockHMS(useItemData.lastUsedAt)}</strong>
                 </div>
-                {itemData.lastUsedBy && (
+                {useItemData.lastUsedBy && (
                   <div className="flex items-center justify-between gap-2">
                     <span>最後使用者：</span>
-                    <strong className="text-white">{itemData.lastUsedBy}</strong>
+                    <strong className="text-white">{useItemData.lastUsedBy}</strong>
                   </div>
                 )}
               </div>
 
-              {/* Mode Actions */}
-              {tabMode === 'status' ? (
-                <button
-                  type="button"
-                  disabled={!canConsumeNow}
-                  onClick={() => {
-                    audioFX.playTick();
-                    setTabMode('use');
-                  }}
-                  className="w-full min-h-[48px] px-4 py-2.5 rounded-xl pv-btn-brass font-extrabold text-sm flex items-center justify-center gap-1.5 disabled:opacity-40 disabled:cursor-not-allowed"
+              {!canConsumeNow && !useBusy && !usePreCheckBusy && (
+                <div
+                  role="alert"
+                  className="rounded-xl bg-crimson-900/85 border border-rose-400/65 px-3 py-2 text-xs font-extrabold text-rose-100 flex items-center gap-2"
                 >
-                  <Sparkles className="w-4 h-4 shrink-0" aria-hidden="true" />
-                  <span>
-                    {canConsumeNow ? `前往 2.2 使用此道具（餘 ${remainingUses} 次）` : '此道具已失效或次數用盡'}
-                  </span>
-                </button>
-              ) : (
-                <div className="space-y-2.5">
-                  {!canConsumeNow && (
-                    <div
-                      role="alert"
-                      className="rounded-xl bg-crimson-900/85 border border-rose-400/65 px-3 py-2 text-xs font-extrabold text-rose-100 flex items-center gap-2"
-                    >
-                      <ShieldAlert className="w-4 h-4 text-rose-300 shrink-0" aria-hidden="true" />
-                      <span>此道具已失效或次數已用盡，按鈕已鎖定不可使用（重整亦無法復原）。</span>
-                    </div>
-                  )}
-
-                  <button
-                    type="button"
-                    disabled={!canConsumeNow}
-                    onClick={() => void handleAttemptUseClick()}
-                    className={`w-full min-h-[52px] px-4 py-3 rounded-xl font-extrabold text-sm flex items-center justify-center gap-2 transition-all ${
-                      canConsumeNow
-                        ? 'pv-btn-brass active:scale-[0.98]'
-                        : 'bg-white/10 border border-white/15 text-[#8ea99d] cursor-not-allowed opacity-60'
-                    }`}
-                  >
-                    <CheckCircle2 className="w-4 h-4 shrink-0" aria-hidden="true" />
-                    <span>
-                      {useBusy
-                        ? '雲端核銷扣次中…'
-                        : canConsumeNow
-                        ? `立即使用道具（剩餘 ${remainingUses} 次）`
-                        : effectiveStatus === 'expired'
-                        ? '道具已過期（無法使用）'
-                        : '次數已用盡（已失效）'}
-                    </span>
-                  </button>
+                  <ShieldAlert className="w-4 h-4 text-rose-300 shrink-0" aria-hidden="true" />
+                  <span>此道具已失效，按鈕已永久鎖定（重整網頁亦無法再使用）。</span>
                 </div>
               )}
+
+              <button
+                type="button"
+                disabled={!canConsumeNow}
+                onClick={() => void handleAttemptUseClick()}
+                className={`w-full min-h-[52px] px-4 py-3 rounded-xl font-extrabold text-sm flex items-center justify-center gap-2 transition-all ${
+                  canConsumeNow
+                    ? 'pv-btn-brass active:scale-[0.98]'
+                    : 'bg-white/10 border border-white/15 text-[#8ea99d] cursor-not-allowed opacity-60'
+                }`}
+              >
+                <CheckCircle2 className="w-4 h-4 shrink-0" aria-hidden="true" />
+                <span>
+                  {useBusy
+                    ? '雲端交易扣次中…'
+                    : usePreCheckBusy
+                    ? '驗證道具狀態中…'
+                    : canConsumeNow
+                    ? `使用道具（剩餘 ${useRemaining} 次）`
+                    : '❌ 已失效（無法使用）'}
+                </span>
+              </button>
             </section>
           )}
         </>
@@ -754,17 +956,17 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
         variant={twistUnlocked ? 'twist' : 'gold'}
         emoji="🎒"
         title="確認使用道具"
-        subtitle={itemData ? `${itemData.name}（${itemData.id}）` : undefined}
+        subtitle={useItemData ? `${useItemData.name}（${useItemData.id}）` : undefined}
       >
-        {itemData && (
+        {useItemData && (
           <div className="space-y-4 text-xs">
             <div className="rounded-xl pv-well border border-amber-400/45 p-3.5 text-[#f5f3ea] leading-relaxed">
-              確認後將立即從雲端扣除 <strong className="text-gold-200">1 次使用次數</strong>
-              （目前 {itemData.usedCount}/{itemData.maxUses} →{' '}
+              確認後將透過雲端 Transaction 扣除 <strong className="text-gold-200">1 次使用次數</strong>
+              （目前 {useItemData.usedCount}/{useItemData.maxUses} →{' '}
               <strong className="text-emerald-300">
-                {itemData.usedCount + 1}/{itemData.maxUses}
+                {useItemData.usedCount + 1}/{useItemData.maxUses}
               </strong>
-              ），並寫入最後使用時間，無法撤銷。
+              ），並更新最後使用時間，無法撤銷。
             </div>
             <div className="grid grid-cols-2 gap-2.5">
               <button
@@ -780,7 +982,7 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
                 onClick={() => void handleConfirmUse()}
                 className="min-h-[46px] rounded-xl pv-btn-brass font-extrabold"
               >
-                確定使用（扣 1 次）
+                確定使用道具
               </button>
             </div>
           </div>
@@ -792,12 +994,20 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
         open={scannerOpen}
         onClose={() => setScannerOpen(false)}
         title="掃描道具 QR Code"
-        subtitle="對準道具卡上的 QR Code 即可即時驗證狀態"
-        manualPlaceholder="或手動貼上道具序號（例如 ITEM-MULTI-05）…"
+        subtitle={
+          tabMode === 'status'
+            ? '對準道具卡上的 QR Code 即可驗證場上狀態'
+            : '對準道具卡上的 QR Code 即可載入並使用道具'
+        }
+        manualPlaceholder="或手動貼上道具序號（例如 TEST-ITEM-01）…"
         onResult={(raw) => {
           setScannerOpen(false);
           const extracted = extractItemIdFromScan(raw);
-          void handleQuerySubmit(undefined, extracted);
+          if (tabMode === 'use') {
+            void handleUseLookupSubmit(undefined, extracted);
+          } else {
+            void handleStatusQuerySubmit(undefined, extracted);
+          }
         }}
       />
     </div>

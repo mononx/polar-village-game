@@ -477,7 +477,7 @@ export const NavBar: React.FC<NavBarProps> = ({
                     2.1 查詢道具狀態
                   </div>
                   <div className="text-[11px] text-[#bfd7cd] truncate">
-                    即時向雲端核對有效狀態、剩餘次數與最後使用時間
+                    公開輸入序號查驗道具是否可用（僅顯示可使用／已失效）
                   </div>
                 </div>
               </div>

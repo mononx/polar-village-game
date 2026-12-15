@@ -125,6 +125,18 @@ export function resolveEffectiveItemStatus(
   return 'valid';
 }
 
+export type PublicItemAvailability = 'valid' | 'invalid';
+
+export function evaluatePublicItemAvailability(
+  item: Pick<GameItemRecord, 'status' | 'usedCount' | 'maxUses' | 'expiresAt'> | null | undefined,
+  nowMs = Date.now(),
+): PublicItemAvailability {
+  if (!item) return 'invalid';
+  return resolveEffectiveItemStatus(item, nowMs) === 'valid' && item.usedCount < item.maxUses
+    ? 'valid'
+    : 'invalid';
+}
+
 export function parseGameItemRecord(fallbackId: string, raw: unknown): GameItemRecord | null {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
   const obj = raw as Record<string, unknown>;

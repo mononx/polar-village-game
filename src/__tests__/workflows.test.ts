@@ -36,6 +36,7 @@ import {
 import {
   TESTING_GAME_ITEMS,
   ensureTestingItemsInitializedInCloud,
+  evaluatePublicItemAvailability,
   extractItemIdFromScan,
   isValidItemId,
   parseGameItemRecord,
@@ -207,6 +208,88 @@ describe('Workflow 3: Independent Anti-Cheat Item System (replaces removed secre
     expect(gmDash).not.toContain('GmTradePanel');
     expect(navBar).not.toContain('秘密交易');
     expect(navBar).not.toContain('#/trade');
+  });
+
+  it('evaluates public 2.1 item availability strictly as binary valid vs invalid', () => {
+    type EvalArg = Parameters<typeof evaluatePublicItemAvailability>[0];
+    const nowMs = 1_700_000_000_000;
+
+    const validItem = {
+      status: 'valid',
+      usedCount: 0,
+      maxUses: 5,
+    } as unknown as EvalArg;
+    const validWithFutureExpiry = {
+      status: 'valid',
+      usedCount: 4,
+      maxUses: 5,
+      expiresAt: nowMs + 60_000,
+    } as unknown as EvalArg;
+    const usedUpItem = {
+      status: 'valid',
+      usedCount: 5,
+      maxUses: 5,
+    } as unknown as EvalArg;
+    const exhaustedItem = {
+      status: 'exhausted',
+      usedCount: 1,
+      maxUses: 1,
+    } as unknown as EvalArg;
+    const expiredByTime = {
+      status: 'valid',
+      usedCount: 0,
+      maxUses: 5,
+      expiresAt: nowMs - 1_000,
+    } as unknown as EvalArg;
+    const expiredByStatus = {
+      status: 'expired',
+      usedCount: 0,
+      maxUses: 5,
+    } as unknown as EvalArg;
+
+    expect(evaluatePublicItemAvailability(null, nowMs)).toBe('invalid');
+    expect(evaluatePublicItemAvailability(undefined, nowMs)).toBe('invalid');
+    expect(evaluatePublicItemAvailability(validItem, nowMs)).toBe('valid');
+    expect(evaluatePublicItemAvailability(validWithFutureExpiry, nowMs)).toBe('valid');
+    expect(evaluatePublicItemAvailability(usedUpItem, nowMs)).toBe('invalid');
+    expect(evaluatePublicItemAvailability(exhaustedItem, nowMs)).toBe('invalid');
+    expect(evaluatePublicItemAvailability(expiredByTime, nowMs)).toBe('invalid');
+    expect(evaluatePublicItemAvailability(expiredByStatus, nowMs)).toBe('invalid');
+  });
+
+  it('strictly separates 2.1 binary public verification from 2.2 item consumption in ItemsPage.tsx', () => {
+    const rootDir = path.resolve(__dirname, '..');
+    const itemsPage = fs.readFileSync(path.join(rootDir, 'pages/ItemsPage.tsx'), 'utf8');
+
+    expect(itemsPage).toContain('evaluatePublicItemAvailability');
+    expect(itemsPage).toContain("tabMode === 'status'");
+    expect(itemsPage).toContain("tabMode === 'use'");
+    expect(itemsPage).toContain('✅ 可使用');
+    expect(itemsPage).toContain('❌ 已失效');
+    expect(itemsPage).toContain('useLockRef');
+    expect(itemsPage).toContain('fetchGameItemOnce');
+    expect(itemsPage).toContain('useGameItemInCloud');
+    expect(itemsPage).toContain('道具使用成功');
+    expect(itemsPage).toContain('此道具已失效');
+    expect(itemsPage).toContain('id="item-status-query"');
+    expect(itemsPage).toContain('id="item-use-query"');
+
+    const statusUiStart = itemsPage.indexOf('id="item-status-query"');
+    const statusUiEnd = itemsPage.indexOf('id="item-use-query"', statusUiStart);
+    expect(statusUiStart).toBeGreaterThan(-1);
+    expect(statusUiEnd).toBeGreaterThan(statusUiStart);
+    const statusUiSection = itemsPage.slice(statusUiStart, statusUiEnd);
+    expect(statusUiSection).toContain('✅ 可使用');
+    expect(statusUiSection).toContain('❌ 已失效');
+    expect(statusUiSection).toContain('statusAvailability');
+    expect(statusUiSection).not.toContain('useItemData');
+    expect(statusUiSection).not.toContain('.name');
+    expect(statusUiSection).not.toContain('.description');
+    expect(statusUiSection).not.toContain('.ownerId');
+    expect(statusUiSection).not.toContain('.usedCount');
+    expect(statusUiSection).not.toContain('.maxUses');
+    expect(statusUiSection).not.toContain('handleAttemptUseClick');
+    expect(statusUiSection).not.toContain('useGameItemInCloud');
   });
 });
 
