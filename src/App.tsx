@@ -28,6 +28,9 @@ const VerifierPage = lazy(() =>
 const CluesPage = lazy(() =>
   import('./pages/CluesPage').then((m) => ({ default: m.CluesPage })),
 );
+const TradePage = lazy(() =>
+  import('./pages/TradePage').then((m) => ({ default: m.TradePage })),
+);
 const ScoreCalcPage = lazy(() =>
   import('./pages/ScoreCalcPage').then((m) => ({ default: m.ScoreCalcPage })),
 );
@@ -195,13 +198,47 @@ function extractAwakenToken(rawHash: string, rawSearch: string): string | null {
 }
 
 function parseHash(rawHash: string): AppRoute {
-  const clean = rawHash.replace(/^#\/?/, '').split('?')[0].replace(/\/+$/, '');
+  const [rawPathPart = '', rawQueryPart = ''] = rawHash.replace(/^#\/?/, '').split('?');
+  const clean = rawPathPart.replace(/\/+$/, '');
+  const query = rawQueryPart ? new URLSearchParams(rawQueryPart) : null;
+
   if (!clean || clean === '') return { view: 'home' };
   if (clean === 'puzzles') return { view: 'puzzles' };
   if (clean === 'verify') return { view: 'verify' };
-  if (clean === 'clues') return { view: 'clues' };
+  if (clean === 'clues') {
+    const scriptParam = query?.get('script')?.trim() || undefined;
+    return scriptParam ? { view: 'clues', scriptCode: scriptParam } : { view: 'clues' };
+  }
+  if (clean.startsWith('script/')) {
+    const rawCode = clean.slice(7);
+    let decoded = rawCode;
+    try {
+      decoded = decodeURIComponent(rawCode);
+    } catch {
+      // keep raw
+    }
+    return { view: 'clues', scriptCode: decoded };
+  }
+  if (clean === 'trade') {
+    const codeParam = query?.get('code')?.trim() || undefined;
+    return codeParam ? { view: 'trade', code: codeParam } : { view: 'trade' };
+  }
+  if (clean.startsWith('trade/')) {
+    const rawCode = clean.slice(6);
+    let decoded = rawCode;
+    try {
+      decoded = decodeURIComponent(rawCode);
+    } catch {
+      // keep raw
+    }
+    return { view: 'trade', code: decoded };
+  }
   if (clean === 'score') return { view: 'score' };
-  if (clean === 'gm' || clean === 'staff') return { view: 'gm' };
+  if (clean === 'gm' || clean === 'staff') {
+    const redeemKey = query?.get('redeem')?.trim() || undefined;
+    const redeemToken = query?.get('t')?.trim() || undefined;
+    return { view: 'gm', redeemKey, redeemToken };
+  }
   if (clean.startsWith('p/')) {
     return { view: 'puzzle', slug: clean.slice(2) };
   }
@@ -483,9 +520,18 @@ export const App: React.FC = () => {
             {route.view === 'clues' && (
               <CluesPage
                 twistUnlocked={twistUnlocked}
-                liveClock={cloudClockReady ? liveClock : liveClock}
+                liveClock={cloudClockReady ? liveClock : null}
                 liveStatus={liveStatus}
                 serverTimeOffsetMs={serverTimeOffsetMs}
+                initialScriptCode={route.scriptCode}
+              />
+            )}
+            {route.view === 'trade' && (
+              <TradePage
+                initialTradeCode={route.code}
+                twistUnlocked={twistUnlocked}
+                serverTimeOffsetMs={serverTimeOffsetMs}
+                liveStatus={liveStatus}
               />
             )}
             {route.view === 'score' && (
@@ -508,6 +554,9 @@ export const App: React.FC = () => {
                 cloudTwistUpdatedAtMs={cloudTwistUpdatedAtMs}
                 openScoresSignal={gmOpenScoresSignal}
                 openCluesSignal={gmOpenCluesSignal}
+                initialRedeemKey={route.redeemKey}
+                initialRedeemToken={route.redeemToken}
+                onClearInitialRedeem={() => navigate('#/gm')}
                 onGmNavStateChange={handleGmNavStateChange}
               />
             )}
@@ -520,6 +569,7 @@ export const App: React.FC = () => {
         twistUnlocked={twistUnlocked}
         hideScoreTab={route.view === 'gm'}
         hideCluesTab={route.view === 'gm'}
+        hideTradeTab={route.view === 'gm'}
         customExtraTabs={
           route.view === 'gm' && gmNavState.unlocked
             ? [

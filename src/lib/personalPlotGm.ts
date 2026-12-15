@@ -33,7 +33,7 @@ export function buildMissionVaultEntries(mission: GmPlotMission): Record<string,
       ? true
       : Boolean(mission.requiresTwist);
 
-  const entry: VaultClueEntry = {
+  const baseEntry = {
     clueTitle: mission.clueTitle.trim().slice(0, 80),
     clueBody: mission.clueBody.trim().slice(0, 2000),
     clueTag: mission.clueTag.trim().slice(0, 24),
@@ -43,12 +43,15 @@ export function buildMissionVaultEntries(mission: GmPlotMission): Record<string,
     updatedAtMs: Math.max(0, Math.floor(Number.isFinite(mission.updatedAtMs) ? mission.updatedAtMs : 0)),
   };
 
-  if (!entry.clueTitle || !entry.clueBody) return {};
+  if (!baseEntry.clueTitle || !baseEntry.clueBody) return {};
 
   const vault: Record<string, VaultClueEntry> = {};
 
   if (mission.targetScope === 'all') {
-    vault[computeClueVaultKey(mission.id, normCode, 'ALL')] = entry;
+    vault[computeClueVaultKey(mission.id, normCode, 'ALL')] = {
+      ...baseEntry,
+      cardScope: 'ALL',
+    };
     return vault;
   }
 
@@ -58,7 +61,10 @@ export function buildMissionVaultEntries(mission: GmPlotMission): Record<string,
       : getOfficialVillagerSerialsByFaction(mission.targetScope);
 
   for (const serial of serials) {
-    vault[computeClueVaultKey(mission.id, normCode, `CARD:${serial}`)] = entry;
+    vault[computeClueVaultKey(mission.id, normCode, `CARD:${serial}`)] = {
+      ...baseEntry,
+      cardScope: serial,
+    };
   }
 
   return vault;

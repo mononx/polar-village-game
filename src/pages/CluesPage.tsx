@@ -19,6 +19,7 @@ import {
 } from '../lib/personalPlot';
 import { audioFX } from '../lib/audio';
 import { ChristmasGarlandDivider } from '../components/ChristmasAtmosphere';
+import { SecretScriptsPlayerSection } from '../components/SecretScriptsPlayerSection';
 import {
   ChevronDown,
   ChevronUp,
@@ -45,6 +46,7 @@ export interface CluesPageProps {
   liveClock: LiveClockState | null;
   liveStatus: LiveConnectionStatus;
   serverTimeOffsetMs: number;
+  initialScriptCode?: string;
 }
 
 function loadSavedIdentity(): CluePlayerIdentity | null {
@@ -107,11 +109,15 @@ export const CluesPage: React.FC<CluesPageProps> = ({
   liveClock,
   liveStatus,
   serverTimeOffsetMs,
+  initialScriptCode,
 }) => {
   const syncConfigured = useMemo(() => isLiveSyncConfigured(), []);
   const initialIdentity = useMemo(() => loadSavedIdentity(), []);
   const fallbackName = useMemo(() => readDraftPlayerNameFallback(), []);
 
+  const [clueTab, setClueTab] = useState<'missions' | 'scripts'>(() =>
+    initialScriptCode ? 'scripts' : 'missions',
+  );
   const [identity, setIdentity] = useState<CluePlayerIdentity | null>(initialIdentity);
   const [editingIdentity, setEditingIdentity] = useState<boolean>(() => !initialIdentity);
   const [draftSerial, setDraftSerial] = useState<string>(initialIdentity?.cardSerial ?? '');
@@ -130,6 +136,7 @@ export const CluesPage: React.FC<CluesPageProps> = ({
     ok: boolean;
     message: string;
   } | null>(null);
+  const [unlockSyncError, setUnlockSyncError] = useState<string>('');
   const [expandedMissionId, setExpandedMissionId] = useState<string | null>(() =>
     initialIdentity ? loadCachedClues(initialIdentity.cardSerial)[0]?.missionId ?? null : null,
   );
@@ -144,6 +151,12 @@ export const CluesPage: React.FC<CluesPageProps> = ({
     [liveClock, twistUnlocked, config.currentRoundOverride],
   );
 
+  useEffect(() => {
+    if (initialScriptCode) {
+      setClueTab('scripts');
+    }
+  }, [initialScriptCode]);
+
   // Public plot config & active mission list (no clue bodies or codes in this listener)
   useEffect(() => {
     return subscribePlotPublicState({
@@ -156,14 +169,17 @@ export const CluesPage: React.FC<CluesPageProps> = ({
   useEffect(() => {
     if (!identity) {
       setUnlockedClues([]);
+      setUnlockSyncError('');
       return;
     }
     const cached = loadCachedClues(identity.cardSerial);
     setUnlockedClues(cached);
+    setUnlockSyncError('');
     setExpandedMissionId((curr) => curr ?? cached[0]?.missionId ?? null);
 
     return subscribePlayerClueUnlocks(identity.cardSerial, {
       onClues: (remoteClues) => {
+        setUnlockSyncError('');
         setUnlockedClues(remoteClues);
         saveCachedClues(identity.cardSerial, remoteClues);
         if (remoteClues.length > 0) {
@@ -171,6 +187,9 @@ export const CluesPage: React.FC<CluesPageProps> = ({
             curr && remoteClues.some((c) => c.missionId === curr) ? curr : remoteClues[0].missionId,
           );
         }
+      },
+      onError: (errMsg) => {
+        setUnlockSyncError(errMsg);
       },
     });
   }, [identity]);
@@ -226,7 +245,21 @@ export const CluesPage: React.FC<CluesPageProps> = ({
       playerName: cleanName,
     };
 
+    if (syncConfigured) {
+      const cloudRes = await savePlayerClueProfileInCloud({
+        cardSerial: normSerial,
+        playerName: cleanName,
+        updatedAtMs: Date.now() + serverTimeOffsetRef.current,
+      });
+      if (!cloudRes.ok && cloudRes.reason === 'bound_other_device') {
+        audioFX.playError();
+        setIdentityError(cloudRes.error);
+        return;
+      }
+    }
+
     setIdentityError('');
+    setUnlockSyncError('');
     setIdentity(nextIdentity);
     setDraftSerial(normSerial);
     setDraftName(cleanName);
@@ -238,14 +271,6 @@ export const CluesPage: React.FC<CluesPageProps> = ({
       localStorage.setItem(CLUE_IDENTITY_STORAGE_KEY, JSON.stringify(nextIdentity));
     } catch {
       // ignore storage errors
-    }
-
-    if (syncConfigured) {
-      void savePlayerClueProfileInCloud({
-        cardSerial: normSerial,
-        playerName: cleanName,
-        updatedAtMs: Date.now() + serverTimeOffsetRef.current,
-      });
     }
   };
 
@@ -487,8 +512,57 @@ export const CluesPage: React.FC<CluesPageProps> = ({
         )}
       </section>
 
-      {/* Section 2: Task Selection & Code Verification */}
-      <section aria-labelledby="clue-redeem-heading" className={`rounded-2xl ${cardSurfaceClass} p-4 space-y-3`}>
+      {/* Sub-tab Switcher: Task Missions vs Tool-H Private Scripts */}
+      <div
+        role="tablist"
+        aria-label="線索簿模式切換"
+        className={`grid grid-cols-2 gap-1.5 p-1 rounded-2xl ${wellSurfaceClass}`}
+      >
+        <button
+          type="button"
+          role="tab"
+          aria-selected={clueTab === 'missions'}
+          onClick={() => {
+            audioFX.playTick();
+            setClueTab('missions');
+          }}
+          className={`min-h-[44px] py-2 px-2 rounded-xl text-xs font-extrabold border whitespace-nowrap transition-colors ${
+            clueTab === 'missions'
+              ? 'pv-btn-brass'
+              : `bg-transparent border-transparent ${subTextClass} hover:text-white`
+          }`}
+        >
+          📖 任務線索 ({unlockedClues.length})
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={clueTab === 'scripts'}
+          onClick={() => {
+            audioFX.playTick();
+            setClueTab('scripts');
+          }}
+          className={`min-h-[44px] py-2 px-2 rounded-xl text-xs font-extrabold border whitespace-nowrap transition-colors ${
+            clueTab === 'scripts'
+              ? 'pv-btn-brass'
+              : `bg-transparent border-transparent ${subTextClass} hover:text-white`
+          }`}
+        >
+          🔐 私有劇本
+        </button>
+      </div>
+
+      {clueTab === 'scripts' ? (
+        <SecretScriptsPlayerSection
+          identity={identity}
+          initialScriptCode={initialScriptCode}
+          twistUnlocked={twistUnlocked}
+          serverTimeOffsetMs={serverTimeOffsetMs}
+        />
+      ) : (
+        <>
+          {/* Section 2: Task Selection & Code Verification */}
+          <section aria-labelledby="clue-redeem-heading" className={`rounded-2xl ${cardSurfaceClass} p-4 space-y-3`}>
         <h2
           id="clue-redeem-heading"
           className="font-serif text-base font-extrabold text-gold-200 flex items-center gap-1.5"
@@ -661,6 +735,15 @@ export const CluesPage: React.FC<CluesPageProps> = ({
           </span>
         </div>
 
+        {unlockSyncError && (
+          <div
+            role="alert"
+            className="rounded-xl bg-amber-950/80 border border-amber-400/50 px-3 py-2 text-[11px] font-bold text-amber-100 leading-relaxed"
+          >
+            ⚠️ {unlockSyncError}
+          </div>
+        )}
+
         {!identity ? (
           <div className={`rounded-xl ${wellSurfaceClass} p-4 text-center text-xs ${subTextClass} leading-relaxed`}>
             綁定村民證編號後，此處只會顯示你本人已成功解鎖並記錄的專屬線索卡片。
@@ -736,6 +819,8 @@ export const CluesPage: React.FC<CluesPageProps> = ({
           </div>
         )}
       </section>
+        </>
+      )}
     </div>
   );
 };

@@ -1,32 +1,66 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { INITIAL_CHECKPOINTS } from '../../data/lore';
-import { calculateGroupAreaControl } from '../../data/handbook';
+import { calculateGroupAreaControl, STAFF_ROLES, type StaffRoleId } from '../../data/handbook';
 import { clampBarrier, evaluateMapControl, type CheckpointState } from '../../lib/scoring';
 import { audioFX } from '../../lib/audio';
+import { getFirebaseConfig, isLiveSyncConfigured } from '../../lib/firebaseConfig';
+import {
+  getStaffCloudRole,
+  subscribeStaffCloudAuth,
+  type LiveConnectionStatus,
+  type StaffCloudRole,
+} from '../../lib/liveSync';
+import {
+  createDefaultAreaControlState,
+  createDefaultStickers,
+  generateAreaLogId,
+  publishAreaBarrierActionInCloud,
+  publishAreaSettingsInCloud,
+  resetCloudAreaControl,
+  subscribeAreaControl,
+  undoAreaActionInCloud,
+  type AreaActionLog,
+  type AreaMode,
+  type CheckpointId,
+  type CloudAreaControlState,
+  type DecreeTargetTeam,
+} from '../../lib/areaControlSync';
+import { GmEventConfirmPanel } from './GmEventConfirmPanel';
 import { BottomSheetModal } from '../ui/BottomSheetModal';
-import { AlertTriangle, ChevronRight, Copy, RotateCcw, Undo2 } from 'lucide-react';
+import { AlertTriangle, ChevronRight, ClipboardCheck, Cloud, Copy, Lock, RotateCcw, Undo2 } from 'lucide-react';
 
 const GM_CP_STORAGE = 'polar_gm_checkpoints_v1';
 const GM_LOG_STORAGE = 'polar_gm_area_log_v1';
 const GM_TOTAL_STICKERS_STORAGE = 'polar_gm_total_stickers_v1';
+const GM_CP_STICKERS_STORAGE = 'polar_gm_cp_stickers_v1';
 const GM_AREA_MODE_STORAGE = 'polar_gm_area_mode_v1';
 const GM_AREA_DECREE_STORAGE = 'polar_gm_area_decree_v1';
 const GM_AREA_DECREE_TARGET_STORAGE = 'polar_gm_area_decree_target_v1';
 const GM_AREA_FILTER_STORAGE = 'polar_gm_area_filter_v1';
+const STAFF_ROLE_STORAGE_KEY = 'polar_staff_selected_role_v1';
 const MAX_LOG_RETENTION = 200;
 
-type AreaMode = 'rulebook' | 'meeting';
 type CheckpointFilter = 'all' | 1 | 2 | 3 | 4 | 5;
-type DecreeTargetTeam = 'blue' | 'red';
 
-interface AreaActionLog {
-  id: string;
-  ts: string;
-  cpId: number;
-  label: string;
-  delta: number;
-  stickersAdded: number;
-  prevBarrier: number;
+export interface AreaControlPanelProps {
+  syncConfigured?: boolean;
+  liveStatus?: LiveConnectionStatus;
+  cloudRole?: StaffCloudRole;
+  roleId?: StaffRoleId;
+  roleShortTag?: string;
+  serverTimeOffsetMs?: number;
+  onOpenCloudLogin?: () => void;
+  onToast?: (msg: string) => void;
+}
+
+function readSavedStaffRole(): StaffRoleId {
+  try {
+    const saved = localStorage.getItem(STAFF_ROLE_STORAGE_KEY) as StaffRoleId | null;
+    if (saved && STAFF_ROLES.some((r) => r.id === saved)) return saved;
+  } catch {
+    // ignore
+  }
+  return 'command';
 }
 
 function loadAreaMode(): AreaMode {
@@ -74,7 +108,55 @@ function loadCpFilter(): CheckpointFilter {
   return 'all';
 }
 
-export const AreaControlPanel: React.FC = () => {
+function loadCpStickers(): Record<CheckpointId, number> {
+  try {
+    const raw = localStorage.getItem(GM_CP_STICKERS_STORAGE);
+    if (raw) {
+      const parsed = JSON.parse(raw) as Record<string, unknown>;
+      const next = createDefaultStickers();
+      for (const id of [1, 2, 3, 4, 5] as const) {
+        const val = Number(parsed[String(id)]);
+        next[id] = Number.isFinite(val) && val >= 0 ? Math.floor(val) : 0;
+      }
+      return next;
+    }
+  } catch {
+    // ignore
+  }
+  return createDefaultStickers();
+}
+
+export const AreaControlPanel: React.FC<AreaControlPanelProps> = ({
+  syncConfigured: syncConfiguredProp,
+  liveStatus = 'connected',
+  cloudRole: cloudRoleProp,
+  roleId: roleIdProp,
+  roleShortTag: roleShortTagProp,
+  serverTimeOffsetMs = 0,
+  onOpenCloudLogin,
+  onToast,
+}) => {
+  const syncConfigured = useMemo(
+    () => syncConfiguredProp ?? isLiveSyncConfigured(),
+    [syncConfiguredProp],
+  );
+  const firebaseCfg = useMemo(() => getFirebaseConfig(), []);
+  const [fallbackCloudRole, setFallbackCloudRole] = useState<StaffCloudRole>('none');
+  const [fallbackRoleId] = useState<StaffRoleId>(readSavedStaffRole);
+
+  useEffect(() => {
+    if (cloudRoleProp !== undefined || !syncConfigured) return;
+    return subscribeStaffCloudAuth((u) => {
+      setFallbackCloudRole(getStaffCloudRole(u, firebaseCfg.defaultStaffEmail));
+    });
+  }, [cloudRoleProp, syncConfigured, firebaseCfg.defaultStaffEmail]);
+
+  const cloudRole = cloudRoleProp ?? fallbackCloudRole;
+  const roleId = roleIdProp ?? fallbackRoleId;
+  const roleShortTag =
+    roleShortTagProp ?? STAFF_ROLES.find((r) => r.id === roleId)?.shortTag ?? '總控';
+  const isCloudStaff = syncConfigured && cloudRole !== 'none';
+
   const [mode, setMode] = useState<AreaMode>(loadAreaMode);
   const [cpFilter, setCpFilter] = useState<CheckpointFilter>(loadCpFilter);
 
@@ -97,6 +179,8 @@ export const AreaControlPanel: React.FC = () => {
     }
     return [];
   });
+
+  const [cpStickers, setCpStickers] = useState<Record<CheckpointId, number>>(loadCpStickers);
 
   const [totalStickers, setTotalStickers] = useState<number>(() => {
     try {
@@ -122,16 +206,60 @@ export const AreaControlPanel: React.FC = () => {
   const [decreeTargetTeam, setDecreeTargetTeam] = useState<DecreeTargetTeam>(loadDecreeTargetTeam);
   const [copiedMsg, setCopiedMsg] = useState('');
   const [clampNotice, setClampNotice] = useState('');
+  const [cloudError, setCloudError] = useState('');
+  const [cloudMeta, setCloudMeta] = useState<{ updatedAtMs: number; updatedBy?: string }>({
+    updatedAtMs: 0,
+  });
   const [modeSwitchWarning, setModeSwitchWarning] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
   const [settingsModalOpen, setSettingsModalOpen] = useState(false);
   const [logsExpanded, setLogsExpanded] = useState(false);
+  const [ledgerExpanded, setLedgerExpanded] = useState(false);
 
   // Group mode Area Control calculator inputs
   const [meetingCpId, setMeetingCpId] = useState<number>(() => (cpFilter === 'all' ? 1 : cpFilter));
   const [declaredPlayers, setDeclaredPlayers] = useState<number>(3);
   const [groupCoins, setGroupCoins] = useState<number>(6);
   const [hasAnyBlue, setHasAnyBlue] = useState<boolean>(false);
+
+  const serverTimeOffsetRef = useRef(serverTimeOffsetMs);
+  serverTimeOffsetRef.current = serverTimeOffsetMs;
+  const roleShortTagRef = useRef(roleShortTag);
+  roleShortTagRef.current = roleShortTag;
+
+  const applyCloudState = (remote: CloudAreaControlState) => {
+    setMode(remote.mode);
+    setCheckpoints(
+      INITIAL_CHECKPOINTS.map((cp) => ({
+        ...cp,
+        barrier: clampBarrier(remote.barriers[cp.id as CheckpointId] ?? cp.barrier),
+      })),
+    );
+    setCpStickers(remote.cpStickers);
+    setTotalStickers(remote.totalStickers);
+    setDecreeFlipId(remote.decreeFlipId);
+    setDecreeTargetTeam(remote.decreeTargetTeam);
+    setLogs(remote.logs.slice(0, MAX_LOG_RETENTION));
+    setCloudMeta({
+      updatedAtMs: remote.updatedAtMs,
+      updatedBy: remote.updatedBy,
+    });
+  };
+
+  useEffect(() => {
+    if (!isCloudStaff) {
+      setCloudError('');
+      return;
+    }
+    return subscribeAreaControl({
+      onData: (remote) => {
+        setCloudError('');
+        if (!remote) return;
+        applyCloudState(remote);
+      },
+      onError: (err) => setCloudError(err),
+    });
+  }, [isCloudStaff]);
 
   useEffect(() => {
     try {
@@ -190,6 +318,14 @@ export const AreaControlPanel: React.FC = () => {
 
   useEffect(() => {
     try {
+      localStorage.setItem(GM_CP_STICKERS_STORAGE, JSON.stringify(cpStickers));
+    } catch {
+      // ignore
+    }
+  }, [cpStickers]);
+
+  useEffect(() => {
+    try {
       localStorage.setItem(GM_TOTAL_STICKERS_STORAGE, String(totalStickers));
     } catch {
       // ignore
@@ -231,6 +367,48 @@ export const AreaControlPanel: React.FC = () => {
     [checkpoints, cpFilter],
   );
 
+  const buildLocalCloudSnapshot = (): CloudAreaControlState => {
+    const barriers = createDefaultAreaControlState().barriers;
+    for (const cp of checkpoints) {
+      const id = cp.id as CheckpointId;
+      if (id >= 1 && id <= 5) barriers[id] = clampBarrier(cp.barrier);
+    }
+    return {
+      mode,
+      barriers,
+      cpStickers,
+      totalStickers,
+      decreeFlipId,
+      decreeTargetTeam,
+      logs,
+      updatedAtMs: Date.now() + serverTimeOffsetRef.current,
+      updatedBy: roleShortTagRef.current,
+    };
+  };
+
+  const syncSettingsToCloud = (
+    nextMode: AreaMode,
+    nextDecreeFlipId: number | null,
+    nextDecreeTargetTeam: DecreeTargetTeam,
+  ) => {
+    if (!isCloudStaff) return;
+    const nowMs = Date.now() + serverTimeOffsetRef.current;
+    void publishAreaSettingsInCloud({
+      mode: nextMode,
+      decreeFlipId: nextDecreeFlipId,
+      decreeTargetTeam: nextDecreeTargetTeam,
+      updatedAtMs: nowMs,
+      updatedBy: roleShortTagRef.current,
+    }).then((res) => {
+      if (!res.ok) {
+        setCloudError(res.error);
+        onToast?.(res.error);
+      } else {
+        setCloudError('');
+      }
+    });
+  };
+
   const handleModeSwitch = (nextMode: AreaMode) => {
     if (nextMode === mode) return;
     audioFX.playTick();
@@ -238,12 +416,14 @@ export const AreaControlPanel: React.FC = () => {
       setModeSwitchWarning(true);
     }
     setMode(nextMode);
+    syncSettingsToCloud(nextMode, decreeFlipId, decreeTargetTeam);
   };
 
   const applyBarrierAction = (cpId: number, delta: number, stickersAdded: number, label: string) => {
     audioFX.playTick();
     const target = checkpoints.find((c) => c.id === cpId);
     if (!target) return;
+    const snapshotBefore = buildLocalCloudSnapshot();
     const prevBarrier = target.barrier;
     const rawNext = prevBarrier + delta;
     const nextBarrier = clampBarrier(rawNext);
@@ -255,13 +435,48 @@ export const AreaControlPanel: React.FC = () => {
     setCheckpoints((prev) =>
       prev.map((cp) => (cp.id === cpId ? { ...cp, barrier: nextBarrier } : cp)),
     );
+    const cid = cpId as CheckpointId;
+    setCpStickers((prev) => ({
+      ...prev,
+      [cid]: (prev[cid] ?? 0) + stickersAdded,
+    }));
     setTotalStickers((prev) => prev + stickersAdded);
+    const nowMs = Date.now() + serverTimeOffsetRef.current;
     const now = new Date();
     const ts = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}:${String(now.getSeconds()).padStart(2, '0')}`;
-    setLogs((prev) => [
-      { id: `${Date.now()}-${Math.random()}`, ts, cpId, label, delta, stickersAdded, prevBarrier },
-      ...prev.slice(0, MAX_LOG_RETENTION - 1),
-    ]);
+    const newLog: AreaActionLog = {
+      id: generateAreaLogId(nowMs),
+      ts,
+      cpId,
+      label,
+      delta,
+      stickersAdded,
+      prevBarrier,
+      actorRoleTag: roleShortTagRef.current,
+      createdAtMs: nowMs,
+    };
+    setLogs((prev) => [newLog, ...prev.slice(0, MAX_LOG_RETENTION - 1)]);
+
+    if (isCloudStaff) {
+      void publishAreaBarrierActionInCloud({
+        cpId: cid,
+        delta,
+        stickersAdded,
+        label,
+        ts,
+        createdAtMs: nowMs,
+        actorRoleTag: roleShortTagRef.current,
+        fallbackLocalState: snapshotBefore,
+      }).then((res) => {
+        if (!res.ok) {
+          setCloudError(res.error);
+          onToast?.(res.error);
+        } else {
+          setCloudError('');
+          applyCloudState(res.state);
+        }
+      });
+    }
   };
 
   const undoLastAction = () => {
@@ -271,8 +486,29 @@ export const AreaControlPanel: React.FC = () => {
     setCheckpoints((prev) =>
       prev.map((cp) => (cp.id === last.cpId ? { ...cp, barrier: last.prevBarrier } : cp)),
     );
+    const cid = last.cpId as CheckpointId;
+    setCpStickers((prev) => ({
+      ...prev,
+      [cid]: Math.max(0, (prev[cid] ?? 0) - last.stickersAdded),
+    }));
     setTotalStickers((prev) => Math.max(0, prev - last.stickersAdded));
     setLogs(rest);
+
+    if (isCloudStaff) {
+      void undoAreaActionInCloud({
+        targetLogId: last.id,
+        updatedAtMs: Date.now() + serverTimeOffsetRef.current,
+        updatedBy: roleShortTagRef.current,
+      }).then((res) => {
+        if (!res.ok) {
+          setCloudError(res.error);
+          onToast?.(res.error);
+        } else {
+          setCloudError('');
+          applyCloudState(res.state);
+        }
+      });
+    }
   };
 
   const applyMeetingCommit = () => {
@@ -297,8 +533,24 @@ export const AreaControlPanel: React.FC = () => {
     setCheckpoints(INITIAL_CHECKPOINTS.map((c) => ({ ...c })));
     setDecreeFlipId(null);
     setDecreeTargetTeam('blue');
+    setCpStickers(createDefaultStickers());
     setTotalStickers(0);
     setLogs([]);
+
+    if (isCloudStaff) {
+      void resetCloudAreaControl({
+        updatedAtMs: Date.now() + serverTimeOffsetRef.current,
+        updatedBy: roleShortTagRef.current,
+      }).then((res) => {
+        if (!res.ok) {
+          setCloudError(res.error);
+          onToast?.(res.error);
+        } else {
+          setCloudError('');
+          onToast?.('已將全場 5 據點結界重設為初始值並同步全部 GM');
+        }
+      });
+    }
   };
 
   const copyBarrierBroadcast = async () => {
@@ -333,6 +585,57 @@ export const AreaControlPanel: React.FC = () => {
     <section className="space-y-3">
       {/* Live Scoreboard Banner */}
       <div className="rounded-2xl pv-twist-card pv-hero-plaque p-4 space-y-3">
+        {syncConfigured &&
+          (isCloudStaff ? (
+            <div className="rounded-xl bg-emerald-950/70 border border-emerald-400/45 px-3 py-2 flex items-center justify-between gap-2 text-[11px]">
+              <div className="flex items-center gap-1.5 font-bold text-emerald-200 min-w-0">
+                <span
+                  aria-hidden="true"
+                  className={`w-2 h-2 rounded-full shrink-0 ${
+                    liveStatus === 'offline' ? 'bg-amber-400' : 'bg-emerald-400 pv-live-dot'
+                  }`}
+                />
+                <span className="truncate">
+                  {liveStatus === 'offline'
+                    ? '雲端訊號重連中，恢復後會自動同步'
+                    : `多 GM 據點結界即時同步中（${cloudRole === 'command' ? '總控' : '關主'}）`}
+                </span>
+              </div>
+              <span className="px-2 py-0.5 rounded-full bg-black/35 border border-emerald-400/40 font-mono tabular-nums font-extrabold text-emerald-100 shrink-0 whitespace-nowrap">
+                {cloudMeta.updatedBy ? `最新：${cloudMeta.updatedBy}` : `${roleShortTag} 已連線`}
+              </span>
+            </div>
+          ) : (
+            <div className="rounded-xl bg-sky-950/75 border border-sky-400/45 px-3 py-2 flex items-center justify-between gap-2 text-[11px]">
+              <div className="flex items-start gap-1.5 font-bold text-sky-100 min-w-0 leading-snug">
+                <Lock className="w-3.5 h-3.5 text-sky-300 shrink-0 mt-0.5" aria-hidden="true" />
+                <span>🔒 登入工作人員雲端帳號後即可跨機同步 5 據點結界與手令（未登入時僅儲於本機）</span>
+              </div>
+              {onOpenCloudLogin && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    audioFX.playTick();
+                    onOpenCloudLogin();
+                  }}
+                  className="min-h-[44px] px-3 py-1.5 rounded-xl pv-btn-brass text-[11px] font-extrabold shrink-0 whitespace-nowrap flex items-center gap-1"
+                >
+                  <Cloud className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  <span>☁️ 登入同步</span>
+                </button>
+              )}
+            </div>
+          ))}
+
+        {cloudError && (
+          <div
+            role="alert"
+            className="rounded-xl bg-crimson-900/80 border border-rose-400/50 px-3 py-2 text-[11px] font-bold text-rose-100 text-center"
+          >
+            {cloudError}
+          </div>
+        )}
+
         <div className="grid grid-cols-4 gap-1.5 text-center">
           <div className="rounded-xl bg-navy-900/90 border border-sky-400/50 px-1.5 py-2">
             <div className="text-[11px] font-bold text-sky-300 whitespace-nowrap">藍隊據點</div>
@@ -683,11 +986,17 @@ export const AreaControlPanel: React.FC = () => {
         const pct = ((cp.barrier + 5) / 10) * 100;
         const flipped = decreeFlipId === cp.id;
         const flippedOwner: 'blue' | 'red' = resolveDecreeOwner(cp.barrier);
+        const cpStickerCount = cpStickers[cp.id as CheckpointId] ?? 0;
         return (
           <div key={cp.id} className="rounded-2xl pv-gold-card p-3.5 space-y-3 text-xs">
             <div className="flex items-center justify-between gap-2">
               <div className="min-w-0">
-                <div className="font-serif font-extrabold text-[15px] text-gold-200 truncate">{cp.name}</div>
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <div className="font-serif font-extrabold text-[15px] text-gold-200 truncate">{cp.name}</div>
+                  <span className="px-1.5 py-0.5 rounded-md bg-amber-950/75 border border-amber-400/45 font-mono tabular-nums text-[10px] font-bold text-amber-200 shrink-0">
+                    🏅 貼紙 {cpStickerCount}
+                  </span>
+                </div>
                 <div className="text-[11px] text-[#b4cec2] truncate">{cp.location}</div>
               </div>
               <span
@@ -826,6 +1135,7 @@ export const AreaControlPanel: React.FC = () => {
                   <span className="min-w-0 truncate">
                     <span className="font-mono tabular-nums text-[#8ea99d] mr-1.5">{l.ts}</span>
                     據點{l.cpId}・{l.label}
+                    {l.actorRoleTag ? ` · ${l.actorRoleTag}` : ''}
                   </span>
                   <span
                     className={`font-mono tabular-nums font-bold shrink-0 whitespace-nowrap ${
@@ -840,6 +1150,41 @@ export const AreaControlPanel: React.FC = () => {
           )}
         </div>
       )}
+
+      {/* Collapsible Multi-GM Prop / Plot / Station Event Ledger */}
+      <div className="rounded-2xl pv-twist-card p-3 space-y-2.5">
+        <button
+          type="button"
+          onClick={() => {
+            audioFX.playTick();
+            setLedgerExpanded((v) => !v);
+          }}
+          aria-expanded={ledgerExpanded}
+          className="w-full min-h-[44px] px-3 py-2 rounded-xl pv-btn-ghost text-xs font-extrabold flex items-center justify-between gap-2"
+        >
+          <span className="flex items-center gap-1.5 truncate">
+            <ClipboardCheck className="w-4 h-4 text-gold-300 shrink-0" aria-hidden="true" />
+            <span>✅ 現場道具交回／關卡確認同步{ledgerExpanded ? '▴' : '▾'}</span>
+          </span>
+          <span className="text-[11px] font-bold text-[#d3c1cf] shrink-0">
+            {ledgerExpanded ? '收合' : '展開'}
+          </span>
+        </button>
+        {ledgerExpanded && (
+          <div className="pt-1 pv-pop-in">
+            <GmEventConfirmPanel
+              syncConfigured={syncConfigured}
+              liveStatus={liveStatus}
+              cloudRole={cloudRole}
+              roleId={roleId}
+              roleShortTag={roleShortTag}
+              serverTimeOffsetMs={serverTimeOffsetMs}
+              onOpenCloudLogin={onOpenCloudLogin}
+              onToast={onToast}
+            />
+          </div>
+        )}
+      </div>
 
       <button
         type="button"
@@ -939,6 +1284,7 @@ export const AreaControlPanel: React.FC = () => {
                 onClick={() => {
                   audioFX.playTick();
                   setDecreeFlipId(null);
+                  syncSettingsToCloud(mode, null, decreeTargetTeam);
                 }}
                 className={`w-full min-h-[44px] px-3 py-2 rounded-xl border text-xs font-extrabold flex items-center justify-between gap-2 active:scale-[0.98] transition-colors ${
                   decreeFlipId === null
@@ -954,6 +1300,7 @@ export const AreaControlPanel: React.FC = () => {
                 const isSelected = decreeFlipId === cp.id;
                 const flippedOwner: 'blue' | 'red' = resolveDecreeOwner(cp.barrier);
                 const valLabel = cp.barrier > 0 ? `+${cp.barrier}` : `${cp.barrier}`;
+                const nextDecreeId = isSelected ? null : cp.id;
                 return (
                   <button
                     key={cp.id}
@@ -961,7 +1308,8 @@ export const AreaControlPanel: React.FC = () => {
                     aria-pressed={isSelected}
                     onClick={() => {
                       audioFX.playTick();
-                      setDecreeFlipId(isSelected ? null : cp.id);
+                      setDecreeFlipId(nextDecreeId);
+                      syncSettingsToCloud(mode, nextDecreeId, decreeTargetTeam);
                     }}
                     className={`w-full min-h-[44px] px-3 py-2 rounded-xl text-xs font-extrabold flex items-center justify-between gap-2 ${
                       isSelected ? 'pv-btn-brass' : 'pv-btn-ghost text-[#f5f3ea]'
@@ -992,6 +1340,7 @@ export const AreaControlPanel: React.FC = () => {
                     onClick={() => {
                       audioFX.playTick();
                       setDecreeTargetTeam('blue');
+                      syncSettingsToCloud(mode, decreeFlipId, 'blue');
                     }}
                     className={`min-h-[44px] py-2 px-2.5 rounded-xl text-xs font-extrabold border active:scale-[0.98] transition-colors ${
                       decreeTargetTeam === 'blue'
@@ -1007,6 +1356,7 @@ export const AreaControlPanel: React.FC = () => {
                     onClick={() => {
                       audioFX.playTick();
                       setDecreeTargetTeam('red');
+                      syncSettingsToCloud(mode, decreeFlipId, 'red');
                     }}
                     className={`min-h-[44px] py-2 px-2.5 rounded-xl text-xs font-extrabold border active:scale-[0.98] transition-colors ${
                       decreeTargetTeam === 'red'

@@ -1,5 +1,23 @@
-import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { PuzzleMeta } from '../puzzles/registry';
+import { isValidOfficialCardSerial } from '../data/cards';
+import { isLiveSyncConfigured } from '../lib/firebaseConfig';
+import {
+  isValidCardSerialFormat,
+  loadPlayerIdentity,
+  normalizeCardSerial,
+  renderQrDataUrl,
+  savePlayerIdentity,
+  type PlayerIdentity,
+} from '../lib/playerIdentity';
+import {
+  buildPrizeRecordKey,
+  buildRedeemQrPayload,
+  ensurePrizeRedemptionRecordInCloud,
+  parsePrizeRedemptionRecord,
+  subscribePrizeRedemption,
+  type PrizeRedemptionRecord,
+} from '../lib/prizeRedemption';
 import {
   clearPuzzleSession,
   computeRemainingMs,
@@ -15,7 +33,7 @@ import { audioFX } from '../lib/audio';
 import { randomSeed4 } from '../lib/prng';
 import { useTraumaShake } from '../lib/shake';
 import { ChristmasGarlandDivider } from './ChristmasAtmosphere';
-import { ChevronLeft, Clock, RotateCcw, Volume2, VolumeX } from 'lucide-react';
+import { ChevronLeft, Clock, IdCard, QrCode, RotateCcw, ShieldCheck, Volume2, VolumeX } from 'lucide-react';
 
 const GmPinModal = lazy(() =>
   import('./GmPinModal').then((m) => ({ default: m.GmPinModal })),
@@ -46,6 +64,8 @@ const RING_CIRC = 56.55;
 const GM_HOLD_MS = 3000;
 const CLAIM_HOLD_MS = 1500;
 const SEEN_RULES_STORAGE_KEY = 'polar_puzzle_seen_rules_v1';
+const PRIZE_CACHE_PREFIX = 'polar_prize_cache_v1_';
+const SCORE_DRAFT_STORAGE_KEY = 'polar_player_score_draft_v1';
 
 function hasSeenPuzzleRules(): boolean {
   try {
@@ -55,12 +75,54 @@ function hasSeenPuzzleRules(): boolean {
   }
 }
 
+function readDraftPlayerNameFallback(): string {
+  try {
+    const raw = localStorage.getItem(SCORE_DRAFT_STORAGE_KEY);
+    if (!raw) return '';
+    const parsed = JSON.parse(raw) as { playerName?: unknown };
+    return typeof parsed.playerName === 'string' ? parsed.playerName.trim().slice(0, 32) : '';
+  } catch {
+    return '';
+  }
+}
+
+function loadCachedPrizeRecord(recordKey: string): PrizeRedemptionRecord | null {
+  if (!recordKey) return null;
+  try {
+    const raw = localStorage.getItem(`${PRIZE_CACHE_PREFIX}${recordKey}`);
+    if (!raw) return null;
+    return parsePrizeRedemptionRecord(recordKey, JSON.parse(raw));
+  } catch {
+    return null;
+  }
+}
+
+function saveCachedPrizeRecord(record: PrizeRedemptionRecord): void {
+  try {
+    localStorage.setItem(`${PRIZE_CACHE_PREFIX}${record.recordKey}`, JSON.stringify(record));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function clearCachedPrizeRecord(recordKey: string): void {
+  if (!recordKey) return;
+  try {
+    localStorage.removeItem(`${PRIZE_CACHE_PREFIX}${recordKey}`);
+  } catch {
+    // ignore storage errors
+  }
+}
+
 export function PuzzleShell<TState>({
   meta,
   onBackHome,
   hideBackButton = false,
   children,
 }: PuzzleShellProps<TState>) {
+  const syncConfigured = useMemo(() => isLiveSyncConfigured(), []);
+  const initialIdentity = useMemo(() => loadPlayerIdentity(), []);
+
   const [session, setSession] = useState<PuzzleSession<TState>>(() =>
     loadPuzzleSession<TState>(
       meta.slug,
@@ -78,6 +140,21 @@ export function PuzzleShell<TState>({
   const [rulesExpanded, setRulesExpanded] = useState<boolean>(() => !hasSeenPuzzleRules());
   const [solvedStatsExpanded, setSolvedStatsExpanded] = useState<boolean>(false);
 
+  const [playerIdentity, setPlayerIdentity] = useState<PlayerIdentity | null>(initialIdentity);
+  const [draftSerial, setDraftSerial] = useState<string>(initialIdentity?.cardSerial ?? '');
+  const [draftName, setDraftName] = useState<string>(
+    () => initialIdentity?.playerName ?? readDraftPlayerNameFallback(),
+  );
+  const [bindBusy, setBindBusy] = useState(false);
+  const [bindError, setBindError] = useState('');
+  const [prizeRecord, setPrizeRecord] = useState<PrizeRedemptionRecord | null>(null);
+  const [prizeLoading, setPrizeLoading] = useState(false);
+  const [prizeError, setPrizeError] = useState('');
+  const [prizeErrorReason, setPrizeErrorReason] = useState('');
+  const [prizeRetryNonce, setPrizeRetryNonce] = useState(0);
+  const [qrUrl, setQrUrl] = useState('');
+  const [useOfflineFallback, setUseOfflineFallback] = useState(false);
+
   const { pivotRef, addTrauma } = useTraumaShake();
   const lastWarnSecRef = useRef(-1);
   const holdRafRef = useRef(0);
@@ -86,6 +163,9 @@ export function PuzzleShell<TState>({
   const claimHoldRafRef = useRef(0);
   const claimHoldStartRef = useRef(0);
   const claimBarRef = useRef<HTMLDivElement | null>(null);
+  const ensuredKeyRef = useRef('');
+  const prevPrizeStatusRef = useRef<string | null>(null);
+  const serialInputRef = useRef<HTMLInputElement | null>(null);
 
   const cancelClaimHold = useCallback(() => {
     if (claimHoldRafRef.current) cancelAnimationFrame(claimHoldRafRef.current);
@@ -103,9 +183,23 @@ export function PuzzleShell<TState>({
       meta.seeded ? randomSeed4() : null,
       false,
     );
+    const latestId = loadPlayerIdentity();
     setSession(loaded);
     setRulesExpanded(!hasSeenPuzzleRules());
     setSolvedStatsExpanded(false);
+    setPlayerIdentity(latestId);
+    setDraftSerial(latestId?.cardSerial ?? '');
+    setDraftName(latestId?.playerName ?? readDraftPlayerNameFallback());
+    setBindBusy(false);
+    setBindError('');
+    setPrizeRecord(null);
+    setPrizeLoading(false);
+    setPrizeError('');
+    setPrizeErrorReason('');
+    setQrUrl('');
+    setUseOfflineFallback(false);
+    ensuredKeyRef.current = '';
+    prevPrizeStatusRef.current = null;
     cancelClaimHold();
     lastWarnSecRef.current = -1;
   }, [meta.slug, meta.durationSec, meta.seeded, cancelClaimHold]);
@@ -239,6 +333,12 @@ export function PuzzleShell<TState>({
     const now = Date.now();
     audioFX.playVictory();
     navigator.vibrate?.([25, 35, 70]);
+    const latestId = loadPlayerIdentity();
+    setPlayerIdentity(latestId);
+    if (latestId) {
+      setDraftSerial(latestId.cardSerial);
+      setDraftName(latestId.playerName);
+    }
     setSession((prev) => {
       const next: PuzzleSession<TState> = {
         ...prev,
@@ -311,12 +411,23 @@ export function PuzzleShell<TState>({
   const handleGmHardReset = () => {
     const prevSeed = session.seedNum;
     clearPuzzleSession(meta.slug);
+    if (playerIdentity) {
+      clearCachedPrizeRecord(buildPrizeRecordKey(playerIdentity.cardSerial, meta.slug));
+    }
     const fresh = createEmptySession<TState>(
       meta.slug,
       meta.durationSec,
       meta.seeded ? randomSeed4(prevSeed) : null,
     );
     setSession(fresh);
+    setPrizeRecord(null);
+    setPrizeLoading(false);
+    setPrizeError('');
+    setPrizeErrorReason('');
+    setQrUrl('');
+    setUseOfflineFallback(false);
+    ensuredKeyRef.current = '';
+    prevPrizeStatusRef.current = null;
     cancelClaimHold();
     setResetSignal((n) => n + 1);
     lastWarnSecRef.current = -1;
@@ -368,6 +479,205 @@ export function PuzzleShell<TState>({
   const gmRewardSummary = isHighReward
     ? '👥 1–2人：每人 🍪6 幣｜3–5人：全隊共 🍪32 幣 ＋ 🃏普通技能卡'
     : '👥 1–2人：每人 🍪3 幣｜3–5人：全隊共 🍪20 幣（本部上層 1–2 每人 +1 幣）＋ 📜線索卡 ＋ 🃏普通技能卡';
+
+  // Ensure single cloud prize record and subscribe for real-time redemption status ONLY when solved
+  useEffect(() => {
+    if (
+      !syncConfigured ||
+      useOfflineFallback ||
+      session.status !== 'solved' ||
+      !playerIdentity
+    ) {
+      return;
+    }
+
+    const recordKey = buildPrizeRecordKey(playerIdentity.cardSerial, meta.slug);
+    if (!recordKey) return;
+
+    let cancelled = false;
+    let ensureCompleted = false;
+
+    const cached = loadCachedPrizeRecord(recordKey);
+    if (cached) {
+      setPrizeRecord((prev) => (prev?.recordKey === recordKey ? prev : cached));
+      prevPrizeStatusRef.current = cached.status;
+    }
+
+    const ensureToken = `${recordKey}:${prizeRetryNonce}`;
+    if (ensuredKeyRef.current !== ensureToken) {
+      ensuredKeyRef.current = ensureToken;
+      setPrizeLoading(!cached);
+      setPrizeError('');
+      setPrizeErrorReason('');
+
+      const solvedAt = session.solvedAtMs ?? Date.now();
+      const elapsedAtSolve = Math.max(
+        0,
+        Math.floor((solvedAt - (session.startedAtMs ?? solvedAt)) / 1000),
+      );
+
+      void ensurePrizeRedemptionRecordInCloud({
+        cardSerial: playerIdentity.cardSerial,
+        playerName: playerIdentity.playerName,
+        puzzleSlug: meta.slug,
+        puzzleTitle: `${meta.code}・${meta.title}`,
+        rewardText: gmRewardSummary,
+        elapsedSec: elapsedAtSolve,
+        reloadCount: session.reloadCount || 0,
+        nowMs: solvedAt,
+      }).then((res) => {
+        if (cancelled) return;
+        ensureCompleted = true;
+        setPrizeLoading(false);
+        if (res.ok) {
+          setPrizeError('');
+          setPrizeErrorReason('');
+          setPrizeRecord(res.record);
+          saveCachedPrizeRecord(res.record);
+          prevPrizeStatusRef.current = res.record.status;
+        } else {
+          setPrizeError(res.error);
+          setPrizeErrorReason(res.reason);
+        }
+      });
+    } else {
+      ensureCompleted = true;
+    }
+
+    const unsub = subscribePrizeRedemption(recordKey, {
+      onRecord: (rec) => {
+        if (cancelled) return;
+        if (rec) {
+          if (prevPrizeStatusRef.current === 'pending' && rec.status === 'redeemed') {
+            audioFX.playVictory();
+            navigator.vibrate?.([25, 40, 80]);
+          }
+          prevPrizeStatusRef.current = rec.status;
+          setPrizeRecord(rec);
+          saveCachedPrizeRecord(rec);
+          setPrizeLoading(false);
+          setPrizeError('');
+          setPrizeErrorReason('');
+        } else if (ensureCompleted) {
+          prevPrizeStatusRef.current = null;
+          setPrizeRecord(null);
+          clearCachedPrizeRecord(recordKey);
+        }
+      },
+      onError: (err) => {
+        if (cancelled) return;
+        setPrizeLoading(false);
+        setPrizeError((prev) => prev || err);
+      },
+    });
+
+    return () => {
+      cancelled = true;
+      unsub();
+    };
+  }, [
+    syncConfigured,
+    useOfflineFallback,
+    session.status,
+    session.startedAtMs,
+    session.solvedAtMs,
+    session.reloadCount,
+    playerIdentity,
+    meta.slug,
+    meta.code,
+    meta.title,
+    gmRewardSummary,
+    prizeRetryNonce,
+  ]);
+
+  // Render QR code only while prize record is pending; clear immediately once redeemed
+  useEffect(() => {
+    if (
+      !syncConfigured ||
+      useOfflineFallback ||
+      session.status !== 'solved' ||
+      !prizeRecord ||
+      prizeRecord.status !== 'pending'
+    ) {
+      setQrUrl('');
+      return;
+    }
+
+    let cancelled = false;
+    const payload = buildRedeemQrPayload(prizeRecord.recordKey, prizeRecord.redeemToken);
+    void renderQrDataUrl(payload, 220)
+      .then((url) => {
+        if (!cancelled) setQrUrl(url);
+      })
+      .catch(() => {
+        if (!cancelled) setQrUrl('');
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [syncConfigured, useOfflineFallback, session.status, prizeRecord]);
+
+  const handleInlineBindSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (bindBusy) return;
+    audioFX.unlock();
+
+    const normSerial = normalizeCardSerial(draftSerial);
+    const cleanName = draftName.trim().slice(0, 32);
+
+    if (!isValidCardSerialFormat(normSerial) || !isValidOfficialCardSerial(normSerial)) {
+      audioFX.playError();
+      setBindError('村民證編號格式或名冊核對不正確，請輸入實體臨時村民證右上角編號（例如 PV-03）。');
+      serialInputRef.current?.focus();
+      return;
+    }
+    if (!cleanName) {
+      audioFX.playError();
+      setBindError('請輸入你的姓名或組內暱稱，以便現場關主核對發獎。');
+      return;
+    }
+
+    setBindBusy(true);
+    setBindError('');
+
+    const solvedAt = session.solvedAtMs ?? Date.now();
+    const elapsedAtSolve = Math.max(
+      0,
+      Math.floor((solvedAt - (session.startedAtMs ?? solvedAt)) / 1000),
+    );
+
+    const res = await ensurePrizeRedemptionRecordInCloud({
+      cardSerial: normSerial,
+      playerName: cleanName,
+      puzzleSlug: meta.slug,
+      puzzleTitle: `${meta.code}・${meta.title}`,
+      rewardText: gmRewardSummary,
+      elapsedSec: elapsedAtSolve,
+      reloadCount: session.reloadCount || 0,
+      nowMs: solvedAt,
+    });
+
+    setBindBusy(false);
+
+    if (res.ok) {
+      audioFX.playTick();
+      const nextId: PlayerIdentity = { cardSerial: normSerial, playerName: cleanName };
+      savePlayerIdentity(nextId);
+      ensuredKeyRef.current = `${res.record.recordKey}:${prizeRetryNonce}`;
+      prevPrizeStatusRef.current = res.record.status;
+      setPrizeRecord(res.record);
+      saveCachedPrizeRecord(res.record);
+      setPrizeError('');
+      setPrizeErrorReason('');
+      setPlayerIdentity(nextId);
+      setDraftSerial(normSerial);
+      setDraftName(cleanName);
+    } else {
+      audioFX.playError();
+      setBindError(res.error);
+    }
+  };
 
   const displaySummaryNote = session.summaryNote
     ? session.summaryNote.replace(/^實體核銷：/, '已提交答案：')
@@ -596,6 +906,9 @@ export function PuzzleShell<TState>({
             );
             const hasReloadWarning = session.reloadCount > 0;
             const showFullStats = hasReloadWarning || solvedStatsExpanded;
+            const isCloudMode = syncConfigured && !useOfflineFallback;
+            const isCloudRedeemed = isCloudMode && prizeRecord?.status === 'redeemed';
+            const isClaimedAnywhere = Boolean(session.claimedAtMs) || isCloudRedeemed;
 
             return (
             <section className="flex-1 flex flex-col justify-between px-4 py-4 gap-3 overflow-y-auto">
@@ -603,13 +916,13 @@ export function PuzzleShell<TState>({
                 <div className="rounded-[14px] bg-[#06130e] p-4 text-center space-y-3">
                   <div
                     className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full border text-xs font-extrabold ${
-                      session.claimedAtMs
+                      isClaimedAnywhere
                         ? 'bg-amber-950/90 border-amber-400/70 text-amber-200'
                         : 'bg-emerald-950/90 border-emerald-400/60 text-emerald-200'
                     }`}
                   >
                     <span>✦</span>
-                    <span>{session.claimedAtMs ? '關主已完成發獎' : '答對了！請交給關主確認領獎'}</span>
+                    <span>{isClaimedAnywhere ? '關主已完成發獎' : '答對了！請交給關主確認領獎'}</span>
                   </div>
 
                   <div>
@@ -728,62 +1041,333 @@ export function PuzzleShell<TState>({
                 </div>
               </div>
 
-              {/* Muted Staff-Only Claim Stamp Card */}
-              <div
-                className={`rounded-2xl p-3.5 space-y-2.5 border transition-colors ${
-                  session.claimedAtMs
-                    ? 'bg-emerald-950/75 border-2 border-dashed border-emerald-400/80 shadow-[0_8px_24px_rgba(0,0,0,0.4)]'
-                    : 'bg-[#091411]/95 border-dashed border-rose-400/45'
-                }`}
-              >
-                <div className="text-center text-xs font-extrabold tracking-wide text-rose-300">
-                  ⛔ 玩家請勿點擊・交由現場關主操作
-                </div>
+              {/* Cloud One-Time QR Prize Redemption (when configured & active) */}
+              {isCloudMode ? (
+                !playerIdentity ? (
+                  <div className="rounded-2xl pv-gold-card border-amber-400/50 p-3.5 space-y-3">
+                    <div className="space-y-1">
+                      <h3
+                        id="puzzle-prize-bind-heading"
+                        className="font-serif text-sm font-extrabold text-gold-200 flex items-center gap-1.5"
+                      >
+                        <IdCard className="w-4 h-4 text-gold-300 shrink-0" aria-hidden="true" />
+                        <span>綁定村民證・領取一次性兌獎 QR</span>
+                      </h3>
+                      <p className="text-[11px] leading-relaxed text-[#b8d1c6]">
+                        僅用於登記本關發獎與防重複領取紀錄，你的姓名與證號不會公開顯示給其他玩家。
+                      </p>
+                    </div>
 
-                {!session.claimedAtMs ? (
-                  <button
-                    type="button"
-                    onPointerDown={startClaimHold}
-                    onPointerUp={cancelClaimHold}
-                    onPointerLeave={cancelClaimHold}
-                    onPointerCancel={cancelClaimHold}
-                    onContextMenu={(e) => e.preventDefault()}
-                    className={`relative overflow-hidden w-full min-h-[54px] px-4 py-3 rounded-xl font-extrabold text-sm tracking-wide border transition-colors touch-none select-none ${
-                      isClaimHolding
-                        ? 'bg-crimson-900/95 border-amber-300/80 text-white'
-                        : 'pv-well border-rose-400/50 text-rose-100'
-                    }`}
-                  >
-                    <div
-                      ref={claimBarRef}
-                      style={{ width: '0%' }}
-                      className="pointer-events-none absolute inset-y-0 left-0 bg-gradient-to-r from-amber-400/80 via-amber-300/85 to-emerald-400/90"
-                    />
-                    <span className="relative z-10 drop-shadow-[0_1px_2px_rgba(0,0,0,0.75)]">
-                      {isClaimHolding ? '持續長按確認中…' : '🎅 關主確認發獎（長按 1.5 秒）'}
-                    </span>
-                  </button>
-                ) : (
-                  <div
-                    role="status"
-                    className="rounded-xl bg-emerald-900/95 border-2 border-emerald-300 px-3.5 py-3 text-center space-y-1 shadow-inner pv-pop-in"
-                  >
-                    <div className="text-sm font-extrabold tracking-wide text-white">
-                      ✅ 關主已發獎（{formatClock(session.claimedAtMs)}）— 不可重複領取
-                    </div>
-                    <div className="text-[11px] font-semibold text-emerald-200">
-                      此題已完成發獎紀錄，重新整理亦不會清除
-                    </div>
+                    <form
+                      onSubmit={(e) => void handleInlineBindSubmit(e)}
+                      aria-labelledby="puzzle-prize-bind-heading"
+                      className="space-y-2.5"
+                    >
+                      <div className="space-y-1">
+                        <label
+                          htmlFor="puzzle-prize-serial"
+                          className="block text-xs font-extrabold text-gold-200"
+                        >
+                          村民證編號 <span aria-hidden="true" className="text-rose-300">*</span>
+                        </label>
+                        <input
+                          ref={serialInputRef}
+                          id="puzzle-prize-serial"
+                          name="cardSerial"
+                          type="text"
+                          required
+                          autoCorrect="off"
+                          autoCapitalize="characters"
+                          spellCheck={false}
+                          enterKeyHint="next"
+                          aria-invalid={bindError ? 'true' : undefined}
+                          aria-describedby="puzzle-prize-serial-help"
+                          value={draftSerial}
+                          onChange={(e) => {
+                            setDraftSerial(e.target.value);
+                            if (bindError) setBindError('');
+                          }}
+                          placeholder="例如 PV-03"
+                          className="w-full min-h-[48px] px-3 py-2 rounded-xl pv-well border border-gold-500/45 font-mono text-base sm:text-sm font-bold text-[#f5f3ea] placeholder:font-sans placeholder:font-normal placeholder:text-[#7c9b8d] focus:outline-none focus:border-gold-300 select-text"
+                        />
+                        <span id="puzzle-prize-serial-help" className="block text-[11px] text-[#9cb8ab]">
+                          請輸入手上實體臨時村民證右上角之編號（如 PV-03）
+                        </span>
+                      </div>
+
+                      <div className="space-y-1">
+                        <label
+                          htmlFor="puzzle-prize-name"
+                          className="block text-xs font-extrabold text-gold-200"
+                        >
+                          玩家姓名／暱稱 <span aria-hidden="true" className="text-rose-300">*</span>
+                        </label>
+                        <input
+                          id="puzzle-prize-name"
+                          name="playerName"
+                          type="text"
+                          required
+                          autoComplete="name"
+                          enterKeyHint="done"
+                          maxLength={32}
+                          value={draftName}
+                          onChange={(e) => {
+                            setDraftName(e.target.value);
+                            if (bindError) setBindError('');
+                          }}
+                          placeholder="輸入你的名字或組內稱呼"
+                          className="w-full min-h-[48px] px-3 py-2 rounded-xl pv-well border border-gold-500/45 text-base sm:text-sm font-bold text-[#f5f3ea] placeholder:font-normal placeholder:text-[#7c9b8d] focus:outline-none focus:border-gold-300 select-text"
+                        />
+                      </div>
+
+                      {bindError && (
+                        <div
+                          role="alert"
+                          className="rounded-xl bg-crimson-900/85 border border-rose-400/60 px-3 py-2 text-xs font-bold text-rose-100 leading-relaxed"
+                        >
+                          {bindError}
+                        </div>
+                      )}
+
+                      <button
+                        type="submit"
+                        disabled={bindBusy}
+                        className="w-full min-h-[48px] px-4 py-2.5 rounded-xl pv-btn-brass text-sm font-extrabold flex items-center justify-center gap-1.5 disabled:opacity-55"
+                      >
+                        <QrCode className="w-4 h-4 shrink-0" aria-hidden="true" />
+                        <span>{bindBusy ? '正在產生兌獎 QR…' : '綁定並產生兌獎 QR Code'}</span>
+                      </button>
+                    </form>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        audioFX.playTick();
+                        setUseOfflineFallback(true);
+                      }}
+                      className="w-full min-h-[44px] px-3 py-1.5 rounded-xl pv-btn-ghost text-[11px] font-bold text-[#b8d1c6]"
+                    >
+                      現場網路訊號不佳？切換關主長按發獎（備用）
+                    </button>
                   </div>
-                )}
-              </div>
+                ) : (
+                  <div className="space-y-2.5">
+                    <div className="rounded-xl pv-well px-3.5 py-2 flex items-center justify-between gap-2 text-xs">
+                      <div className="min-w-0 flex items-center gap-2">
+                        <span className="px-2 py-0.5 rounded-md bg-gold-400/20 border border-gold-400/50 font-mono font-extrabold text-gold-200 shrink-0">
+                          {playerIdentity.cardSerial}
+                        </span>
+                        <span className="font-extrabold text-[#f5f3ea] truncate">
+                          {playerIdentity.playerName}
+                        </span>
+                      </div>
+                      <span className="text-[11px] font-bold text-emerald-300 shrink-0">
+                        ✓ 已綁定身分
+                      </span>
+                    </div>
+
+                    {prizeRecord?.status === 'redeemed' ? (
+                      <div
+                        role="status"
+                        className="rounded-2xl bg-emerald-950/90 border-2 border-emerald-300 p-4 text-center space-y-2 shadow-[0_8px_24px_rgba(0,0,0,0.45)] pv-pop-in"
+                      >
+                        <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-800/90 border border-emerald-300 text-sm font-extrabold text-white">
+                          <ShieldCheck className="w-4 h-4 text-emerald-200 shrink-0" aria-hidden="true" />
+                          <span>✅ 已領獎</span>
+                        </div>
+                        <div className="text-sm font-extrabold text-emerald-100">
+                          已由 {prizeRecord.redeemedByRole || '現場關主'} 核銷
+                          {prizeRecord.redeemedAtMs ? `（${formatClock(prizeRecord.redeemedAtMs)}）` : ''}
+                        </div>
+                        <div className="text-[11px] font-semibold text-emerald-200/90 leading-relaxed">
+                          此關卡獎品已完成發獎核銷（<span className="font-mono">{prizeRecord.recordKey}</span>），QR Code 已即時失效，不可重複領取。
+                        </div>
+                      </div>
+                    ) : prizeRecord?.status === 'pending' ? (
+                      <div className="rounded-2xl bg-amber-950/35 border-2 border-amber-300/75 p-4 text-center space-y-3 shadow-[0_10px_28px_rgba(0,0,0,0.45)] pv-pop-in">
+                        <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-400/20 border border-amber-300/70 text-xs font-extrabold text-amber-200">
+                          <QrCode className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                          <span>待兌獎 — 一次性核銷 QR Code</span>
+                        </div>
+
+                        {qrUrl ? (
+                          <div className="flex justify-center">
+                            <img
+                              src={qrUrl}
+                              alt={`兌獎核銷 QR Code ${prizeRecord.recordKey}`}
+                              width={220}
+                              height={220}
+                              className="w-48 h-48 rounded-2xl border-4 border-amber-200 bg-[#fff9eb] p-1 shadow-lg"
+                            />
+                          </div>
+                        ) : (
+                          <div className="w-48 h-48 mx-auto rounded-2xl pv-well border border-amber-300/40 flex items-center justify-center text-xs font-bold text-amber-200">
+                            正在產生二維碼…
+                          </div>
+                        )}
+
+                        <div className="rounded-xl pv-well border border-gold-500/35 px-3 py-2 space-y-1">
+                          <div className="text-[10px] font-bold text-[#9cb8ab]">兌獎簡碼（供關主手動核對）</div>
+                          <div className="font-mono text-xs font-bold text-gold-200 break-all">
+                            {prizeRecord.recordKey}
+                          </div>
+                          <div className="font-mono text-lg font-extrabold tracking-[0.22em] text-amber-200">
+                            {prizeRecord.redeemToken}
+                          </div>
+                        </div>
+
+                        <p className="text-xs font-bold text-amber-100 leading-relaxed">
+                          請向現場關主出示此 QR Code 掃描領獎；核銷後會即時更新為已領獎
+                        </p>
+
+                        <button
+                          type="button"
+                          onClick={() => {
+                            audioFX.playTick();
+                            setUseOfflineFallback(true);
+                          }}
+                          className="w-full min-h-[44px] px-3 py-1.5 rounded-xl pv-btn-ghost text-[11px] font-bold text-[#b8d1c6]"
+                        >
+                          現場無法掃碼？切換關主長按發獎（備用）
+                        </button>
+                      </div>
+                    ) : prizeLoading ? (
+                      <div
+                        role="status"
+                        className="rounded-2xl pv-gold-card p-4 text-center space-y-2.5 text-xs text-gold-200"
+                      >
+                        <div className="font-extrabold">⏳ 正在連線產生一次性兌獎 QR Code…</div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            audioFX.playTick();
+                            setUseOfflineFallback(true);
+                          }}
+                          className="w-full min-h-[44px] px-3 py-1.5 rounded-xl pv-btn-ghost text-[11px] font-bold text-[#b8d1c6]"
+                        >
+                          切換關主長按發獎（備用）
+                        </button>
+                      </div>
+                    ) : (
+                      <div className="rounded-2xl bg-crimson-900/75 border border-rose-400/60 p-3.5 space-y-2.5 text-center">
+                        <div role="alert" className="text-xs font-bold text-rose-100 leading-relaxed">
+                          {prizeError || '未能載入雲端兌獎紀錄，請檢查網路訊號後重試。'}
+                        </div>
+                        <div className="flex flex-col gap-2">
+                          {(prizeErrorReason === 'bound_other_device' ||
+                            prizeErrorReason === 'invalid_identity') && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                audioFX.playTick();
+                                setPlayerIdentity(null);
+                                setBindError('');
+                                setPrizeError('');
+                                setPrizeErrorReason('');
+                                ensuredKeyRef.current = '';
+                              }}
+                              className="w-full min-h-[44px] px-3 py-2 rounded-xl pv-btn-brass text-xs font-extrabold"
+                            >
+                              改填其他村民證編號
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => {
+                              audioFX.playTick();
+                              setPrizeRetryNonce((n) => n + 1);
+                            }}
+                            className="w-full min-h-[44px] px-3 py-2 rounded-xl pv-btn-brass text-xs font-extrabold"
+                          >
+                            🔄 重新連線產生兌獎 QR
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              audioFX.playTick();
+                              setUseOfflineFallback(true);
+                            }}
+                            className="w-full min-h-[44px] px-3 py-2 rounded-xl pv-btn-ghost text-xs font-bold text-rose-100"
+                          >
+                            改用現場關主長按發獎（備用）
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )
+              ) : (
+                /* Offline / Fallback Staff-Only Claim Stamp Card */
+                <div
+                  className={`rounded-2xl p-3.5 space-y-2.5 border transition-colors ${
+                    session.claimedAtMs
+                      ? 'bg-emerald-950/75 border-2 border-dashed border-emerald-400/80 shadow-[0_8px_24px_rgba(0,0,0,0.4)]'
+                      : 'bg-[#091411]/95 border-dashed border-rose-400/45'
+                  }`}
+                >
+                  <div className="text-center text-xs font-extrabold tracking-wide text-rose-300">
+                    ⛔ 玩家請勿點擊・交由現場關主操作
+                  </div>
+
+                  {!session.claimedAtMs ? (
+                    <button
+                      type="button"
+                      onPointerDown={startClaimHold}
+                      onPointerUp={cancelClaimHold}
+                      onPointerLeave={cancelClaimHold}
+                      onPointerCancel={cancelClaimHold}
+                      onContextMenu={(e) => e.preventDefault()}
+                      className={`relative overflow-hidden w-full min-h-[54px] px-4 py-3 rounded-xl font-extrabold text-sm tracking-wide border transition-colors touch-none select-none ${
+                        isClaimHolding
+                          ? 'bg-crimson-900/95 border-amber-300/80 text-white'
+                          : 'pv-well border-rose-400/50 text-rose-100'
+                      }`}
+                    >
+                      <div
+                        ref={claimBarRef}
+                        style={{ width: '0%' }}
+                        className="pointer-events-none absolute inset-y-0 left-0 bg-gradient-to-r from-amber-400/80 via-amber-300/85 to-emerald-400/90"
+                      />
+                      <span className="relative z-10 drop-shadow-[0_1px_2px_rgba(0,0,0,0.75)]">
+                        {isClaimHolding ? '持續長按確認中…' : '🎅 關主確認發獎（長按 1.5 秒）'}
+                      </span>
+                    </button>
+                  ) : (
+                    <div
+                      role="status"
+                      className="rounded-xl bg-emerald-900/95 border-2 border-emerald-300 px-3.5 py-3 text-center space-y-1 shadow-inner pv-pop-in"
+                    >
+                      <div className="text-sm font-extrabold tracking-wide text-white">
+                        ✅ 關主已發獎（{formatClock(session.claimedAtMs)}）— 不可重複領取
+                      </div>
+                      <div className="text-[11px] font-semibold text-emerald-200">
+                        此題已完成發獎紀錄，重新整理亦不會清除
+                      </div>
+                    </div>
+                  )}
+
+                  {syncConfigured && useOfflineFallback && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        audioFX.playTick();
+                        setUseOfflineFallback(false);
+                        setPrizeRetryNonce((n) => n + 1);
+                      }}
+                      className="w-full min-h-[44px] px-3 py-1.5 rounded-xl pv-btn-ghost text-[11px] font-bold text-[#b8d1c6]"
+                    >
+                      返回雲端 QR Code 兌獎模式
+                    </button>
+                  )}
+                </div>
+              )}
 
               {/* Exit Navigation (prominent once claimed, subtle before claiming) */}
               <button
                 type="button"
                 onClick={onBackHome}
                 className={
-                  session.claimedAtMs
+                  isClaimedAnywhere
                     ? 'w-full min-h-[50px] px-4 py-3 rounded-xl pv-btn-brass font-extrabold text-sm tracking-wide'
                     : 'w-full min-h-[50px] px-4 py-3 rounded-xl pv-btn-ghost font-bold text-sm'
                 }

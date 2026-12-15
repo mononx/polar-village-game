@@ -7,7 +7,25 @@ import {
   type CloudPlayerScore,
   type LiveConnectionStatus,
 } from '../lib/liveSync';
-import { BookOpen, QrCode, Lock, Check, Minus, Plus, Cloud, Upload } from 'lucide-react';
+import {
+  bindPlayerCardInCloud,
+  isValidCardSerialFormat,
+  loadPlayerIdentity,
+  normalizeCardSerial,
+  savePlayerIdentity,
+  type PlayerIdentity,
+} from '../lib/playerIdentity';
+import { isValidOfficialCardSerial } from '../data/cards';
+import {
+  computePlayerLedgerPoints,
+  DEFAULT_LEDGER_CONFIG,
+  formatLedgerPointsLabel,
+  getStationLabel,
+  subscribePlayerLedgerView,
+  type GmLedgerEvent,
+  type LedgerConfig,
+} from '../lib/gmEventLedger';
+import { BookOpen, QrCode, Lock, Check, Minus, Plus, Cloud, Upload, Link2, ShieldCheck } from 'lucide-react';
 import { ChristmasGarlandDivider } from '../components/ChristmasAtmosphere';
 
 const SCORE_DRAFT_STORAGE_KEY = 'polar_player_score_draft_v1';
@@ -119,12 +137,29 @@ export const ScoreCalcPage: React.FC<ScoreCalcPageProps> = ({
   serverTimeOffsetMs = 0,
 }) => {
   const initialDraft = useMemo(() => loadScoreDraft(), []);
+  const initialIdentity = useMemo(() => loadPlayerIdentity(), []);
   const playerId = useMemo(() => getOrCreatePlayerScoreId(), []);
   const syncConfigured = useMemo(() => isLiveSyncConfigured(), []);
 
-  const [playerName, setPlayerName] = useState<string>(initialDraft.playerName);
-  const [playerGroup, setPlayerGroup] = useState<string>(initialDraft.playerGroup);
+  const [playerName, setPlayerName] = useState<string>(
+    () => initialDraft.playerName || initialIdentity?.playerName || '',
+  );
+  const [playerGroup, setPlayerGroup] = useState<string>(
+    () => initialDraft.playerGroup || initialIdentity?.cardSerial || '',
+  );
   const [nameBlurred, setNameBlurred] = useState(false);
+
+  const [boundIdentity, setBoundIdentity] = useState<PlayerIdentity | null>(initialIdentity);
+  const [cardSerialInput, setCardSerialInput] = useState<string>(
+    () => initialIdentity?.cardSerial ?? '',
+  );
+  const [bindBusy, setBindBusy] = useState(false);
+  const [bindError, setBindError] = useState('');
+  const [scoreVerifiedLocked, setScoreVerifiedLocked] = useState(false);
+
+  const [ledgerConfig, setLedgerConfig] = useState<LedgerConfig>(DEFAULT_LEDGER_CONFIG);
+  const [ledgerEvents, setLedgerEvents] = useState<GmLedgerEvent[]>([]);
+  const [ledgerError, setLedgerError] = useState('');
 
   const [faction, setFaction] = useState<TeamFaction>(initialDraft.faction);
   const [teamWon, setTeamWon] = useState<boolean>(initialDraft.teamWon);
@@ -151,6 +186,49 @@ export const ScoreCalcPage: React.FC<ScoreCalcPageProps> = ({
       isMountedRef.current = false;
     };
   }, []);
+
+  useEffect(() => {
+    const syncSharedIdentity = () => {
+      const latest = loadPlayerIdentity();
+      setBoundIdentity(latest);
+      if (latest) {
+        setCardSerialInput((prev) => prev || latest.cardSerial);
+        setPlayerName((prev) => (prev.trim() ? prev : latest.playerName));
+        setPlayerGroup((prev) => (prev.trim() ? prev : latest.cardSerial));
+      }
+    };
+    syncSharedIdentity();
+    window.addEventListener('focus', syncSharedIdentity);
+    return () => window.removeEventListener('focus', syncSharedIdentity);
+  }, []);
+
+  useEffect(() => {
+    if (!syncConfigured || !twistUnlocked || !boundIdentity?.cardSerial) {
+      setLedgerEvents([]);
+      return;
+    }
+    const unsubscribe = subscribePlayerLedgerView(boundIdentity.cardSerial, {
+      onConfig: (cfg) => {
+        if (!isMountedRef.current) return;
+        setLedgerConfig(cfg);
+      },
+      onEvents: (events) => {
+        if (!isMountedRef.current) return;
+        setLedgerEvents(events);
+        setLedgerError('');
+      },
+      onError: (err) => {
+        if (!isMountedRef.current) return;
+        setLedgerError(err);
+      },
+    });
+    return unsubscribe;
+  }, [syncConfigured, twistUnlocked, boundIdentity?.cardSerial]);
+
+  const officialLedgerPoints = useMemo(
+    () => computePlayerLedgerPoints(ledgerEvents),
+    [ledgerEvents],
+  );
 
   useEffect(() => {
     try {
@@ -232,7 +310,7 @@ export const ScoreCalcPage: React.FC<ScoreCalcPageProps> = ({
 
   const performCloudSync = useCallback(
     async (payload: CloudPlayerScore, sig: string) => {
-      if (!syncConfigured || !twistUnlocked || !payload.playerName) return;
+      if (!syncConfigured || !twistUnlocked || !payload.playerName || scoreVerifiedLocked) return;
       setSyncBusy(true);
       setSyncError('');
       const res = await submitPlayerScoreToCloud({
@@ -245,15 +323,18 @@ export const ScoreCalcPage: React.FC<ScoreCalcPageProps> = ({
         setLastSyncedSig(sig);
         setLastSyncedAtMs(Date.now());
       } else {
+        if (res.locked) {
+          setScoreVerifiedLocked(true);
+        }
         setSyncError(res.error);
       }
     },
-    [syncConfigured, twistUnlocked],
+    [syncConfigured, twistUnlocked, scoreVerifiedLocked],
   );
 
   // Debounced auto-sync (800ms) whenever player name is present and payload changed
   useEffect(() => {
-    if (!syncConfigured || !twistUnlocked) return;
+    if (!syncConfigured || !twistUnlocked || scoreVerifiedLocked) return;
     if (!currentPayload.playerName) return;
     if (currentPayloadSig === lastSyncedSig) return;
 
@@ -261,15 +342,72 @@ export const ScoreCalcPage: React.FC<ScoreCalcPageProps> = ({
       void performCloudSync(currentPayload, currentPayloadSig);
     }, 800);
     return () => window.clearTimeout(timer);
-  }, [syncConfigured, twistUnlocked, currentPayload, currentPayloadSig, lastSyncedSig, performCloudSync]);
+  }, [
+    syncConfigured,
+    twistUnlocked,
+    scoreVerifiedLocked,
+    currentPayload,
+    currentPayloadSig,
+    lastSyncedSig,
+    performCloudSync,
+  ]);
 
   const handleManualSync = () => {
     setNameBlurred(true);
+    if (scoreVerifiedLocked) {
+      setSyncError('分數已由工作人員核實鎖定，無法再次覆寫雲端紀錄');
+      return;
+    }
     if (!currentPayload.playerName) {
       setSyncError('請先填寫玩家姓名或暱稱後再同步');
       return;
     }
     void performCloudSync(currentPayload, currentPayloadSig);
+  };
+
+  const handleBindCard = async () => {
+    const trimmedName = playerName.trim();
+    if (!trimmedName) {
+      setNameBlurred(true);
+      setBindError('請先填寫玩家姓名／暱稱，再綁定村民編號卡');
+      return;
+    }
+    const serial = normalizeCardSerial(cardSerialInput);
+    if (!isValidCardSerialFormat(serial) || !isValidOfficialCardSerial(serial)) {
+      setBindError('請輸入有效村民卡編號（格式如 PV-03 至 PV-30，僅限正式發放村民卡）');
+      return;
+    }
+
+    setBindBusy(true);
+    setBindError('');
+
+    if (syncConfigured) {
+      const bindRes = await bindPlayerCardInCloud({
+        cardSerial: serial,
+        playerName: trimmedName,
+        nowMs: Date.now() + serverTimeOffsetRef.current,
+      });
+      if (!isMountedRef.current) return;
+      if (!bindRes.ok) {
+        setBindBusy(false);
+        setBindError(bindRes.error);
+        return;
+      }
+    }
+
+    if (!isMountedRef.current) return;
+    const identity: PlayerIdentity = {
+      cardSerial: serial,
+      playerName: trimmedName,
+    };
+    savePlayerIdentity(identity);
+    setBoundIdentity(identity);
+    setCardSerialInput(serial);
+    setPlayerGroup((prev) => {
+      const trimmed = prev.trim();
+      return !trimmed || /^PV-\d{2}$/i.test(trimmed) ? serial : prev;
+    });
+    setBindBusy(false);
   };
 
   const handleReset = () => {
@@ -537,7 +675,9 @@ export const ScoreCalcPage: React.FC<ScoreCalcPageProps> = ({
             {syncConfigured && (
               <span
                 className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold border whitespace-nowrap ${
-                  syncBusy
+                  scoreVerifiedLocked
+                    ? 'bg-rose-950/85 border-rose-400/55 text-rose-200'
+                    : syncBusy
                     ? 'bg-amber-950/80 border-amber-400/55 text-amber-200'
                     : isUpToDate
                     ? 'bg-emerald-950/80 border-emerald-400/55 text-emerald-200'
@@ -546,7 +686,9 @@ export const ScoreCalcPage: React.FC<ScoreCalcPageProps> = ({
                     : 'bg-black/40 border-white/20 text-[#d3c1cf]'
                 }`}
               >
-                {syncBusy
+                {scoreVerifiedLocked
+                  ? '🔒 已核實鎖定'
+                  : syncBusy
                   ? '同步中…'
                   : isUpToDate
                   ? '☁️ 已同步 GM'
@@ -608,6 +750,66 @@ export const ScoreCalcPage: React.FC<ScoreCalcPageProps> = ({
             </div>
           </div>
 
+          <div className="rounded-xl bg-black/30 border border-white/10 px-2.5 py-2 space-y-2">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <label
+                htmlFor="score-card-serial"
+                className="text-[11px] font-bold text-[#e6d6e3] flex items-center gap-1"
+              >
+                <Link2 className="w-3.5 h-3.5 text-gold-300 shrink-0" aria-hidden="true" />
+                <span>村民編號卡（與線索分頁共用）</span>
+              </label>
+              {boundIdentity?.cardSerial && (
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-emerald-950/75 border border-emerald-400/40 text-emerald-200">
+                  已綁定 {boundIdentity.cardSerial}
+                </span>
+              )}
+            </div>
+
+            <div className="flex items-center gap-2">
+              <input
+                id="score-card-serial"
+                name="cardSerial"
+                type="text"
+                maxLength={10}
+                enterKeyHint="done"
+                value={cardSerialInput}
+                onChange={(e) => {
+                  setCardSerialInput(e.target.value.toUpperCase());
+                  if (bindError) setBindError('');
+                }}
+                placeholder="例：PV-03"
+                className="flex-1 min-w-0 min-h-[40px] px-2.5 py-1.5 rounded-lg bg-black/45 border border-white/15 text-base sm:text-xs font-mono font-bold text-[#f5f3ea] placeholder:text-[#867682] uppercase focus:outline-none focus:border-gold-300"
+              />
+              <button
+                type="button"
+                disabled={bindBusy}
+                onClick={() => void handleBindCard()}
+                className="shrink-0 min-h-[40px] px-3 py-1.5 rounded-lg pv-btn-ghost border border-gold-400/40 text-[11px] font-extrabold text-gold-100 disabled:opacity-45"
+              >
+                {bindBusy ? '綁定中…' : boundIdentity?.cardSerial ? '更新綁定' : '綁定卡號'}
+              </button>
+            </div>
+
+            {bindError && (
+              <div role="alert" className="text-[11px] font-semibold text-rose-300 leading-snug">
+                ⚠️ {bindError}
+              </div>
+            )}
+          </div>
+
+          {scoreVerifiedLocked && (
+            <div
+              role="alert"
+              className="rounded-xl bg-rose-950/55 border border-rose-400/55 px-3 py-2 text-[11px] font-bold text-rose-100 leading-relaxed flex items-start gap-2"
+            >
+              <Lock className="w-3.5 h-3.5 shrink-0 mt-0.5 text-rose-300" aria-hidden="true" />
+              <span>
+                你的自報分數已由工作人員完成現場核實並鎖定，為防止核實後再作修改，系統已禁止覆寫雲端分數紀錄；如需更正，請親洽總控工作人員處理。
+              </span>
+            </div>
+          )}
+
           {syncConfigured ? (
             <>
               <div
@@ -615,7 +817,7 @@ export const ScoreCalcPage: React.FC<ScoreCalcPageProps> = ({
                 role="status"
                 aria-live="polite"
                 className={`text-[11px] leading-snug font-semibold ${
-                  syncError
+                  scoreVerifiedLocked || syncError
                     ? 'text-rose-300'
                     : isUpToDate
                     ? 'text-emerald-300'
@@ -624,7 +826,9 @@ export const ScoreCalcPage: React.FC<ScoreCalcPageProps> = ({
                     : 'text-[#cbb8c6]'
                 }`}
               >
-                {syncError
+                {scoreVerifiedLocked
+                  ? `🔒 已由工作人員核實鎖定，無法覆寫雲端紀錄${syncError ? `（${syncError}）` : ''}`
+                  : syncError
                   ? `⚠️ ${syncError}`
                   : syncBusy
                   ? '☁️ 正在同步分數給工作人員…'
@@ -637,12 +841,18 @@ export const ScoreCalcPage: React.FC<ScoreCalcPageProps> = ({
 
               <button
                 type="button"
-                disabled={!hasName || syncBusy}
+                disabled={!hasName || syncBusy || scoreVerifiedLocked}
                 onClick={handleManualSync}
                 className="w-full min-h-[44px] px-3 py-2 rounded-xl pv-btn-brass font-extrabold text-xs flex items-center justify-center gap-1.5 disabled:opacity-45"
               >
                 <Upload className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                <span>{syncBusy ? '同步中…' : '📤 立即同步分數給工作人員'}</span>
+                <span>
+                  {scoreVerifiedLocked
+                    ? '🔒 已核實鎖定（禁止再次上傳覆寫）'
+                    : syncBusy
+                    ? '同步中…'
+                    : '📤 立即同步分數給工作人員'}
+                </span>
               </button>
             </>
           ) : (
@@ -761,6 +971,110 @@ export const ScoreCalcPage: React.FC<ScoreCalcPageProps> = ({
         <div className="pt-2.5 border-t border-white/10 text-xs text-[#cbb8c6] leading-relaxed">
           其他現場蓋章項目，將於終局結算時由工作人員一併計入。
         </div>
+      </section>
+
+      {ledgerConfig.allowPlayerLiveScore && (
+        <section
+          aria-labelledby="official-ledger-heading"
+          className="rounded-2xl pv-twist-card p-4 space-y-3 border border-emerald-400/35"
+        >
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <h2
+              id="official-ledger-heading"
+              className="text-sm font-extrabold text-emerald-200 flex items-center gap-1.5"
+            >
+              <ShieldCheck className="w-4 h-4 text-emerald-300 shrink-0" aria-hidden="true" />
+              <span>📜 官方確認紀錄（只讀）</span>
+            </h2>
+            {boundIdentity?.cardSerial ? (
+              <span className="px-2.5 py-0.5 rounded-full text-[11px] font-extrabold bg-emerald-950/80 border border-emerald-400/45 text-emerald-200">
+                {boundIdentity.cardSerial} · 官方確認 {formatLedgerPointsLabel(officialLedgerPoints)}
+              </span>
+            ) : (
+              <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-black/40 border border-white/15 text-[#cbb8c6]">
+                尚未綁定村民編號卡
+              </span>
+            )}
+          </div>
+
+          <p className="text-[11px] text-[#cbb8c6] leading-relaxed">
+            此處僅顯示工作人員現場確認並同步記錄的官方交回道具及結算加扣分項目（只讀，玩家無法自行修改）。
+          </p>
+
+          {!boundIdentity?.cardSerial ? (
+            <div className="rounded-xl bg-black/35 border border-white/10 px-3 py-2.5 text-xs text-[#d6c6d2]">
+              請先於上方綁定手上村民編號卡（如 PV-03），即可即時查看屬於你的官方確認紀錄。
+            </div>
+          ) : ledgerError ? (
+            <div
+              role="status"
+              className="rounded-xl bg-rose-950/40 border border-rose-400/35 px-3 py-2 text-xs text-rose-200"
+            >
+              ⚠️ 暫時未能讀取官方紀錄：{ledgerError}
+            </div>
+          ) : ledgerEvents.length === 0 ? (
+            <div className="rounded-xl bg-black/35 border border-white/10 px-3 py-2.5 text-xs text-[#d6c6d2]">
+              目前尚未有工作人員為 {boundIdentity.cardSerial} 登記的官方確認紀錄。
+            </div>
+          ) : (
+            <ul className="space-y-2">
+              {ledgerEvents.map((ev) => (
+                <li
+                  key={ev.id}
+                  className="rounded-xl bg-black/35 border border-emerald-400/20 px-3 py-2 flex items-center justify-between gap-2.5"
+                >
+                  <div className="min-w-0">
+                    <div className="text-xs font-extrabold text-[#f5f3ea] truncate">
+                      {ev.eventLabel}
+                    </div>
+                    <div className="text-[10px] text-[#baa6b5] flex items-center gap-1.5 mt-0.5 flex-wrap">
+                      <span className="px-1.5 py-0.2 rounded bg-white/10 text-[#e6d6e3] font-bold">
+                        {getStationLabel(ev.stationId)}
+                      </span>
+                      <span>
+                        {new Date(ev.createdAtMs).toLocaleTimeString('zh-HK', {
+                          hour: '2-digit',
+                          minute: '2-digit',
+                          hour12: false,
+                        })}
+                      </span>
+                    </div>
+                  </div>
+                  <span
+                    className={`shrink-0 px-2 py-0.5 rounded-lg text-[11px] font-extrabold border ${
+                      ev.pointsDelta > 0
+                        ? 'bg-emerald-950/75 border-emerald-400/45 text-emerald-200'
+                        : ev.pointsDelta < 0
+                        ? 'bg-rose-950/75 border-rose-400/45 text-rose-200'
+                        : 'bg-black/40 border-white/20 text-[#d6c6d2]'
+                    }`}
+                  >
+                    {formatLedgerPointsLabel(ev.pointsDelta)}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      )}
+
+      <section
+        aria-labelledby="settlement-checklist-heading"
+        className="rounded-2xl pv-twist-card p-4 space-y-2.5"
+      >
+        <h2
+          id="settlement-checklist-heading"
+          className="text-xs font-extrabold text-gold-200 flex items-center gap-1.5"
+        >
+          <Check className="w-3.5 h-3.5 text-gold-300 shrink-0" aria-hidden="true" />
+          <span>結算前自查清單</span>
+        </h2>
+        <ul className="space-y-1.5 text-[11px] text-[#d6c6d2] leading-relaxed list-disc pl-4">
+          <li>確認已填寫清晰姓名／暱稱，並於上方綁定手上實體村民編號卡（如 PV-03）。</li>
+          <li>再次點算實體金色榮譽貼紙、剩餘薑餅幣、高階禮物卡、失落村史碎片與煤炭卡，核對與算盤數值一致。</li>
+          <li>特別道具交回與現場結算項目，將由各關主及總控工作人員於系統統一核實登記。</li>
+          <li>最後於總控／關主面前清算個人總分，完成核實後成績將予鎖定封存。</li>
+        </ul>
       </section>
     </div>
   );

@@ -1,5 +1,5 @@
 import React from 'react';
-import { BookOpen, Calculator, QrCode, ScrollText } from 'lucide-react';
+import { ArrowLeftRight, BookOpen, Calculator, QrCode, ScrollText } from 'lucide-react';
 
 export type AppRoute =
   | { view: 'home' }
@@ -7,9 +7,10 @@ export type AppRoute =
   | { view: 'puzzle'; slug: string }
   | { view: 'physical'; slug: string }
   | { view: 'verify' }
-  | { view: 'clues' }
+  | { view: 'clues'; scriptCode?: string }
+  | { view: 'trade'; code?: string }
   | { view: 'score' }
-  | { view: 'gm' };
+  | { view: 'gm'; redeemKey?: string; redeemToken?: string };
 
 export interface NavBarCustomTab {
   id: string;
@@ -26,6 +27,7 @@ interface NavBarProps {
   twistUnlocked: boolean;
   hideScoreTab?: boolean;
   hideCluesTab?: boolean;
+  hideTradeTab?: boolean;
   customThirdTab?: NavBarCustomTab;
   customExtraTabs?: NavBarCustomTab[];
 }
@@ -36,6 +38,7 @@ export const NavBar: React.FC<NavBarProps> = ({
   twistUnlocked,
   hideScoreTab = false,
   hideCluesTab = false,
+  hideTradeTab = false,
   customThirdTab,
   customExtraTabs,
 }) => {
@@ -47,6 +50,7 @@ export const NavBar: React.FC<NavBarProps> = ({
       : [];
 
   const showDefaultCluesTab = extraTabs.length === 0 && !hideCluesTab;
+  const showDefaultTradeTab = extraTabs.length === 0 && !hideTradeTab;
   const showDefaultScoreTab = extraTabs.length === 0 && twistUnlocked && !hideScoreTab;
 
   const tabs: {
@@ -92,6 +96,17 @@ export const NavBar: React.FC<NavBarProps> = ({
                 },
               ]
             : []),
+          ...(showDefaultTradeTab
+            ? [
+                {
+                  id: 'trade',
+                  label: '秘密交易',
+                  icon: <ArrowLeftRight className="w-[18px] h-[18px]" strokeWidth={2.1} aria-hidden="true" />,
+                  isActive: activeView === 'trade',
+                  onClick: () => onNavigate('#/trade'),
+                },
+              ]
+            : []),
           ...(showDefaultScoreTab
             ? [
                 {
@@ -107,7 +122,9 @@ export const NavBar: React.FC<NavBarProps> = ({
   ];
 
   const gridClass =
-    tabs.length >= 4
+    tabs.length >= 5
+      ? 'grid-cols-5 gap-0.5 px-1'
+      : tabs.length === 4
       ? 'grid-cols-4 gap-1 px-2'
       : tabs.length === 3
       ? 'grid-cols-3 gap-1.5 px-3'
@@ -132,8 +149,12 @@ export const NavBar: React.FC<NavBarProps> = ({
               aria-current={isActive ? 'page' : undefined}
               onClick={t.onClick}
               className={`relative min-h-[50px] flex flex-col items-center justify-center gap-1 py-1.5 px-0.5 rounded-xl ${
-                tabs.length >= 4 ? 'text-[10.5px]' : 'text-[11px]'
-              } font-bold tracking-wide transition-all active:scale-[0.97] ${
+                tabs.length >= 5
+                  ? 'text-[9.5px] tracking-normal'
+                  : tabs.length >= 4
+                  ? 'text-[10.5px] tracking-wide'
+                  : 'text-[11px] tracking-wide'
+              } font-bold transition-all active:scale-[0.97] ${
                 isActive
                   ? twistUnlocked
                     ? 'text-gold-200 bg-rose-500/15 border border-rose-400/35 shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]'

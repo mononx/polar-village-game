@@ -2,6 +2,7 @@ import { isValidOfficialCardSerial } from '../data/cards';
 import type { LiveClockState } from './gameClock';
 import { isLiveSyncConfigured } from './firebaseConfig';
 import { formatLiveSyncErrorZh, getFirebaseDatabaseLazy } from './liveSync';
+import { bindPlayerCardInCloud, ensurePlayerCloudAuth } from './playerIdentity';
 
 export const PERSONAL_PLOT_ROOT = 'personalPlot';
 
@@ -42,6 +43,7 @@ export interface VaultClueEntry {
   clueTitle: string;
   clueBody: string;
   clueTag: string;
+  cardScope: string;
   minRound: 1 | 2 | 3 | 4;
   requiresFinalOpen: boolean;
   requiresTwist: boolean;
@@ -464,9 +466,13 @@ export function subscribePlayerClueUnlocks(
   let disposed = false;
   let unsubscribe: (() => void) | null = null;
 
-  void Promise.all([getFirebaseDatabaseLazy(), import('firebase/database')])
-    .then(([db, { onValue, ref }]) => {
+  void Promise.all([ensurePlayerCloudAuth(), getFirebaseDatabaseLazy(), import('firebase/database')])
+    .then(([authRes, db, { onValue, ref }]) => {
       if (disposed) return;
+      if (!authRes.ok && authRes.reason === 'auth_disabled') {
+        callbacks.onError?.(authRes.error);
+        return;
+      }
       unsubscribe = onValue(
         ref(db, `${PERSONAL_PLOT_ROOT}/unlocks/${normSerial}/clues`),
         (snap) => {
@@ -497,14 +503,24 @@ export async function savePlayerClueProfileInCloud(params: {
   cardSerial: string;
   playerName: string;
   updatedAtMs: number;
-}): Promise<{ ok: true } | { ok: false; error: string }> {
+}): Promise<{ ok: true; reason?: string } | { ok: false; reason?: string; error: string }> {
   if (!isLiveSyncConfigured()) {
-    return { ok: false, error: '尚未設定 Firebase 雲端資料庫' };
+    return { ok: false, reason: 'unconfigured', error: '尚未設定 Firebase 雲端資料庫' };
   }
   const normSerial = normalizeCardSerial(params.cardSerial);
   const cleanName = params.playerName.trim().slice(0, 32);
   if (!CARD_SERIAL_RE.test(normSerial) || !isValidOfficialCardSerial(normSerial) || !cleanName) {
-    return { ok: false, error: '請輸入有效的村民證編號與姓名' };
+    return { ok: false, reason: 'invalid_identity', error: '請輸入有效的村民證編號與姓名' };
+  }
+
+  const nowMs = Math.max(0, Math.floor(Number.isFinite(params.updatedAtMs) ? params.updatedAtMs : Date.now()));
+  const bindRes = await bindPlayerCardInCloud({
+    cardSerial: normSerial,
+    playerName: cleanName,
+    nowMs,
+  });
+  if (!bindRes.ok) {
+    return { ok: false, reason: bindRes.reason, error: bindRes.error };
   }
 
   try {
@@ -514,11 +530,11 @@ export async function savePlayerClueProfileInCloud(params: {
     ]);
     await set(ref(db, `${PERSONAL_PLOT_ROOT}/unlocks/${normSerial}/profile`), {
       playerName: cleanName,
-      updatedAtMs: Math.max(0, Math.floor(Number.isFinite(params.updatedAtMs) ? params.updatedAtMs : Date.now())),
+      updatedAtMs: nowMs,
     });
     return { ok: true };
   } catch (err) {
-    return { ok: false, error: formatLiveSyncErrorZh(err) };
+    return { ok: false, reason: 'network', error: formatLiveSyncErrorZh(err) };
   }
 }
 
@@ -592,11 +608,25 @@ export async function redeemMissionClueInCloud(params: {
     };
   }
 
+  const nowMs = Math.max(0, Math.floor(Number.isFinite(params.nowMs) ? params.nowMs : Date.now()));
+  const bindRes = await bindPlayerCardInCloud({
+    cardSerial: normSerial,
+    playerName: cleanName,
+    nowMs,
+  });
+  if (!bindRes.ok) {
+    return {
+      ok: false,
+      reason: bindRes.reason === 'bound_other_device' ? 'invalid_identity' : 'network',
+      message: bindRes.error,
+    };
+  }
+
   const scopeToken = params.mission.targetScope === 'all' ? 'ALL' : `CARD:${normSerial}`;
   const vaultKey = computeClueVaultKey(params.mission.id, normCode, scopeToken);
 
   try {
-    const [db, { get, ref, set }] = await Promise.all([
+    const [db, { get, ref, serverTimestamp, set }] = await Promise.all([
       getFirebaseDatabaseLazy(),
       import('firebase/database'),
     ]);
@@ -634,16 +664,17 @@ export async function redeemMissionClueInCloud(params: {
       rawVault && typeof rawVault.clueBody === 'string' ? rawVault.clueBody.trim().slice(0, 2000) : '';
     const clueTag =
       rawVault && typeof rawVault.clueTag === 'string' ? rawVault.clueTag.trim().slice(0, 24) : '';
+    const cardScope =
+      rawVault && typeof rawVault.cardScope === 'string' ? rawVault.cardScope.trim() : '';
 
-    if (!clueTitle || !clueBody) {
+    if (!clueTitle || !clueBody || (cardScope && cardScope !== 'ALL' && cardScope !== normSerial)) {
       return {
         ok: false,
         reason: 'wrong_or_ineligible',
-        message: '暫時未能解鎖：線索資料不完整，請聯絡工作人員檢查設定。',
+        message: '暫時未能解鎖：驗證碼與此村民證資格不符（線索簿維持不變）。',
       };
     }
 
-    const nowMs = Math.max(0, Math.floor(Number.isFinite(params.nowMs) ? params.nowMs : Date.now()));
     const newClue: PlayerUnlockedClue = {
       missionId: params.mission.id,
       missionTitle: params.mission.title,
@@ -658,14 +689,17 @@ export async function redeemMissionClueInCloud(params: {
     try {
       await set(ref(db, `${PERSONAL_PLOT_ROOT}/unlocks/${normSerial}/profile`), {
         playerName: cleanName,
-        updatedAtMs: nowMs,
+        updatedAtMs: serverTimestamp(),
       });
     } catch {
       // Non-fatal if profile timestamp update hits contention
     }
 
     try {
-      await set(ref(db, `${PERSONAL_PLOT_ROOT}/unlocks/${normSerial}/clues/${params.mission.id}`), newClue);
+      await set(ref(db, `${PERSONAL_PLOT_ROOT}/unlocks/${normSerial}/clues/${params.mission.id}`), {
+        ...newClue,
+        unlockedAtMs: serverTimestamp(),
+      });
     } catch (err) {
       if (isPermissionDeniedErr(err)) {
         try {

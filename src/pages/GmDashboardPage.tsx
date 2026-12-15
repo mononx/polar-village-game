@@ -37,22 +37,36 @@ import { audioFX } from '../lib/audio';
 import { PUZZLE_REGISTRY } from '../puzzles/registry';
 import { PHYSICAL_PUZZLES } from '../data/physicalPuzzles';
 import { SeededAnswerPreview } from '../components/GmPinModal';
+import {
+  DEFAULT_LEDGER_CONFIG,
+  roleIdToDefaultStationId,
+  subscribeGameLedger,
+  setLedgerVisibilityConfigInCloud,
+  type GmLedgerEvent,
+  type LedgerConfig,
+} from '../lib/gmEventLedger';
 import { ChristmasGarlandDivider } from '../components/ChristmasAtmosphere';
 import { StaffHandbookPanel } from '../components/gm/StaffHandbookPanel';
 import { DuskAuctionPanel } from '../components/gm/DuskAuctionPanel';
 import { AreaControlPanel } from '../components/gm/AreaControlPanel';
 import { GmCluesPanel } from '../components/gm/GmCluesPanel';
+import { GmPrizeRedeemPanel } from '../components/gm/GmPrizeRedeemPanel';
+import { GmEventConfirmPanel } from '../components/gm/GmEventConfirmPanel';
+import { GmTradePanel } from '../components/gm/GmTradePanel';
 import { PlayerScoreOverviewPanel } from '../components/gm/PlayerScoreOverviewPanel';
 import { BottomSheetModal } from '../components/ui/BottomSheetModal';
 import {
   AlertTriangle,
+  ArrowLeftRight,
   Award,
   ChevronDown,
   ChevronRight,
   ChevronUp,
+  ClipboardCheck,
   Cloud,
   Copy,
   ExternalLink,
+  Gift,
   KeyRound,
   Lock,
   LogOut,
@@ -98,7 +112,8 @@ const GM_BACKUP_KEYS = [
   'polar_gm_area_decree_target_v1',
 ] as const;
 
-type GmTab = 'handbook' | 'clock' | 'dusk' | 'area' | 'tools' | 'scores' | 'clues';
+type GmTab = 'handbook' | 'clock' | 'dusk' | 'area' | 'tools' | 'scores' | 'clues' | 'ops';
+type GmOpsSubTab = 'redeem' | 'events' | 'trade';
 type DirectPuzzleKind = 'all' | 'web' | 'physical';
 type GmModalId = 'steps' | 'omen' | 'twist' | 'puzzleQr' | 'verify' | 'settings' | null;
 
@@ -137,6 +152,9 @@ export interface GmDashboardPageProps {
   cloudTwistUpdatedAtMs: number;
   openScoresSignal?: number;
   openCluesSignal?: number;
+  initialRedeemKey?: string;
+  initialRedeemToken?: string;
+  onClearInitialRedeem?: () => void;
   onGmNavStateChange?: (state: {
     unlocked: boolean;
     scoresActive: boolean;
@@ -153,7 +171,7 @@ interface PendingClockAction {
   run: () => void;
 }
 
-const VALID_GM_TABS: readonly GmTab[] = ['handbook', 'clock', 'dusk', 'area', 'tools', 'scores', 'clues'];
+const VALID_GM_TABS: readonly GmTab[] = ['handbook', 'clock', 'dusk', 'area', 'tools', 'scores', 'clues', 'ops'];
 
 function formatStaffStepPill(step: TimelineStep): string {
   if (step.phaseKind === 'twist') return '中場反轉・真相揭曉';
@@ -305,6 +323,9 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
   cloudTwistUpdatedAtMs,
   openScoresSignal = 0,
   openCluesSignal = 0,
+  initialRedeemKey,
+  initialRedeemToken,
+  onClearInitialRedeem,
   onGmNavStateChange,
 }) => {
   const [pin, setPin] = useState('');
@@ -313,7 +334,8 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
   const [wrongPinCount, setWrongPinCount] = useState(0);
   const [loginCdUntil, setLoginCdUntil] = useState<number>(loadLoginCdUntil);
   const [loginNowMs, setLoginNowMs] = useState<number>(() => Date.now());
-  const [tab, setTab] = useState<GmTab>(loadSavedGmTab);
+  const [tab, setTab] = useState<GmTab>(() => (initialRedeemKey ? 'ops' : loadSavedGmTab()));
+  const [opsSubTab, setOpsSubTab] = useState<GmOpsSubTab>(() => (initialRedeemKey ? 'redeem' : 'events'));
   const [roleId, setRoleId] = useState<StaffRoleId>(loadSavedStaffRole);
   const [showAllTabs, setShowAllTabs] = useState<boolean>(loadShowAllTabs);
   const [activeModal, setActiveModal] = useState<GmModalId>(null);
@@ -343,6 +365,9 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
   const [gmPlotMissions, setGmPlotMissions] = useState<GmPlotMission[]>([]);
   const [playerPlotRecords, setPlayerPlotRecords] = useState<PlayerPlotRecord[]>([]);
   const [cloudPlotError, setCloudPlotError] = useState<string>('');
+  const [ledgerConfig, setLedgerConfig] = useState<LedgerConfig>({ ...DEFAULT_LEDGER_CONFIG });
+  const [ledgerEvents, setLedgerEvents] = useState<GmLedgerEvent[]>([]);
+  const [stationLedgerEvents, setStationLedgerEvents] = useState<GmLedgerEvent[]>([]);
   const isCommandRole = roleId === 'command';
   const cloudRole = useMemo(
     () => getStaffCloudRole(cloudUser, firebaseCfg.defaultStaffEmail),
@@ -556,13 +581,22 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
     }
   }, [showAllTabs, unlocked]);
 
-  // Gracefully switch to 'handbook' if current tab is not in the visible subset ('scores'/'clues' are accessed via bottom bar / shortcuts)
+  // Gracefully switch to 'handbook' if current tab is not in the visible subset ('scores'/'clues'/'ops' are accessed via bottom bar / quick strip)
   useEffect(() => {
     if (!unlocked) return;
-    if (tab !== 'scores' && tab !== 'clues' && !visibleTabs.some((t) => t.id === tab)) {
+    if (tab !== 'scores' && tab !== 'clues' && tab !== 'ops' && !visibleTabs.some((t) => t.id === tab)) {
       setTab('handbook');
     }
   }, [visibleTabs, tab, unlocked]);
+
+  // Open Prize Redeem scanner panel immediately when a player's one-time QR URL arrives
+  useEffect(() => {
+    if (!unlocked || !initialRedeemKey) return;
+    setActiveModal(null);
+    setOpsSubTab('redeem');
+    setTab('ops');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, [unlocked, initialRedeemKey]);
 
   // Report unlocked/active/count state to App bottom NavBar
   useEffect(() => {
@@ -737,6 +771,37 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
       onError: (err) => setCloudPlotError(err),
     });
   }, [unlocked, syncConfigured, isCloudStaff]);
+
+  useEffect(() => {
+    if (!unlocked || !syncConfigured || !isCloudStaff) {
+      setLedgerConfig({ ...DEFAULT_LEDGER_CONFIG });
+      setLedgerEvents([]);
+      setStationLedgerEvents([]);
+      return;
+    }
+    return subscribeGameLedger({
+      stationId: roleIdToDefaultStationId(roleId),
+      isCommand: isCloudCommand,
+      onConfig: setLedgerConfig,
+      onEvents: setLedgerEvents,
+      onStationEvents: setStationLedgerEvents,
+    });
+  }, [unlocked, syncConfigured, isCloudStaff, isCloudCommand, roleId]);
+
+  const handleToggleAllowPlayerLiveScore = async (allow: boolean) => {
+    if (!isCloudCommand) return;
+    const res = await setLedgerVisibilityConfigInCloud({
+      allowPlayerLiveScore: allow,
+      allowPlayerPropView: ledgerConfig.allowPlayerPropView,
+      updatedAtMs: Date.now() + serverTimeOffsetMs,
+      updatedBy: activeRoleShortTag,
+    });
+    if (res.ok) {
+      showToast(allow ? '已開放玩家即時查看官方分數紀錄' : '已關閉玩家即時查看官方分數紀錄');
+    } else {
+      showToast(res.error);
+    }
+  };
 
   useEffect(() => {
     if (loginCdUntil <= 0) return;
@@ -1626,6 +1691,43 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
             </button>
           </div>
         )}
+
+        {/* Quick Operational Workflow Strip: 兌獎核銷 / 道具劇情確認 / 秘密交易監控 */}
+        <div
+          aria-label="現場即時核銷與同步工具"
+          className="grid grid-cols-3 gap-1.5"
+        >
+          {(
+            [
+              { id: 'redeem', label: '🎁 兌獎核銷' },
+              { id: 'events', label: '🎭 道具劇情' },
+              { id: 'trade', label: '🤝 秘密交易' },
+            ] as const
+          ).map((item) => {
+            const active = tab === 'ops' && opsSubTab === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                aria-pressed={active}
+                onClick={() => {
+                  audioFX.playTick();
+                  setOpsSubTab(item.id);
+                  setTab('ops');
+                }}
+                className={`min-h-[42px] px-1.5 py-1.5 rounded-xl border text-[11px] font-extrabold whitespace-nowrap transition-colors ${
+                  active
+                    ? 'pv-btn-brass'
+                    : twistUnlocked
+                    ? 'pv-twist-well border-white/15 text-[#decdd9] hover:text-white'
+                    : 'pv-well border-gold-500/25 text-[#cde3d8] hover:text-white'
+                }`}
+              >
+                {item.label}
+              </button>
+            );
+          })}
+        </div>
       </div>
 
       {/* Global Copy Feedback Toast */}
@@ -2123,7 +2225,19 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
       )}
 
       {/* TAB 4: 據點佔領 */}
-      {tab === 'area' && <AreaControlPanel key={restoreRevision} />}
+      {tab === 'area' && (
+        <AreaControlPanel
+          key={restoreRevision}
+          syncConfigured={syncConfigured}
+          liveStatus={liveStatus}
+          cloudRole={cloudRole}
+          roleId={roleId}
+          roleShortTag={activeRoleShortTag}
+          serverTimeOffsetMs={serverTimeOffsetMs}
+          onOpenCloudLogin={() => openModal('settings')}
+          onToast={showToast}
+        />
+      )}
 
       {/* TAB 5: 查答案 (Clean Single-Screen Lookup + 2x2 Tactile Pop-Up Tool Grid) */}
       {tab === 'tools' && (
@@ -2586,11 +2700,15 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
               syncConfigured={syncConfigured}
               liveStatus={liveStatus}
               cloudRole={cloudRole}
+              roleId={roleId}
               roleShortTag={activeRoleShortTag}
               serverTimeOffsetMs={serverTimeOffsetMs}
               scores={cloudPlayerScores}
               reviews={cloudScoreReviews}
               syncError={cloudScoreError}
+              ledgerEvents={ledgerEvents}
+              ledgerConfig={ledgerConfig}
+              onToggleAllowPlayerLiveScore={handleToggleAllowPlayerLiveScore}
               onOpenCloudLogin={() => openModal('settings')}
               onToast={showToast}
             />
@@ -2636,6 +2754,99 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
               onOpenCloudLogin={() => openModal('settings')}
               onToast={showToast}
             />
+          </div>
+        </section>
+      )}
+
+      {/* TAB 8 (Quick Ops Strip): 兌獎核銷 · 道具劇情事件確認 · 秘密交易監控 */}
+      {tab === 'ops' && (
+        <section className="space-y-3">
+          <div className="rounded-2xl pv-twist-card p-4 space-y-3.5 text-xs">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="w-9 h-9 rounded-xl bg-gold-400/15 border border-gold-400/45 flex items-center justify-center text-gold-200 shrink-0">
+                  {opsSubTab === 'redeem' ? (
+                    <Gift className="w-4 h-4" strokeWidth={2.1} aria-hidden="true" />
+                  ) : opsSubTab === 'events' ? (
+                    <ClipboardCheck className="w-4 h-4" strokeWidth={2.1} aria-hidden="true" />
+                  ) : (
+                    <ArrowLeftRight className="w-4 h-4" strokeWidth={2.1} aria-hidden="true" />
+                  )}
+                </span>
+                <div className="min-w-0">
+                  <h2 className="font-serif font-extrabold text-gold-200 text-base tracking-wide truncate">
+                    {opsSubTab === 'redeem'
+                      ? '🎁 謎題兌獎掃碼核銷'
+                      : opsSubTab === 'events'
+                      ? '🎭 現場道具・劇情確認同步'
+                      : '🤝 玩家秘密交易與道具庫存'}
+                  </h2>
+                  <p className="text-[11px] text-[#d5c3d1] truncate">
+                    {opsSubTab === 'redeem'
+                      ? '掃描玩家一次性兌獎 QR Code・防重複派發鎖定'
+                      : opsSubTab === 'events'
+                      ? '確認道具交回、劇情事件與關卡互動・自動防重計分'
+                      : '實時檢視所有成交紀錄、道具持有人與錢包餘額'}
+                  </p>
+                </div>
+              </div>
+              <span className="px-2.5 py-0.5 rounded-full pv-twist-well font-mono text-[11px] font-bold text-gold-200 shrink-0 whitespace-nowrap">
+                {activeRoleShortTag}
+              </span>
+            </div>
+
+            {opsSubTab === 'redeem' && (
+              <GmPrizeRedeemPanel
+                syncConfigured={syncConfigured}
+                cloudRole={cloudRole}
+                roleShortTag={activeRoleShortTag}
+                actorEmail={cloudUser?.email || cloudEmail}
+                serverTimeOffsetMs={serverTimeOffsetMs}
+                initialRedeemKey={initialRedeemKey}
+                initialRedeemToken={initialRedeemToken}
+                onClearInitialRedeem={onClearInitialRedeem}
+                onOpenCloudLogin={() => openModal('settings')}
+                onToast={showToast}
+              />
+            )}
+
+            {opsSubTab === 'events' && (
+              <GmEventConfirmPanel
+                syncConfigured={syncConfigured}
+                liveStatus={liveStatus}
+                cloudRole={cloudRole}
+                roleId={roleId}
+                roleShortTag={activeRoleShortTag}
+                serverTimeOffsetMs={serverTimeOffsetMs}
+                knownPlayers={[
+                  ...playerPlotRecords.map((r) => ({
+                    cardSerial: r.cardSerial,
+                    playerName: r.playerName,
+                  })),
+                  ...cloudPlayerScores.map((s) => ({
+                    playerName: s.playerName,
+                  })),
+                ]}
+                ledgerConfig={ledgerConfig}
+                stationEvents={stationLedgerEvents}
+                allEvents={ledgerEvents}
+                onToggleAllowPlayerLiveScore={handleToggleAllowPlayerLiveScore}
+                onOpenCloudLogin={() => openModal('settings')}
+                onToast={showToast}
+              />
+            )}
+
+            {opsSubTab === 'trade' && (
+              <GmTradePanel
+                syncConfigured={syncConfigured}
+                liveStatus={liveStatus}
+                cloudRole={cloudRole}
+                roleShortTag={activeRoleShortTag}
+                serverTimeOffsetMs={serverTimeOffsetMs}
+                onOpenCloudLogin={() => openModal('settings')}
+                onToast={showToast}
+              />
+            )}
           </div>
         </section>
       )}

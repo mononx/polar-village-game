@@ -900,7 +900,7 @@ export function sortEvaluatedPlayerScores(list: EvaluatedPlayerScore[]): Evaluat
 
 export async function submitPlayerScoreToCloud(
   params: CloudPlayerScore,
-): Promise<{ ok: true } | { ok: false; error: string }> {
+): Promise<{ ok: true } | { ok: false; error: string; locked?: boolean }> {
   if (!isLiveSyncConfigured()) {
     return { ok: false, error: '尚未設定 Firebase 雲端資料庫' };
   }
@@ -922,6 +922,18 @@ export async function submitPlayerScoreToCloud(
     await set(ref(db, `${PLAYER_SCORES_PATH}/${params.playerId}`), sanitized);
     return { ok: true };
   } catch (err) {
+    const code =
+      err && typeof err === 'object' && 'code' in err && typeof (err as { code?: unknown }).code === 'string'
+        ? (err as { code: string }).code
+        : '';
+    const msg = err instanceof Error ? err.message : String(err ?? '');
+    if (`${code} ${msg}`.toUpperCase().includes('PERMISSION_DENIED')) {
+      return {
+        ok: false,
+        locked: true,
+        error: '此分數已由工作人員核實鎖定（核實後禁止自行竄改），如需更正請親臨總控台由工作人員處理。',
+      };
+    }
     return { ok: false, error: formatLiveSyncErrorZh(err) };
   }
 }
@@ -1086,7 +1098,7 @@ export async function deletePlayerScoreInCloud(
   }
 
   try {
-    const [db, auth, { ref, remove }] = await Promise.all([
+    const [db, auth, { ref, update }] = await Promise.all([
       getFirebaseDatabaseLazy(),
       getFirebaseAuthLazy(),
       import('firebase/database'),
@@ -1096,8 +1108,10 @@ export async function deletePlayerScoreInCloud(
       return { ok: false, error: '請先登入工作人員或總控雲端帳號' };
     }
 
-    await remove(ref(db, `${PLAYER_SCORES_PATH}/${playerId}`));
-    await remove(ref(db, `${SCORE_REVIEWS_PATH}/players/${playerId}`));
+    await update(ref(db), {
+      [`${PLAYER_SCORES_PATH}/${playerId}`]: null,
+      [`${SCORE_REVIEWS_PATH}/players/${playerId}`]: null,
+    });
     return { ok: true };
   } catch (err) {
     return { ok: false, error: formatLiveSyncErrorZh(err) };

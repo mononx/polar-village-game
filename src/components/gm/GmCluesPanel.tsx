@@ -20,6 +20,8 @@ import {
   setFinalClueOpenInCloud,
   setPlotRoundOverrideInCloud,
 } from '../../lib/personalPlotGm';
+import { resetPlayerCardBindingInCloud } from '../../lib/playerIdentity';
+import { GmSecretScriptsSection } from './GmSecretScriptsSection';
 import {
   CheckCircle2,
   ChevronDown,
@@ -141,7 +143,7 @@ export const GmCluesPanel: React.FC<GmCluesPanelProps> = ({
   onOpenCloudLogin,
   onToast,
 }) => {
-  const [subTab, setSubTab] = useState<'missions' | 'unlocks'>('missions');
+  const [subTab, setSubTab] = useState<'missions' | 'unlocks' | 'scripts'>('missions');
   const [editingDraft, setEditingDraft] = useState<MissionDraftForm | null>(null);
   const [previewClueIds, setPreviewClueIds] = useState<Record<string, boolean>>({});
   const [expandedCardSerial, setExpandedCardSerial] = useState<string | null>(null);
@@ -436,6 +438,22 @@ export const GmCluesPanel: React.FC<GmCluesPanelProps> = ({
     }
   };
 
+  const handleResetDeviceBinding = async (cardSerial: string) => {
+    if (!isCommand) return;
+    audioFX.playTick();
+    setBusyKey(`unbind:${cardSerial}`);
+    setLocalError('');
+    const res = await resetPlayerCardBindingInCloud(cardSerial);
+    setBusyKey(null);
+    if (res.ok) {
+      onToast?.(`🔓 已解除 ${cardSerial} 的原有裝置綁定，該玩家現可重新綁定手機`);
+    } else {
+      audioFX.playError();
+      setLocalError(res.error);
+      onToast?.(res.error);
+    }
+  };
+
   const copyCode = async (code: string) => {
     audioFX.playTick();
     try {
@@ -577,8 +595,8 @@ export const GmCluesPanel: React.FC<GmCluesPanelProps> = ({
         )}
       </div>
 
-      {/* 2-Tab Switcher: Mission Manager vs Player Unlock Log */}
-      <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl pv-twist-well" role="tablist" aria-label="個人劇情功能切換">
+      {/* 3-Tab Switcher: Mission Manager vs Player Unlock Log vs Tool-H Secret Scripts */}
+      <div className="grid grid-cols-3 gap-1 p-1 rounded-xl pv-twist-well" role="tablist" aria-label="個人劇情功能切換">
         <button
           type="button"
           role="tab"
@@ -587,13 +605,13 @@ export const GmCluesPanel: React.FC<GmCluesPanelProps> = ({
             audioFX.playTick();
             setSubTab('missions');
           }}
-          className={`min-h-[44px] py-2 px-2 rounded-lg text-xs font-extrabold border whitespace-nowrap transition-colors ${
+          className={`min-h-[44px] py-2 px-1 rounded-lg text-[11px] font-extrabold border whitespace-nowrap transition-colors ${
             subTab === 'missions'
               ? 'pv-btn-brass'
               : 'bg-transparent border-transparent text-[#d3c1cf] hover:text-white'
           }`}
         >
-          📋 任務與線索管理 ({gmMissions.length})
+          📋 任務 ({gmMissions.length})
         </button>
         <button
           type="button"
@@ -603,13 +621,29 @@ export const GmCluesPanel: React.FC<GmCluesPanelProps> = ({
             audioFX.playTick();
             setSubTab('unlocks');
           }}
-          className={`min-h-[44px] py-2 px-2 rounded-lg text-xs font-extrabold border whitespace-nowrap transition-colors ${
+          className={`min-h-[44px] py-2 px-1 rounded-lg text-[11px] font-extrabold border whitespace-nowrap transition-colors ${
             subTab === 'unlocks'
               ? 'pv-btn-brass'
               : 'bg-transparent border-transparent text-[#d3c1cf] hover:text-white'
           }`}
         >
-          📊 玩家解鎖紀錄 ({unlockStats.totalClues})
+          📊 紀錄 ({unlockStats.totalClues})
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={subTab === 'scripts'}
+          onClick={() => {
+            audioFX.playTick();
+            setSubTab('scripts');
+          }}
+          className={`min-h-[44px] py-2 px-1 rounded-lg text-[11px] font-extrabold border whitespace-nowrap transition-colors ${
+            subTab === 'scripts'
+              ? 'pv-btn-brass'
+              : 'bg-transparent border-transparent text-[#d3c1cf] hover:text-white'
+          }`}
+        >
+          🔐 幕後劇本
         </button>
       </div>
 
@@ -1109,7 +1143,9 @@ export const GmCluesPanel: React.FC<GmCluesPanelProps> = ({
           {/* 2-col KPI */}
           <div className="grid grid-cols-2 gap-2">
             <div className="rounded-xl pv-twist-well border-gold-500/35 p-2.5 text-center">
-              <div className="text-[11px] font-bold text-[#d3c1cf]">已綁定／解鎖玩家</div>
+              <div className="text-[11px] font-bold text-[#d3c1cf]">
+                已解鎖玩家（已綁定 {playerRecords.length}）
+              </div>
               <div className="font-mono tabular-nums text-lg font-extrabold text-gold-200 mt-0.5">
                 {unlockStats.unlockedPlayers}
                 <span className="text-xs text-[#9e8d9a] font-bold"> / 30</span>
@@ -1257,6 +1293,21 @@ export const GmCluesPanel: React.FC<GmCluesPanelProps> = ({
                             </div>
                           ))
                         )}
+                        {isCommand && (
+                          <button
+                            type="button"
+                            disabled={busyKey === `unbind:${rec.cardSerial}`}
+                            onClick={() => void handleResetDeviceBinding(rec.cardSerial)}
+                            className="w-full min-h-[40px] py-1.5 px-3 rounded-xl pv-btn-ghost border border-sky-400/40 text-[11px] font-extrabold text-sky-200 flex items-center justify-center gap-1.5 disabled:opacity-50"
+                          >
+                            <Unlock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                            <span>
+                              {busyKey === `unbind:${rec.cardSerial}`
+                                ? '解除綁定中…'
+                                : '🔓 解除此卡裝置綁定（方便更換手機）'}
+                            </span>
+                          </button>
+                        )}
                       </div>
                     )}
                   </div>
@@ -1289,6 +1340,19 @@ export const GmCluesPanel: React.FC<GmCluesPanelProps> = ({
             </div>
           )}
         </div>
+      )}
+
+      {/* TAB 3: Tool-H Secret Script Cards Manager */}
+      {subTab === 'scripts' && (
+        <GmSecretScriptsSection
+          syncConfigured={syncConfigured}
+          liveStatus={liveStatus}
+          cloudRole={cloudRole}
+          roleShortTag={roleShortTag}
+          serverTimeOffsetMs={serverTimeOffsetMs}
+          onOpenCloudLogin={onOpenCloudLogin}
+          onToast={onToast}
+        />
       )}
     </div>
   );
