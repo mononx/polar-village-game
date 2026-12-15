@@ -13,11 +13,11 @@ export interface FirebaseWebConfig {
  * 留空時網站會自動維持單機／離線模式，所有題目、規則書與廣播連結功能均可正常運作。
  */
 export const INLINE_FIREBASE_CONFIG: FirebaseWebConfig = {
-  apiKey: 'AIzaSyANTlarkcmOSCtFvO_yfxxi2baNM9rzm5o',
-  authDomain: 'polar-village.firebaseapp.com',
-  databaseURL: 'https://polar-village-default-rtdb.asia-southeast1.firebasedatabase.app',
-  projectId: 'polar-village',
-  appId: '1:45470655774:web:df730a070001daa1b6d50f',
+  apiKey: '',
+  authDomain: '',
+  databaseURL: '',
+  projectId: '',
+  appId: '',
   defaultStaffEmail: 'gm@polar-village.hk',
   defaultFieldStaffEmail: 'staff@polar-village.hk',
 };

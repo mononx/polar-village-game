@@ -174,9 +174,9 @@
 
 ---
 
-## 步驟 5：接駁設定（已內置或用 GitHub Actions Variables）
+## 步驟 5：接駁設定（GitHub Actions Variables 或本機 `.env.local`）
 
-目前 [`src/lib/firebaseConfig.ts`](src/lib/firebaseConfig.ts) 已內置專案 `polar-village` 嘅設定，預設總控電郵為 `gm@polar-village.hk`、預設關主協作電郵為 `staff@polar-village.hk`。如需用環境變數覆寫，可於 GitHub Repo **Settings → Secrets and variables → Actions → Variables** 設定：
+為免將專案的 Firebase Web 設定直接硬編碼到公開程式碼庫，Firebase 連線設定會於建置時由 GitHub Repo **Settings → Secrets and variables → Actions → Variables**（或本機 `.env.local`）注入 [`src/lib/firebaseConfig.ts`](src/lib/firebaseConfig.ts)（預設總控電郵為 `gm@polar-village.hk`、預設關主協作電郵為 `staff@polar-village.hk`）。請設定以下變數：
 - `VITE_FIREBASE_API_KEY`
 - `VITE_FIREBASE_AUTH_DOMAIN`
 - `VITE_FIREBASE_DATABASE_URL`

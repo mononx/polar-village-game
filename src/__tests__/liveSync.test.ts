@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
+  INLINE_FIREBASE_CONFIG,
   isValidFirebaseDatabaseUrl,
   validateFirebaseConfig,
   type FirebaseWebConfig,
@@ -78,6 +79,13 @@ describe('Firebase Realtime Database Config & Validation', () => {
     expect(validateFirebaseConfig({ ...validConfig, projectId: '' })).toBe(false);
     expect(validateFirebaseConfig({ ...validConfig, appId: '' })).toBe(false);
     expect(validateFirebaseConfig({ ...validConfig, databaseURL: 'http://bad.firebaseio.com' })).toBe(false);
+  });
+
+  it('keeps src/lib/firebaseConfig.ts free of hardcoded Google API keys', () => {
+    expect(INLINE_FIREBASE_CONFIG.apiKey).toBe('');
+    expect(INLINE_FIREBASE_CONFIG.appId).toBe('');
+    const src = fs.readFileSync(path.resolve(__dirname, '..', 'lib/firebaseConfig.ts'), 'utf8');
+    expect(src).not.toMatch(/AIzaSy[A-Za-z0-9_-]{10,}/);
   });
 });
 
