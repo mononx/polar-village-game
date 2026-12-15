@@ -1,0 +1,715 @@
+import { isValidOfficialCardSerial } from '../data/cards';
+import type { LiveClockState } from './gameClock';
+import { isLiveSyncConfigured } from './firebaseConfig';
+import { formatLiveSyncErrorZh, getFirebaseDatabaseLazy } from './liveSync';
+
+export const PERSONAL_PLOT_ROOT = 'personalPlot';
+
+export type PlotTargetScope = 'all' | 'red' | 'blue' | 'cards';
+
+export interface PlotConfig {
+  finalClueOpen: boolean;
+  finalClueUpdatedAtMs?: number;
+  finalClueUpdatedBy?: string;
+  currentRoundOverride: 0 | 1 | 2 | 3 | 4;
+  updatedAtMs: number;
+  updatedBy?: string;
+}
+
+export interface PublicPlotMission {
+  id: string;
+  title: string;
+  subtitle: string;
+  minRound: 1 | 2 | 3 | 4;
+  requiresFinalOpen: boolean;
+  requiresTwist: boolean;
+  targetScope: PlotTargetScope;
+  order: number;
+  active: boolean;
+  updatedAtMs: number;
+}
+
+export interface GmPlotMission extends PublicPlotMission {
+  allowedCardsCsv: string;
+  verificationCode: string;
+  clueTitle: string;
+  clueBody: string;
+  clueTag: string;
+  updatedBy?: string;
+}
+
+export interface VaultClueEntry {
+  clueTitle: string;
+  clueBody: string;
+  clueTag: string;
+  minRound: 1 | 2 | 3 | 4;
+  requiresFinalOpen: boolean;
+  requiresTwist: boolean;
+  updatedAtMs: number;
+}
+
+export interface PlayerUnlockedClue {
+  missionId: string;
+  missionTitle: string;
+  clueTitle: string;
+  clueBody: string;
+  clueTag: string;
+  unlockedAtMs: number;
+  unlockedRound: 1 | 2 | 3 | 4;
+  vaultKey: string;
+}
+
+export interface PlayerPlotRecord {
+  cardSerial: string;
+  playerName: string;
+  profileUpdatedAtMs: number;
+  clues: PlayerUnlockedClue[];
+}
+
+export type RedeemClueResult =
+  | {
+      ok: true;
+      status: 'unlocked' | 'already_unlocked';
+      clue: PlayerUnlockedClue;
+      message: string;
+    }
+  | {
+      ok: false;
+      reason: 'unconfigured' | 'invalid_identity' | 'empty_code' | 'not_open' | 'wrong_or_ineligible' | 'network';
+      message: string;
+    };
+
+export const DEFAULT_PLOT_CONFIG: PlotConfig = {
+  finalClueOpen: false,
+  currentRoundOverride: 0,
+  updatedAtMs: 0,
+};
+
+const SHA256_K = new Uint32Array([
+  0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+  0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+  0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+  0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+  0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+  0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+  0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+  0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+]);
+
+function encodeUtf8(str: string): Uint8Array {
+  if (typeof TextEncoder !== 'undefined') {
+    return new TextEncoder().encode(str);
+  }
+  const bytes: number[] = [];
+  for (let i = 0; i < str.length; i += 1) {
+    let code = str.charCodeAt(i);
+    if (code < 0x80) {
+      bytes.push(code);
+    } else if (code < 0x800) {
+      bytes.push(0xc0 | (code >> 6), 0x80 | (code & 0x3f));
+    } else if (code < 0xd800 || code >= 0xe000) {
+      bytes.push(0xe0 | (code >> 12), 0x80 | ((code >> 6) & 0x3f), 0x80 | (code & 0x3f));
+    } else {
+      i += 1;
+      code = 0x10000 + (((code & 0x3ff) << 10) | (str.charCodeAt(i) & 0x3ff));
+      bytes.push(
+        0xf0 | (code >> 18),
+        0x80 | ((code >> 12) & 0x3f),
+        0x80 | ((code >> 6) & 0x3f),
+        0x80 | (code & 0x3f),
+      );
+    }
+  }
+  return new Uint8Array(bytes);
+}
+
+function rotr(x: number, n: number): number {
+  return (x >>> n) | (x << (32 - n));
+}
+
+export function sha256Hex(input: string): string {
+  const bytes = encodeUtf8(input);
+  const bitLen = bytes.length * 8;
+  const paddedLen = Math.ceil((bytes.length + 9) / 64) * 64;
+  const padded = new Uint8Array(paddedLen);
+  padded.set(bytes);
+  padded[bytes.length] = 0x80;
+
+  const view = new DataView(padded.buffer);
+  const highBits = Math.floor(bitLen / 0x100000000);
+  const lowBits = bitLen >>> 0;
+  view.setUint32(paddedLen - 8, highBits, false);
+  view.setUint32(paddedLen - 4, lowBits, false);
+
+  let h0 = 0x6a09e667;
+  let h1 = 0xbb67ae85;
+  let h2 = 0x3c6ef372;
+  let h3 = 0xa54ff53a;
+  let h4 = 0x510e527f;
+  let h5 = 0x9b05688c;
+  let h6 = 0x1f83d9ab;
+  let h7 = 0x5be0cd19;
+
+  const w = new Uint32Array(64);
+
+  for (let offset = 0; offset < paddedLen; offset += 64) {
+    for (let i = 0; i < 16; i += 1) {
+      w[i] = view.getUint32(offset + i * 4, false);
+    }
+    for (let i = 16; i < 64; i += 1) {
+      const s0 = rotr(w[i - 15], 7) ^ rotr(w[i - 15], 18) ^ (w[i - 15] >>> 3);
+      const s1 = rotr(w[i - 2], 17) ^ rotr(w[i - 2], 19) ^ (w[i - 2] >>> 10);
+      w[i] = (w[i - 16] + s0 + w[i - 7] + s1) >>> 0;
+    }
+
+    let a = h0;
+    let b = h1;
+    let c = h2;
+    let d = h3;
+    let e = h4;
+    let f = h5;
+    let g = h6;
+    let h = h7;
+
+    for (let i = 0; i < 64; i += 1) {
+      const S1 = rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25);
+      const ch = (e & f) ^ (~e & g);
+      const temp1 = (h + S1 + ch + SHA256_K[i] + w[i]) >>> 0;
+      const S0 = rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22);
+      const maj = (a & b) ^ (a & c) ^ (b & c);
+      const temp2 = (S0 + maj) >>> 0;
+
+      h = g;
+      g = f;
+      f = e;
+      e = (d + temp1) >>> 0;
+      d = c;
+      c = b;
+      b = a;
+      a = (temp1 + temp2) >>> 0;
+    }
+
+    h0 = (h0 + a) >>> 0;
+    h1 = (h1 + b) >>> 0;
+    h2 = (h2 + c) >>> 0;
+    h3 = (h3 + d) >>> 0;
+    h4 = (h4 + e) >>> 0;
+    h5 = (h5 + f) >>> 0;
+    h6 = (h6 + g) >>> 0;
+    h7 = (h7 + h) >>> 0;
+  }
+
+  return [h0, h1, h2, h3, h4, h5, h6, h7]
+    .map((n) => n.toString(16).padStart(8, '0'))
+    .join('');
+}
+
+function toHalfWidthAscii(raw: string): string {
+  return raw.replace(/\u3000/g, ' ').replace(/[\uFF01-\uFF5E]/g, (ch) =>
+    String.fromCharCode(ch.charCodeAt(0) - 0xfee0),
+  );
+}
+
+export function normalizeVerificationCode(raw: string): string {
+  return toHalfWidthAscii(raw).replace(/\s+/g, '').toUpperCase().slice(0, 64);
+}
+
+export function normalizeCardSerial(raw: string): string {
+  return toHalfWidthAscii(raw).trim().toUpperCase();
+}
+
+const CARD_SERIAL_RE = /^PV-(0[1-9]|[12][0-9]|30)$/;
+const MISSION_ID_RE = /^[a-z][a-z0-9_-]{2,31}$/;
+
+export function isValidCardSerialFormat(serial: string): boolean {
+  return CARD_SERIAL_RE.test(normalizeCardSerial(serial));
+}
+
+export function isValidMissionId(id: string): boolean {
+  return typeof id === 'string' && MISSION_ID_RE.test(id);
+}
+
+export function generateMissionId(prefix = 'm'): string {
+  const safePrefix = /^[a-z][a-z0-9_]*$/.test(prefix) ? prefix : 'm';
+  const ts = Date.now().toString(36);
+  const rand = Math.floor(Math.random() * 0xffff)
+    .toString(36)
+    .padStart(3, '0')
+    .slice(0, 4);
+  return `${safePrefix}_${ts}_${rand}`.slice(0, 32);
+}
+
+export function parseAllowedCardsCsv(csv: string): string[] {
+  const tokens = toHalfWidthAscii(csv).split(/[\s,，、;；]+/);
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const tok of tokens) {
+    const clean = normalizeCardSerial(tok);
+    if (!clean) continue;
+    if (!CARD_SERIAL_RE.test(clean) || !isValidOfficialCardSerial(clean)) continue;
+    if (seen.has(clean)) continue;
+    seen.add(clean);
+    out.push(clean);
+  }
+  return out;
+}
+
+export function computeClueVaultKey(missionId: string, code: string, scopeToken: string): string {
+  const normCode = normalizeVerificationCode(code);
+  return sha256Hex(`PV_CLUE_V1:${missionId}:${normCode}:${scopeToken}`).slice(0, 32);
+}
+
+export function resolveEffectiveGameRound(
+  clock: LiveClockState | null,
+  twistUnlocked: boolean,
+  roundOverride: number,
+): 1 | 2 | 3 | 4 {
+  const idx = clock && Number.isFinite(clock.stepIdx) ? Math.floor(clock.stepIdx) : 0;
+  let clockRound: 1 | 2 | 3 | 4 = idx >= 16 ? 4 : idx >= 10 ? 3 : idx >= 5 ? 2 : 1;
+  if (twistUnlocked && clockRound < 3) {
+    clockRound = 3;
+  }
+  const cleanOverride =
+    Number.isFinite(roundOverride) && roundOverride >= 1 && roundOverride <= 4
+      ? (Math.floor(roundOverride) as 1 | 2 | 3 | 4)
+      : 0;
+  return (cleanOverride > clockRound ? cleanOverride : clockRound) as 1 | 2 | 3 | 4;
+}
+
+export function clampRound(v: unknown, fallback: 1 | 2 | 3 | 4 = 1): 1 | 2 | 3 | 4 {
+  const n = typeof v === 'number' ? v : Number(v);
+  if (!Number.isFinite(n)) return fallback;
+  const i = Math.floor(n);
+  if (i <= 1) return 1;
+  if (i >= 4) return 4;
+  return i as 1 | 2 | 3 | 4;
+}
+
+export function clampOverride(v: unknown): 0 | 1 | 2 | 3 | 4 {
+  const n = typeof v === 'number' ? v : Number(v);
+  if (!Number.isFinite(n) || n <= 0) return 0;
+  const i = Math.floor(n);
+  if (i >= 4) return 4;
+  return i as 0 | 1 | 2 | 3 | 4;
+}
+
+export function clampScope(v: unknown): PlotTargetScope {
+  if (v === 'red' || v === 'blue' || v === 'cards') return v;
+  return 'all';
+}
+
+export function sanitizeUpdatedBy(raw: unknown): string | undefined {
+  return typeof raw === 'string' && raw.trim() ? raw.trim().slice(0, 32) : undefined;
+}
+
+export function parsePlotConfig(raw: unknown): PlotConfig {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return { ...DEFAULT_PLOT_CONFIG };
+  }
+  const obj = raw as Record<string, unknown>;
+  const finalClueUpdatedBy = sanitizeUpdatedBy(obj.finalClueUpdatedBy);
+  const updatedBy = sanitizeUpdatedBy(obj.updatedBy);
+  return {
+    finalClueOpen: Boolean(obj.finalClueOpen),
+    ...(typeof obj.finalClueUpdatedAtMs === 'number' && Number.isFinite(obj.finalClueUpdatedAtMs)
+      ? { finalClueUpdatedAtMs: Math.max(0, Math.floor(obj.finalClueUpdatedAtMs)) }
+      : {}),
+    ...(finalClueUpdatedBy ? { finalClueUpdatedBy } : {}),
+    currentRoundOverride: clampOverride(obj.currentRoundOverride),
+    updatedAtMs:
+      typeof obj.updatedAtMs === 'number' && Number.isFinite(obj.updatedAtMs)
+        ? Math.max(0, Math.floor(obj.updatedAtMs))
+        : 0,
+    ...(updatedBy ? { updatedBy } : {}),
+  };
+}
+
+export function parsePublicPlotMissions(raw: unknown): PublicPlotMission[] {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return [];
+  const out: PublicPlotMission[] = [];
+  for (const [id, val] of Object.entries(raw as Record<string, unknown>)) {
+    if (!isValidMissionId(id) || !val || typeof val !== 'object' || Array.isArray(val)) continue;
+    const obj = val as Record<string, unknown>;
+    const title = typeof obj.title === 'string' ? obj.title.trim().slice(0, 80) : '';
+    if (!title) continue;
+    const targetScope = clampScope(obj.targetScope);
+    const requiresTwist =
+      targetScope === 'red' || targetScope === 'blue' ? true : Boolean(obj.requiresTwist);
+    out.push({
+      id,
+      title,
+      subtitle: typeof obj.subtitle === 'string' ? obj.subtitle.trim().slice(0, 200) : '',
+      minRound: clampRound(obj.minRound),
+      requiresFinalOpen: Boolean(obj.requiresFinalOpen),
+      requiresTwist,
+      targetScope,
+      order: typeof obj.order === 'number' && Number.isFinite(obj.order) ? Math.floor(obj.order) : 999,
+      active: obj.active !== false,
+      updatedAtMs:
+        typeof obj.updatedAtMs === 'number' && Number.isFinite(obj.updatedAtMs)
+          ? Math.max(0, Math.floor(obj.updatedAtMs))
+          : 0,
+    });
+  }
+  return out.sort((a, b) => a.order - b.order || a.updatedAtMs - b.updatedAtMs || a.id.localeCompare(b.id));
+}
+
+
+function parseSingleUnlockedClue(missionId: string, val: unknown): PlayerUnlockedClue | null {
+  if (!isValidMissionId(missionId) || !val || typeof val !== 'object' || Array.isArray(val)) return null;
+  const obj = val as Record<string, unknown>;
+  const clueTitle = typeof obj.clueTitle === 'string' ? obj.clueTitle.trim().slice(0, 80) : '';
+  const clueBody = typeof obj.clueBody === 'string' ? obj.clueBody.trim().slice(0, 2000) : '';
+  const vaultKey = typeof obj.vaultKey === 'string' ? obj.vaultKey.trim() : '';
+  if (!clueTitle || !clueBody || !vaultKey) return null;
+  return {
+    missionId: typeof obj.missionId === 'string' ? obj.missionId : missionId,
+    missionTitle: typeof obj.missionTitle === 'string' ? obj.missionTitle.trim().slice(0, 80) : '',
+    clueTitle,
+    clueBody,
+    clueTag: typeof obj.clueTag === 'string' ? obj.clueTag.trim().slice(0, 24) : '',
+    unlockedAtMs:
+      typeof obj.unlockedAtMs === 'number' && Number.isFinite(obj.unlockedAtMs)
+        ? Math.max(0, Math.floor(obj.unlockedAtMs))
+        : 0,
+    unlockedRound: clampRound(obj.unlockedRound),
+    vaultKey,
+  };
+}
+
+export function parsePlayerCluesList(raw: unknown): PlayerUnlockedClue[] {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return [];
+  const out: PlayerUnlockedClue[] = [];
+  for (const [missionId, val] of Object.entries(raw as Record<string, unknown>)) {
+    const parsed = parseSingleUnlockedClue(missionId, val);
+    if (parsed) out.push(parsed);
+  }
+  return out.sort((a, b) => b.unlockedAtMs - a.unlockedAtMs || a.missionId.localeCompare(b.missionId));
+}
+
+
+export function subscribePlotPublicState(callbacks: {
+  onConfig: (config: PlotConfig) => void;
+  onMissions: (missions: PublicPlotMission[]) => void;
+  onError?: (err: string) => void;
+}): () => void {
+  if (!isLiveSyncConfigured()) {
+    callbacks.onConfig({ ...DEFAULT_PLOT_CONFIG });
+    callbacks.onMissions([]);
+    return () => {};
+  }
+
+  let disposed = false;
+  const unsubs: Array<() => void> = [];
+
+  void Promise.all([getFirebaseDatabaseLazy(), import('firebase/database')])
+    .then(([db, { onValue, ref }]) => {
+      if (disposed) return;
+      unsubs.push(
+        onValue(
+          ref(db, `${PERSONAL_PLOT_ROOT}/config`),
+          (snap) => {
+            if (disposed) return;
+            callbacks.onConfig(parsePlotConfig(snap.val()));
+          },
+          (err) => {
+            if (disposed) return;
+            callbacks.onError?.(formatLiveSyncErrorZh(err));
+          },
+        ),
+      );
+      unsubs.push(
+        onValue(
+          ref(db, `${PERSONAL_PLOT_ROOT}/missions`),
+          (snap) => {
+            if (disposed) return;
+            callbacks.onMissions(parsePublicPlotMissions(snap.val()));
+          },
+          (err) => {
+            if (disposed) return;
+            callbacks.onError?.(formatLiveSyncErrorZh(err));
+          },
+        ),
+      );
+    })
+    .catch((err) => {
+      if (!disposed) callbacks.onError?.(formatLiveSyncErrorZh(err));
+    });
+
+  return () => {
+    disposed = true;
+    while (unsubs.length > 0) {
+      try {
+        unsubs.pop()?.();
+      } catch {
+        // ignore
+      }
+    }
+  };
+}
+
+export function subscribePlayerClueUnlocks(
+  cardSerial: string,
+  callbacks: {
+    onClues: (clues: PlayerUnlockedClue[]) => void;
+    onError?: (err: string) => void;
+  },
+): () => void {
+  const normSerial = normalizeCardSerial(cardSerial);
+  if (!isLiveSyncConfigured() || !CARD_SERIAL_RE.test(normSerial)) {
+    callbacks.onClues([]);
+    return () => {};
+  }
+
+  let disposed = false;
+  let unsubscribe: (() => void) | null = null;
+
+  void Promise.all([getFirebaseDatabaseLazy(), import('firebase/database')])
+    .then(([db, { onValue, ref }]) => {
+      if (disposed) return;
+      unsubscribe = onValue(
+        ref(db, `${PERSONAL_PLOT_ROOT}/unlocks/${normSerial}/clues`),
+        (snap) => {
+          if (disposed) return;
+          callbacks.onClues(parsePlayerCluesList(snap.val()));
+        },
+        (err) => {
+          if (disposed) return;
+          callbacks.onError?.(formatLiveSyncErrorZh(err));
+        },
+      );
+    })
+    .catch((err) => {
+      if (!disposed) callbacks.onError?.(formatLiveSyncErrorZh(err));
+    });
+
+  return () => {
+    disposed = true;
+    try {
+      unsubscribe?.();
+    } catch {
+      // ignore
+    }
+  };
+}
+
+export async function savePlayerClueProfileInCloud(params: {
+  cardSerial: string;
+  playerName: string;
+  updatedAtMs: number;
+}): Promise<{ ok: true } | { ok: false; error: string }> {
+  if (!isLiveSyncConfigured()) {
+    return { ok: false, error: '尚未設定 Firebase 雲端資料庫' };
+  }
+  const normSerial = normalizeCardSerial(params.cardSerial);
+  const cleanName = params.playerName.trim().slice(0, 32);
+  if (!CARD_SERIAL_RE.test(normSerial) || !isValidOfficialCardSerial(normSerial) || !cleanName) {
+    return { ok: false, error: '請輸入有效的村民證編號與姓名' };
+  }
+
+  try {
+    const [db, { ref, set }] = await Promise.all([
+      getFirebaseDatabaseLazy(),
+      import('firebase/database'),
+    ]);
+    await set(ref(db, `${PERSONAL_PLOT_ROOT}/unlocks/${normSerial}/profile`), {
+      playerName: cleanName,
+      updatedAtMs: Math.max(0, Math.floor(Number.isFinite(params.updatedAtMs) ? params.updatedAtMs : Date.now())),
+    });
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: formatLiveSyncErrorZh(err) };
+  }
+}
+
+function isPermissionDeniedErr(err: unknown): boolean {
+  const code =
+    err && typeof err === 'object' && 'code' in err && typeof (err as { code?: unknown }).code === 'string'
+      ? (err as { code: string }).code
+      : '';
+  const msg = err instanceof Error ? err.message : String(err ?? '');
+  return `${code} ${msg}`.toUpperCase().includes('PERMISSION_DENIED');
+}
+
+export async function redeemMissionClueInCloud(params: {
+  cardSerial: string;
+  playerName: string;
+  mission: PublicPlotMission;
+  verificationCode: string;
+  effectiveRound: 1 | 2 | 3 | 4;
+  twistUnlocked: boolean;
+  config: PlotConfig;
+  existingUnlockedClues: PlayerUnlockedClue[];
+  nowMs: number;
+}): Promise<RedeemClueResult> {
+  if (!isLiveSyncConfigured()) {
+    return {
+      ok: false,
+      reason: 'unconfigured',
+      message: '尚未設定 Firebase 雲端資料庫，暫時未能進行線上驗證。',
+    };
+  }
+
+  const normSerial = normalizeCardSerial(params.cardSerial);
+  const cleanName = params.playerName.trim().slice(0, 32);
+  if (!CARD_SERIAL_RE.test(normSerial) || !isValidOfficialCardSerial(normSerial) || !cleanName) {
+    return {
+      ok: false,
+      reason: 'invalid_identity',
+      message: '請先填妥正確的官方村民證編號與玩家姓名。',
+    };
+  }
+
+  const normCode = normalizeVerificationCode(params.verificationCode);
+  if (!normCode) {
+    return {
+      ok: false,
+      reason: 'empty_code',
+      message: '請先輸入現場取得的任務驗證碼。',
+    };
+  }
+
+  const existing = params.existingUnlockedClues.find((c) => c.missionId === params.mission.id);
+  if (existing) {
+    return {
+      ok: true,
+      status: 'already_unlocked',
+      clue: existing,
+      message: '你已解鎖過此線索，已於「已知線索」為你顯示卡片（重複提交只記一次）。',
+    };
+  }
+
+  if (
+    !params.mission.active ||
+    (params.mission.requiresTwist && !params.twistUnlocked) ||
+    (params.mission.requiresFinalOpen && !params.config.finalClueOpen) ||
+    params.effectiveRound < params.mission.minRound
+  ) {
+    return {
+      ok: false,
+      reason: 'not_open',
+      message: '暫時未能解鎖：此任務線索目前尚未開放兌換或未達指定回合，線索簿維持不變。',
+    };
+  }
+
+  const scopeToken = params.mission.targetScope === 'all' ? 'ALL' : `CARD:${normSerial}`;
+  const vaultKey = computeClueVaultKey(params.mission.id, normCode, scopeToken);
+
+  try {
+    const [db, { get, ref, set }] = await Promise.all([
+      getFirebaseDatabaseLazy(),
+      import('firebase/database'),
+    ]);
+
+    let vaultSnap;
+    try {
+      vaultSnap = await get(ref(db, `${PERSONAL_PLOT_ROOT}/vault/${params.mission.id}/${vaultKey}`));
+    } catch (err) {
+      if (isPermissionDeniedErr(err)) {
+        return {
+          ok: false,
+          reason: 'not_open',
+          message: '暫時未能解鎖：此線索目前尚未開放兌換或未達指定回合，線索簿維持不變。',
+        };
+      }
+      return {
+        ok: false,
+        reason: 'network',
+        message: '網路訊號不穩，未能核對驗證碼，請移步訊號較佳處再試（線索簿維持不變）。',
+      };
+    }
+
+    if (!vaultSnap.exists()) {
+      return {
+        ok: false,
+        reason: 'wrong_or_ineligible',
+        message: '暫時未能解鎖：驗證碼不正確，或你的身份並未持有此任務資格（線索簿維持不變）。',
+      };
+    }
+
+    const rawVault = vaultSnap.val() as Record<string, unknown> | null;
+    const clueTitle =
+      rawVault && typeof rawVault.clueTitle === 'string' ? rawVault.clueTitle.trim().slice(0, 80) : '';
+    const clueBody =
+      rawVault && typeof rawVault.clueBody === 'string' ? rawVault.clueBody.trim().slice(0, 2000) : '';
+    const clueTag =
+      rawVault && typeof rawVault.clueTag === 'string' ? rawVault.clueTag.trim().slice(0, 24) : '';
+
+    if (!clueTitle || !clueBody) {
+      return {
+        ok: false,
+        reason: 'wrong_or_ineligible',
+        message: '暫時未能解鎖：線索資料不完整，請聯絡工作人員檢查設定。',
+      };
+    }
+
+    const nowMs = Math.max(0, Math.floor(Number.isFinite(params.nowMs) ? params.nowMs : Date.now()));
+    const newClue: PlayerUnlockedClue = {
+      missionId: params.mission.id,
+      missionTitle: params.mission.title,
+      clueTitle,
+      clueBody,
+      clueTag,
+      unlockedAtMs: nowMs,
+      unlockedRound: params.effectiveRound,
+      vaultKey,
+    };
+
+    try {
+      await set(ref(db, `${PERSONAL_PLOT_ROOT}/unlocks/${normSerial}/profile`), {
+        playerName: cleanName,
+        updatedAtMs: nowMs,
+      });
+    } catch {
+      // Non-fatal if profile timestamp update hits contention
+    }
+
+    try {
+      await set(ref(db, `${PERSONAL_PLOT_ROOT}/unlocks/${normSerial}/clues/${params.mission.id}`), newClue);
+    } catch (err) {
+      if (isPermissionDeniedErr(err)) {
+        try {
+          const existingSnap = await get(
+            ref(db, `${PERSONAL_PLOT_ROOT}/unlocks/${normSerial}/clues/${params.mission.id}`),
+          );
+          if (existingSnap.exists()) {
+            const parsedExisting = parseSingleUnlockedClue(params.mission.id, existingSnap.val());
+            if (parsedExisting) {
+              return {
+                ok: true,
+                status: 'already_unlocked',
+                clue: parsedExisting,
+                message: '你已解鎖過此線索，已於「已知線索」為你顯示卡片（重複提交只記一次）。',
+              };
+            }
+          }
+        } catch {
+          // ignore follow-up read error
+        }
+        return {
+          ok: false,
+          reason: 'not_open',
+          message: '暫時未能解鎖或雲端規則尚未發布，請通知總控確認 Firebase 規則（線索簿維持不變）。',
+        };
+      }
+      return {
+        ok: false,
+        reason: 'network',
+        message: '寫入解鎖紀錄失敗，請稍候重試（線索簿維持不變）。',
+      };
+    }
+
+    return {
+      ok: true,
+      status: 'unlocked',
+      clue: newClue,
+      message: '驗證成功！已記錄解鎖並於「已知線索」顯示線索卡片。',
+    };
+  } catch {
+    return {
+      ok: false,
+      reason: 'network',
+      message: '網路訊號不穩，未能核對驗證碼，請稍候重試（線索簿維持不變）。',
+    };
+  }
+}

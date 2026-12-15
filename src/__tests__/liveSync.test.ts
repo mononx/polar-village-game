@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -23,6 +24,20 @@ import {
   sortEvaluatedPlayerScores,
 } from '../lib/liveSync';
 import { TIMELINE_STEPS } from '../data/handbook';
+import {
+  normalizeVerificationCode,
+  parsePlayerCluesList,
+  parsePlotConfig,
+  parsePublicPlotMissions,
+  resolveEffectiveGameRound,
+  sha256Hex,
+} from '../lib/personalPlot';
+import {
+  buildMissionVaultEntries,
+  DEMO_PLOT_MISSIONS,
+  parseAllPlayersUnlocks,
+  parseGmPlotMissions,
+} from '../lib/personalPlotGm';
 
 describe('Firebase Realtime Database Config & Validation', () => {
   const validConfig: FirebaseWebConfig = {
@@ -610,4 +625,261 @@ describe('Player Score Submission, Review Parsing, Leaderboard Sorting & RTDB Ru
     expect(overviewPanel).toContain('全場唯一隱藏加分核實狀態');
   });
 });
+
+describe('Personal Plot & Clue Vault (Zero-Spoiler Crypto, Parsers & RTDB Rules)', () => {
+  it('sha256Hex matches Node crypto SHA-256 on ASCII and Traditional Chinese inputs', () => {
+    const ascii = 'hello';
+    const zh = '極地山村・秘密線索 PV-03';
+    expect(sha256Hex(ascii)).toBe(crypto.createHash('sha256').update(ascii, 'utf8').digest('hex'));
+    expect(sha256Hex(zh)).toBe(crypto.createHash('sha256').update(zh, 'utf8').digest('hex'));
+  });
+
+  it('normalizeVerificationCode normalizes full-width characters, lowercase, and whitespace', () => {
+    expect(normalizeVerificationCode('　ｓｎｏｗ－１０１ ')).toBe('SNOW-101');
+    expect(normalizeVerificationCode('  bell 303  ')).toBe('BELL303');
+  });
+
+  it('buildMissionVaultEntries builds scoped hashed entries and enforces twist gate for faction scopes', () => {
+    const baseMission = {
+      id: 'm_test_vault',
+      title: '測試任務',
+      subtitle: '副標',
+      minRound: 2 as const,
+      requiresFinalOpen: false,
+      requiresTwist: false,
+      targetScope: 'all' as const,
+      allowedCardsCsv: '',
+      verificationCode: 'SNOW-101',
+      clueTitle: '線索標題',
+      clueBody: '線索正文',
+      clueTag: '測試',
+      order: 1,
+      active: true,
+      updatedAtMs: 123,
+    };
+
+    const allVault = buildMissionVaultEntries(baseMission);
+    expect(Object.keys(allVault)).toHaveLength(1);
+    const allKey = Object.keys(allVault)[0];
+    expect(allKey).toMatch(/^[a-f0-9]{32}$/);
+    expect(allVault[allKey].requiresTwist).toBe(false);
+
+    const cardsVault = buildMissionVaultEntries({
+      ...baseMission,
+      targetScope: 'cards',
+      allowedCardsCsv: 'PV-03, PV-07, PV-99',
+    });
+    expect(Object.keys(cardsVault)).toHaveLength(2);
+
+    const redVault = buildMissionVaultEntries({
+      ...baseMission,
+      targetScope: 'red',
+      requiresTwist: false,
+    });
+    expect(Object.keys(redVault)).toHaveLength(20);
+    expect(Object.values(redVault).every((e) => e.requiresTwist)).toBe(true);
+
+    const blueVault = buildMissionVaultEntries({
+      ...baseMission,
+      targetScope: 'blue',
+      requiresTwist: false,
+    });
+    expect(Object.keys(blueVault)).toHaveLength(10);
+    expect(Object.values(blueVault).every((e) => e.requiresTwist)).toBe(true);
+
+    const inactiveVault = buildMissionVaultEntries({
+      ...baseMission,
+      active: false,
+    });
+    expect(inactiveVault).toEqual({});
+    expect(DEMO_PLOT_MISSIONS).toHaveLength(4);
+  });
+
+  it('resolveEffectiveGameRound combines stepIdx, twistUnlocked, and GM roundOverride cleanly', () => {
+    const makeClock = (stepIdx: number): LiveClockState => ({
+      stepIdx,
+      extendedDay40: false,
+      running: false,
+      baseRemainingSec: 600,
+      startedAtMs: null,
+    });
+
+    expect(resolveEffectiveGameRound(makeClock(0), false, 0)).toBe(1);
+    expect(resolveEffectiveGameRound(makeClock(5), false, 0)).toBe(2);
+    expect(resolveEffectiveGameRound(makeClock(10), false, 0)).toBe(3);
+    expect(resolveEffectiveGameRound(makeClock(16), false, 0)).toBe(4);
+    expect(resolveEffectiveGameRound(makeClock(0), true, 0)).toBe(3);
+    expect(resolveEffectiveGameRound(makeClock(0), false, 4)).toBe(4);
+    expect(resolveEffectiveGameRound(makeClock(16), false, 2)).toBe(4);
+  });
+
+  it('parsers normalize valid cloud records and drop malformed or array-like entries', () => {
+    const cfg = parsePlotConfig({
+      finalClueOpen: true,
+      currentRoundOverride: 3,
+      updatedAtMs: 5000,
+      updatedBy: '總控',
+    });
+    expect(cfg).toEqual({
+      finalClueOpen: true,
+      currentRoundOverride: 3,
+      updatedAtMs: 5000,
+      updatedBy: '總控',
+    });
+    expect(parsePlotConfig(['invalid'])).toEqual({
+      finalClueOpen: false,
+      currentRoundOverride: 0,
+      updatedAtMs: 0,
+    });
+
+    const pubMissions = parsePublicPlotMissions({
+      '0': { title: 'Array Coerced Should Drop' },
+      m_ok_1: {
+        title: '任務一',
+        minRound: 2,
+        targetScope: 'red',
+        requiresTwist: false,
+        order: 1,
+        active: true,
+        updatedAtMs: 10,
+      },
+    });
+    expect(pubMissions).toHaveLength(1);
+    expect(pubMissions[0].id).toBe('m_ok_1');
+    expect(pubMissions[0].requiresTwist).toBe(true);
+
+    const gmMissions = parseGmPlotMissions({
+      bad_no_title: { verificationCode: 'ABC' },
+      m_ok_2: {
+        title: '任務二',
+        verificationCode: '　ａｂｃ－１ ',
+        clueTitle: '秘密',
+        clueBody: '內容',
+        targetScope: 'cards',
+        allowedCardsCsv: 'PV-03',
+      },
+    });
+    expect(gmMissions).toHaveLength(1);
+    expect(gmMissions[0].verificationCode).toBe('ABC-1');
+
+    const clues = parsePlayerCluesList({
+      bad: { clueTitle: '無正文' },
+      m_ok_1: {
+        missionId: 'm_ok_1',
+        missionTitle: '任務一',
+        clueTitle: '字條',
+        clueBody: '內容A',
+        clueTag: '線索',
+        unlockedAtMs: 200,
+        unlockedRound: 2,
+        vaultKey: 'a'.repeat(32),
+      },
+    });
+    expect(clues).toHaveLength(1);
+    expect(clues[0].clueTitle).toBe('字條');
+
+    const allUnlocks = parseAllPlayersUnlocks({
+      'PV-99': { profile: { playerName: '假卡' } },
+      'pv-03': {
+        profile: { playerName: '小明', updatedAtMs: 300 },
+        clues: {
+          m_ok_1: {
+            missionId: 'm_ok_1',
+            missionTitle: '任務一',
+            clueTitle: '字條',
+            clueBody: '內容A',
+            clueTag: '線索',
+            unlockedAtMs: 310,
+            unlockedRound: 2,
+            vaultKey: 'b'.repeat(32),
+          },
+        },
+      },
+    });
+    expect(allUnlocks).toHaveLength(1);
+    expect(allUnlocks[0].cardSerial).toBe('PV-03');
+    expect(allUnlocks[0].playerName).toBe('小明');
+    expect(allUnlocks[0].clues).toHaveLength(1);
+  });
+
+  it('FIREBASE_SETUP.md defines valid JSON with hardened personalPlot RTDB Security Rules', () => {
+    const md = fs.readFileSync(path.resolve(__dirname, '../..', 'FIREBASE_SETUP.md'), 'utf8');
+    const jsonMatch = md.match(/```json\s*([\s\S]*?)```/);
+    expect(jsonMatch).not.toBeNull();
+    const parsed = JSON.parse(jsonMatch![1]) as {
+      rules: {
+        personalPlot: {
+          config: Record<string, unknown>;
+          missions: Record<string, unknown>;
+          gmMissions: Record<string, unknown>;
+          vault: {
+            $missionId: {
+              $vaultKey: { '.read': string };
+            };
+          };
+          unlocks: {
+            $cardSerial: {
+              clues: {
+                $missionId: { '.write': string };
+              };
+            };
+          };
+        };
+      };
+    };
+
+    const pp = parsed.rules.personalPlot;
+    expect(pp).toBeDefined();
+    expect(pp.config['.read']).toBe(true);
+    expect(pp.missions['.read']).toBe(true);
+    expect(String(pp.gmMissions['.read'])).toContain('gm@polar-village.hk');
+
+    const vaultReadRule = pp.vault.$missionId.$vaultKey['.read'];
+    expect(vaultReadRule).toContain(".child('minRound').isNumber()");
+    expect(vaultReadRule).toContain(".child('liveState/clock/stepIdx').isNumber()");
+    expect(vaultReadRule).toContain(".child('personalPlot/config/currentRoundOverride').isNumber()");
+    expect(vaultReadRule).not.toContain('===');
+    expect(vaultReadRule).not.toContain('!==');
+
+    const unlockWriteRule = pp.unlocks.$cardSerial.clues.$missionId['.write'];
+    expect(unlockWriteRule).toContain('!data.exists()');
+    expect(unlockWriteRule).toContain('/^[a-f0-9]{32}$/');
+    expect(unlockWriteRule).toContain("root.child('personalPlot/vault/'");
+  });
+
+  it('CluesPage.tsx and personalPlot.ts stay zero-spoiler and isolate GM secrets & firebase static imports', () => {
+    const cluesPage = fs.readFileSync(path.resolve(__dirname, '..', 'pages/CluesPage.tsx'), 'utf8');
+    const personalPlot = fs.readFileSync(path.resolve(__dirname, '..', 'lib/personalPlot.ts'), 'utf8');
+    const personalPlotGm = fs.readFileSync(path.resolve(__dirname, '..', 'lib/personalPlotGm.ts'), 'utf8');
+
+    const forbidden = [
+      '反轉',
+      '防偽',
+      '藍方',
+      '藍隊',
+      '紅隊',
+      '紅鼻子',
+      '聖誕老人',
+      '馴鹿',
+      '雪橇',
+      '惡童感化村',
+    ];
+    for (const kw of forbidden) {
+      expect(cluesPage).not.toContain(kw);
+      expect(personalPlot).not.toContain(kw);
+    }
+
+    expect(cluesPage).toContain('redeemMissionClueInCloud');
+    expect(cluesPage).toContain('已知線索');
+
+    expect(personalPlot).not.toContain('SNOW-101');
+    expect(personalPlot).not.toContain('STAR-404');
+    expect(personalPlot).not.toMatch(/^import\s+[^'"]*['"]firebase\//m);
+
+    expect(personalPlotGm).not.toMatch(/^import\s+[^'"]*['"]firebase\//m);
+    expect(personalPlotGm).toContain('const existingSnap = await get(configRef);');
+    expect(personalPlotGm).toContain('parsePlotConfig(existingSnap.val())');
+  });
+});
+
 

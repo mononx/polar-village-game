@@ -4,6 +4,7 @@
 1. **一鍵全場反轉與同步計時**（只有「總控帳號」可推進全場進度）。
 2. **多部工作人員手機即時協作《煙囪屋暗拍》**（關主／總控同時記入到場人數與最低成交價，互不覆蓋）。
 3. **玩家終局自算分數即時匯入 GM《全場玩家分數總覽》**（只有關主／總控可查看及核實，其他玩家看不到）。
+4. **《個人劇情與線索簿》（`#/clues`）**：參加者綁定村民證編號並輸入任務驗證碼，只有符合回合／身份資格者先能讀取自己已解鎖嘅線索卡；GM 可隨時編輯任務及開放「最終線索兌換」。
 
 ---
 
@@ -31,10 +32,10 @@
 3. 切換去上方 **Users（使用者）** 分頁 → 按 **Add user** 建立以下兩個帳號（可設兩組唔同密碼）：
    - **帳號 A（總控專用）**：
      - Email：`gm@polar-village.hk`
-     - 權限：全場計時、第三回合反轉、煙囪屋紀錄、玩家分數總覽與核實、彩排清空全部雲端紀錄。
+     - 權限：全場計時、第三回合反轉、煙囪屋紀錄、玩家分數總覽與核實、**個人劇情任務管理／最終線索兌換開關**、彩排清空全部雲端紀錄。
    - **帳號 B（前線關主共用）**：
      - Email：`staff@polar-village.hk`
-     - 權限：即時填寫與查看 5 間煙囪屋數據、查看與核實玩家分數總覽；**安全鎖定無法修改全場計時或觸發反轉**。
+     - 權限：即時填寫與查看 5 間煙囪屋數據、查看與核實玩家分數總覽、查看個人劇情驗證碼及玩家解鎖進度；**安全鎖定無法修改全場計時、觸發反轉或竄改任務題庫**。
 
 ---
 
@@ -120,6 +121,46 @@
           ".validate": "newData.hasChildren(['verified', 'wokeSanta', 'redNoseFromRed', 'redNoseFromBlue', 'updatedAtMs']) && newData.child('verified').isBoolean() && newData.child('wokeSanta').isBoolean() && newData.child('redNoseFromRed').isBoolean() && newData.child('redNoseFromBlue').isBoolean() && newData.child('updatedAtMs').isNumber() && (!newData.hasChild('updatedBy') || (newData.child('updatedBy').isString() && newData.child('updatedBy').val().length <= 32))"
         }
       }
+    },
+    "personalPlot": {
+      "config": {
+        ".read": true,
+        ".write": "auth != null && auth.token.email == 'gm@polar-village.hk'",
+        ".validate": "newData.hasChildren(['finalClueOpen', 'currentRoundOverride', 'updatedAtMs']) && newData.child('finalClueOpen').isBoolean() && newData.child('currentRoundOverride').isNumber() && newData.child('currentRoundOverride').val() >= 0 && newData.child('currentRoundOverride').val() <= 4 && newData.child('updatedAtMs').isNumber()"
+      },
+      "missions": {
+        ".read": true,
+        ".write": "auth != null && auth.token.email == 'gm@polar-village.hk'"
+      },
+      "gmMissions": {
+        ".read": "auth != null && (auth.token.email == 'gm@polar-village.hk' || auth.token.email == 'staff@polar-village.hk')",
+        ".write": "auth != null && auth.token.email == 'gm@polar-village.hk'"
+      },
+      "vault": {
+        ".read": false,
+        ".write": "auth != null && auth.token.email == 'gm@polar-village.hk'",
+        "$missionId": {
+          "$vaultKey": {
+            ".read": "!data.exists() || ((!data.child('requiresFinalOpen').exists() || data.child('requiresFinalOpen').val() != true || root.child('personalPlot/config/finalClueOpen').val() == true) && (!data.child('requiresTwist').exists() || data.child('requiresTwist').val() != true || root.child('liveState/twistUnlocked').val() == true) && (!data.child('minRound').exists() || (data.child('minRound').isNumber() && data.child('minRound').val() <= 1) || (data.child('minRound').val() == 2 && ((root.child('liveState/clock/stepIdx').isNumber() && root.child('liveState/clock/stepIdx').val() >= 5) || root.child('liveState/twistUnlocked').val() == true || (root.child('personalPlot/config/currentRoundOverride').isNumber() && root.child('personalPlot/config/currentRoundOverride').val() >= 2))) || (data.child('minRound').val() == 3 && ((root.child('liveState/clock/stepIdx').isNumber() && root.child('liveState/clock/stepIdx').val() >= 10) || root.child('liveState/twistUnlocked').val() == true || (root.child('personalPlot/config/currentRoundOverride').isNumber() && root.child('personalPlot/config/currentRoundOverride').val() >= 3))) || (data.child('minRound').val() == 4 && ((root.child('liveState/clock/stepIdx').isNumber() && root.child('liveState/clock/stepIdx').val() >= 16) || (root.child('personalPlot/config/currentRoundOverride').isNumber() && root.child('personalPlot/config/currentRoundOverride').val() >= 4))))) || (auth != null && (auth.token.email == 'gm@polar-village.hk' || auth.token.email == 'staff@polar-village.hk'))"
+          }
+        }
+      },
+      "unlocks": {
+        ".read": "auth != null && (auth.token.email == 'gm@polar-village.hk' || auth.token.email == 'staff@polar-village.hk')",
+        ".write": "auth != null && auth.token.email == 'gm@polar-village.hk'",
+        "$cardSerial": {
+          "profile": {
+            ".read": true,
+            ".write": "$cardSerial.matches(/^PV-(0[1-9]|[12][0-9]|30)$/) && newData.hasChildren(['playerName', 'updatedAtMs']) && newData.child('playerName').isString() && newData.child('playerName').val().length >= 1 && newData.child('playerName').val().length <= 32 && newData.child('updatedAtMs').isNumber()"
+          },
+          "clues": {
+            ".read": "$cardSerial.matches(/^PV-(0[1-9]|[12][0-9]|30)$/) || (auth != null && (auth.token.email == 'gm@polar-village.hk' || auth.token.email == 'staff@polar-village.hk'))",
+            "$missionId": {
+              ".write": "$cardSerial.matches(/^PV-(0[1-9]|[12][0-9]|30)$/) && !data.exists() && newData.exists() && newData.hasChildren(['missionId', 'missionTitle', 'clueTitle', 'clueBody', 'clueTag', 'unlockedAtMs', 'unlockedRound', 'vaultKey']) && newData.child('missionId').val() == $missionId && newData.child('missionTitle').isString() && newData.child('clueTitle').isString() && newData.child('clueBody').isString() && newData.child('clueTag').isString() && newData.child('unlockedAtMs').isNumber() && newData.child('unlockedRound').isNumber() && newData.child('vaultKey').isString() && newData.child('vaultKey').val().matches(/^[a-f0-9]{32}$/) && root.child('personalPlot/vault/' + $missionId + '/' + newData.child('vaultKey').val()).exists()"
+            }
+          }
+        }
+      }
     }
   }
 }
@@ -127,8 +168,9 @@
 
 呢份規則確保：
 - 任何玩家手機都可以**即時免登入讀取** `/liveState`（自動反轉＋跟隨時鐘），同埋淨係可以**寫入自己部手機嗰一筆** `/playerScores/$playerId`（無辦法讀取或修改其他人嘅分數）。
-- `staff@polar-village.hk`（關主）可以協作更新煙囪屋同查看／核實玩家分數總覽，但**完全無法寫入 `/liveState` 或清空全場數據**。
-- `gm@polar-village.hk`（總控）掌握全場推進、第三回合反轉同彩排一鍵清空權限。
+- `personalPlot/vault` 禁止列出清單：未到達指定回合、未解鎖中場真相、GM 未開放「最終線索兌換」、或驗證碼／村民證資格不符時，Firebase 直接拒絕讀取，**線索正文完全唔會傳送到玩家手機**；同一個任務重複提交亦因為 `!data.exists()` 規則而只記一次。
+- `staff@polar-village.hk`（關主）可以協作更新煙囪屋、查看／核實玩家分數總覽，以及查看個人劇情驗證碼同解鎖進度，但**完全無法寫入 `/liveState`、竄改任務題庫或清空全場數據**。
+- `gm@polar-village.hk`（總控）掌握全場推進、第三回合反轉、個人劇情管理／最終線索開關同彩排一鍵清空權限。
 
 ---
 
@@ -147,12 +189,14 @@
 
 ## 步驟 6：活動前 1 分鐘實測清單
 
-1. **手機 A（玩家）**：打開首頁 `#/`（唔使入控場台）。
-2. **手機 B（總控）**：打開 `#/gm` → **總控崗位 → 場務與重設**，用 `gm@polar-village.hk` 登入雲端主控。
+1. **手機 A（玩家）**：打開首頁 `#/`（唔使入控場台），試點底部 **「📖 線索簿（#/clues）」** 綁定村民證編號同姓名。
+2. **手機 B（總控）**：打開 `#/gm` → **總控崗位 → 場務與重設**，用 `gm@polar-village.hk` 登入雲端主控，再打開底部 **「📜 個人劇情」** → 點 **「✨ 一鍵載入示範任務範本」**。
 3. **手機 C（關主，例如 點1-2）**：打開 `#/gm` → 切換去 **點1-2** → 點 **🏠 煙囪暗拍 → 登入雲端同步**，用 `staff@polar-village.hk` 登入。
-4. **實測煙囪屋同步**：手機 C 更新「煙囪屋 1」人數與底價，確認手機 B 喺 1–2 秒內即時見到數字更新同「已回報 · 點1-2」。
+4. **實測煙囪屋與線索解鎖**：
+   - 手機 C 更新「煙囪屋 1」人數與底價，確認手機 B 喺 1–2 秒內即時見到數字更新。
+   - 手機 A 喺 **「📖 線索簿」** 試用錯誤驗證碼（顯示「暫時未能解鎖，線索簿維持不變」），再用正確驗證碼 `SNOW-101` 解鎖第一條線索並確認重複提交唔會重複計算；最後喺手機 B 開啟 **「🗝️ 最終線索兌換」** 後再用 `STAR-404` 驗證解鎖。
 5. **實測反轉與玩家分數匯總**：
    - 手機 B 點 **「⚡ 開啟第三回合真相」→ 雙擊「⚡ 一鍵全場反轉」**，確認手機 A 喺 1–2 秒內自動進入下半場。
-   - 手機 A 打開 **「🧮 終局積分試算（#/score）」**，輸入姓名與幾張貼紙後，確認手機 B／C 打開 **「🏆 全場玩家分數總覽」** 即時見到該名玩家同分數，並試用 **「🔴 紅隊勝／🔵 藍隊勝」** 及 **「✅ 標記已核實」**。
-6. **彩排完畢復原**：手機 B（總控）喺分數總覽點 **「🧹 清空全部雲端分數」**、喺煙囪屋各晚點 **「清空暗拍紀錄」**、雙擊 **「🔒 全場切回上半場」** 並把計時重設返 `1/18`，全場即恢復正式開場狀態！
+   - 手機 A 打開 **「🧮 終局積分試算（#/score）」**，輸入姓名與幾張貼紙後，確認手機 B／C 打開底部 **「🏆 玩家分數總覽」** 即時見到該名玩家同分數，並試用 **「🔴 紅隊勝／🔵 藍隊勝」** 及 **「✅ 標記已核實」**。
+6. **彩排完畢復原**：手機 B（總控）喺分數總覽點 **「🧹 清空全部雲端分數」**、喺個人劇情紀錄點 **「🧹 清空全部解鎖紀錄」**（並視乎需要關閉「最終線索兌換」）、喺煙囪屋各晚點 **「清空暗拍紀錄」**、雙擊 **「🔒 全場切回上半場」** 並把計時重設返 `1/18`，全場即恢復正式開場狀態！
 

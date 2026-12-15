@@ -120,3 +120,23 @@ export function verifyIdentityWithSkill(rawSerial: string, rawAuthKey: string): 
       : `查驗結果：序號「${norm}」隸屬【藍隊陣營】。`,
   };
 }
+
+export function isValidOfficialCardSerial(rawSerial: string): boolean {
+  const norm = rawSerial.trim().toUpperCase();
+  if (!norm) return false;
+  const cardHash = fnv1aHash(`${CARD_SALT}${norm}`);
+  return RED_CARD_HASHES.has(cardHash) || BLUE_CARD_HASHES.has(cardHash);
+}
+
+export function getOfficialVillagerSerialsByFaction(faction: 'red' | 'blue'): string[] {
+  const targetHashes = faction === 'red' ? RED_CARD_HASHES : BLUE_CARD_HASHES;
+  const serials: string[] = [];
+  for (let n = 1; n <= 30; n += 1) {
+    const serial = `PV-${String(n).padStart(2, '0')}`;
+    const cardHash = fnv1aHash(`${CARD_SALT}${serial}`);
+    if (targetHashes.has(cardHash)) {
+      serials.push(serial);
+    }
+  }
+  return serials;
+}

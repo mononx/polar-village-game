@@ -25,6 +25,13 @@ import {
   type LiveAuthUser,
   type LiveConnectionStatus,
 } from '../lib/liveSync';
+import {
+  DEFAULT_PLOT_CONFIG,
+  type GmPlotMission,
+  type PlayerPlotRecord,
+  type PlotConfig,
+} from '../lib/personalPlot';
+import { subscribeGmPersonalPlot } from '../lib/personalPlotGm';
 import { clearPuzzleSession, formatMMSS } from '../lib/storage';
 import { audioFX } from '../lib/audio';
 import { PUZZLE_REGISTRY } from '../puzzles/registry';
@@ -34,6 +41,7 @@ import { ChristmasGarlandDivider } from '../components/ChristmasAtmosphere';
 import { StaffHandbookPanel } from '../components/gm/StaffHandbookPanel';
 import { DuskAuctionPanel } from '../components/gm/DuskAuctionPanel';
 import { AreaControlPanel } from '../components/gm/AreaControlPanel';
+import { GmCluesPanel } from '../components/gm/GmCluesPanel';
 import { PlayerScoreOverviewPanel } from '../components/gm/PlayerScoreOverviewPanel';
 import { BottomSheetModal } from '../components/ui/BottomSheetModal';
 import {
@@ -53,6 +61,7 @@ import {
   Printer,
   QrCode,
   RotateCcw,
+  ScrollText,
   Settings,
   ShieldCheck,
   SkipBack,
@@ -89,7 +98,7 @@ const GM_BACKUP_KEYS = [
   'polar_gm_area_decree_target_v1',
 ] as const;
 
-type GmTab = 'handbook' | 'clock' | 'dusk' | 'area' | 'tools' | 'scores';
+type GmTab = 'handbook' | 'clock' | 'dusk' | 'area' | 'tools' | 'scores' | 'clues';
 type DirectPuzzleKind = 'all' | 'web' | 'physical';
 type GmModalId = 'steps' | 'omen' | 'twist' | 'puzzleQr' | 'verify' | 'settings' | null;
 
@@ -127,7 +136,14 @@ export interface GmDashboardPageProps {
   serverTimeOffsetMs: number;
   cloudTwistUpdatedAtMs: number;
   openScoresSignal?: number;
-  onGmNavStateChange?: (state: { unlocked: boolean; scoresActive: boolean; scoresCount: number }) => void;
+  openCluesSignal?: number;
+  onGmNavStateChange?: (state: {
+    unlocked: boolean;
+    scoresActive: boolean;
+    scoresCount: number;
+    cluesActive: boolean;
+    cluesCount: number;
+  }) => void;
 }
 
 interface PendingClockAction {
@@ -137,7 +153,7 @@ interface PendingClockAction {
   run: () => void;
 }
 
-const VALID_GM_TABS: readonly GmTab[] = ['handbook', 'clock', 'dusk', 'area', 'tools', 'scores'];
+const VALID_GM_TABS: readonly GmTab[] = ['handbook', 'clock', 'dusk', 'area', 'tools', 'scores', 'clues'];
 
 function formatStaffStepPill(step: TimelineStep): string {
   if (step.phaseKind === 'twist') return '中場反轉・真相揭曉';
@@ -288,6 +304,7 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
   serverTimeOffsetMs,
   cloudTwistUpdatedAtMs,
   openScoresSignal = 0,
+  openCluesSignal = 0,
   onGmNavStateChange,
 }) => {
   const [pin, setPin] = useState('');
@@ -322,6 +339,10 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
     players: {},
   });
   const [cloudScoreError, setCloudScoreError] = useState<string>('');
+  const [plotConfig, setPlotConfig] = useState<PlotConfig>({ ...DEFAULT_PLOT_CONFIG });
+  const [gmPlotMissions, setGmPlotMissions] = useState<GmPlotMission[]>([]);
+  const [playerPlotRecords, setPlayerPlotRecords] = useState<PlayerPlotRecord[]>([]);
+  const [cloudPlotError, setCloudPlotError] = useState<string>('');
   const isCommandRole = roleId === 'command';
   const cloudRole = useMemo(
     () => getStaffCloudRole(cloudUser, firebaseCfg.defaultStaffEmail),
@@ -374,6 +395,7 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
   const [answerHideLeftSec, setAnswerHideLeftSec] = useState(ANSWER_VEIL_AUTO_HIDE_SEC);
 
   const lastOpenScoresSignalRef = useRef<number>(openScoresSignal);
+  const lastOpenCluesSignalRef = useRef<number>(openCluesSignal);
 
   const activeRoleShortTag = STAFF_ROLES.find((r) => r.id === roleId)?.shortTag ?? '總控';
   const clockRef = useRef<LiveClockState>(clock);
@@ -466,10 +488,22 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
     [baseUrl, selectedDirectPuzzle],
   );
 
+  const totalPlotUnlocksCount = useMemo(
+    () => playerPlotRecords.reduce((sum, r) => sum + r.clues.length, 0),
+    [playerPlotRecords],
+  );
+
   const openScoresTab = () => {
     audioFX.playTick();
     setActiveModal(null);
     setTab('scores');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const openCluesTab = () => {
+    audioFX.playTick();
+    setActiveModal(null);
+    setTab('clues');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -522,10 +556,10 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
     }
   }, [showAllTabs, unlocked]);
 
-  // Gracefully switch to 'handbook' if current tab is not in the visible subset ('scores' is accessed via bottom bar / shortcuts)
+  // Gracefully switch to 'handbook' if current tab is not in the visible subset ('scores'/'clues' are accessed via bottom bar / shortcuts)
   useEffect(() => {
     if (!unlocked) return;
-    if (tab !== 'scores' && !visibleTabs.some((t) => t.id === tab)) {
+    if (tab !== 'scores' && tab !== 'clues' && !visibleTabs.some((t) => t.id === tab)) {
       setTab('handbook');
     }
   }, [visibleTabs, tab, unlocked]);
@@ -536,8 +570,17 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
       unlocked,
       scoresActive: unlocked && tab === 'scores',
       scoresCount: unlocked && isCloudStaff ? cloudPlayerScores.length : 0,
+      cluesActive: unlocked && tab === 'clues',
+      cluesCount: unlocked && isCloudStaff ? totalPlotUnlocksCount : 0,
     });
-  }, [unlocked, tab, isCloudStaff, cloudPlayerScores.length, onGmNavStateChange]);
+  }, [
+    unlocked,
+    tab,
+    isCloudStaff,
+    cloudPlayerScores.length,
+    totalPlotUnlocksCount,
+    onGmNavStateChange,
+  ]);
 
   // Open full-page Player Score Overview when bottom bar tab is clicked
   useEffect(() => {
@@ -550,6 +593,18 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
       }
     }
   }, [openScoresSignal, unlocked]);
+
+  // Open full-page Personal Plot & Clue Console when bottom bar tab is clicked
+  useEffect(() => {
+    if (openCluesSignal > lastOpenCluesSignalRef.current) {
+      lastOpenCluesSignalRef.current = openCluesSignal;
+      if (unlocked) {
+        setActiveModal(null);
+        setTab('clues');
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
+    }
+  }, [openCluesSignal, unlocked]);
 
   // Auto-re-veil answer when leaving the 查答案 tab
   useEffect(() => {
@@ -655,6 +710,31 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
         setCloudScoreReviews(rev);
       },
       onError: (err) => setCloudScoreError(err),
+    });
+  }, [unlocked, syncConfigured, isCloudStaff]);
+
+  useEffect(() => {
+    if (!unlocked || !syncConfigured || !isCloudStaff) {
+      setPlotConfig({ ...DEFAULT_PLOT_CONFIG });
+      setGmPlotMissions([]);
+      setPlayerPlotRecords([]);
+      setCloudPlotError('');
+      return;
+    }
+    return subscribeGmPersonalPlot({
+      onConfig: (cfg) => {
+        setCloudPlotError('');
+        setPlotConfig(cfg);
+      },
+      onGmMissions: (list) => {
+        setCloudPlotError('');
+        setGmPlotMissions(list);
+      },
+      onUnlocks: (records) => {
+        setCloudPlotError('');
+        setPlayerPlotRecords(records);
+      },
+      onError: (err) => setCloudPlotError(err),
     });
   }, [unlocked, syncConfigured, isCloudStaff]);
 
@@ -1979,6 +2059,33 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
               </div>
             </button>
 
+            <button
+              type="button"
+              onClick={openCluesTab}
+              className="w-full min-h-[56px] rounded-2xl pv-twist-card pv-tile px-4 py-3 flex items-center justify-between gap-2 text-left"
+            >
+              <div className="min-w-0">
+                <div className="text-xs font-extrabold text-gold-200">
+                  📜 個人劇情與線索總控（已解鎖 {totalPlotUnlocksCount} 張）
+                </div>
+                <div className="text-[11px] text-[#d5c3d1] mt-0.5 truncate">
+                  任務驗證碼設定・最終線索兌換開關・解鎖進度
+                </div>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <span
+                  className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold border whitespace-nowrap ${
+                    plotConfig.finalClueOpen
+                      ? 'bg-emerald-950/85 border-emerald-400/70 text-emerald-200'
+                      : 'bg-black/45 border-amber-400/55 text-amber-200'
+                  }`}
+                >
+                  {plotConfig.finalClueOpen ? '最終已開' : '最終未開'}
+                </span>
+                <ChevronRight className="w-4 h-4 text-gold-300 shrink-0" aria-hidden="true" />
+              </div>
+            </button>
+
             {twistUnlocked && (
               <button
                 type="button"
@@ -2300,6 +2407,39 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
             </div>
           )}
 
+          {/* Compact Personal Plot & Clue Console Shortcut */}
+          <button
+            type="button"
+            onClick={openCluesTab}
+            className="w-full min-h-[60px] rounded-2xl pv-twist-card pv-tile border border-gold-400/50 p-3.5 text-left flex items-center justify-between gap-2.5"
+          >
+            <div className="flex items-center gap-3 min-w-0">
+              <span className="w-10 h-10 rounded-xl bg-gold-400/15 border border-gold-400/45 flex items-center justify-center text-gold-200 shadow-inner shrink-0">
+                <ScrollText className="w-5 h-5" strokeWidth={2} aria-hidden="true" />
+              </span>
+              <div className="min-w-0">
+                <div className="font-serif text-[15px] font-extrabold text-gold-200 truncate">
+                  📜 個人劇情與線索總控
+                </div>
+                <div className="text-xs text-[#d5c3d1] leading-snug truncate mt-0.5">
+                  任務驗證碼・最終線索兌換開關・解鎖 {totalPlotUnlocksCount} 張
+                </div>
+              </div>
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <span
+                className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full border whitespace-nowrap ${
+                  plotConfig.finalClueOpen
+                    ? 'bg-emerald-950/85 border-emerald-400/60 text-emerald-200'
+                    : 'bg-black/45 border-amber-400/45 text-amber-200'
+                }`}
+              >
+                {plotConfig.finalClueOpen ? '最終已開' : '最終未開'}
+              </span>
+              <ChevronRight className="w-4 h-4 text-gold-400/80 shrink-0" aria-hidden="true" />
+            </div>
+          </button>
+
           {/* 2x2 Tactile Pop-Up Tool Grid (matching HomePage Almanac UX!) */}
           <div className="grid grid-cols-2 gap-2.5">
             <button
@@ -2451,6 +2591,48 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
               scores={cloudPlayerScores}
               reviews={cloudScoreReviews}
               syncError={cloudScoreError}
+              onOpenCloudLogin={() => openModal('settings')}
+              onToast={showToast}
+            />
+          </div>
+        </section>
+      )}
+
+      {/* TAB 7 (Bottom Bar Dedicated): 個人劇情與線索總控 */}
+      {tab === 'clues' && (
+        <section className="space-y-3">
+          <div className="rounded-2xl pv-twist-card p-4 space-y-3.5 text-xs">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="w-9 h-9 rounded-xl bg-gold-400/15 border border-gold-400/45 flex items-center justify-center text-gold-200 shrink-0">
+                  <ScrollText className="w-4 h-4" strokeWidth={2.1} aria-hidden="true" />
+                </span>
+                <div className="min-w-0">
+                  <h2 className="font-serif font-extrabold text-gold-200 text-base tracking-wide truncate">
+                    📜 個人劇情與線索總控
+                  </h2>
+                  <p className="text-[11px] text-[#d5c3d1] truncate">
+                    任務驗證碼・最終線索開關・玩家解鎖進度
+                  </p>
+                </div>
+              </div>
+              <span className="px-2.5 py-0.5 rounded-full pv-twist-well font-mono tabular-nums text-[11px] font-bold text-gold-200 shrink-0 whitespace-nowrap">
+                {isCloudStaff ? `${gmPlotMissions.length} 個任務` : '個人劇情'}
+              </span>
+            </div>
+
+            <GmCluesPanel
+              syncConfigured={syncConfigured}
+              liveStatus={liveStatus}
+              cloudRole={cloudRole}
+              roleShortTag={activeRoleShortTag}
+              serverTimeOffsetMs={serverTimeOffsetMs}
+              twistUnlocked={twistUnlocked}
+              clock={clock}
+              config={plotConfig}
+              gmMissions={gmPlotMissions}
+              playerRecords={playerPlotRecords}
+              syncError={cloudPlotError}
               onOpenCloudLogin={() => openModal('settings')}
               onToast={showToast}
             />

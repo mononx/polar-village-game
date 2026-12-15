@@ -1,5 +1,5 @@
 import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
-import { AlertTriangle, Award, Home, RotateCw, X } from 'lucide-react';
+import { AlertTriangle, Award, Home, RotateCw, ScrollText, X } from 'lucide-react';
 import { NavBar, type AppRoute } from './components/NavBar';
 import { ChristmasSnowOverlay } from './components/ChristmasAtmosphere';
 import { HomePage } from './pages/HomePage';
@@ -24,6 +24,9 @@ const PhysicalPuzzlePage = lazy(() =>
 );
 const VerifierPage = lazy(() =>
   import('./pages/VerifierPage').then((m) => ({ default: m.VerifierPage })),
+);
+const CluesPage = lazy(() =>
+  import('./pages/CluesPage').then((m) => ({ default: m.CluesPage })),
 );
 const ScoreCalcPage = lazy(() =>
   import('./pages/ScoreCalcPage').then((m) => ({ default: m.ScoreCalcPage })),
@@ -196,6 +199,7 @@ function parseHash(rawHash: string): AppRoute {
   if (!clean || clean === '') return { view: 'home' };
   if (clean === 'puzzles') return { view: 'puzzles' };
   if (clean === 'verify') return { view: 'verify' };
+  if (clean === 'clues') return { view: 'clues' };
   if (clean === 'score') return { view: 'score' };
   if (clean === 'gm' || clean === 'staff') return { view: 'gm' };
   if (clean.startsWith('p/')) {
@@ -236,15 +240,26 @@ export const App: React.FC = () => {
     unlocked: boolean;
     scoresActive: boolean;
     scoresCount: number;
-  }>({ unlocked: false, scoresActive: false, scoresCount: 0 });
+    cluesActive: boolean;
+    cluesCount: number;
+  }>({ unlocked: false, scoresActive: false, scoresCount: 0, cluesActive: false, cluesCount: 0 });
   const [gmOpenScoresSignal, setGmOpenScoresSignal] = useState<number>(0);
+  const [gmOpenCluesSignal, setGmOpenCluesSignal] = useState<number>(0);
 
   const handleGmNavStateChange = useCallback(
-    (next: { unlocked: boolean; scoresActive: boolean; scoresCount: number }) => {
+    (next: {
+      unlocked: boolean;
+      scoresActive: boolean;
+      scoresCount: number;
+      cluesActive: boolean;
+      cluesCount: number;
+    }) => {
       setGmNavState((prev) =>
         prev.unlocked === next.unlocked &&
         prev.scoresActive === next.scoresActive &&
-        prev.scoresCount === next.scoresCount
+        prev.scoresCount === next.scoresCount &&
+        prev.cluesActive === next.cluesActive &&
+        prev.cluesCount === next.cluesCount
           ? prev
           : next,
       );
@@ -465,6 +480,14 @@ export const App: React.FC = () => {
               <PuzzlesHubPage onNavigate={navigate} twistUnlocked={twistUnlocked} />
             )}
             {route.view === 'verify' && <VerifierPage twistUnlocked={twistUnlocked} />}
+            {route.view === 'clues' && (
+              <CluesPage
+                twistUnlocked={twistUnlocked}
+                liveClock={cloudClockReady ? liveClock : liveClock}
+                liveStatus={liveStatus}
+                serverTimeOffsetMs={serverTimeOffsetMs}
+              />
+            )}
             {route.view === 'score' && (
               <ScoreCalcPage
                 twistUnlocked={twistUnlocked}
@@ -484,6 +507,7 @@ export const App: React.FC = () => {
                 serverTimeOffsetMs={serverTimeOffsetMs}
                 cloudTwistUpdatedAtMs={cloudTwistUpdatedAtMs}
                 openScoresSignal={gmOpenScoresSignal}
+                openCluesSignal={gmOpenCluesSignal}
                 onGmNavStateChange={handleGmNavStateChange}
               />
             )}
@@ -495,20 +519,35 @@ export const App: React.FC = () => {
         onNavigate={navigate}
         twistUnlocked={twistUnlocked}
         hideScoreTab={route.view === 'gm'}
-        customThirdTab={
+        hideCluesTab={route.view === 'gm'}
+        customExtraTabs={
           route.view === 'gm' && gmNavState.unlocked
-            ? {
-                id: 'gm-scores',
-                label: '玩家分數總覽',
-                icon: <Award className="w-[18px] h-[18px]" strokeWidth={2.1} aria-hidden="true" />,
-                active: gmNavState.scoresActive,
-                badge: gmNavState.scoresCount > 0 ? gmNavState.scoresCount : undefined,
-                onClick: () => {
-                  audioFX.unlock();
-                  audioFX.playTick();
-                  setGmOpenScoresSignal((n) => n + 1);
+            ? [
+                {
+                  id: 'gm-clues',
+                  label: '個人劇情',
+                  icon: <ScrollText className="w-[18px] h-[18px]" strokeWidth={2.1} aria-hidden="true" />,
+                  active: gmNavState.cluesActive,
+                  badge: gmNavState.cluesCount > 0 ? gmNavState.cluesCount : undefined,
+                  onClick: () => {
+                    audioFX.unlock();
+                    audioFX.playTick();
+                    setGmOpenCluesSignal((n) => n + 1);
+                  },
                 },
-              }
+                {
+                  id: 'gm-scores',
+                  label: '玩家分數總覽',
+                  icon: <Award className="w-[18px] h-[18px]" strokeWidth={2.1} aria-hidden="true" />,
+                  active: gmNavState.scoresActive,
+                  badge: gmNavState.scoresCount > 0 ? gmNavState.scoresCount : undefined,
+                  onClick: () => {
+                    audioFX.unlock();
+                    audioFX.playTick();
+                    setGmOpenScoresSignal((n) => n + 1);
+                  },
+                },
+              ]
             : undefined
         }
       />

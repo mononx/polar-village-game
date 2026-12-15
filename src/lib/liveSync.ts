@@ -181,7 +181,7 @@ async function getFirebaseAppLazy(): Promise<FirebaseAppType> {
   return appPromise;
 }
 
-async function getFirebaseDatabaseLazy(): Promise<FirebaseDatabaseType> {
+export async function getFirebaseDatabaseLazy(): Promise<FirebaseDatabaseType> {
   if (!dbPromise) {
     dbPromise = Promise.all([getFirebaseAppLazy(), import('firebase/database')]).then(
       ([app, { getDatabase }]) => getDatabase(app),
@@ -190,7 +190,7 @@ async function getFirebaseDatabaseLazy(): Promise<FirebaseDatabaseType> {
   return dbPromise;
 }
 
-async function getFirebaseAuthLazy(): Promise<FirebaseAuthType> {
+export async function getFirebaseAuthLazy(): Promise<FirebaseAuthType> {
   if (!authPromise) {
     authPromise = Promise.all([getFirebaseAppLazy(), import('firebase/auth')]).then(([app, { getAuth }]) =>
       getAuth(app),

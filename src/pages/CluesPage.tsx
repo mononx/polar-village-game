@@ -1,0 +1,741 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { isValidOfficialCardSerial } from '../data/cards';
+import { isLiveSyncConfigured } from '../lib/firebaseConfig';
+import type { LiveClockState } from '../lib/gameClock';
+import type { LiveConnectionStatus } from '../lib/liveSync';
+import {
+  DEFAULT_PLOT_CONFIG,
+  isValidCardSerialFormat,
+  normalizeCardSerial,
+  parsePlayerCluesList,
+  redeemMissionClueInCloud,
+  resolveEffectiveGameRound,
+  savePlayerClueProfileInCloud,
+  subscribePlayerClueUnlocks,
+  subscribePlotPublicState,
+  type PlayerUnlockedClue,
+  type PlotConfig,
+  type PublicPlotMission,
+} from '../lib/personalPlot';
+import { audioFX } from '../lib/audio';
+import { ChristmasGarlandDivider } from '../components/ChristmasAtmosphere';
+import {
+  ChevronDown,
+  ChevronUp,
+  IdCard,
+  KeyRound,
+  Lock,
+  ScrollText,
+  Sparkles,
+  Unlock,
+  X,
+} from 'lucide-react';
+
+const CLUE_IDENTITY_STORAGE_KEY = 'polar_player_clue_identity_v1';
+const CLUE_CACHE_KEY_PREFIX = 'polar_player_clues_cache_v1_';
+const SCORE_DRAFT_STORAGE_KEY = 'polar_player_score_draft_v1';
+
+interface CluePlayerIdentity {
+  cardSerial: string;
+  playerName: string;
+}
+
+export interface CluesPageProps {
+  twistUnlocked: boolean;
+  liveClock: LiveClockState | null;
+  liveStatus: LiveConnectionStatus;
+  serverTimeOffsetMs: number;
+}
+
+function loadSavedIdentity(): CluePlayerIdentity | null {
+  try {
+    const raw = localStorage.getItem(CLUE_IDENTITY_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<CluePlayerIdentity>;
+    const serial = typeof parsed.cardSerial === 'string' ? normalizeCardSerial(parsed.cardSerial) : '';
+    const name = typeof parsed.playerName === 'string' ? parsed.playerName.trim().slice(0, 32) : '';
+    if (!isValidCardSerialFormat(serial) || !isValidOfficialCardSerial(serial) || !name) {
+      return null;
+    }
+    return { cardSerial: serial, playerName: name };
+  } catch {
+    return null;
+  }
+}
+
+function readDraftPlayerNameFallback(): string {
+  try {
+    const raw = localStorage.getItem(SCORE_DRAFT_STORAGE_KEY);
+    if (!raw) return '';
+    const parsed = JSON.parse(raw) as { playerName?: unknown };
+    return typeof parsed.playerName === 'string' ? parsed.playerName.trim().slice(0, 32) : '';
+  } catch {
+    return '';
+  }
+}
+
+function loadCachedClues(cardSerial: string): PlayerUnlockedClue[] {
+  try {
+    const raw = localStorage.getItem(`${CLUE_CACHE_KEY_PREFIX}${cardSerial}`);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as unknown;
+    return parsePlayerCluesList(parsed);
+  } catch {
+    return [];
+  }
+}
+
+function saveCachedClues(cardSerial: string, clues: PlayerUnlockedClue[]): void {
+  try {
+    const asMap: Record<string, PlayerUnlockedClue> = {};
+    for (const c of clues) {
+      asMap[c.missionId] = c;
+    }
+    localStorage.setItem(`${CLUE_CACHE_KEY_PREFIX}${cardSerial}`, JSON.stringify(asMap));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function formatClockHM(ms: number): string {
+  if (!Number.isFinite(ms) || ms <= 0) return '—';
+  return new Date(ms).toTimeString().slice(0, 5);
+}
+
+export const CluesPage: React.FC<CluesPageProps> = ({
+  twistUnlocked,
+  liveClock,
+  liveStatus,
+  serverTimeOffsetMs,
+}) => {
+  const syncConfigured = useMemo(() => isLiveSyncConfigured(), []);
+  const initialIdentity = useMemo(() => loadSavedIdentity(), []);
+  const fallbackName = useMemo(() => readDraftPlayerNameFallback(), []);
+
+  const [identity, setIdentity] = useState<CluePlayerIdentity | null>(initialIdentity);
+  const [editingIdentity, setEditingIdentity] = useState<boolean>(() => !initialIdentity);
+  const [draftSerial, setDraftSerial] = useState<string>(initialIdentity?.cardSerial ?? '');
+  const [draftName, setDraftName] = useState<string>(initialIdentity?.playerName ?? fallbackName);
+  const [identityError, setIdentityError] = useState<string>('');
+
+  const [config, setConfig] = useState<PlotConfig>({ ...DEFAULT_PLOT_CONFIG });
+  const [missions, setMissions] = useState<PublicPlotMission[]>([]);
+  const [unlockedClues, setUnlockedClues] = useState<PlayerUnlockedClue[]>(() =>
+    initialIdentity ? loadCachedClues(initialIdentity.cardSerial) : [],
+  );
+  const [selectedMissionId, setSelectedMissionId] = useState<string>('');
+  const [codeInput, setCodeInput] = useState<string>('');
+  const [redeemBusy, setRedeemBusy] = useState<boolean>(false);
+  const [redeemFeedback, setRedeemFeedback] = useState<{
+    ok: boolean;
+    message: string;
+  } | null>(null);
+  const [expandedMissionId, setExpandedMissionId] = useState<string | null>(() =>
+    initialIdentity ? loadCachedClues(initialIdentity.cardSerial)[0]?.missionId ?? null : null,
+  );
+
+  const serverTimeOffsetRef = useRef<number>(serverTimeOffsetMs);
+  serverTimeOffsetRef.current = serverTimeOffsetMs;
+  const serialInputRef = useRef<HTMLInputElement | null>(null);
+  const codeInputRef = useRef<HTMLInputElement | null>(null);
+
+  const effectiveRound = useMemo(
+    () => resolveEffectiveGameRound(liveClock, twistUnlocked, config.currentRoundOverride),
+    [liveClock, twistUnlocked, config.currentRoundOverride],
+  );
+
+  // Public plot config & active mission list (no clue bodies or codes in this listener)
+  useEffect(() => {
+    return subscribePlotPublicState({
+      onConfig: setConfig,
+      onMissions: setMissions,
+    });
+  }, []);
+
+  // Subscribe only to this player's personal unlocked clue branch
+  useEffect(() => {
+    if (!identity) {
+      setUnlockedClues([]);
+      return;
+    }
+    const cached = loadCachedClues(identity.cardSerial);
+    setUnlockedClues(cached);
+    setExpandedMissionId((curr) => curr ?? cached[0]?.missionId ?? null);
+
+    return subscribePlayerClueUnlocks(identity.cardSerial, {
+      onClues: (remoteClues) => {
+        setUnlockedClues(remoteClues);
+        saveCachedClues(identity.cardSerial, remoteClues);
+        if (remoteClues.length > 0) {
+          setExpandedMissionId((curr) =>
+            curr && remoteClues.some((c) => c.missionId === curr) ? curr : remoteClues[0].missionId,
+          );
+        }
+      },
+    });
+  }, [identity]);
+
+  const visibleMissions = useMemo(
+    () => missions.filter((m) => m.active && (!m.requiresTwist || twistUnlocked)),
+    [missions, twistUnlocked],
+  );
+
+  useEffect(() => {
+    if (visibleMissions.length === 0) {
+      setSelectedMissionId('');
+      return;
+    }
+    if (!visibleMissions.some((m) => m.id === selectedMissionId)) {
+      const nextPreferred =
+        visibleMissions.find((m) => !unlockedClues.some((c) => c.missionId === m.id)) ??
+        visibleMissions[0];
+      setSelectedMissionId(nextPreferred.id);
+    }
+  }, [visibleMissions, selectedMissionId, unlockedClues]);
+
+  const unlockedIdSet = useMemo(
+    () => new Set(unlockedClues.map((c) => c.missionId)),
+    [unlockedClues],
+  );
+
+  const selectedMission = useMemo(
+    () => visibleMissions.find((m) => m.id === selectedMissionId) ?? visibleMissions[0] ?? null,
+    [visibleMissions, selectedMissionId],
+  );
+
+  const handleBindIdentity = async (e: React.FormEvent) => {
+    e.preventDefault();
+    audioFX.unlock();
+    const normSerial = normalizeCardSerial(draftSerial);
+    const cleanName = draftName.trim().slice(0, 32);
+
+    if (!isValidCardSerialFormat(normSerial) || !isValidOfficialCardSerial(normSerial)) {
+      audioFX.playError();
+      setIdentityError('村民證編號格式或名冊核對不正確，請檢查實體臨時村民證右上角編號（例如 PV-03）。');
+      serialInputRef.current?.focus();
+      return;
+    }
+    if (!cleanName) {
+      audioFX.playError();
+      setIdentityError('請輸入你的姓名或暱稱，以便工作人員對照進度。');
+      return;
+    }
+
+    const nextIdentity: CluePlayerIdentity = {
+      cardSerial: normSerial,
+      playerName: cleanName,
+    };
+
+    setIdentityError('');
+    setIdentity(nextIdentity);
+    setDraftSerial(normSerial);
+    setDraftName(cleanName);
+    setEditingIdentity(false);
+    setRedeemFeedback(null);
+    audioFX.playTick();
+
+    try {
+      localStorage.setItem(CLUE_IDENTITY_STORAGE_KEY, JSON.stringify(nextIdentity));
+    } catch {
+      // ignore storage errors
+    }
+
+    if (syncConfigured) {
+      void savePlayerClueProfileInCloud({
+        cardSerial: normSerial,
+        playerName: cleanName,
+        updatedAtMs: Date.now() + serverTimeOffsetRef.current,
+      });
+    }
+  };
+
+  const handleRedeemSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    audioFX.unlock();
+    if (!identity || !selectedMission) return;
+
+    if (!codeInput.trim()) {
+      audioFX.playError();
+      setRedeemFeedback({
+        ok: false,
+        message: '請先輸入現場取得的任務驗證碼。',
+      });
+      codeInputRef.current?.focus();
+      return;
+    }
+
+    setRedeemBusy(true);
+    setRedeemFeedback(null);
+
+    const res = await redeemMissionClueInCloud({
+      cardSerial: identity.cardSerial,
+      playerName: identity.playerName,
+      mission: selectedMission,
+      verificationCode: codeInput,
+      effectiveRound,
+      twistUnlocked,
+      config,
+      existingUnlockedClues: unlockedClues,
+      nowMs: Date.now() + serverTimeOffsetRef.current,
+    });
+
+    setRedeemBusy(false);
+
+    if (res.ok) {
+      if (res.status === 'unlocked') {
+        audioFX.playVictory();
+        setUnlockedClues((prev) => {
+          const filtered = prev.filter((c) => c.missionId !== res.clue.missionId);
+          const next = [res.clue, ...filtered].sort(
+            (a, b) => b.unlockedAtMs - a.unlockedAtMs || a.missionId.localeCompare(b.missionId),
+          );
+          saveCachedClues(identity.cardSerial, next);
+          return next;
+        });
+      } else {
+        audioFX.playTick();
+      }
+      setExpandedMissionId(res.clue.missionId);
+      setCodeInput('');
+      setRedeemFeedback({ ok: true, message: res.message });
+    } else {
+      audioFX.playError();
+      setRedeemFeedback({ ok: false, message: res.message });
+    }
+  };
+
+  const cardSurfaceClass = twistUnlocked ? 'pv-twist-card' : 'pv-gold-card';
+  const wellSurfaceClass = twistUnlocked ? 'pv-twist-well' : 'pv-well';
+  const subTextClass = twistUnlocked ? 'text-[#d5c3d1]' : 'text-[#b8d1c6]';
+
+  return (
+    <div className="relative z-10 max-w-lg mx-auto px-4 pt-5 pb-10 space-y-4">
+      {/* Hero Header */}
+      <header className={`rounded-2xl ${cardSurfaceClass} pv-hero-plaque p-4 sm:p-5 text-center space-y-2.5`}>
+        <div
+          className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full border text-[11px] font-extrabold tracking-wider ${
+            twistUnlocked
+              ? 'bg-crimson-900/75 border-rose-400/50 text-rose-100'
+              : 'bg-pine-900/80 border-gold-400/45 text-gold-200'
+          }`}
+        >
+          <ScrollText className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+          <span>個人劇情檔案・專屬線索紀錄</span>
+        </div>
+
+        <h1 className="font-serif text-2xl font-extrabold text-gold-200 tracking-wide">
+          📖 我的個人線索簿
+        </h1>
+
+        <ChristmasGarlandDivider />
+
+        <p className={`text-xs leading-relaxed ${subTextClass}`}>
+          完成現場指定任務並取得驗證碼後，在此核對身分與輸入驗證碼即可收藏你的專屬線索卡片。
+        </p>
+
+        <div className="flex flex-wrap items-center justify-center gap-1.5 pt-0.5 text-[11px] font-bold">
+          <span className={`px-2.5 py-1 rounded-full ${wellSurfaceClass} text-gold-200 font-mono tabular-nums`}>
+            目前進度：第 {effectiveRound} 回合
+          </span>
+          <span
+            className={`px-2.5 py-1 rounded-full border ${
+              !syncConfigured
+                ? 'bg-black/35 border-white/20 text-[#b4cec2]'
+                : liveStatus === 'connected'
+                ? 'bg-emerald-950/80 border-emerald-400/50 text-emerald-200'
+                : 'bg-amber-950/75 border-amber-400/45 text-amber-200'
+            }`}
+          >
+            {!syncConfigured
+              ? '離線模式'
+              : liveStatus === 'connected'
+              ? '☁️ 雲端已連線'
+              : '☁️ 連線中'}
+          </span>
+          {config.finalClueOpen && (
+            <span className="px-2.5 py-1 rounded-full bg-gold-400/20 border border-gold-300/60 text-gold-200">
+              🗝️ 最終兌換已開放
+            </span>
+          )}
+        </div>
+      </header>
+
+      {/* Section 1: Player Identity Binding */}
+      <section aria-labelledby="clue-identity-heading" className={`rounded-2xl ${cardSurfaceClass} p-4 space-y-3`}>
+        <div className="flex items-center justify-between gap-2">
+          <h2
+            id="clue-identity-heading"
+            className="font-serif text-base font-extrabold text-gold-200 flex items-center gap-1.5"
+          >
+            <IdCard className="w-4 h-4 text-gold-300 shrink-0" aria-hidden="true" />
+            <span>玩家身分核對</span>
+          </h2>
+          {identity && !editingIdentity && (
+            <button
+              type="button"
+              onClick={() => {
+                audioFX.playTick();
+                setDraftSerial(identity.cardSerial);
+                setDraftName(identity.playerName);
+                setIdentityError('');
+                setEditingIdentity(true);
+              }}
+              className="min-h-[44px] px-3 py-1.5 rounded-xl pv-btn-ghost text-xs font-extrabold text-gold-200 shrink-0"
+            >
+              更改身分
+            </button>
+          )}
+        </div>
+
+        {identity && !editingIdentity ? (
+          <div className={`rounded-xl ${wellSurfaceClass} px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs`}>
+            <div className="min-w-0 flex items-center gap-2">
+              <span className="px-2 py-0.5 rounded-lg bg-gold-400/20 border border-gold-400/50 font-mono font-extrabold text-gold-200 shrink-0">
+                {identity.cardSerial}
+              </span>
+              <span className="font-extrabold text-[#f5f3ea] truncate">{identity.playerName}</span>
+            </div>
+            <span className="text-[11px] font-bold text-emerald-300 shrink-0 whitespace-nowrap">
+              ✓ 已綁定
+            </span>
+          </div>
+        ) : (
+          <form onSubmit={(e) => void handleBindIdentity(e)} className="space-y-3">
+            <div className="space-y-1.5">
+              <label htmlFor="clue-card-serial" className="block text-xs font-extrabold text-gold-200">
+                村民證編號 <span aria-hidden="true" className="text-rose-300">*</span>
+              </label>
+              <input
+                ref={serialInputRef}
+                id="clue-card-serial"
+                name="cardSerial"
+                type="text"
+                required
+                autoCorrect="off"
+                autoCapitalize="characters"
+                spellCheck={false}
+                enterKeyHint="next"
+                aria-invalid={identityError ? 'true' : undefined}
+                aria-describedby="clue-card-help"
+                value={draftSerial}
+                onChange={(e) => {
+                  setDraftSerial(e.target.value);
+                  if (identityError) setIdentityError('');
+                }}
+                placeholder="例如 PV-03"
+                className={`w-full min-h-[48px] px-3.5 py-2.5 rounded-xl ${wellSurfaceClass} border font-mono text-base sm:text-sm font-bold text-[#f5f3ea] placeholder:font-sans placeholder:font-normal placeholder:text-[#7c9b8d] focus:outline-none focus:border-gold-300`}
+              />
+              <span id="clue-card-help" className={`block text-[11px] ${subTextClass}`}>
+                請輸入手上實體臨時村民證右上角之官方編號。
+              </span>
+            </div>
+
+            <div className="space-y-1.5">
+              <label htmlFor="clue-player-name" className="block text-xs font-extrabold text-gold-200">
+                玩家姓名／暱稱 <span aria-hidden="true" className="text-rose-300">*</span>
+              </label>
+              <input
+                id="clue-player-name"
+                name="playerName"
+                type="text"
+                required
+                autoComplete="name"
+                enterKeyHint="done"
+                maxLength={32}
+                value={draftName}
+                onChange={(e) => {
+                  setDraftName(e.target.value);
+                  if (identityError) setIdentityError('');
+                }}
+                placeholder="輸入你的名字或組內稱呼"
+                className={`w-full min-h-[48px] px-3.5 py-2.5 rounded-xl ${wellSurfaceClass} border text-base sm:text-sm font-bold text-[#f5f3ea] placeholder:font-normal placeholder:text-[#7c9b8d] focus:outline-none focus:border-gold-300`}
+              />
+            </div>
+
+            {identityError && (
+              <div
+                role="alert"
+                className="rounded-xl bg-crimson-900/80 border border-rose-400/55 px-3 py-2 text-xs font-bold text-rose-100 leading-relaxed"
+              >
+                {identityError}
+              </div>
+            )}
+
+            <div className="flex gap-2">
+              {identity && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    audioFX.playTick();
+                    setIdentityError('');
+                    setEditingIdentity(false);
+                  }}
+                  className="min-h-[48px] px-4 py-2.5 rounded-xl pv-btn-ghost text-xs font-extrabold shrink-0"
+                >
+                  取消
+                </button>
+              )}
+              <button
+                type="submit"
+                className="flex-1 min-h-[48px] px-4 py-2.5 rounded-xl pv-btn-brass text-sm font-extrabold flex items-center justify-center gap-1.5"
+              >
+                <IdCard className="w-4 h-4 shrink-0" aria-hidden="true" />
+                <span>確認綁定身份</span>
+              </button>
+            </div>
+          </form>
+        )}
+      </section>
+
+      {/* Section 2: Task Selection & Code Verification */}
+      <section aria-labelledby="clue-redeem-heading" className={`rounded-2xl ${cardSurfaceClass} p-4 space-y-3`}>
+        <h2
+          id="clue-redeem-heading"
+          className="font-serif text-base font-extrabold text-gold-200 flex items-center gap-1.5"
+        >
+          <KeyRound className="w-4 h-4 text-gold-300 shrink-0" aria-hidden="true" />
+          <span>輸入任務驗證碼</span>
+        </h2>
+
+        {!identity ? (
+          <div className={`rounded-xl ${wellSurfaceClass} p-4 text-center text-xs ${subTextClass} leading-relaxed`}>
+            請先完成上方「玩家身分核對」，即可選擇現場任務並輸入驗證碼領取線索卡片。
+          </div>
+        ) : visibleMissions.length === 0 ? (
+          <div className={`rounded-xl ${wellSurfaceClass} p-4 text-center text-xs ${subTextClass} leading-relaxed`}>
+            {syncConfigured
+              ? '目前尚未公佈現場個人劇情任務，請留意工作人員指示或廣播通知。'
+              : '尚未連接雲端資料庫，暫時無法讀取線上任務清單。'}
+          </div>
+        ) : (
+          <form onSubmit={(e) => void handleRedeemSubmit(e)} className="space-y-3.5">
+            <div className="space-y-1.5">
+              <label htmlFor="clue-mission-select" className="block text-xs font-extrabold text-gold-200">
+                ① 選擇現場任務
+              </label>
+              <select
+                id="clue-mission-select"
+                name="missionId"
+                value={selectedMission?.id ?? ''}
+                onChange={(e) => {
+                  audioFX.playTick();
+                  setSelectedMissionId(e.target.value);
+                  setRedeemFeedback(null);
+                }}
+                className={`w-full min-h-[48px] px-3 py-2.5 rounded-xl ${wellSurfaceClass} border border-gold-500/40 text-base sm:text-xs font-bold text-[#f5f3ea] focus:outline-none focus:border-gold-300`}
+              >
+                {visibleMissions.map((m) => {
+                  const isDone = unlockedIdSet.has(m.id);
+                  const isPendingOpen =
+                    effectiveRound < m.minRound || (m.requiresFinalOpen && !config.finalClueOpen);
+                  const suffix = isDone ? '（已解鎖 ✓）' : isPendingOpen ? '（尚未開放）' : '';
+                  return (
+                    <option key={m.id} value={m.id}>
+                      [第 {m.minRound} 回合] {m.title}
+                      {suffix}
+                    </option>
+                  );
+                })}
+              </select>
+            </div>
+
+            {selectedMission && (
+              <div className={`rounded-xl ${wellSurfaceClass} p-3 space-y-2 text-xs`}>
+                {selectedMission.subtitle && (
+                  <p className={`${subTextClass} leading-relaxed`}>{selectedMission.subtitle}</p>
+                )}
+                <div className="flex flex-wrap gap-1.5 text-[11px] font-bold">
+                  <span
+                    className={`px-2 py-0.5 rounded-md border ${
+                      effectiveRound >= selectedMission.minRound
+                        ? 'bg-emerald-950/80 border-emerald-400/50 text-emerald-200'
+                        : 'bg-amber-950/75 border-amber-400/45 text-amber-200'
+                    }`}
+                  >
+                    第 {selectedMission.minRound} 回合起開放
+                  </span>
+                  <span className="px-2 py-0.5 rounded-md bg-black/35 border border-white/15 text-[#dceae3]">
+                    {selectedMission.targetScope === 'all'
+                      ? '全體村民適用'
+                      : selectedMission.targetScope === 'cards'
+                      ? '指定身分資格核對'
+                      : '陣營專屬資格核對'}
+                  </span>
+                  {selectedMission.requiresFinalOpen && (
+                    <span
+                      className={`px-2 py-0.5 rounded-md border ${
+                        config.finalClueOpen
+                          ? 'bg-emerald-950/80 border-emerald-400/50 text-emerald-200'
+                          : 'bg-crimson-900/75 border-rose-400/45 text-rose-200'
+                      }`}
+                    >
+                      {config.finalClueOpen ? '🔓 最終兌換已開放' : '🔒 待工作人員開放'}
+                    </span>
+                  )}
+                  {unlockedIdSet.has(selectedMission.id) && (
+                    <span className="px-2 py-0.5 rounded-md bg-gold-400/20 border border-gold-300/60 text-gold-200">
+                      ✅ 你已收藏此線索
+                    </span>
+                  )}
+                </div>
+              </div>
+            )}
+
+            <div className="space-y-1.5">
+              <label htmlFor="clue-code-input" className="block text-xs font-extrabold text-gold-200">
+                ② 輸入任務驗證碼
+              </label>
+              <div className="flex items-center gap-1.5">
+                <input
+                  ref={codeInputRef}
+                  id="clue-code-input"
+                  name="verificationCode"
+                  type="text"
+                  autoCorrect="off"
+                  autoCapitalize="characters"
+                  spellCheck={false}
+                  enterKeyHint="done"
+                  value={codeInput}
+                  onChange={(e) => {
+                    setCodeInput(e.target.value);
+                    if (redeemFeedback) setRedeemFeedback(null);
+                  }}
+                  placeholder="輸入現場取得之驗證碼（不分大小寫）"
+                  className={`flex-1 min-w-0 min-h-[48px] px-3.5 py-2.5 rounded-xl ${wellSurfaceClass} border border-gold-500/40 font-mono text-base sm:text-sm font-bold text-[#f5f3ea] placeholder:font-sans placeholder:font-normal placeholder:text-[#7c9b8d] focus:outline-none focus:border-gold-300`}
+                />
+                {codeInput.length > 0 && (
+                  <button
+                    type="button"
+                    aria-label="清除驗證碼"
+                    onClick={() => {
+                      audioFX.playTick();
+                      setCodeInput('');
+                    }}
+                    className="w-12 h-12 shrink-0 rounded-xl pv-btn-ghost flex items-center justify-center text-[#dceae3]"
+                  >
+                    <X className="w-4 h-4" aria-hidden="true" />
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {redeemFeedback && (
+              <div
+                role={redeemFeedback.ok ? 'status' : 'alert'}
+                className={`rounded-xl px-3.5 py-2.5 text-xs font-bold leading-relaxed border pv-pop-in ${
+                  redeemFeedback.ok
+                    ? 'bg-emerald-950/85 border-emerald-400/60 text-emerald-100'
+                    : 'bg-crimson-900/80 border-rose-400/55 text-rose-100'
+                }`}
+              >
+                {redeemFeedback.message}
+              </div>
+            )}
+
+            <button
+              type="submit"
+              disabled={redeemBusy}
+              className="w-full min-h-[50px] px-4 py-3 rounded-xl pv-btn-brass text-sm font-extrabold flex items-center justify-center gap-2 disabled:opacity-55"
+            >
+              <Unlock className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span>{redeemBusy ? '核對驗證碼與資格中…' : '提交驗證碼解鎖線索'}</span>
+            </button>
+          </form>
+        )}
+      </section>
+
+      {/* Section 3: Known Clues Vault (Only Unlocked Clues for This Player) */}
+      <section aria-labelledby="clue-vault-heading" className={`rounded-2xl ${cardSurfaceClass} p-4 space-y-3`}>
+        <div className="flex items-center justify-between gap-2">
+          <h2
+            id="clue-vault-heading"
+            className="font-serif text-base font-extrabold text-gold-200 flex items-center gap-1.5"
+          >
+            <Sparkles className="w-4 h-4 text-gold-300 shrink-0" aria-hidden="true" />
+            <span>已知線索</span>
+          </h2>
+          <span
+            className={`px-2.5 py-0.5 rounded-full ${wellSurfaceClass} font-mono tabular-nums text-[11px] font-extrabold text-gold-200 whitespace-nowrap`}
+          >
+            已解鎖 {unlockedClues.length} 張
+          </span>
+        </div>
+
+        {!identity ? (
+          <div className={`rounded-xl ${wellSurfaceClass} p-4 text-center text-xs ${subTextClass} leading-relaxed`}>
+            綁定村民證編號後，此處只會顯示你本人已成功解鎖並記錄的專屬線索卡片。
+          </div>
+        ) : unlockedClues.length === 0 ? (
+          <div className={`rounded-xl ${wellSurfaceClass} p-5 text-center space-y-1.5`}>
+            <div className="w-10 h-10 mx-auto rounded-xl bg-black/35 border border-white/15 flex items-center justify-center text-gold-300">
+              <Lock className="w-4 h-4" aria-hidden="true" />
+            </div>
+            <div className="text-xs font-extrabold text-gold-200">暫未解鎖任何線索</div>
+            <p className={`text-[11px] leading-relaxed ${subTextClass}`}>
+              完成現場任務並成功驗證後，線索卡片會永久保存於你的「{identity.cardSerial}」線索簿內。
+            </p>
+          </div>
+        ) : (
+          <div className="space-y-2.5">
+            {unlockedClues.map((clue) => {
+              const isExpanded = expandedMissionId === clue.missionId;
+              return (
+                <article
+                  key={clue.missionId}
+                  className={`rounded-2xl ${wellSurfaceClass} border border-gold-400/45 overflow-hidden`}
+                >
+                  <button
+                    type="button"
+                    aria-expanded={isExpanded}
+                    onClick={() => {
+                      audioFX.playTick();
+                      setExpandedMissionId((curr) => (curr === clue.missionId ? null : clue.missionId));
+                    }}
+                    className="w-full min-h-[56px] p-3.5 text-left flex items-center justify-between gap-2.5"
+                  >
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="flex items-center gap-1.5 flex-wrap text-[10px] font-extrabold">
+                        {clue.clueTag && (
+                          <span className="px-2 py-0.5 rounded bg-gold-400/20 border border-gold-400/50 text-gold-200">
+                            {clue.clueTag}
+                          </span>
+                        )}
+                        <span className="px-2 py-0.5 rounded bg-black/35 border border-white/15 text-[#dceae3] font-mono tabular-nums">
+                          第 {clue.unlockedRound} 回合
+                        </span>
+                        <span className="text-[#9bb8ab] font-mono tabular-nums">
+                          {formatClockHM(clue.unlockedAtMs)} 解鎖
+                        </span>
+                      </div>
+                      <div className="font-serif text-sm font-extrabold text-gold-100 leading-snug">
+                        {clue.clueTitle}
+                      </div>
+                      {clue.missionTitle && (
+                        <div className={`text-[11px] truncate ${subTextClass}`}>
+                          來源：{clue.missionTitle}
+                        </div>
+                      )}
+                    </div>
+                    {isExpanded ? (
+                      <ChevronUp className="w-4 h-4 text-gold-300 shrink-0" aria-hidden="true" />
+                    ) : (
+                      <ChevronDown className="w-4 h-4 text-gold-300/80 shrink-0" aria-hidden="true" />
+                    )}
+                  </button>
+
+                  {isExpanded && (
+                    <div className="px-3.5 pb-3.5 pt-2.5 border-t border-white/10 pv-pop-in">
+                      <div className="rounded-xl bg-black/35 border border-white/10 p-3 text-xs text-[#f5f3ea] leading-relaxed whitespace-pre-wrap break-words select-text">
+                        {clue.clueBody}
+                      </div>
+                    </div>
+                  )}
+                </article>
+              );
+            })}
+          </div>
+        )}
+      </section>
+    </div>
+  );
+};
