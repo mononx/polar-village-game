@@ -52,13 +52,20 @@ import { AreaControlPanel } from '../components/gm/AreaControlPanel';
 import { GmCluesPanel } from '../components/gm/GmCluesPanel';
 import { GmPrizeRedeemPanel } from '../components/gm/GmPrizeRedeemPanel';
 import { GmEventConfirmPanel } from '../components/gm/GmEventConfirmPanel';
-import { GmTradePanel } from '../components/gm/GmTradePanel';
+import { GmItemManagerPanel } from '../components/gm/GmItemManagerPanel';
+import { GmSnitchPanel } from '../components/gm/GmSnitchPanel';
 import { PlayerScoreOverviewPanel } from '../components/gm/PlayerScoreOverviewPanel';
 import { BottomSheetModal } from '../components/ui/BottomSheetModal';
+import { publishAnnouncementInCloud } from '../lib/announcements';
+import {
+  clearGmSession,
+  isGmSessionUnlocked,
+  markGmSessionUnlocked,
+} from '../lib/roleSession';
 import {
   AlertTriangle,
-  ArrowLeftRight,
   Award,
+  Backpack,
   ChevronDown,
   ChevronRight,
   ChevronUp,
@@ -70,6 +77,7 @@ import {
   KeyRound,
   Lock,
   LogOut,
+  Megaphone,
   Pause,
   Play,
   Printer,
@@ -77,6 +85,7 @@ import {
   RotateCcw,
   ScrollText,
   Settings,
+  ShieldAlert,
   ShieldCheck,
   SkipBack,
   SkipForward,
@@ -93,7 +102,6 @@ const GM_DRAWN_OMEN_KEY = 'polar_gm_drawn_omen_v1';
 const GM_ACTIVE_TAB_KEY = 'polar_gm_active_tab_v1';
 const STAFF_ROLE_STORAGE_KEY = 'polar_staff_selected_role_v1';
 const STAFF_SHOW_ALL_TABS_KEY = 'polar_staff_show_all_tabs_v1';
-const GM_SESSION_TTL_MS = 12 * 60 * 60 * 1000; // 12 hours
 const GM_LOGIN_MAX_ATTEMPTS = 3;
 const GM_LOGIN_LOCKOUT_MS = 5000;
 const ANSWER_VEIL_AUTO_HIDE_SEC = 25;
@@ -113,7 +121,7 @@ const GM_BACKUP_KEYS = [
 ] as const;
 
 type GmTab = 'handbook' | 'clock' | 'dusk' | 'area' | 'tools' | 'scores' | 'clues' | 'ops';
-type GmOpsSubTab = 'redeem' | 'events' | 'trade';
+type GmOpsSubTab = 'redeem' | 'events' | 'items' | 'snitch';
 type DirectPuzzleKind = 'all' | 'web' | 'physical';
 type GmModalId = 'steps' | 'omen' | 'twist' | 'puzzleQr' | 'verify' | 'settings' | null;
 
@@ -152,9 +160,14 @@ export interface GmDashboardPageProps {
   cloudTwistUpdatedAtMs: number;
   openScoresSignal?: number;
   openCluesSignal?: number;
+  requestedTab?: string;
+  requestedOpsSub?: string;
+  routeNavTick?: number;
   initialRedeemKey?: string;
   initialRedeemToken?: string;
   onClearInitialRedeem?: () => void;
+  onActiveTabChange?: (tab: string) => void;
+  onGmLogout?: () => void;
   onGmNavStateChange?: (state: {
     unlocked: boolean;
     scoresActive: boolean;
@@ -172,6 +185,7 @@ interface PendingClockAction {
 }
 
 const VALID_GM_TABS: readonly GmTab[] = ['handbook', 'clock', 'dusk', 'area', 'tools', 'scores', 'clues', 'ops'];
+const VALID_OPS_SUBS: readonly GmOpsSubTab[] = ['redeem', 'events', 'items', 'snitch'];
 
 function formatStaffStepPill(step: TimelineStep): string {
   if (step.phaseKind === 'twist') return '中場反轉・真相揭曉';
@@ -193,24 +207,6 @@ function formatStaffStepPill(step: TimelineStep): string {
     final2: '終局後半',
   };
   return `${roundMap[step.roundId]}・${phaseMap[step.phaseKind]}`;
-}
-
-function isGmSessionUnlocked(): boolean {
-  try {
-    const untilRaw = localStorage.getItem(GM_UNLOCKED_UNTIL_KEY);
-    if (untilRaw) {
-      const until = Number(untilRaw);
-      if (Number.isFinite(until) && until > Date.now()) {
-        return true;
-      }
-      localStorage.removeItem(GM_UNLOCKED_UNTIL_KEY);
-      sessionStorage.removeItem(GM_SESSION_KEY);
-      return false;
-    }
-    return sessionStorage.getItem(GM_SESSION_KEY) === '1';
-  } catch {
-    return false;
-  }
 }
 
 function loadSavedGmTab(): GmTab {
@@ -323,9 +319,14 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
   cloudTwistUpdatedAtMs,
   openScoresSignal = 0,
   openCluesSignal = 0,
+  requestedTab,
+  requestedOpsSub,
+  routeNavTick = 0,
   initialRedeemKey,
   initialRedeemToken,
   onClearInitialRedeem,
+  onActiveTabChange,
+  onGmLogout,
   onGmNavStateChange,
 }) => {
   const [pin, setPin] = useState('');
@@ -334,8 +335,20 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
   const [wrongPinCount, setWrongPinCount] = useState(0);
   const [loginCdUntil, setLoginCdUntil] = useState<number>(loadLoginCdUntil);
   const [loginNowMs, setLoginNowMs] = useState<number>(() => Date.now());
-  const [tab, setTab] = useState<GmTab>(() => (initialRedeemKey ? 'ops' : loadSavedGmTab()));
-  const [opsSubTab, setOpsSubTab] = useState<GmOpsSubTab>(() => (initialRedeemKey ? 'redeem' : 'events'));
+  const [tab, setTab] = useState<GmTab>(() => {
+    if (initialRedeemKey) return 'ops';
+    if (requestedTab && VALID_GM_TABS.includes(requestedTab as GmTab)) {
+      return requestedTab as GmTab;
+    }
+    return loadSavedGmTab();
+  });
+  const [opsSubTab, setOpsSubTab] = useState<GmOpsSubTab>(() => {
+    if (initialRedeemKey) return 'redeem';
+    if (requestedOpsSub && VALID_OPS_SUBS.includes(requestedOpsSub as GmOpsSubTab)) {
+      return requestedOpsSub as GmOpsSubTab;
+    }
+    return 'events';
+  });
   const [roleId, setRoleId] = useState<StaffRoleId>(loadSavedStaffRole);
   const [showAllTabs, setShowAllTabs] = useState<boolean>(loadShowAllTabs);
   const [activeModal, setActiveModal] = useState<GmModalId>(null);
@@ -589,6 +602,19 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
     }
   }, [visibleTabs, tab, unlocked]);
 
+  // Sync active tab when navigated from bottom NavBar (?tab=...&sub=...)
+  useEffect(() => {
+    if (!unlocked || routeNavTick <= 0) return;
+    if (requestedOpsSub && VALID_OPS_SUBS.includes(requestedOpsSub as GmOpsSubTab)) {
+      setOpsSubTab(requestedOpsSub as GmOpsSubTab);
+    }
+    if (requestedTab && VALID_GM_TABS.includes(requestedTab as GmTab)) {
+      setActiveModal(null);
+      setTab(requestedTab as GmTab);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  }, [unlocked, requestedTab, requestedOpsSub, routeNavTick]);
+
   // Open Prize Redeem scanner panel immediately when a player's one-time QR URL arrives
   useEffect(() => {
     if (!unlocked || !initialRedeemKey) return;
@@ -598,8 +624,11 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, [unlocked, initialRedeemKey]);
 
-  // Report unlocked/active/count state to App bottom NavBar
+  // Report unlocked/active/count state and active tab to App bottom NavBar
   useEffect(() => {
+    if (unlocked) {
+      onActiveTabChange?.(tab);
+    }
     onGmNavStateChange?.({
       unlocked,
       scoresActive: unlocked && tab === 'scores',
@@ -613,6 +642,7 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
     isCloudStaff,
     cloudPlayerScores.length,
     totalPlotUnlocksCount,
+    onActiveTabChange,
     onGmNavStateChange,
   ]);
 
@@ -1135,11 +1165,10 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
       setUnlocked(true);
       try {
         localStorage.removeItem(GM_LOGIN_CD_UNTIL_KEY);
-        sessionStorage.setItem(GM_SESSION_KEY, '1');
-        localStorage.setItem(GM_UNLOCKED_UNTIL_KEY, String(now + GM_SESSION_TTL_MS));
       } catch {
         // ignore
       }
+      markGmSessionUnlocked(now);
       audioFX.playTick();
     } else {
       const nextWrong = wrongPinCount + 1;
@@ -1175,12 +1204,8 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
     setShowDeputyCloudLogin(false);
     setCloudUser(null);
     void signOutStaffCloud();
-    try {
-      sessionStorage.removeItem(GM_SESSION_KEY);
-      localStorage.removeItem(GM_UNLOCKED_UNTIL_KEY);
-    } catch {
-      // ignore
-    }
+    clearGmSession();
+    onGmLogout?.();
   };
 
   const activeStep = TIMELINE_STEPS[clock.stepIdx] ?? TIMELINE_STEPS[0];
@@ -1692,16 +1717,17 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
           </div>
         )}
 
-        {/* Quick Operational Workflow Strip: 兌獎核銷 / 道具劇情確認 / 秘密交易監控 */}
+        {/* Quick Operational Workflow Strip: 兌獎核銷 / 道具劇情 / 獨立道具 / 篤灰總覽 */}
         <div
           aria-label="現場即時核銷與同步工具"
-          className="grid grid-cols-3 gap-1.5"
+          className="grid grid-cols-2 sm:grid-cols-4 gap-1.5"
         >
           {(
             [
               { id: 'redeem', label: '🎁 兌獎核銷' },
               { id: 'events', label: '🎭 道具劇情' },
-              { id: 'trade', label: '🤝 秘密交易' },
+              { id: 'items', label: '🎒 獨立道具' },
+              { id: 'snitch', label: '🕵️ 篤灰總覽' },
             ] as const
           ).map((item) => {
             const active = tab === 'ops' && opsSubTab === item.id;
@@ -2059,16 +2085,44 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
               </div>
             )}
 
-            {/* One-tap Broadcast Template + Collapsible Preview for Current Phase */}
+            {/* One-tap Broadcast Template + Direct Publish to Announcement Board */}
             <div className="space-y-2 pt-0.5">
-              <button
-                type="button"
-                onClick={() => void copyText(activeBroadcastText, '已複製本段廣播稿！')}
-                className="w-full min-h-[46px] py-2.5 px-3 rounded-xl pv-btn-ghost text-xs font-extrabold flex items-center justify-center gap-1.5"
-              >
-                <Copy className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                <span>複製本段廣播稿</span>
-              </button>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => void copyText(activeBroadcastText, '已複製本段廣播稿！')}
+                  className="min-h-[46px] py-2.5 px-2.5 rounded-xl pv-btn-ghost text-xs font-extrabold flex items-center justify-center gap-1.5"
+                >
+                  <Copy className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  <span>複製本段廣播稿</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    audioFX.playTick();
+                    void publishAnnouncementInCloud({
+                      title: `${currentStepPill}・大會廣播`,
+                      body: activeBroadcastText,
+                      category: activeStep.phaseKind === 'twist' ? 'urgent' : 'broadcast',
+                      pinned: activeStep.phaseKind === 'twist',
+                      authorTag: activeRoleShortTag,
+                      nowMs: Date.now() + serverTimeOffsetRef.current,
+                    }).then((res) => {
+                      if (!res.ok) {
+                        audioFX.playError();
+                        showToast(res.error);
+                      } else {
+                        audioFX.playVictory();
+                        showToast('已發佈本段廣播至「公告欄」！');
+                      }
+                    });
+                  }}
+                  className="min-h-[46px] py-2.5 px-2.5 rounded-xl pv-btn-brass text-xs font-extrabold flex items-center justify-center gap-1.5"
+                >
+                  <Megaphone className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  <span>發佈至公告欄</span>
+                </button>
+              </div>
               <button
                 type="button"
                 aria-expanded={showClockBroadcastPreview}
@@ -2758,7 +2812,7 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
         </section>
       )}
 
-      {/* TAB 8 (Quick Ops Strip): 兌獎核銷 · 道具劇情事件確認 · 秘密交易監控 */}
+      {/* TAB 8 (Quick Ops Strip): 兌獎核銷 · 道具劇情事件確認 · 獨立道具 · 篤灰總覽 */}
       {tab === 'ops' && (
         <section className="space-y-3">
           <div className="rounded-2xl pv-twist-card p-4 space-y-3.5 text-xs">
@@ -2769,8 +2823,10 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
                     <Gift className="w-4 h-4" strokeWidth={2.1} aria-hidden="true" />
                   ) : opsSubTab === 'events' ? (
                     <ClipboardCheck className="w-4 h-4" strokeWidth={2.1} aria-hidden="true" />
+                  ) : opsSubTab === 'items' ? (
+                    <Backpack className="w-4 h-4" strokeWidth={2.1} aria-hidden="true" />
                   ) : (
-                    <ArrowLeftRight className="w-4 h-4" strokeWidth={2.1} aria-hidden="true" />
+                    <ShieldAlert className="w-4 h-4" strokeWidth={2.1} aria-hidden="true" />
                   )}
                 </span>
                 <div className="min-w-0">
@@ -2779,14 +2835,18 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
                       ? '🎁 謎題兌獎掃碼核銷'
                       : opsSubTab === 'events'
                       ? '🎭 現場道具・劇情確認同步'
-                      : '🤝 玩家秘密交易與道具庫存'}
+                      : opsSubTab === 'items'
+                      ? '🎒 獨立道具狀態與次數管理'
+                      : '🕵️ 篤灰（陣營指認）總覽與核銷'}
                   </h2>
                   <p className="text-[11px] text-[#d5c3d1] truncate">
                     {opsSubTab === 'redeem'
                       ? '掃描玩家一次性兌獎 QR Code・防重複派發鎖定'
                       : opsSubTab === 'events'
                       ? '確認道具交回、劇情事件與關卡互動・自動防重計分'
-                      : '實時檢視所有成交紀錄、道具持有人與錢包餘額'}
+                      : opsSubTab === 'items'
+                      ? '設定單次／多次道具序號、查核使用紀錄與重設次數'
+                      : '設定需猜對人數、同步保密陣營庫與核銷 Legendary 獎勵'}
                   </p>
                 </div>
               </div>
@@ -2836,8 +2896,19 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
               />
             )}
 
-            {opsSubTab === 'trade' && (
-              <GmTradePanel
+            {opsSubTab === 'items' && (
+              <GmItemManagerPanel
+                syncConfigured={syncConfigured}
+                liveStatus={liveStatus}
+                cloudRole={cloudRole}
+                serverTimeOffsetMs={serverTimeOffsetMs}
+                onOpenCloudLogin={() => openModal('settings')}
+                onToast={showToast}
+              />
+            )}
+
+            {opsSubTab === 'snitch' && (
+              <GmSnitchPanel
                 syncConfigured={syncConfigured}
                 liveStatus={liveStatus}
                 cloudRole={cloudRole}

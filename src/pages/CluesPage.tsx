@@ -21,12 +21,14 @@ import { audioFX } from '../lib/audio';
 import { ChristmasGarlandDivider } from '../components/ChristmasAtmosphere';
 import { SecretScriptsPlayerSection } from '../components/SecretScriptsPlayerSection';
 import {
+  ArrowLeft,
   ChevronDown,
   ChevronUp,
   IdCard,
   KeyRound,
   Lock,
   ScrollText,
+  Shield,
   Sparkles,
   Unlock,
   X,
@@ -47,6 +49,8 @@ export interface CluesPageProps {
   liveStatus: LiveConnectionStatus;
   serverTimeOffsetMs: number;
   initialScriptCode?: string;
+  isGmMode?: boolean;
+  onBack?: () => void;
 }
 
 function loadSavedIdentity(): CluePlayerIdentity | null {
@@ -110,6 +114,8 @@ export const CluesPage: React.FC<CluesPageProps> = ({
   liveStatus,
   serverTimeOffsetMs,
   initialScriptCode,
+  isGmMode = false,
+  onBack,
 }) => {
   const syncConfigured = useMemo(() => isLiveSyncConfigured(), []);
   const initialIdentity = useMemo(() => loadSavedIdentity(), []);
@@ -335,6 +341,26 @@ export const CluesPage: React.FC<CluesPageProps> = ({
 
   return (
     <div className="relative z-10 max-w-lg mx-auto px-4 pt-5 pb-10 space-y-4">
+      {isGmMode && onBack && (
+        <div className="rounded-xl bg-navy-900/90 border border-gold-400/50 px-3 py-2 flex items-center justify-between gap-2 text-xs">
+          <span className="flex items-center gap-1.5 font-extrabold text-gold-200">
+            <Shield className="w-4 h-4 text-gold-300 shrink-0" aria-hidden="true" />
+            <span>GM 身分保留中</span>
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              audioFX.playTick();
+              onBack();
+            }}
+            className="min-h-[38px] px-3 py-1 rounded-lg pv-btn-brass text-xs font-extrabold flex items-center gap-1 shrink-0"
+          >
+            <ArrowLeft className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            <span>返回 GM 控場台</span>
+          </button>
+        </div>
+      )}
+
       {/* Hero Header */}
       <header className={`rounded-2xl ${cardSurfaceClass} pv-hero-plaque p-4 sm:p-5 text-center space-y-2.5`}>
         <div

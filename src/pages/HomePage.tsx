@@ -16,6 +16,7 @@ import type { LiveConnectionStatus } from '../lib/liveSync';
 import { ChristmasGarlandDivider } from '../components/ChristmasAtmosphere';
 import {
   AlertTriangle,
+  ArrowLeft,
   ArrowRight,
   Backpack,
   BookOpen,
@@ -25,6 +26,7 @@ import {
   Compass,
   MapPin,
   QrCode,
+  Shield,
   X,
 } from 'lucide-react';
 
@@ -36,6 +38,8 @@ interface HomePageProps {
   liveClock?: LiveClockState | null;
   liveStatus?: LiveConnectionStatus;
   serverTimeOffsetMs?: number;
+  isGmMode?: boolean;
+  onBackToGm?: () => void;
 }
 
 type HomeModalId = 'story' | 'now' | 'map' | 'rules' | null;
@@ -167,6 +171,8 @@ export const HomePage: React.FC<HomePageProps> = ({
   liveClock = null,
   liveStatus = 'unconfigured',
   serverTimeOffsetMs = 0,
+  isGmMode = false,
+  onBackToGm,
 }) => {
   const titleTapsRef = useRef<number[]>([]);
   const didAutoOpenStoryRef = useRef<boolean>(false);
@@ -449,6 +455,34 @@ export const HomePage: React.FC<HomePageProps> = ({
 
   return (
     <div className="relative z-10 max-w-lg mx-auto px-3.5 pt-3.5 pb-5 space-y-3">
+      {isGmMode && (
+        <div
+          role="region"
+          aria-label="GM 身分狀態"
+          className="sticky top-[calc(env(safe-area-inset-top)+0.4rem)] z-20 rounded-2xl bg-gradient-to-r from-[#1e1230]/95 via-[#181f38]/95 to-[#10261d]/95 border border-gold-400/65 px-3 py-2 flex items-center justify-between gap-2 shadow-xl backdrop-blur-md"
+        >
+          <div className="flex items-center gap-1.5 text-xs font-extrabold text-gold-200 min-w-0">
+            <Shield className="w-4 h-4 text-gold-300 shrink-0" aria-hidden="true" />
+            <span className="truncate">GM 身分保留中・規則手冊</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              audioFX.playTick();
+              if (onBackToGm) {
+                onBackToGm();
+              } else {
+                onNavigate('#/gm');
+              }
+            }}
+            className="min-h-[40px] px-3 py-1.5 rounded-xl pv-btn-brass text-xs font-extrabold flex items-center gap-1 shrink-0 whitespace-nowrap"
+          >
+            <ArrowLeft className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            <span>返回 GM 控場台</span>
+          </button>
+        </div>
+      )}
+
       {justAwakened && twistUnlocked && (
         <div
           role="alert"

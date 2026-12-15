@@ -48,6 +48,8 @@ export function loadPlayerIdentity(): PlayerIdentity | null {
   }
 }
 
+export const PLAYER_IDENTITY_EVENT = 'polar-identity-change';
+
 export function savePlayerIdentity(identity: PlayerIdentity): void {
   const serial = normalizeCardSerial(identity.cardSerial);
   const name = identity.playerName.trim().slice(0, 32);
@@ -60,6 +62,13 @@ export function savePlayerIdentity(identity: PlayerIdentity): void {
   } catch {
     // ignore storage errors
   }
+  if (typeof window !== 'undefined') {
+    try {
+      window.dispatchEvent(new Event(PLAYER_IDENTITY_EVENT));
+    } catch {
+      // ignore
+    }
+  }
 }
 
 export function clearPlayerIdentity(): void {
@@ -67,6 +76,13 @@ export function clearPlayerIdentity(): void {
     localStorage.removeItem(PLAYER_IDENTITY_STORAGE_KEY);
   } catch {
     // ignore
+  }
+  if (typeof window !== 'undefined') {
+    try {
+      window.dispatchEvent(new Event(PLAYER_IDENTITY_EVENT));
+    } catch {
+      // ignore
+    }
   }
 }
 

@@ -1,5 +1,5 @@
 import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
-import { AlertTriangle, Award, Home, RotateCw, ScrollText, X } from 'lucide-react';
+import { AlertTriangle, Home, RotateCw, X } from 'lucide-react';
 import { NavBar, type AppRoute } from './components/NavBar';
 import { ChristmasSnowOverlay } from './components/ChristmasAtmosphere';
 import { HomePage } from './pages/HomePage';
@@ -12,6 +12,25 @@ import {
   subscribeLiveState,
   type LiveConnectionStatus,
 } from './lib/liveSync';
+import {
+  countUnreadAnnouncements,
+  getAnnouncementsLastReadMs,
+  subscribeAnnouncements,
+  type AnnouncementItem,
+} from './lib/announcements';
+import {
+  PLAYER_IDENTITY_EVENT,
+  loadPlayerIdentity,
+} from './lib/playerIdentity';
+import {
+  readActiveRoleMode,
+  subscribeRoleModeChange,
+  withRoleQuery,
+} from './lib/roleSession';
+import {
+  subscribePlayerSnitchStatus,
+  type ReportStatus,
+} from './lib/snitchSystem';
 
 const PuzzlesHubPage = lazy(() =>
   import('./pages/PuzzlesHubPage').then((m) => ({ default: m.PuzzlesHubPage })),
@@ -28,8 +47,17 @@ const VerifierPage = lazy(() =>
 const CluesPage = lazy(() =>
   import('./pages/CluesPage').then((m) => ({ default: m.CluesPage })),
 );
-const TradePage = lazy(() =>
-  import('./pages/TradePage').then((m) => ({ default: m.TradePage })),
+const ItemsPage = lazy(() =>
+  import('./pages/ItemsPage').then((m) => ({ default: m.ItemsPage })),
+);
+const SnitchPage = lazy(() =>
+  import('./pages/SnitchPage').then((m) => ({ default: m.SnitchPage })),
+);
+const AreaStatusPage = lazy(() =>
+  import('./pages/AreaStatusPage').then((m) => ({ default: m.AreaStatusPage })),
+);
+const AnnouncementsPage = lazy(() =>
+  import('./pages/AnnouncementsPage').then((m) => ({ default: m.AnnouncementsPage })),
 );
 const ScoreCalcPage = lazy(() =>
   import('./pages/ScoreCalcPage').then((m) => ({ default: m.ScoreCalcPage })),
@@ -205,6 +233,8 @@ function parseHash(rawHash: string): AppRoute {
   if (!clean || clean === '') return { view: 'home' };
   if (clean === 'puzzles') return { view: 'puzzles' };
   if (clean === 'verify') return { view: 'verify' };
+  if (clean === 'area') return { view: 'area' };
+  if (clean === 'announcements') return { view: 'announcements' };
   if (clean === 'clues') {
     const scriptParam = query?.get('script')?.trim() || undefined;
     return scriptParam ? { view: 'clues', scriptCode: scriptParam } : { view: 'clues' };
@@ -219,25 +249,38 @@ function parseHash(rawHash: string): AppRoute {
     }
     return { view: 'clues', scriptCode: decoded };
   }
-  if (clean === 'trade') {
-    const codeParam = query?.get('code')?.trim() || undefined;
-    return codeParam ? { view: 'trade', code: codeParam } : { view: 'trade' };
+  if (clean === 'items' || clean === 'trade') {
+    const modeParam = query?.get('mode')?.trim().toLowerCase();
+    const mode: 'status' | 'use' | undefined =
+      modeParam === 'use' ? 'use' : modeParam === 'status' ? 'status' : undefined;
+    const itemId = (query?.get('id') || query?.get('item'))?.trim() || undefined;
+    return { view: 'items', mode, itemId };
   }
-  if (clean.startsWith('trade/')) {
-    const rawCode = clean.slice(6);
-    let decoded = rawCode;
+  if (clean.startsWith('items/')) {
+    const rawId = clean.slice(6);
+    let decoded = rawId;
     try {
-      decoded = decodeURIComponent(rawCode);
+      decoded = decodeURIComponent(rawId);
     } catch {
       // keep raw
     }
-    return { view: 'trade', code: decoded };
+    return { view: 'items', mode: 'status', itemId: decoded };
+  }
+  if (clean.startsWith('trade/')) {
+    return { view: 'items', mode: 'status' };
+  }
+  if (clean === 'snitch') {
+    const claimCard = query?.get('claim')?.trim() || undefined;
+    const claimToken = query?.get('t')?.trim() || undefined;
+    return { view: 'snitch', claimCard, claimToken };
   }
   if (clean === 'score') return { view: 'score' };
   if (clean === 'gm' || clean === 'staff') {
+    const tab = query?.get('tab')?.trim() || undefined;
+    const sub = query?.get('sub')?.trim() || undefined;
     const redeemKey = query?.get('redeem')?.trim() || undefined;
     const redeemToken = query?.get('t')?.trim() || undefined;
-    return { view: 'gm', redeemKey, redeemToken };
+    return { view: 'gm', tab, sub, redeemKey, redeemToken };
   }
   if (clean.startsWith('p/')) {
     return { view: 'puzzle', slug: clean.slice(2) };
@@ -253,6 +296,9 @@ function parseHash(rawHash: string): AppRoute {
 
 export const App: React.FC = () => {
   const [route, setRoute] = useState<AppRoute>(() => parseHash(window.location.hash));
+  const [isGmMode, setIsGmMode] = useState<boolean>(
+    () => readActiveRoleMode(window.location.hash) === 'gm',
+  );
   const [justAwakened, setJustAwakened] = useState<boolean>(false);
   const [twistUnlocked, setTwistUnlocked] = useState<boolean>(() => {
     const initialToken = extractAwakenToken(window.location.hash, window.location.search);
@@ -273,36 +319,17 @@ export const App: React.FC = () => {
   const [liveClock, setLiveClock] = useState<LiveClockState>(() => loadLiveClock());
   const [cloudClockReady, setCloudClockReady] = useState<boolean>(false);
   const [cloudTwistUpdatedAtMs, setCloudTwistUpdatedAtMs] = useState<number>(0);
-  const [gmNavState, setGmNavState] = useState<{
-    unlocked: boolean;
-    scoresActive: boolean;
-    scoresCount: number;
-    cluesActive: boolean;
-    cluesCount: number;
-  }>({ unlocked: false, scoresActive: false, scoresCount: 0, cluesActive: false, cluesCount: 0 });
-  const [gmOpenScoresSignal, setGmOpenScoresSignal] = useState<number>(0);
-  const [gmOpenCluesSignal, setGmOpenCluesSignal] = useState<number>(0);
 
-  const handleGmNavStateChange = useCallback(
-    (next: {
-      unlocked: boolean;
-      scoresActive: boolean;
-      scoresCount: number;
-      cluesActive: boolean;
-      cluesCount: number;
-    }) => {
-      setGmNavState((prev) =>
-        prev.unlocked === next.unlocked &&
-        prev.scoresActive === next.scoresActive &&
-        prev.scoresCount === next.scoresCount &&
-        prev.cluesActive === next.cluesActive &&
-        prev.cluesCount === next.cluesCount
-          ? prev
-          : next,
-      );
-    },
-    [],
+  const [gmActiveTab, setGmActiveTab] = useState<string>('handbook');
+  const [gmRouteNavTick, setGmRouteNavTick] = useState<number>(0);
+
+  const [announcementItems, setAnnouncementItems] = useState<AnnouncementItem[]>([]);
+  const [lastReadAnnMs, setLastReadAnnMs] = useState<number>(() => getAnnouncementsLastReadMs());
+
+  const [playerCardSerial, setPlayerCardSerial] = useState<string>(
+    () => loadPlayerIdentity()?.cardSerial ?? '',
   );
+  const [playerSnitchStatus, setPlayerSnitchStatus] = useState<ReportStatus>('unused');
 
   const routeViewRef = useRef<AppRoute['view']>(route.view);
   routeViewRef.current = route.view;
@@ -310,6 +337,8 @@ export const App: React.FC = () => {
   twistUnlockedRef.current = twistUnlocked;
   const serverTimeOffsetRef = useRef<number>(serverTimeOffsetMs);
   serverTimeOffsetRef.current = serverTimeOffsetMs;
+  const isGmModeRef = useRef<boolean>(isGmMode);
+  isGmModeRef.current = isGmMode;
 
   const unlockTwist = useCallback(() => {
     setTwistUnlocked(true);
@@ -356,13 +385,21 @@ export const App: React.FC = () => {
       const searchParams = new URLSearchParams(window.location.search);
       searchParams.delete('awaken');
       const nextSearch = searchParams.toString();
-      const cleanUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ''}#/`;
+      const targetHash = withRoleQuery('#/', isGmModeRef.current);
+      const cleanUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ''}${targetHash}`;
       window.history.replaceState(null, '', cleanUrl);
       setRoute({ view: 'home' });
       window.scrollTo({ top: 0, behavior: 'smooth' });
       return;
     }
-    setRoute(parseHash(window.location.hash));
+
+    const parsed = parseHash(window.location.hash);
+    const activeGm = readActiveRoleMode(window.location.hash) === 'gm';
+    setIsGmMode(activeGm);
+    setRoute(parsed);
+    if (parsed.view === 'gm' && (parsed.tab || parsed.sub)) {
+      setGmRouteNavTick((n) => n + 1);
+    }
   }, [unlockTwist]);
 
   useEffect(() => {
@@ -370,6 +407,49 @@ export const App: React.FC = () => {
     window.addEventListener('hashchange', handleLocationSync);
     return () => window.removeEventListener('hashchange', handleLocationSync);
   }, [handleLocationSync]);
+
+  useEffect(() => {
+    return subscribeRoleModeChange(() => {
+      setIsGmMode(readActiveRoleMode(window.location.hash) === 'gm');
+    });
+  }, []);
+
+  // Track bound PV-XX identity changes so NavBar & Snitch badge stay real-time synced
+  useEffect(() => {
+    const syncIdentity = () => {
+      setPlayerCardSerial(loadPlayerIdentity()?.cardSerial ?? '');
+    };
+    window.addEventListener(PLAYER_IDENTITY_EVENT, syncIdentity);
+    window.addEventListener('storage', syncIdentity);
+    return () => {
+      window.removeEventListener(PLAYER_IDENTITY_EVENT, syncIdentity);
+      window.removeEventListener('storage', syncIdentity);
+    };
+  }, []);
+
+  // Subscribe globally to Live Announcements (unread badge)
+  useEffect(() => {
+    return subscribeAnnouncements({
+      onList: setAnnouncementItems,
+    });
+  }, []);
+
+  // Subscribe globally to Participant's 4-state Snitch reportStatus
+  useEffect(() => {
+    if (isGmMode || !playerCardSerial) {
+      setPlayerSnitchStatus('unused');
+      return;
+    }
+    return subscribePlayerSnitchStatus(playerCardSerial, {
+      onStatus: (rec, hasAttemptOnly) => {
+        if (rec) {
+          setPlayerSnitchStatus(rec.reportStatus);
+        } else {
+          setPlayerSnitchStatus(hasAttemptOnly ? 'failed' : 'unused');
+        }
+      },
+    });
+  }, [isGmMode, playerCardSerial]);
 
   // Mount once: persistent global Firebase Realtime Database listener (if configured)
   useEffect(() => {
@@ -412,11 +492,21 @@ export const App: React.FC = () => {
     });
   }, [unlockTwist, relockTwist]);
 
-  const navigate = (hash: string) => {
-    window.location.hash = hash;
-    setRoute(parseHash(hash));
+  const navigate = useCallback((rawHash: string) => {
+    const gmActive = isGmModeRef.current;
+    const normalizedHash = withRoleQuery(rawHash, gmActive);
+    window.location.hash = normalizedHash;
+    const parsed = parseHash(normalizedHash);
+    setRoute(parsed);
+    if (parsed.view === 'gm' && (parsed.tab || parsed.sub)) {
+      setGmRouteNavTick((n) => n + 1);
+    }
     window.scrollTo({ top: 0, behavior: 'smooth' });
-  };
+  }, []);
+
+  const backToHomeOrGm = useCallback(() => {
+    navigate(isGmModeRef.current ? '#/gm' : '#/');
+  }, [navigate]);
 
   const routeKey =
     route.view === 'puzzle' || route.view === 'physical'
@@ -425,6 +515,11 @@ export const App: React.FC = () => {
 
   const isInPuzzleScreen = route.view === 'puzzle' || route.view === 'physical';
   const showFloatingAwakenBanner = justAwakened && twistUnlocked && route.view !== 'home' && route.view !== 'gm';
+
+  const unreadAnnouncementsCount =
+    route.view === 'announcements'
+      ? 0
+      : countUnreadAnnouncements(announcementItems, lastReadAnnMs);
 
   const floatingAwakenBanner = showFloatingAwakenBanner ? (
     <div
@@ -460,10 +555,13 @@ export const App: React.FC = () => {
           resetKey={routeKey}
           fullscreen
           twistUnlocked={twistUnlocked}
-          onGoHome={() => navigate('#/')}
+          onGoHome={backToHomeOrGm}
         >
           <Suspense fallback={<RouteLoadingFallback fullscreen twistUnlocked={twistUnlocked} />}>
-            <PuzzlePage slug={route.slug} onBackHome={() => navigate('#/puzzles')} />
+            <PuzzlePage
+              slug={route.slug}
+              onBackHome={() => navigate(isGmMode ? '#/gm?tab=tools' : '#/puzzles')}
+            />
           </Suspense>
         </RouteErrorBoundary>
       </>
@@ -477,15 +575,23 @@ export const App: React.FC = () => {
           resetKey={routeKey}
           fullscreen
           twistUnlocked={twistUnlocked}
-          onGoHome={() => navigate('#/')}
+          onGoHome={backToHomeOrGm}
         >
           <Suspense fallback={<RouteLoadingFallback fullscreen twistUnlocked={twistUnlocked} />}>
-            <PhysicalPuzzlePage slug={route.slug} onBackHome={() => navigate('#/puzzles')} />
+            <PhysicalPuzzlePage
+              slug={route.slug}
+              onBackHome={() => navigate(isGmMode ? '#/gm?tab=tools' : '#/puzzles')}
+            />
           </Suspense>
         </RouteErrorBoundary>
       </>
     );
   }
+
+  // Strict GM protection: if a signed-in GM lands on #/area, show the full GM dashboard area panel
+  const effectiveView = route.view === 'area' && isGmMode ? 'gm' : route.view;
+  const effectiveGmTab = route.view === 'area' && isGmMode ? 'area' : route.view === 'gm' ? route.tab : undefined;
+  const effectiveGmSub = route.view === 'gm' ? route.sub : undefined;
 
   return (
     <div
@@ -496,7 +602,7 @@ export const App: React.FC = () => {
       {floatingAwakenBanner}
       <ChristmasSnowOverlay twistUnlocked={twistUnlocked} />
       <div className="flex-1 relative z-10">
-        {route.view === 'home' && (
+        {effectiveView === 'home' && (
           <HomePage
             twistUnlocked={twistUnlocked}
             justAwakened={justAwakened}
@@ -505,36 +611,82 @@ export const App: React.FC = () => {
             liveClock={cloudClockReady ? liveClock : null}
             liveStatus={liveStatus}
             serverTimeOffsetMs={serverTimeOffsetMs}
+            isGmMode={isGmMode}
+            onBackToGm={() => navigate('#/gm')}
           />
         )}
         <RouteErrorBoundary
           resetKey={routeKey}
           twistUnlocked={twistUnlocked}
-          onGoHome={() => navigate('#/')}
+          onGoHome={backToHomeOrGm}
         >
           <Suspense fallback={<RouteLoadingFallback twistUnlocked={twistUnlocked} />}>
-            {route.view === 'puzzles' && (
-              <PuzzlesHubPage onNavigate={navigate} twistUnlocked={twistUnlocked} />
+            {effectiveView === 'puzzles' && (
+              <PuzzlesHubPage
+                onNavigate={navigate}
+                twistUnlocked={twistUnlocked}
+                isGmMode={isGmMode}
+                onBack={backToHomeOrGm}
+              />
             )}
-            {route.view === 'verify' && <VerifierPage twistUnlocked={twistUnlocked} />}
-            {route.view === 'clues' && (
+            {effectiveView === 'verify' && <VerifierPage twistUnlocked={twistUnlocked} />}
+            {effectiveView === 'clues' && (
               <CluesPage
                 twistUnlocked={twistUnlocked}
                 liveClock={cloudClockReady ? liveClock : null}
                 liveStatus={liveStatus}
                 serverTimeOffsetMs={serverTimeOffsetMs}
-                initialScriptCode={route.scriptCode}
+                initialScriptCode={route.view === 'clues' ? route.scriptCode : undefined}
+                isGmMode={isGmMode}
+                onBack={backToHomeOrGm}
               />
             )}
-            {route.view === 'trade' && (
-              <TradePage
-                initialTradeCode={route.code}
+            {effectiveView === 'items' && (
+              <ItemsPage
+                initialMode={route.view === 'items' ? route.mode : undefined}
+                initialItemId={route.view === 'items' ? route.itemId : undefined}
+                isGmMode={isGmMode}
                 twistUnlocked={twistUnlocked}
                 serverTimeOffsetMs={serverTimeOffsetMs}
                 liveStatus={liveStatus}
+                onBack={backToHomeOrGm}
+                onGoToGmLogin={() => navigate('#/gm')}
               />
             )}
-            {route.view === 'score' && (
+            {effectiveView === 'snitch' && (
+              <SnitchPage
+                isGmMode={isGmMode}
+                twistUnlocked={twistUnlocked}
+                serverTimeOffsetMs={serverTimeOffsetMs}
+                liveStatus={liveStatus}
+                initialClaimCard={route.view === 'snitch' ? route.claimCard : undefined}
+                initialClaimToken={route.view === 'snitch' ? route.claimToken : undefined}
+                onClearInitialClaim={() => navigate('#/snitch')}
+                onStatusChange={setPlayerSnitchStatus}
+                onBack={backToHomeOrGm}
+                onGoToGmLogin={() => navigate('#/gm')}
+              />
+            )}
+            {effectiveView === 'area' && (
+              <AreaStatusPage
+                twistUnlocked={twistUnlocked}
+                liveStatus={liveStatus}
+                isGmMode={false}
+                onBack={backToHomeOrGm}
+              />
+            )}
+            {effectiveView === 'announcements' && (
+              <AnnouncementsPage
+                isGmMode={isGmMode}
+                twistUnlocked={twistUnlocked}
+                liveStatus={liveStatus}
+                serverTimeOffsetMs={serverTimeOffsetMs}
+                onBack={backToHomeOrGm}
+                onGoToGmLogin={() => navigate('#/gm')}
+                onReadAnnouncements={setLastReadAnnMs}
+              />
+            )}
+            {effectiveView === 'score' && (
               <ScoreCalcPage
                 twistUnlocked={twistUnlocked}
                 onNavigate={navigate}
@@ -542,7 +694,7 @@ export const App: React.FC = () => {
                 serverTimeOffsetMs={serverTimeOffsetMs}
               />
             )}
-            {route.view === 'gm' && (
+            {effectiveView === 'gm' && (
               <GmDashboardPage
                 twistUnlocked={twistUnlocked}
                 onUnlockTwist={unlockTwist}
@@ -552,57 +704,28 @@ export const App: React.FC = () => {
                 liveStatus={liveStatus}
                 serverTimeOffsetMs={serverTimeOffsetMs}
                 cloudTwistUpdatedAtMs={cloudTwistUpdatedAtMs}
-                openScoresSignal={gmOpenScoresSignal}
-                openCluesSignal={gmOpenCluesSignal}
-                initialRedeemKey={route.redeemKey}
-                initialRedeemToken={route.redeemToken}
+                requestedTab={effectiveGmTab}
+                requestedOpsSub={effectiveGmSub}
+                routeNavTick={gmRouteNavTick}
+                initialRedeemKey={route.view === 'gm' ? route.redeemKey : undefined}
+                initialRedeemToken={route.view === 'gm' ? route.redeemToken : undefined}
                 onClearInitialRedeem={() => navigate('#/gm')}
-                onGmNavStateChange={handleGmNavStateChange}
+                onActiveTabChange={setGmActiveTab}
+                onGmLogout={() => setIsGmMode(false)}
               />
             )}
           </Suspense>
         </RouteErrorBoundary>
       </div>
       <NavBar
-        activeView={route.view}
-        onNavigate={navigate}
+        activeView={effectiveView}
+        activeGmTab={gmActiveTab}
+        isGmMode={isGmMode}
         twistUnlocked={twistUnlocked}
-        hideScoreTab={route.view === 'gm'}
-        hideCluesTab={route.view === 'gm'}
-        hideTradeTab={route.view === 'gm'}
-        customExtraTabs={
-          route.view === 'gm' && gmNavState.unlocked
-            ? [
-                {
-                  id: 'gm-clues',
-                  label: '個人劇情',
-                  icon: <ScrollText className="w-[18px] h-[18px]" strokeWidth={2.1} aria-hidden="true" />,
-                  active: gmNavState.cluesActive,
-                  badge: gmNavState.cluesCount > 0 ? gmNavState.cluesCount : undefined,
-                  onClick: () => {
-                    audioFX.unlock();
-                    audioFX.playTick();
-                    setGmOpenCluesSignal((n) => n + 1);
-                  },
-                },
-                {
-                  id: 'gm-scores',
-                  label: '玩家分數總覽',
-                  icon: <Award className="w-[18px] h-[18px]" strokeWidth={2.1} aria-hidden="true" />,
-                  active: gmNavState.scoresActive,
-                  badge: gmNavState.scoresCount > 0 ? gmNavState.scoresCount : undefined,
-                  onClick: () => {
-                    audioFX.unlock();
-                    audioFX.playTick();
-                    setGmOpenScoresSignal((n) => n + 1);
-                  },
-                },
-              ]
-            : undefined
-        }
+        unreadAnnouncementsCount={unreadAnnouncementsCount}
+        playerSnitchStatus={playerSnitchStatus}
+        onNavigate={navigate}
       />
     </div>
   );
 };
-
-

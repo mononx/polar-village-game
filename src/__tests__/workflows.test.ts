@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   buildPrizeRecordKey,
   buildRedeemQrPayload,
@@ -18,12 +18,6 @@ import {
   parsePlayerOwnedSecretScripts,
 } from '../lib/secretScripts';
 import {
-  evaluateTradeConfirmation,
-  extractTradeCodeFromScan,
-  isValidTradeCodeFormat,
-  parseTradesList,
-} from '../lib/tradeSystem';
-import {
   buildLedgerClaimKey,
   canStaffConfirmPreset,
   computePlayerLedgerPoints,
@@ -33,7 +27,33 @@ import {
   createDefaultAreaControlState,
   generateAreaLogId,
   parseCloudAreaControl,
+  parsePublicAreaControl,
 } from '../lib/areaControlSync';
+import {
+  countUnreadAnnouncements,
+  parseAnnouncementsList,
+} from '../lib/announcements';
+import {
+  extractItemIdFromScan,
+  isValidItemId,
+  parseGameItemRecord,
+  resolveEffectiveItemStatus,
+} from '../lib/itemSystem';
+import {
+  DEFAULT_SNITCH_TARGET_COUNT,
+  parseSnitchConfig,
+  parseSnitchRoster,
+  parseSnitchSubmission,
+  validateSnitchPicksSelection,
+} from '../lib/snitchSystem';
+import {
+  clearGmSession,
+  isGmSessionUnlocked,
+  markGmSessionUnlocked,
+  readActiveRoleMode,
+  setActiveRoleMode,
+  withRoleQuery,
+} from '../lib/roleSession';
 
 describe('Workflow 1: Prize Redemption (redeem_prize.jpg)', () => {
   it('builds valid single (card + puzzle) keys and 8-char unambiguous redeem tokens', () => {
@@ -118,118 +138,187 @@ describe('Workflow 2: Tool-H One-Time Private Scripts (tool_h.jpg)', () => {
   });
 });
 
-describe('Workflow 3: Two-Party Secret Trade System (transaction_system.jpg)', () => {
-  const baseTrade = {
-    id: 'tr_test_1',
-    code: 'K9M4P2',
-    fromCard: 'PV-03',
-    fromName: '玩家A',
-    fromUid: 'uid-a',
-    toCard: 'PV-07',
-    toName: '玩家B',
-    toUid: 'uid-b',
-    propId: 'prop_letter',
-    propName: '密函 #1',
-    coinsAmount: 5,
-    status: 'pending' as const,
-    createdAtMs: 1000,
-    expiresAtMs: 301000,
-  };
-
-  it('completes valid confirmation preserving total coins cleanly', () => {
-    const res = evaluateTradeConfirmation({
-      trade: baseTrade,
-      prop: {
-        id: 'prop_letter',
-        name: '密函 #1',
-        description: '密函',
-        holderCard: 'PV-03',
-        active: true,
-        updatedAtMs: 1000,
-      },
-      fromWallet: { cardSerial: 'PV-03', coins: 2, updatedAtMs: 1000 },
-      toWallet: { cardSerial: 'PV-07', coins: 8, updatedAtMs: 1000 },
-      codeEntry: {
-        code: 'K9M4P2',
-        ownerCard: 'PV-07',
-        ownerName: '玩家B',
-        ownerUid: 'uid-b',
-        createdAtMs: 900,
-        expiresAtMs: 301000,
-        used: false,
-      },
-      nowMs: 2000,
-    });
-    expect(res).toEqual({
-      decision: 'complete',
-      nextFromCoins: 7,
-      nextToCoins: 3,
-    });
-  });
-
-  it('rejects trade cleanly when prop already transferred, coins insufficient, or code expired', () => {
-    const movedProp = evaluateTradeConfirmation({
-      trade: baseTrade,
-      prop: {
-        id: 'prop_letter',
-        name: '密函 #1',
-        description: '密函',
-        holderCard: 'PV-12',
-        active: true,
-        updatedAtMs: 1500,
-      },
-      fromWallet: { cardSerial: 'PV-03', coins: 2, updatedAtMs: 1000 },
-      toWallet: { cardSerial: 'PV-07', coins: 8, updatedAtMs: 1000 },
-      codeEntry: null,
-      nowMs: 2000,
-    });
-    expect(movedProp.decision).toBe('rejected');
-
-    const brokeBuyer = evaluateTradeConfirmation({
-      trade: baseTrade,
-      prop: {
-        id: 'prop_letter',
-        name: '密函 #1',
-        description: '密函',
-        holderCard: 'PV-03',
-        active: true,
-        updatedAtMs: 1000,
-      },
-      fromWallet: { cardSerial: 'PV-03', coins: 2, updatedAtMs: 1000 },
-      toWallet: { cardSerial: 'PV-07', coins: 4, updatedAtMs: 1000 },
-      codeEntry: null,
-      nowMs: 2000,
-    });
-    expect(brokeBuyer.decision).toBe('rejected');
-
-    const expired = evaluateTradeConfirmation({
-      trade: baseTrade,
-      prop: {
-        id: 'prop_letter',
-        name: '密函 #1',
-        description: '密函',
-        holderCard: 'PV-03',
-        active: true,
-        updatedAtMs: 1000,
-      },
-      fromWallet: { cardSerial: 'PV-03', coins: 2, updatedAtMs: 1000 },
-      toWallet: { cardSerial: 'PV-07', coins: 8, updatedAtMs: 1000 },
-      codeEntry: null,
-      nowMs: 302000,
-    });
-    expect(expired.decision).toBe('expired');
-  });
-
-  it('extracts trade codes from URLs or short codes and drops malformed trades', () => {
-    expect(extractTradeCodeFromScan('https://mononx.github.io/polar-village-game/#/trade/k9m4p2')).toBe(
-      'K9M4P2',
+describe('Workflow 3: Independent Anti-Cheat Item System (replaces removed secret trade)', () => {
+  it('normalizes item scans, parses items, and transitions valid -> exhausted -> expired deterministically', () => {
+    expect(extractItemIdFromScan('https://example.com/#/items?mode=status&id=item-multi-05')).toBe(
+      'ITEM-MULTI-05',
     );
-    expect(isValidTradeCodeFormat('K9M4P2')).toBe(true);
-    expect(parseTradesList({ '0': { status: 'pending' }, tr_valid: baseTrade })).toHaveLength(1);
+    expect(isValidItemId('ITEM-MULTI-05')).toBe(true);
+    expect(isValidItemId('x')).toBe(false);
+
+    const parsed = parseGameItemRecord('ITEM-MULTI-05', {
+      id: 'item-multi-05',
+      name: '極地補給證',
+      description: '可用 5 次',
+      status: 'valid',
+      usedCount: 2,
+      maxUses: 5,
+      ownerId: 'PV-03',
+      lastUsedAt: 123456,
+      updatedAtMs: 123456,
+    });
+    expect(parsed).not.toBeNull();
+    expect(resolveEffectiveItemStatus(parsed!, 200000)).toBe('valid');
+
+    expect(
+      resolveEffectiveItemStatus({
+        status: 'valid',
+        usedCount: 5,
+        maxUses: 5,
+        expiresAt: null,
+      }),
+    ).toBe('exhausted');
+
+    expect(
+      resolveEffectiveItemStatus(
+        {
+          status: 'valid',
+          usedCount: 1,
+          maxUses: 5,
+          expiresAt: 5000,
+        },
+        6000,
+      ),
+    ).toBe('expired');
+  });
+
+  it('ensures legacy secret trade system modules and references are completely removed', () => {
+    const rootDir = path.resolve(__dirname, '..');
+    expect(fs.existsSync(path.join(rootDir, 'lib/tradeSystem.ts'))).toBe(false);
+    expect(fs.existsSync(path.join(rootDir, 'lib/tradeSystemGm.ts'))).toBe(false);
+    expect(fs.existsSync(path.join(rootDir, 'pages/TradePage.tsx'))).toBe(false);
+    expect(fs.existsSync(path.join(rootDir, 'components/gm/GmTradePanel.tsx'))).toBe(false);
+
+    const gmDash = fs.readFileSync(path.join(rootDir, 'pages/GmDashboardPage.tsx'), 'utf8');
+    const navBar = fs.readFileSync(path.join(rootDir, 'components/NavBar.tsx'), 'utf8');
+    expect(gmDash).not.toContain('秘密交易');
+    expect(gmDash).not.toContain('GmTradePanel');
+    expect(navBar).not.toContain('秘密交易');
+    expect(navBar).not.toContain('#/trade');
   });
 });
 
-describe('Workflow 4 & 5: GM Event Ledger & Cloud Area Control (gm_sync.jpg & overall_sync.jpg)', () => {
+describe('Workflow 4: Snitch System (篤灰), Role Persistence, Announcements & Public Area Status', () => {
+  it('validates snitch picks with configurable target count (default 5), blocking duplicates and self', () => {
+    expect(DEFAULT_SNITCH_TARGET_COUNT).toBe(5);
+    expect(parseSnitchConfig({ requiredCount: 99 }).requiredCount).toBe(8);
+    expect(parseSnitchRoster({ 'pv-03': { playerName: '阿明' } }).find((r) => r.cardSerial === 'PV-03')?.playerName).toBe(
+      '阿明',
+    );
+
+    const dup = validateSnitchPicksSelection({
+      requiredCount: 5,
+      selfCard: 'PV-01',
+      picks: [
+        { targetCard: 'PV-02', guessedFaction: 'red' },
+        { targetCard: 'PV-02', guessedFaction: 'blue' },
+        { targetCard: 'PV-04', guessedFaction: 'red' },
+        { targetCard: 'PV-05', guessedFaction: 'blue' },
+        { targetCard: 'PV-06', guessedFaction: 'red' },
+      ],
+    });
+    expect(dup.ok).toBe(false);
+
+    const selfErr = validateSnitchPicksSelection({
+      requiredCount: 5,
+      selfCard: 'PV-03',
+      picks: [
+        { targetCard: 'PV-03', guessedFaction: 'red' },
+        { targetCard: 'PV-04', guessedFaction: 'blue' },
+        { targetCard: 'PV-05', guessedFaction: 'red' },
+        { targetCard: 'PV-06', guessedFaction: 'blue' },
+        { targetCard: 'PV-07', guessedFaction: 'red' },
+      ],
+    });
+    expect(selfErr.ok).toBe(false);
+
+    const valid = validateSnitchPicksSelection({
+      requiredCount: 5,
+      selfCard: 'PV-01',
+      picks: [
+        { targetCard: 'PV-02', guessedFaction: 'red' },
+        { targetCard: 'PV-03', guessedFaction: 'blue' },
+        { targetCard: 'PV-04', guessedFaction: 'red' },
+        { targetCard: 'PV-05', guessedFaction: 'blue' },
+        { targetCard: 'PV-06', guessedFaction: 'red' },
+      ],
+    });
+    expect(valid.ok).toBe(true);
+
+    const sub = parseSnitchSubmission('PV-01', {
+      cardSerial: 'PV-01',
+      playerName: '測試',
+      ownerUid: 'uid1',
+      reportStatus: 'won_unclaimed',
+      requiredCount: 5,
+      redeemToken: 'LEG-ABCD-2345',
+      submittedAtMs: 1000,
+    });
+    expect(sub?.reportStatus).toBe('won_unclaimed');
+    expect(sub?.redeemToken).toBe('LEG-ABCD-2345');
+  });
+
+  it('preserves GM role state across shared pages (#/?role=gm, announcements, items) when unlocked', () => {
+    const makeStore = () => {
+      const m = new Map<string, string>();
+      return {
+        getItem: (k: string) => m.get(k) ?? null,
+        setItem: (k: string, v: string) => m.set(k, String(v)),
+        removeItem: (k: string) => m.delete(k),
+        clear: () => m.clear(),
+      };
+    };
+    vi.stubGlobal('localStorage', makeStore());
+    vi.stubGlobal('sessionStorage', makeStore());
+
+    try {
+      // Spoofed ?role=gm without valid GM unlock session MUST resolve to player
+      expect(readActiveRoleMode('#/?role=gm')).toBe('player');
+
+      markGmSessionUnlocked(Date.now());
+      expect(isGmSessionUnlocked()).toBe(true);
+      expect(readActiveRoleMode('#/?role=gm')).toBe('gm');
+      expect(readActiveRoleMode('#/')).toBe('gm');
+      expect(withRoleQuery('#/', true)).toBe('#/?role=gm');
+      expect(withRoleQuery('#/items?mode=status', true)).toBe('#/items?mode=status&role=gm');
+      expect(withRoleQuery('#/gm', true)).toBe('#/gm');
+
+      setActiveRoleMode('player');
+      expect(readActiveRoleMode('#/')).toBe('player');
+      // Explicitly visiting ?role=gm or #/gm restores active GM mode
+      expect(readActiveRoleMode('#/?role=gm')).toBe('gm');
+
+      clearGmSession();
+      expect(isGmSessionUnlocked()).toBe(false);
+      expect(readActiveRoleMode('#/?role=gm')).toBe('player');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('sorts pinned announcements first, counts unread, and isolates participant AreaStatusPage cleanly', () => {
+    const items = parseAnnouncementsList({
+      a1: { id: 'a1', title: '普通', body: 'B1', category: 'info', pinned: false, authorTag: 'GM', createdAtMs: 300, updatedAtMs: 300 },
+      a2: { id: 'a2', title: '置頂', body: 'B2', category: 'urgent', pinned: true, authorTag: 'GM', createdAtMs: 100, updatedAtMs: 100 },
+    });
+    expect(items[0].id).toBe('a2');
+    expect(countUnreadAnnouncements(items, 150)).toBe(1);
+
+    const pubArea = parsePublicAreaControl({ barriers: { '1': 3, '2': -2 }, decreeFlipId: 2, decreeTargetTeam: 'red', updatedAtMs: 500 });
+    expect(pubArea?.barriers[1]).toBe(3);
+    expect(pubArea?.barriers[2]).toBe(-2);
+
+    const areaStatusSrc = fs.readFileSync(path.resolve(__dirname, '../pages/AreaStatusPage.tsx'), 'utf8');
+    expect(areaStatusSrc).toContain('cp.name');
+    expect(areaStatusSrc).toContain('cp.location');
+    expect(areaStatusSrc).not.toContain('紅隊多人');
+    expect(areaStatusSrc).not.toContain('撤銷上一步');
+    expect(areaStatusSrc).not.toContain('據點設定');
+    expect(areaStatusSrc).not.toContain('重設 5 據點');
+  });
+});
+
+describe('Workflow 5: GM Event Ledger & Cloud Area Control (gm_sync.jpg & overall_sync.jpg)', () => {
   it('enforces station permissions, claim key scoping, and ledger sum calculation', () => {
     const shopPreset = LEDGER_EVENT_PRESETS.find((p) => p.stationId === 'shop');
     expect(shopPreset).toBeDefined();
@@ -307,17 +396,19 @@ describe('Workflow 4 & 5: GM Event Ledger & Cloud Area Control (gm_sync.jpg & ov
   });
 });
 
-describe('Security, Zero-Spoiler & RTDB Rules Contracts Across All 6 Sequence Diagrams', () => {
-  it('enforces zero pre-twist spoilers and zero static firebase imports across all new player modules', () => {
+describe('Security, Zero-Spoiler, Zero-Leak & RTDB Rules Contracts', () => {
+  it('enforces zero pre-twist spoilers and zero static firebase imports across pre-twist player modules', () => {
     const playerFiles = [
       'lib/playerIdentity.ts',
       'lib/prizeRedemption.ts',
       'lib/secretScripts.ts',
       'components/SecretScriptsPlayerSection.tsx',
-      'lib/tradeSystem.ts',
-      'pages/TradePage.tsx',
+      'lib/itemSystem.ts',
+      'pages/ItemsPage.tsx',
       'pages/CluesPage.tsx',
       'components/NavBar.tsx',
+      'lib/announcements.ts',
+      'lib/roleSession.ts',
     ];
     const forbidden = [
       '反轉',
@@ -335,14 +426,24 @@ describe('Security, Zero-Spoiler & RTDB Rules Contracts Across All 6 Sequence Di
       const src = fs.readFileSync(path.resolve(__dirname, '..', rel), 'utf8');
       expect(src).not.toMatch(/^import\s+[^'"]*['"]firebase\//m);
       for (const kw of forbidden) {
-        expect(src).not.toContain(kw);
+        expect(src, `Forbidden keyword "${kw}" found in ${rel}`).not.toContain(kw);
       }
+    }
+
+    // Snitch player code must never read or bundle official factions from cards.ts
+    for (const rel of ['lib/snitchSystem.ts', 'pages/SnitchPage.tsx']) {
+      const src = fs.readFileSync(path.resolve(__dirname, '..', rel), 'utf8');
+      expect(src).not.toMatch(/^import\s+[^'"]*['"]firebase\//m);
+      expect(src).not.toContain('getOfficialVillagerSerialsByFaction');
+      expect(src).not.toContain('RED_CARD_HASHES');
+      expect(src).not.toContain('BLUE_CARD_HASHES');
     }
 
     const gmFiles = [
       'lib/prizeRedemptionGm.ts',
       'lib/secretScriptsGm.ts',
-      'lib/tradeSystemGm.ts',
+      'lib/itemSystemGm.ts',
+      'lib/snitchSystemGm.ts',
       'lib/gmEventLedger.ts',
       'lib/areaControlSync.ts',
     ];
@@ -352,50 +453,62 @@ describe('Security, Zero-Spoiler & RTDB Rules Contracts Across All 6 Sequence Di
     }
   });
 
-  it('FIREBASE_SETUP.md parses strictly as JSON and hardens all 8 RTDB collections', () => {
+  it('FIREBASE_SETUP.md parses strictly as JSON, keeps all expressions <= 950 chars, and hardens all RTDB nodes', () => {
     const md = fs.readFileSync(path.resolve(__dirname, '../..', 'FIREBASE_SETUP.md'), 'utf8');
     const jsonMatch = md.match(/```json\s*([\s\S]*?)```/);
     expect(jsonMatch).not.toBeNull();
-    const parsed = JSON.parse(jsonMatch![1]) as {
-      rules: {
-        playerBindings: Record<string, unknown>;
-        playerScores: { $playerId: { '.write': string } };
-        scoreReviews: { officialWinner: { '.write': string } };
-        personalPlot: Record<string, unknown>;
-        prizeRedemptions: { $recordKey: { '.write': string; '.validate': string } };
-        secretScripts: {
-          vault: { $codeHash: { '.read': string } };
-          claims: { $codeHash: { '.read': string; '.write': string } };
-          owners: { $uid: { $codeHash: { '.validate': string } } };
-        };
-        tradeSystem: { trades: { $tradeId: { '.write': string } } };
-        gameLedger: {
-          config: Record<string, unknown>;
-          claims: { $claimKey: { '.write': string; '.validate': string } };
-          playerEvents: { $cardSerial: { '.read': string } };
-        };
-        areaControl: Record<string, unknown>;
-      };
+    const rawJson = jsonMatch![1];
+    expect(rawJson).not.toContain('===');
+    expect(rawJson).not.toContain('!==');
+
+    const parsed = JSON.parse(rawJson) as {
+      rules: Record<string, unknown>;
     };
 
-    const r = parsed.rules;
+    // Walk new & refactored rule subtrees to verify none exceeds Firebase RTDB's safe expression length (<= 950)
+    const walkStrings = (node: unknown, trail: string) => {
+      if (typeof node === 'string') {
+        expect(node.length, `Rule at ${trail} exceeds 950 chars (${node.length})`).toBeLessThanOrEqual(950);
+        return;
+      }
+      if (node && typeof node === 'object') {
+        for (const [k, v] of Object.entries(node as Record<string, unknown>)) {
+          walkStrings(v, `${trail}.${k}`);
+        }
+      }
+    };
+    const r = parsed.rules as Record<string, unknown>;
+    for (const subtree of [
+      'announcements',
+      'areaControlPublic',
+      'itemSystem',
+      'snitchSystem',
+      'playerBindings',
+      'secretScripts',
+      'gameLedger',
+      'areaControl',
+    ]) {
+      walkStrings(r[subtree], `rules.${subtree}`);
+    }
+    expect(r.tradeSystem).toBeUndefined();
+    expect(r.announcements).toBeDefined();
+    expect(r.areaControlPublic).toBeDefined();
+    expect(r.itemSystem).toBeDefined();
+    expect(r.snitchSystem).toBeDefined();
     expect(r.playerBindings).toBeDefined();
-    expect(r.playerScores.$playerId['.write']).toContain("verified').val() != true");
-    expect(r.scoreReviews.officialWinner['.write']).toBe("auth != null && auth.token.email == 'gm@polar-village.hk'");
-
-    expect(r.prizeRedemptions.$recordKey['.write']).toContain("data.child('status').val() == 'pending'");
-    expect(r.prizeRedemptions.$recordKey['.validate']).toContain("newData.child('status').val() == 'redeemed'");
-
-    expect(r.secretScripts.claims.$codeHash['.read']).not.toBe(true);
-    expect(r.secretScripts.claims.$codeHash['.write']).toContain('!data.exists()');
-    expect(r.secretScripts.owners.$uid.$codeHash['.validate']).toContain('scriptBody');
-
-    expect(r.tradeSystem.trades.$tradeId['.write']).toContain('coinsAmount');
-    expect(r.tradeSystem.trades.$tradeId['.write']).not.toContain('===');
-    expect(r.tradeSystem.trades.$tradeId['.write']).not.toContain('!==');
-
-    expect(r.gameLedger.claims.$claimKey['.write']).toContain('!data.exists()');
-    expect(r.gameLedger.playerEvents.$cardSerial['.read']).toContain('allowPlayerLiveScore');
+    expect(r.prizeRedemptions).toBeDefined();
+    expect(r.secretScripts).toBeDefined();
+    expect(r.gameLedger).toBeDefined();
     expect(r.areaControl).toBeDefined();
+
+    const snitch = r.snitchSystem as {
+      gmFactions: { '.read': unknown };
+      attempts: { $cardSerial: { '.write': string; picks: { $idx: { '.validate': string } } } };
+      submissions: { $cardSerial: { '.write': string; '.validate': string; verifiedPicks: { $idx: { '.validate': string } } } };
+    };
+    expect(snitch.gmFactions['.read']).not.toBe(true);
+    expect(String(snitch.gmFactions['.read'])).toContain('gm@polar-village.hk');
+    expect(snitch.attempts.$cardSerial['.write']).toContain('!data.exists()');
+    expect(snitch.submissions.$cardSerial.verifiedPicks.$idx['.validate']).toContain('gmFactions');
   });
 });

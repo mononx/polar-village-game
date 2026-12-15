@@ -614,12 +614,17 @@ describe('Player Score Submission, Review Parsing, Leaderboard Sorting & RTDB Ru
   });
 
   it('GM view hides the player 積分試算 tab & legacy manual calculator and promotes full-page 玩家分數總覽', () => {
-    const appTsx = fs.readFileSync(path.resolve(__dirname, '..', 'App.tsx'), 'utf8');
-    expect(appTsx).toContain("hideScoreTab={route.view === 'gm'}");
-    expect(appTsx).toContain("label: '玩家分數總覽'");
+    const navBar = fs.readFileSync(path.resolve(__dirname, '..', 'components/NavBar.tsx'), 'utf8');
+    expect(navBar).toContain("label: '資訊查詢'");
+    expect(navBar).toContain("label: '遊戲互動'");
+    expect(navBar).toContain("label: '據點現況'");
+    expect(navBar).toContain("label: '公告欄'");
+    expect(navBar).toContain('終局積分試算與提交');
+    expect(navBar).toContain('isGmMode ?');
 
     const gmDash = fs.readFileSync(path.resolve(__dirname, '..', 'pages/GmDashboardPage.tsx'), 'utf8');
     expect(gmDash).toContain("tab === 'scores'");
+    expect(gmDash).toContain('玩家分數總覽');
     expect(gmDash).toContain('PlayerScoreOverviewPanel');
     expect(gmDash).not.toContain('終局結算算盤');
     expect(gmDash).not.toContain('單人手動算盤');

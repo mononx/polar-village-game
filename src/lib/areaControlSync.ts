@@ -4,11 +4,19 @@ import { formatLiveSyncErrorZh, getFirebaseAuthLazy, getFirebaseDatabaseLazy } f
 import { clampBarrier } from './scoring';
 
 export const AREA_CONTROL_ROOT = 'areaControl';
+export const AREA_CONTROL_PUBLIC_ROOT = 'areaControlPublic';
 const MAX_CLOUD_AREA_LOGS = 200;
 
 export type AreaMode = 'rulebook' | 'meeting';
 export type DecreeTargetTeam = 'blue' | 'red';
 export type CheckpointId = 1 | 2 | 3 | 4 | 5;
+
+export interface PublicAreaControlState {
+  barriers: Record<CheckpointId, number>;
+  decreeFlipId: number | null;
+  decreeTargetTeam: DecreeTargetTeam;
+  updatedAtMs: number;
+}
 
 export interface AreaActionLog {
   id: string;
@@ -238,6 +246,93 @@ export function subscribeAreaControl(callbacks: {
   };
 }
 
+export function parsePublicAreaControl(raw: unknown): PublicAreaControlState | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const obj = raw as Record<string, unknown>;
+  const defaults = createDefaultBarriers();
+  const barriers = createDefaultBarriers();
+  for (const id of CHECKPOINT_IDS) {
+    barriers[id] = clampBarrier(readIndexedInt(obj.barriers, id, defaults[id]));
+  }
+  const decreeRaw = typeof obj.decreeFlipId === 'number' ? obj.decreeFlipId : Number(obj.decreeFlipId);
+  const decreeFlipId =
+    Number.isFinite(decreeRaw) && decreeRaw >= 1 && decreeRaw <= 5 ? Math.floor(decreeRaw) : null;
+  const decreeTargetTeam: DecreeTargetTeam = obj.decreeTargetTeam === 'red' ? 'red' : 'blue';
+  const updatedAtMs =
+    typeof obj.updatedAtMs === 'number' && Number.isFinite(obj.updatedAtMs)
+      ? Math.max(0, Math.floor(obj.updatedAtMs))
+      : 0;
+  return {
+    barriers,
+    decreeFlipId,
+    decreeTargetTeam,
+    updatedAtMs,
+  };
+}
+
+export function subscribePublicAreaControl(callbacks: {
+  onData: (state: PublicAreaControlState | null) => void;
+  onError?: (err: string) => void;
+}): () => void {
+  if (!isLiveSyncConfigured()) {
+    callbacks.onData(null);
+    return () => {};
+  }
+
+  let disposed = false;
+  let unsubscribe: (() => void) | null = null;
+
+  void Promise.all([getFirebaseDatabaseLazy(), import('firebase/database')])
+    .then(([db, { onValue, ref }]) => {
+      if (disposed) return;
+      unsubscribe = onValue(
+        ref(db, AREA_CONTROL_PUBLIC_ROOT),
+        (snap) => {
+          if (disposed) return;
+          callbacks.onData(parsePublicAreaControl(snap.val()));
+        },
+        (err) => {
+          if (disposed) return;
+          callbacks.onError?.(formatLiveSyncErrorZh(err));
+        },
+      );
+    })
+    .catch((err) => {
+      if (!disposed) {
+        callbacks.onError?.(formatLiveSyncErrorZh(err));
+      }
+    });
+
+  return () => {
+    disposed = true;
+    try {
+      unsubscribe?.();
+    } catch {
+      // ignore
+    }
+  };
+}
+
+async function writePublicAreaProjection(
+  db: import('firebase/database').Database,
+  setFn: typeof import('firebase/database').set,
+  refFn: typeof import('firebase/database').ref,
+  state: Pick<CloudAreaControlState, 'barriers' | 'decreeFlipId' | 'decreeTargetTeam' | 'updatedAtMs'>,
+): Promise<void> {
+  const barriersObj: Record<string, number> = {};
+  for (const id of CHECKPOINT_IDS) {
+    barriersObj[String(id)] = clampBarrier(state.barriers[id]);
+  }
+  await setFn(refFn(db, AREA_CONTROL_PUBLIC_ROOT), {
+    barriers: barriersObj,
+    decreeFlipId: state.decreeFlipId,
+    decreeTargetTeam: state.decreeTargetTeam,
+    updatedAtMs: state.updatedAtMs,
+  }).catch(() => {
+    // non-fatal best-effort public mirror
+  });
+}
+
 function serializeStateForRtdb(
   state: CloudAreaControlState,
 ): Record<string, unknown> {
@@ -283,7 +378,7 @@ export async function publishAreaBarrierActionInCloud(params: {
   }
 
   try {
-    const [db, auth, { ref, runTransaction }] = await Promise.all([
+    const [db, auth, { ref, runTransaction, set }] = await Promise.all([
       getFirebaseDatabaseLazy(),
       getFirebaseAuthLazy(),
       import('firebase/database'),
@@ -353,6 +448,7 @@ export async function publishAreaBarrierActionInCloud(params: {
     }
 
     const parsed = parseCloudAreaControl(tx.snapshot.val()) ?? createDefaultAreaControlState();
+    await writePublicAreaProjection(db, set, ref, parsed);
     return { ok: true, state: parsed };
   } catch (err) {
     return { ok: false, error: formatLiveSyncErrorZh(err) };
@@ -369,7 +465,7 @@ export async function undoAreaActionInCloud(params: {
   }
 
   try {
-    const [db, auth, { ref, runTransaction }] = await Promise.all([
+    const [db, auth, { ref, runTransaction, set }] = await Promise.all([
       getFirebaseDatabaseLazy(),
       getFirebaseAuthLazy(),
       import('firebase/database'),
@@ -432,6 +528,7 @@ export async function undoAreaActionInCloud(params: {
     }
 
     const parsed = parseCloudAreaControl(tx.snapshot.val()) ?? createDefaultAreaControlState();
+    await writePublicAreaProjection(db, set, ref, parsed);
     return { ok: true, state: parsed };
   } catch (err) {
     return { ok: false, error: formatLiveSyncErrorZh(err) };
@@ -450,7 +547,7 @@ export async function publishAreaSettingsInCloud(params: {
   }
 
   try {
-    const [db, auth, { ref, update }] = await Promise.all([
+    const [db, auth, { get, ref, set, update }] = await Promise.all([
       getFirebaseDatabaseLazy(),
       getFirebaseAuthLazy(),
       import('firebase/database'),
@@ -481,6 +578,19 @@ export async function publishAreaSettingsInCloud(params: {
     }
 
     await update(ref(db, AREA_CONTROL_ROOT), patch);
+    const latestSnap = await get(ref(db, AREA_CONTROL_ROOT)).catch(() => null);
+    const latestParsed = latestSnap ? parseCloudAreaControl(latestSnap.val()) : null;
+    await writePublicAreaProjection(
+      db,
+      set,
+      ref,
+      latestParsed ?? {
+        barriers: createDefaultBarriers(),
+        decreeFlipId: validDecreeId,
+        decreeTargetTeam: params.decreeTargetTeam === 'red' ? 'red' : 'blue',
+        updatedAtMs: nowMs,
+      },
+    );
     return { ok: true };
   } catch (err) {
     return { ok: false, error: formatLiveSyncErrorZh(err) };
@@ -519,6 +629,7 @@ export async function resetCloudAreaControl(params?: {
     };
 
     await set(ref(db, AREA_CONTROL_ROOT), serializeStateForRtdb(resetState));
+    await writePublicAreaProjection(db, set, ref, resetState);
     return { ok: true };
   } catch (err) {
     return { ok: false, error: formatLiveSyncErrorZh(err) };

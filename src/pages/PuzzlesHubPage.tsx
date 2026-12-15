@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { QrCode, ArrowRight, ScanLine, AlertCircle, Keyboard } from 'lucide-react';
+import { QrCode, ArrowLeft, ArrowRight, ScanLine, AlertCircle, Keyboard, Shield } from 'lucide-react';
 import { findPuzzleRouteByCode } from '../data/physicalPuzzles';
 import { verifyTwistCode } from '../lib/prng';
 import { audioFX } from '../lib/audio';
@@ -7,6 +7,8 @@ import { audioFX } from '../lib/audio';
 interface PuzzlesHubPageProps {
   onNavigate: (hash: string) => void;
   twistUnlocked?: boolean;
+  isGmMode?: boolean;
+  onBack?: () => void;
 }
 
 const POST_TWIST_YUAN_ROUTE_RE = /^#\/(?:p|q)\/yuan-r[34]-/i;
@@ -14,6 +16,8 @@ const POST_TWIST_YUAN_ROUTE_RE = /^#\/(?:p|q)\/yuan-r[34]-/i;
 export const PuzzlesHubPage: React.FC<PuzzlesHubPageProps> = ({
   onNavigate,
   twistUnlocked = false,
+  isGmMode = false,
+  onBack,
 }) => {
   const [codeInput, setCodeInput] = useState('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -60,6 +64,26 @@ export const PuzzlesHubPage: React.FC<PuzzlesHubPageProps> = ({
   return (
     <div className="max-w-lg mx-auto px-3.5 pt-4 pb-6 flex flex-col justify-between gap-4 min-h-[calc(100dvh-72px)]">
       <div className="space-y-3.5">
+        {isGmMode && onBack && (
+          <div className="rounded-xl bg-navy-900/90 border border-gold-400/50 px-3 py-2 flex items-center justify-between gap-2 text-xs">
+            <span className="flex items-center gap-1.5 font-extrabold text-gold-200">
+              <Shield className="w-4 h-4 text-gold-300" aria-hidden="true" />
+              <span>GM 身分保留中</span>
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                audioFX.playTick();
+                onBack();
+              }}
+              className="min-h-[38px] px-3 py-1 rounded-lg pv-btn-brass text-xs font-extrabold flex items-center gap-1"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>返回 GM 控場台</span>
+            </button>
+          </div>
+        )}
+
         {/* Refined Almanac Header */}
         <header className="flex items-center justify-between gap-3 px-0.5">
           <div className="space-y-0.5">
