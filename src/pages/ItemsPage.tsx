@@ -1,15 +1,19 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
+  ArrowRightLeft,
   Backpack,
   Camera,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Clock,
   IdCard,
   Search,
   Shield,
   ShieldAlert,
   Sparkles,
+  UserCheck,
   XCircle,
 } from 'lucide-react';
 import { isValidOfficialCardSerial } from '../data/cards';
@@ -34,11 +38,16 @@ import {
   evaluatePublicItemAvailability,
   extractItemIdFromScan,
   fetchGameItemOnce,
+  fetchPublicItemAvailabilityOnce,
   isValidItemId,
+  loadOrClaimSecretItemInCloud,
   normalizeItemId,
   resolveEffectiveItemStatus,
   subscribeGameItem,
   subscribePlayerBoundItems,
+  subscribePublicItemAvailability,
+  transferGameItemOwnershipInCloud,
+  UNCLAIMED_OWNER_ID,
   useGameItemInCloud,
   type GameItemRecord,
   type PublicItemAvailability,
@@ -115,7 +124,7 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
   );
   const [cloudRole, setCloudRole] = useState<StaffCloudRole>('none');
 
-  // === 2.1 Public Binary Status Check State (strictly isolated; stores NO name/desc/owner/counts) ===
+  // === 2.1 Public Binary Status Check State (strictly isolated; reads ONLY publicStatus) ===
   const [statusInput, setStatusInput] = useState<string>(() =>
     initialMode !== 'use' ? parsedInitialId : '',
   );
@@ -127,7 +136,7 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
   const [statusError, setStatusError] = useState<string>('');
   const [statusVerifiedAtMs, setStatusVerifiedAtMs] = useState<number>(() => Date.now());
 
-  // === 2.2 Independent Item Consumption State (strictly isolated from 2.1) ===
+  // === 2.2 Independent Item Claim / Consumption / Transfer State (strictly owner-locked) ===
   const [identity, setIdentity] = useState<PlayerIdentity | null>(initialIdentity);
   const [editingIdentity, setEditingIdentity] = useState<boolean>(false);
   const [draftSerial, setDraftSerial] = useState<string>(initialIdentity?.cardSerial ?? '');
@@ -139,9 +148,7 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
   const [useInput, setUseInput] = useState<string>(() =>
     initialMode === 'use' ? parsedInitialId : '',
   );
-  const [useActiveId, setUseActiveId] = useState<string>(() =>
-    initialMode === 'use' && parsedInitialId && isValidItemId(parsedInitialId) ? parsedInitialId : '',
-  );
+  const [useActiveId, setUseActiveId] = useState<string>('');
   const [useItemData, setUseItemData] = useState<GameItemRecord | null>(null);
   const [useItemLoaded, setUseItemLoaded] = useState<boolean>(false);
   const [useItemError, setUseItemError] = useState<string>('');
@@ -151,11 +158,19 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
   const [useBusy, setUseBusy] = useState<boolean>(false);
   const [useActionAlert, setUseActionAlert] = useState<{ ok: boolean; message: string } | null>(null);
 
+  const [transferOpen, setTransferOpen] = useState<boolean>(false);
+  const [transferTarget, setTransferTarget] = useState<string>('');
+  const [transferBusy, setTransferBusy] = useState<boolean>(false);
+  const [transferError, setTransferError] = useState<string>('');
+
   const [scannerOpen, setScannerOpen] = useState<boolean>(false);
 
   const serverTimeOffsetRef = useRef(serverTimeOffsetMs);
   serverTimeOffsetRef.current = serverTimeOffsetMs;
   const useLockRef = useRef<boolean>(false);
+  const transferLockRef = useRef<boolean>(false);
+  const justTransferredRef = useRef<boolean>(false);
+  const autoLoadedUsePinRef = useRef<string>('');
 
   useEffect(() => {
     setTabMode((prev) => {
@@ -165,12 +180,23 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
   }, [initialMode, isGmMode]);
 
   useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onHashChange = () => {
+      const hash = window.location.hash;
+      if (!hash.startsWith('#/items')) return;
+      const qIdx = hash.indexOf('?');
+      const params = qIdx >= 0 ? new URLSearchParams(hash.slice(qIdx + 1)) : new URLSearchParams();
+      const modeParam = params.get('mode') === 'use' ? 'use' : 'status';
+      setTabMode((prev) => (isGmMode && prev === 'manage' && !params.get('mode') ? prev : modeParam));
+    };
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, [isGmMode]);
+
+  useEffect(() => {
     if (!parsedInitialId) return;
     if (initialMode === 'use') {
       setUseInput(parsedInitialId);
-      if (isValidItemId(parsedInitialId)) {
-        setUseActiveId(parsedInitialId);
-      }
     } else {
       setStatusInput(parsedInitialId);
       if (isValidItemId(parsedInitialId)) {
@@ -181,12 +207,15 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
 
   useEffect(() => {
     if (tabMode === 'manage') return;
+    if (tabMode === 'use' && !useActiveId && parsedInitialId && autoLoadedUsePinRef.current !== parsedInitialId) {
+      return;
+    }
     syncItemsUrlHash({
       mode: tabMode,
       itemId: tabMode === 'use' ? useActiveId : statusActiveId,
       isGmMode,
     });
-  }, [tabMode, useActiveId, statusActiveId, isGmMode]);
+  }, [tabMode, useActiveId, statusActiveId, isGmMode, parsedInitialId]);
 
   useEffect(() => {
     void ensureTestingItemsInitializedInCloud(Date.now() + serverTimeOffsetRef.current);
@@ -216,7 +245,7 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
     });
   }, [identity]);
 
-  // 2.1 Live Subscription (projects immediately into binary valid | invalid only)
+  // 2.1 Live Subscription (reads ONLY publicStatus/$publicCode -> binary valid | invalid)
   useEffect(() => {
     if (!statusActiveId) {
       setStatusAvailability(null);
@@ -225,18 +254,21 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
     }
     setStatusLoaded(false);
     setStatusError('');
-    return subscribeGameItem(statusActiveId, {
-      onItem: (next) => {
-        const now = Date.now() + serverTimeOffsetRef.current;
-        setStatusAvailability(evaluatePublicItemAvailability(next, now));
-        setStatusLoaded(true);
-        setStatusVerifiedAtMs(now);
+    return subscribePublicItemAvailability(
+      statusActiveId,
+      {
+        onAvailability: (avail) => {
+          setStatusAvailability(avail);
+          setStatusLoaded(true);
+          setStatusVerifiedAtMs(Date.now() + serverTimeOffsetRef.current);
+        },
+        onError: (err) => {
+          setStatusError(err);
+          setStatusLoaded(true);
+        },
       },
-      onError: (err) => {
-        setStatusError(err);
-        setStatusLoaded(true);
-      },
-    });
+      () => Date.now() + serverTimeOffsetRef.current,
+    );
   }, [statusActiveId]);
 
   useEffect(() => {
@@ -247,7 +279,7 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
     return () => window.clearInterval(id);
   }, [statusActiveId, statusLoaded]);
 
-  // 2.2 Live Subscription (dedicated to item consumption)
+  // 2.2 Live Subscription (active only AFTER ownership claim/verification passes)
   useEffect(() => {
     if (!useActiveId) {
       setUseItemData(null);
@@ -256,18 +288,33 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
     }
     setUseItemLoaded(false);
     setUseItemError('');
-    return subscribeGameItem(useActiveId, {
-      onItem: (next) => {
-        setUseItemData(next);
-        setUseItemLoaded(true);
-        setUseVerifiedAtMs(Date.now() + serverTimeOffsetRef.current);
+    return subscribeGameItem(
+      useActiveId,
+      {
+        onItem: (next) => {
+          if (justTransferredRef.current) return;
+          setUseItemData(next);
+          setUseItemLoaded(true);
+          setUseVerifiedAtMs(Date.now() + serverTimeOffsetRef.current);
+        },
+        onAccessRevoked: () => {
+          if (justTransferredRef.current) return;
+          setUseActiveId('');
+          setUseItemData(null);
+          setUseItemLoaded(false);
+          setConfirmUseOpen(false);
+          setTransferOpen(false);
+          setUseItemError('您並非此道具的持有者，無權查看或使用');
+        },
+        onError: (err) => {
+          if (justTransferredRef.current) return;
+          setUseItemError(err);
+          setUseItemLoaded(true);
+        },
       },
-      onError: (err) => {
-        setUseItemError(err);
-        setUseItemLoaded(true);
-      },
-    });
-  }, [useActiveId]);
+      isGmMode ? undefined : identity?.cardSerial,
+    );
+  }, [useActiveId, isGmMode, identity?.cardSerial]);
 
   useEffect(() => {
     if (!useItemData) return;
@@ -296,19 +343,21 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
       await ensureTestingItemsInitializedInCloud(Date.now() + serverTimeOffsetRef.current);
     }
     setStatusActiveId(target);
-    const immediate = await fetchGameItemOnce(target);
+    const immediate = await fetchPublicItemAvailabilityOnce(
+      target,
+      Date.now() + serverTimeOffsetRef.current,
+    );
     if (!immediate.ok) {
       setStatusError(immediate.error);
     } else {
-      const now = Date.now() + serverTimeOffsetRef.current;
-      setStatusAvailability(evaluatePublicItemAvailability(immediate.item, now));
+      setStatusAvailability(immediate.availability);
       setStatusLoaded(true);
-      setStatusVerifiedAtMs(now);
+      setStatusVerifiedAtMs(Date.now() + serverTimeOffsetRef.current);
       audioFX.playTick();
     }
   };
 
-  // === 2.2 Identity Binding & Item Load / Pre-Check / Atomic Use Handlers ===
+  // === 2.2 Identity Binding & Item Load/Claim / Pre-Check / Atomic Use / Ownership Transfer ===
   const handleBindIdentity = async (e: React.FormEvent) => {
     e.preventDefault();
     if (identityBusy) return;
@@ -317,7 +366,7 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
     const cleanName = draftName.trim().slice(0, 32);
     if (!isValidCardSerialFormat(normSerial) || !isValidOfficialCardSerial(normSerial)) {
       audioFX.playError();
-      setIdentityError('請輸入有效村民證編號。');
+      setIdentityError('請輸入有效村民證編號（PV-01 至 PV-30）。');
       return;
     }
     if (!cleanName) {
@@ -345,6 +394,19 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
     savePlayerIdentity(saved);
     setIdentity(saved);
     setEditingIdentity(false);
+
+    // Switching identity immediately clears any prior loaded item details to prevent cross-player leaks
+    justTransferredRef.current = false;
+    setUseActiveId('');
+    setUseInput('');
+    setUseItemData(null);
+    setUseItemLoaded(false);
+    setUseItemError('');
+    setUseActionAlert(null);
+    setConfirmUseOpen(false);
+    setTransferOpen(false);
+    setTransferTarget('');
+    setTransferError('');
     audioFX.playTick();
   };
 
@@ -352,43 +414,115 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
     e?.preventDefault();
     audioFX.unlock();
     const target = normalizeItemId(explicitId ?? extractItemIdFromScan(useInput));
+
+    justTransferredRef.current = false;
     setUseActionAlert(null);
+    setUseItemError('');
+    setConfirmUseOpen(false);
+    setTransferOpen(false);
+    setTransferTarget('');
+    setTransferError('');
+    setUseActiveId('');
+    setUseItemData(null);
+    setUseItemLoaded(false);
+
     if (!isValidItemId(target)) {
       audioFX.playError();
       setUseItemError('請輸入有效的道具序號（例如 TEST-ITEM-01）');
       return;
     }
-    setUseItemError('');
+
     setUseInput(target);
+    const now = Date.now() + serverTimeOffsetRef.current;
     if (target === 'TEST-ITEM-01' || target === 'TEST-ITEM-02') {
-      await ensureTestingItemsInitializedInCloud(Date.now() + serverTimeOffsetRef.current);
+      await ensureTestingItemsInitializedInCloud(now);
     }
-    setUseActiveId(target);
-    const immediate = await fetchGameItemOnce(target);
-    if (!immediate.ok) {
-      setUseItemError(immediate.error);
+
+    const claimRes = await loadOrClaimSecretItemInCloud({
+      secretPin: target,
+      actorCard: identity?.cardSerial,
+      actorName: identity?.playerName,
+      isGmStaff: isGmMode && (!syncConfigured || cloudRole !== 'none'),
+      nowMs: now,
+    });
+
+    if (!claimRes.ok) {
+      audioFX.playError();
+      setUseItemData(null);
+      setUseActiveId('');
+      setUseItemLoaded(false);
+      setUseItemError(claimRes.error);
+      if (claimRes.reason === 'identity_required') {
+        setEditingIdentity(true);
+      }
+      return;
+    }
+
+    setUseActiveId(claimRes.item.id);
+    setUseItemData(claimRes.item);
+    setUseItemLoaded(true);
+    setUseVerifiedAtMs(Date.now() + serverTimeOffsetRef.current);
+
+    if (claimRes.justClaimed) {
+      audioFX.playVictory();
+      setUseActionAlert({
+        ok: true,
+        message: `🎉 首次認領成功！此道具已自動綁定為您（${claimRes.item.ownerId}）持有。`,
+      });
     } else {
-      setUseItemData(immediate.item);
-      setUseItemLoaded(true);
-      setUseVerifiedAtMs(Date.now() + serverTimeOffsetRef.current);
       audioFX.playTick();
     }
   };
+
+  // Cold URL persistence (#/items?mode=use&id=<secretPin>) via strict owner verification
+  useEffect(() => {
+    if (initialMode !== 'use' || !parsedInitialId || !isValidItemId(parsedInitialId)) return;
+    if (autoLoadedUsePinRef.current === parsedInitialId) return;
+    if (isGmMode) {
+      if (syncConfigured && cloudRole === 'none') return;
+      autoLoadedUsePinRef.current = parsedInitialId;
+      void handleUseLookupSubmit(undefined, parsedInitialId);
+      return;
+    }
+    if (!identity) return;
+    autoLoadedUsePinRef.current = parsedInitialId;
+    void handleUseLookupSubmit(undefined, parsedInitialId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialMode, parsedInitialId, isGmMode, syncConfigured, cloudRole, identity?.cardSerial]);
 
   const useEffectiveStatus = useItemData
     ? resolveEffectiveItemStatus(useItemData, Date.now() + serverTimeOffsetRef.current)
     : null;
   const useRemaining = useItemData ? Math.max(0, useItemData.maxUses - useItemData.usedCount) : 0;
+  const isVerifiedOwner = Boolean(
+    useItemData &&
+      (isGmMode ||
+        (identity &&
+          useItemData.ownerId !== UNCLAIMED_OWNER_ID &&
+          useItemData.ownerId === identity.cardSerial)),
+  );
   const canConsumeNow = Boolean(
     useItemData &&
+      isVerifiedOwner &&
       useEffectiveStatus === 'valid' &&
       useRemaining > 0 &&
       !useBusy &&
-      !usePreCheckBusy,
+      !usePreCheckBusy &&
+      !transferBusy,
+  );
+  const canTransferNow = Boolean(
+    useItemData &&
+      !isGmMode &&
+      identity &&
+      useItemData.ownerId === identity.cardSerial &&
+      useEffectiveStatus === 'valid' &&
+      useRemaining > 0 &&
+      !useBusy &&
+      !transferBusy,
   );
 
   const handleAttemptUseClick = async () => {
-    if (!useItemData || useBusy || usePreCheckBusy || useLockRef.current) return;
+    if (!useItemData || !isVerifiedOwner || useBusy || usePreCheckBusy || useLockRef.current) return;
     audioFX.unlock();
     setUseActionAlert(null);
     setUsePreCheckBusy(true);
@@ -397,7 +531,25 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
       const latestRes = await fetchGameItemOnce(useItemData.id);
       if (!latestRes.ok) {
         audioFX.playError();
-        setUseActionAlert({ ok: false, message: latestRes.error });
+        if (latestRes.error.includes('持有者')) {
+          setUseActiveId('');
+          setUseItemData(null);
+          setUseItemLoaded(false);
+          setUseItemError('您並非此道具的持有者，無權查看或使用');
+        } else {
+          setUseActionAlert({ ok: false, message: latestRes.error });
+        }
+        return;
+      }
+      if (
+        !isGmMode &&
+        (!latestRes.item || !identity || latestRes.item.ownerId !== identity.cardSerial)
+      ) {
+        audioFX.playError();
+        setUseActiveId('');
+        setUseItemData(null);
+        setUseItemLoaded(false);
+        setUseItemError('您並非此道具的持有者，無權查看或使用');
         return;
       }
       const now = Date.now() + serverTimeOffsetRef.current;
@@ -416,7 +568,7 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
   };
 
   const handleConfirmUse = async () => {
-    if (!useItemData || useBusy || useLockRef.current) return;
+    if (!useItemData || !isVerifiedOwner || useBusy || useLockRef.current) return;
     useLockRef.current = true;
     setConfirmUseOpen(false);
     setUseBusy(true);
@@ -428,12 +580,19 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
         itemId: useItemData.id,
         actorCard: identity?.cardSerial,
         actorName: identity?.playerName || (isGmMode ? 'GM 總控' : undefined),
-        isGmStaff: isGmMode && cloudRole !== 'none',
+        isGmStaff: isGmMode && (!syncConfigured || cloudRole !== 'none'),
         nowMs: now,
       });
 
       if (!res.ok) {
         audioFX.playError();
+        if (res.reason === 'owner_mismatch') {
+          setUseActiveId('');
+          setUseItemData(null);
+          setUseItemLoaded(false);
+          setUseItemError(res.error);
+          return;
+        }
         if (res.latestItem !== undefined) {
           setUseItemData(res.latestItem);
         }
@@ -463,6 +622,60 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
     } finally {
       setUseBusy(false);
       useLockRef.current = false;
+    }
+  };
+
+  const handleConfirmTransfer = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!useItemData || !identity || transferBusy || transferLockRef.current) return;
+    audioFX.unlock();
+    transferLockRef.current = true;
+    setTransferBusy(true);
+    setTransferError('');
+    setUseActionAlert(null);
+
+    try {
+      const res = await transferGameItemOwnershipInCloud({
+        secretPin: useItemData.id,
+        fromCard: identity.cardSerial,
+        toCard: transferTarget,
+        fromName: identity.playerName,
+        nowMs: Date.now() + serverTimeOffsetRef.current,
+      });
+
+      if (!res.ok) {
+        audioFX.playError();
+        if (res.reason === 'not_owner') {
+          setUseActiveId('');
+          setUseItemData(null);
+          setUseItemLoaded(false);
+          setTransferOpen(false);
+          setUseItemError(res.error);
+        } else {
+          setTransferError(res.error);
+        }
+        return;
+      }
+
+      // Immediately close item details & revoke access for previous owner
+      justTransferredRef.current = true;
+      setUseActiveId('');
+      setUseInput('');
+      setUseItemData(null);
+      setUseItemLoaded(false);
+      setUseItemError('');
+      setConfirmUseOpen(false);
+      setTransferOpen(false);
+      setTransferTarget('');
+      setTransferError('');
+      audioFX.playVictory();
+      setUseActionAlert({
+        ok: true,
+        message: `✅ 已成功將道具轉讓給 ${res.toCard}（未消耗使用次數）。您已喪失此道具的查看與使用權限，${res.toCard} 現可使用同一組私密序號載入。`,
+      });
+    } finally {
+      setTransferBusy(false);
+      transferLockRef.current = false;
     }
   };
 
@@ -684,9 +897,9 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
           )}
         </>
       ) : (
-        /* ==================== 2.2 使用道具（獨立核銷介面＋防連點） ==================== */
+        /* ==================== 2.2 使用道具（嚴格持有者驗證＋一鍵過戶＋防連點） ==================== */
         <>
-          {/* Optional Player Card Identity Strip (only in 2.2 Use tab) */}
+          {/* Player Card Identity Strip (required in 2.2 Use tab) */}
           {!isGmMode && (
             <section className={`rounded-2xl ${cardClass} p-3.5 text-xs space-y-2.5`}>
               {identity && !editingIdentity ? (
@@ -708,7 +921,7 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
                 <form onSubmit={handleBindIdentity} className="space-y-2">
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-bold text-gold-200">
-                      {identity ? '更改目前村民證資料' : '綁定村民證（可快速帶入自己登記的道具）'}
+                      {identity ? '更改目前村民證資料' : '綁定村民證以驗證持有權（必填）'}
                     </span>
                     {identity && (
                       <button
@@ -723,6 +936,7 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
                   <div className="grid grid-cols-2 gap-2">
                     <input
                       type="text"
+                      aria-label="村民證編號"
                       value={draftSerial}
                       onChange={(e) => setDraftSerial(e.target.value.toUpperCase())}
                       placeholder="證件編號（如 PV-03）"
@@ -730,6 +944,7 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
                     />
                     <input
                       type="text"
+                      aria-label="玩家姓名"
                       value={draftName}
                       onChange={(e) => setDraftName(e.target.value)}
                       placeholder="玩家姓名"
@@ -749,7 +964,7 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
 
               {boundItemIds.length > 0 && (
                 <div className="pt-2 border-t border-white/10 space-y-1.5">
-                  <div className="text-[11px] font-bold text-gold-300">你名下已登記的道具（點此選擇使用）：</div>
+                  <div className="text-[11px] font-bold text-gold-300">你名下已登記的道具（點此選擇使用或過戶）：</div>
                   <div className="flex flex-wrap gap-1.5">
                     {boundItemIds.map((id) => (
                       <button
@@ -773,15 +988,18 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
           <section className={`rounded-2xl ${cardClass} p-4 space-y-3 text-xs`}>
             <form onSubmit={(e) => void handleUseLookupSubmit(e)} className="space-y-2.5">
               <label htmlFor="item-use-query" className="block font-serif font-extrabold text-sm text-gold-200">
-                輸入或選擇要使用的道具序號
+                輸入或選擇要使用的私密道具序號
               </label>
+              <p className="text-[11px] text-[#b4cec2] leading-relaxed">
+                首次認領尚未發放（UNCLAIMED）道具時將自動綁定為你持有；已有持有者之道具僅限持有者本人查看、使用或轉讓。
+              </p>
               <div className="flex items-stretch gap-2">
                 <input
                   id="item-use-query"
                   type="text"
                   value={useInput}
                   onChange={(e) => setUseInput(normalizeItemId(e.target.value))}
-                  placeholder="輸入道具序號（例如 TEST-ITEM-01、TEST-ITEM-02）"
+                  placeholder="輸入私密道具序號（例如 TEST-ITEM-01、TEST-ITEM-02）"
                   autoComplete="off"
                   spellCheck={false}
                   className={`flex-1 min-w-0 min-h-[48px] px-3 py-2 rounded-xl ${wellClass} border border-gold-500/40 font-mono text-sm font-bold text-white focus:outline-none focus:border-gold-300`}
@@ -860,11 +1078,17 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
             </div>
           )}
 
-          {useItemData && useStatusBadgeUi && (
+          {useItemData && useStatusBadgeUi && isVerifiedOwner && (
             <section aria-label="使用道具操作區" className={`rounded-2xl ${cardClass} p-4 space-y-3.5 text-xs`}>
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0 space-y-1">
-                  <div className="font-mono text-[11px] font-bold text-gold-300">{useItemData.id}</div>
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <span className="font-mono text-[11px] font-bold text-gold-300">{useItemData.id}</span>
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-gold-500/15 border border-gold-400/45 font-mono text-[10px] font-extrabold text-gold-200">
+                      <UserCheck className="w-3 h-3" aria-hidden="true" />
+                      <span>持有者：{useItemData.ownerId}</span>
+                    </span>
+                  </div>
                   <h3 className="font-serif text-lg font-extrabold text-gold-200 leading-snug">
                     {useItemData.name}
                   </h3>
@@ -913,7 +1137,7 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
                 )}
               </div>
 
-              {!canConsumeNow && !useBusy && !usePreCheckBusy && (
+              {!canConsumeNow && !useBusy && !usePreCheckBusy && !transferBusy && (
                 <div
                   role="alert"
                   className="rounded-xl bg-crimson-900/85 border border-rose-400/65 px-3 py-2 text-xs font-extrabold text-rose-100 flex items-center gap-2"
@@ -944,6 +1168,75 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
                     : '❌ 已失效（無法使用）'}
                 </span>
               </button>
+
+              {canTransferNow && (
+                <div className={`rounded-xl ${wellClass} border border-gold-500/35 overflow-hidden`}>
+                  <button
+                    type="button"
+                    aria-expanded={transferOpen}
+                    onClick={() => {
+                      audioFX.playTick();
+                      setTransferError('');
+                      setTransferOpen((v) => !v);
+                    }}
+                    className="w-full min-h-[46px] px-3.5 py-2 flex items-center justify-between gap-2 text-xs font-extrabold text-gold-200 hover:text-white"
+                  >
+                    <span className="flex items-center gap-2">
+                      <ArrowRightLeft className="w-4 h-4 text-gold-300 shrink-0" aria-hidden="true" />
+                      <span>🤝 轉讓道具給其他玩家</span>
+                    </span>
+                    {transferOpen ? (
+                      <ChevronUp className="w-4 h-4 text-gold-300 shrink-0" aria-hidden="true" />
+                    ) : (
+                      <ChevronDown className="w-4 h-4 text-gold-300 shrink-0" aria-hidden="true" />
+                    )}
+                  </button>
+
+                  {transferOpen && (
+                    <form
+                      onSubmit={(e) => void handleConfirmTransfer(e)}
+                      className="px-3.5 pb-3.5 pt-2 border-t border-white/10 space-y-2.5"
+                    >
+                      <label htmlFor="item-transfer-target" className="block text-[11px] font-bold text-gold-300">
+                        接收方玩家編號（PV-01 至 PV-30）
+                      </label>
+                      <p className="text-[11px] text-[#b4cec2] leading-relaxed">
+                        轉讓不會消耗使用次數。確認轉讓後，您將立即喪失此道具的查看與使用權限，新持有者可用同一組私密序號載入使用。
+                      </p>
+                      <div className="flex items-stretch gap-2">
+                        <input
+                          id="item-transfer-target"
+                          type="text"
+                          value={transferTarget}
+                          onChange={(e) => {
+                            setTransferError('');
+                            setTransferTarget(normalizeCardSerial(e.target.value));
+                          }}
+                          placeholder="輸入接收方玩家編號（例如 PV-05）"
+                          autoComplete="off"
+                          spellCheck={false}
+                          className="flex-1 min-w-0 min-h-[44px] px-3 py-1.5 rounded-xl bg-black/45 border border-gold-500/40 font-mono text-xs font-bold text-white focus:outline-none focus:border-gold-300"
+                        />
+                        <button
+                          type="submit"
+                          disabled={transferBusy || !transferTarget.trim()}
+                          className="min-h-[44px] px-4 rounded-xl pv-btn-brass text-xs font-extrabold shrink-0 disabled:opacity-45"
+                        >
+                          {transferBusy ? '轉讓中…' : '確認轉讓'}
+                        </button>
+                      </div>
+                      {transferError && (
+                        <div
+                          role="alert"
+                          className="rounded-lg bg-crimson-900/85 border border-rose-400/60 px-2.5 py-1.5 text-[11px] font-bold text-rose-100"
+                        >
+                          {transferError}
+                        </div>
+                      )}
+                    </form>
+                  )}
+                </div>
+              )}
             </section>
           )}
         </>

@@ -5,8 +5,10 @@ import {
   ITEM_SYSTEM_ROOT,
   LOCAL_ITEMS_EVENT,
   TESTING_GAME_ITEMS,
+  UNCLAIMED_OWNER_ID,
   isValidItemId,
   normalizeItemId,
+  normalizeItemOwnerId,
   parseAllGameItems,
   parseGameItemRecord,
   parseItemUsageLogs,
@@ -22,37 +24,37 @@ export const DEMO_GAME_ITEMS: GameItemRecord[] = [
   ...TESTING_GAME_ITEMS.map((item) => ({ ...item })),
   {
     id: 'ITEM-ONCE-01',
+    publicCode: 'PUB-ONCE-01',
     name: '一次性免死金牌（示範）',
-    description: '單次有效道具：於關鍵階段出示並由玩家或關主點選核銷，使用 1 次後立即變為已失效。',
+    description: '單次有效道具：卡面公開碼 PUB-ONCE-01 供 2.1 查真偽；持有人 PV-03 可於 2.2 使用或轉讓。',
     status: 'valid',
     usedCount: 0,
     maxUses: 1,
     ownerId: 'PV-03',
-    lockToOwner: false,
     lastUsedAt: null,
     updatedAtMs: 0,
   },
   {
     id: 'ITEM-MULTI-05',
+    publicCode: 'PUB-MULTI-05',
     name: '極地補給通行證（5 次）',
-    description: '多次使用道具：最多可核銷 5 次（例如補領道具、減免通行或特別技能發動）。',
+    description: '多次使用道具：卡面公開碼 PUB-MULTI-05 供 2.1 查真偽；最多可核銷 5 次並支援轉讓。',
     status: 'valid',
     usedCount: 0,
     maxUses: 5,
     ownerId: 'PV-03',
-    lockToOwner: false,
     lastUsedAt: null,
     updatedAtMs: 0,
   },
   {
     id: 'ITEM-USED-02',
+    publicCode: 'PUB-USED-02',
     name: '已耗盡舊護符（示範）',
     description: '用來展示「已使用 2/2 次」時自動標紅為已失效、使用按鈕反灰鎖死且重整不復原。',
     status: 'exhausted',
     usedCount: 2,
     maxUses: 2,
-    ownerId: '',
-    lockToOwner: false,
+    ownerId: UNCLAIMED_OWNER_ID,
     lastUsedAt: 1765200000000,
     lastUsedBy: '示範記錄',
     updatedAtMs: 1765200000000,
@@ -93,7 +95,7 @@ export function subscribeAllGameItemsGm(callbacks: {
       if (disposed) return;
       unsubs.push(
         onValue(
-          ref(db, `${ITEM_SYSTEM_ROOT}/items`),
+          ref(db, `${ITEM_SYSTEM_ROOT}/secretItems`),
           (snap) => {
             if (!disposed) callbacks.onItems(parseAllGameItems(snap.val()));
           },
@@ -133,11 +135,15 @@ export function subscribeAllGameItemsGm(callbacks: {
 export async function saveGameItemInCloud(params: {
   item: GameItemRecord;
   previousOwnerId?: string;
+  previousPublicCode?: string;
 }): Promise<{ ok: true; item: GameItemRecord } | { ok: false; error: string }> {
   const normId = normalizeItemId(params.item.id);
   if (!isValidItemId(normId)) {
-    return { ok: false, error: '道具識別碼請使用 3–32 位英文字母、數字或橫線' };
+    return { ok: false, error: '私密核銷碼請使用 3–32 位英文字母、數字或橫線' };
   }
+  const pubCandidate = normalizeItemId(params.item.publicCode || '');
+  const publicCode = isValidItemId(pubCandidate) ? pubCandidate : normId;
+
   const cleanName = params.item.name.trim().slice(0, 80);
   if (!cleanName) {
     return { ok: false, error: '請輸入道具名稱' };
@@ -145,9 +151,7 @@ export async function saveGameItemInCloud(params: {
   const cleanDesc = params.item.description.trim().slice(0, 320);
   const maxUses = Math.max(1, Math.min(99, Math.floor(params.item.maxUses || 1)));
   const usedCount = Math.max(0, Math.min(maxUses, Math.floor(params.item.usedCount || 0)));
-  const rawOwner = params.item.ownerId.trim();
-  const normOwner = normalizeCardSerial(rawOwner);
-  const ownerId = isValidCardSerialFormat(normOwner) ? normOwner : rawOwner.slice(0, 32);
+  const ownerId = normalizeItemOwnerId(params.item.ownerId);
   const nowMs = Math.max(
     1,
     Math.floor(Number.isFinite(params.item.updatedAtMs) && params.item.updatedAtMs > 0 ? params.item.updatedAtMs : Date.now()),
@@ -161,13 +165,13 @@ export async function saveGameItemInCloud(params: {
 
   const normalized: GameItemRecord = {
     id: normId,
+    publicCode,
     name: cleanName,
     description: cleanDesc,
     status,
     usedCount,
     maxUses,
     ownerId,
-    ...(params.item.lockToOwner ? { lockToOwner: true } : {}),
     lastUsedAt: params.item.lastUsedAt ?? null,
     ...(params.item.lastUsedBy ? { lastUsedBy: params.item.lastUsedBy.slice(0, 48) } : {}),
     ...(params.item.expiresAt ? { expiresAt: params.item.expiresAt } : {}),
@@ -192,13 +196,31 @@ export async function saveGameItemInCloud(params: {
     }
 
     const patch: Record<string, unknown> = {
-      [`items/${normId}`]: normalized,
+      [`secretItems/${normId}`]: normalized,
+      [`publicStatus/${publicCode}`]: {
+        status: status === 'valid' ? 'valid' : 'invalid',
+        ...(normalized.expiresAt ? { expiresAt: normalized.expiresAt } : {}),
+        updatedAtMs: nowMs,
+      },
+      [`publicToSecret/${publicCode}`]: normId,
     };
+
+    const prevPub = params.previousPublicCode ? normalizeItemId(params.previousPublicCode) : '';
+    if (prevPub && isValidItemId(prevPub) && prevPub !== publicCode) {
+      patch[`publicStatus/${prevPub}`] = null;
+      patch[`publicToSecret/${prevPub}`] = null;
+    }
+
     const prevOwnerNorm = params.previousOwnerId ? normalizeCardSerial(params.previousOwnerId) : '';
-    if (prevOwnerNorm && isValidCardSerialFormat(prevOwnerNorm) && prevOwnerNorm !== ownerId) {
+    if (
+      prevOwnerNorm &&
+      prevOwnerNorm !== UNCLAIMED_OWNER_ID &&
+      isValidCardSerialFormat(prevOwnerNorm) &&
+      prevOwnerNorm !== ownerId
+    ) {
       patch[`playerItems/${prevOwnerNorm}/${normId}`] = null;
     }
-    if (ownerId && isValidCardSerialFormat(ownerId)) {
+    if (ownerId !== UNCLAIMED_OWNER_ID && isValidCardSerialFormat(ownerId)) {
       patch[`playerItems/${ownerId}/${normId}`] = true;
     }
     await update(ref(db, ITEM_SYSTEM_ROOT), patch);
@@ -235,14 +257,19 @@ export async function setGameItemStatusInCloud(
     if (!auth.currentUser || auth.currentUser.isAnonymous) {
       return { ok: false, error: '請先登入總控或關主雲端帳號' };
     }
-    const snap = await get(ref(db, `${ITEM_SYSTEM_ROOT}/items/${normId}`));
+    const snap = await get(ref(db, `${ITEM_SYSTEM_ROOT}/secretItems/${normId}`));
     const cur = parseGameItemRecord(normId, snap.val());
     if (!cur) return { ok: false, error: '找不到此道具' };
     const resolvedStatus: ItemStatus =
       status === 'valid' && cur.usedCount >= cur.maxUses ? 'exhausted' : status;
-    await update(ref(db, `${ITEM_SYSTEM_ROOT}/items/${normId}`), {
-      status: resolvedStatus,
-      updatedAtMs: ts,
+    await update(ref(db, ITEM_SYSTEM_ROOT), {
+      [`secretItems/${normId}/status`]: resolvedStatus,
+      [`secretItems/${normId}/updatedAtMs`]: ts,
+      [`publicStatus/${cur.publicCode}`]: {
+        status: resolvedStatus === 'valid' ? 'valid' : 'invalid',
+        ...(cur.expiresAt ? { expiresAt: cur.expiresAt } : {}),
+        updatedAtMs: ts,
+      },
     });
     return { ok: true };
   } catch (err) {
@@ -275,7 +302,7 @@ export async function resetGameItemUsesInCloud(
   }
 
   try {
-    const [db, auth, { ref, update }] = await Promise.all([
+    const [db, auth, { get, ref, update }] = await Promise.all([
       getFirebaseDatabaseLazy(),
       getFirebaseAuthLazy(),
       import('firebase/database'),
@@ -283,13 +310,73 @@ export async function resetGameItemUsesInCloud(
     if (!auth.currentUser || auth.currentUser.isAnonymous) {
       return { ok: false, error: '請先登入總控雲端帳號後再重設使用次數' };
     }
-    await update(ref(db, `${ITEM_SYSTEM_ROOT}/items/${normId}`), {
-      status: 'valid',
-      usedCount: 0,
-      lastUsedAt: null,
-      lastUsedBy: null,
-      updatedAtMs: ts,
+    const snap = await get(ref(db, `${ITEM_SYSTEM_ROOT}/secretItems/${normId}`));
+    const cur = parseGameItemRecord(normId, snap.val());
+    const pubCode = cur?.publicCode || normId;
+    await update(ref(db, ITEM_SYSTEM_ROOT), {
+      [`secretItems/${normId}/status`]: 'valid',
+      [`secretItems/${normId}/usedCount`]: 0,
+      [`secretItems/${normId}/lastUsedAt`]: null,
+      [`secretItems/${normId}/lastUsedBy`]: null,
+      [`secretItems/${normId}/updatedAtMs`]: ts,
+      [`publicStatus/${pubCode}`]: {
+        status: 'valid',
+        ...(cur?.expiresAt ? { expiresAt: cur.expiresAt } : {}),
+        updatedAtMs: ts,
+      },
     });
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: formatLiveSyncErrorZh(err) };
+  }
+}
+
+export async function resetGameItemOwnerInCloud(
+  itemId: string,
+  nowMs = Date.now(),
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  const normId = normalizeItemId(itemId);
+  if (!isValidItemId(normId)) return { ok: false, error: '無效道具序號' };
+  const ts = Math.max(1, Math.floor(nowMs));
+
+  if (!isLiveSyncConfigured()) {
+    const map = readLocalFallbackItemsMap();
+    const cur = map[normId];
+    if (!cur) return { ok: false, error: '找不到道具' };
+    map[normId] = {
+      ...cur,
+      ownerId: UNCLAIMED_OWNER_ID,
+      updatedAtMs: ts,
+    };
+    writeLocalFallbackItemsMap(map);
+    return { ok: true };
+  }
+
+  try {
+    const [db, auth, { get, ref, update }] = await Promise.all([
+      getFirebaseDatabaseLazy(),
+      getFirebaseAuthLazy(),
+      import('firebase/database'),
+    ]);
+    if (!auth.currentUser || auth.currentUser.isAnonymous) {
+      return { ok: false, error: '請先登入總控雲端帳號後再重設持有者' };
+    }
+    const snap = await get(ref(db, `${ITEM_SYSTEM_ROOT}/secretItems/${normId}`));
+    const cur = parseGameItemRecord(normId, snap.val());
+    if (!cur) return { ok: false, error: '找不到此道具' };
+
+    const patch: Record<string, unknown> = {
+      [`secretItems/${normId}/ownerId`]: UNCLAIMED_OWNER_ID,
+      [`secretItems/${normId}/updatedAtMs`]: ts,
+    };
+    if (
+      cur.ownerId &&
+      cur.ownerId !== UNCLAIMED_OWNER_ID &&
+      isValidCardSerialFormat(cur.ownerId)
+    ) {
+      patch[`playerItems/${cur.ownerId}/${normId}`] = null;
+    }
+    await update(ref(db, ITEM_SYSTEM_ROOT), patch);
     return { ok: true };
   } catch (err) {
     return { ok: false, error: formatLiveSyncErrorZh(err) };
@@ -299,9 +386,11 @@ export async function resetGameItemUsesInCloud(
 export async function deleteGameItemInCloud(
   itemId: string,
   ownerId?: string,
+  publicCode?: string,
 ): Promise<{ ok: true } | { ok: false; error: string }> {
   const normId = normalizeItemId(itemId);
   if (!isValidItemId(normId)) return { ok: false, error: '無效道具序號' };
+  const normPub = normalizeItemId(publicCode || '') || normId;
 
   if (!isLiveSyncConfigured()) {
     const map = readLocalFallbackItemsMap();
@@ -320,10 +409,16 @@ export async function deleteGameItemInCloud(
       return { ok: false, error: '請先登入總控雲端帳號後再刪除道具' };
     }
     const patch: Record<string, unknown> = {
-      [`items/${normId}`]: null,
+      [`secretItems/${normId}`]: null,
+      [`publicStatus/${normPub}`]: null,
+      [`publicToSecret/${normPub}`]: null,
     };
     const ownerNorm = ownerId ? normalizeCardSerial(ownerId) : '';
-    if (ownerNorm && isValidCardSerialFormat(ownerNorm)) {
+    if (
+      ownerNorm &&
+      ownerNorm !== UNCLAIMED_OWNER_ID &&
+      isValidCardSerialFormat(ownerNorm)
+    ) {
       patch[`playerItems/${ownerNorm}/${normId}`] = null;
     }
     await update(ref(db, ITEM_SYSTEM_ROOT), patch);
@@ -364,8 +459,17 @@ export async function seedDemoGameItemsInCloud(
         ...demo,
         updatedAtMs: demo.updatedAtMs || ts,
       };
-      patch[`items/${demo.id}`] = normalized;
-      if (demo.ownerId && isValidCardSerialFormat(demo.ownerId)) {
+      patch[`secretItems/${demo.id}`] = normalized;
+      patch[`publicStatus/${demo.publicCode}`] = {
+        status: normalized.status === 'valid' ? 'valid' : 'invalid',
+        updatedAtMs: ts,
+      };
+      patch[`publicToSecret/${demo.publicCode}`] = demo.id;
+      if (
+        demo.ownerId &&
+        demo.ownerId !== UNCLAIMED_OWNER_ID &&
+        isValidCardSerialFormat(demo.ownerId)
+      ) {
         patch[`playerItems/${demo.ownerId}/${demo.id}`] = true;
       }
     }

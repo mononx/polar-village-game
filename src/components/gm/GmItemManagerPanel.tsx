@@ -18,12 +18,14 @@ import {
   ensureTestingItemsInitializedInCloud,
   normalizeItemId,
   resolveEffectiveItemStatus,
+  UNCLAIMED_OWNER_ID,
   type GameItemRecord,
   type ItemUsageLogRecord,
 } from '../../lib/itemSystem';
 import {
   deleteGameItemInCloud,
   generateItemId,
+  resetGameItemOwnerInCloud,
   resetGameItemUsesInCloud,
   saveGameItemInCloud,
   seedDemoGameItemsInCloud,
@@ -65,12 +67,12 @@ export const GmItemManagerPanel: React.FC<GmItemManagerPanelProps> = ({
   const [logs, setLogs] = useState<ItemUsageLogRecord[]>([]);
   const [syncError, setSyncError] = useState('');
 
-  const [itemId, setItemId] = useState(() => generateItemId('ITEM'));
+  const [itemId, setItemId] = useState(() => generateItemId('PIN'));
+  const [publicCode, setPublicCode] = useState(() => generateItemId('PUB'));
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [maxUses, setMaxUses] = useState<number>(1);
   const [ownerId, setOwnerId] = useState<string>('');
-  const [lockToOwner, setLockToOwner] = useState<boolean>(false);
   const [editingPrevOwner, setEditingPrevOwner] = useState<string>('');
 
   const [busy, setBusy] = useState(false);
@@ -118,13 +120,13 @@ export const GmItemManagerPanel: React.FC<GmItemManagerPanelProps> = ({
     const res = await saveGameItemInCloud({
       item: {
         id: itemId,
+        publicCode: publicCode.trim() || itemId,
         name,
         description,
         status: 'valid',
         usedCount: 0,
         maxUses,
-        ownerId,
-        lockToOwner,
+        ownerId: ownerId.trim() || UNCLAIMED_OWNER_ID,
         lastUsedAt: null,
         updatedAtMs: nowMs,
       },
@@ -137,14 +139,17 @@ export const GmItemManagerPanel: React.FC<GmItemManagerPanelProps> = ({
       return;
     }
     audioFX.playVictory();
-    setFeedback({ ok: true, message: `已儲存道具「${res.item.name}」（${res.item.id}）` });
+    setFeedback({
+      ok: true,
+      message: `已儲存道具「${res.item.name}」（私碼 ${res.item.id} · 公開碼 ${res.item.publicCode}）`,
+    });
     onToast?.(`已儲存道具 ${res.item.id}`);
-    setItemId(generateItemId('ITEM'));
+    setItemId(generateItemId('PIN'));
+    setPublicCode(generateItemId('PUB'));
     setName('');
     setDescription('');
     setMaxUses(1);
     setOwnerId('');
-    setLockToOwner(false);
     setEditingPrevOwner('');
   };
 
@@ -160,7 +165,7 @@ export const GmItemManagerPanel: React.FC<GmItemManagerPanelProps> = ({
       return;
     }
     audioFX.playVictory();
-    setFeedback({ ok: true, message: `已載入 ${res.count} 個示範道具（含單次、5 次與已失效範例）！` });
+    setFeedback({ ok: true, message: `已載入 ${res.count} 個示範道具（含 UNCLAIMED 認領與分碼範例）！` });
     onToast?.('已載入示範道具');
   };
 
@@ -168,7 +173,8 @@ export const GmItemManagerPanel: React.FC<GmItemManagerPanelProps> = ({
     audioFX.playTick();
     const base =
       typeof window !== 'undefined' ? `${window.location.origin}${window.location.pathname}` : '';
-    const url = `${base}#/items?mode=status&id=${encodeURIComponent(item.id)}`;
+    const pub = item.publicCode || item.id;
+    const url = `${base}#/items?mode=status&id=${encodeURIComponent(pub)}`;
     try {
       const dataUrl = await renderQrDataUrl(url, 240);
       setQrTarget({ item, dataUrl, url });
@@ -186,6 +192,18 @@ export const GmItemManagerPanel: React.FC<GmItemManagerPanelProps> = ({
       setFeedback({ ok: false, message: res.error });
     } else {
       onToast?.(`已重設道具 ${item.id} 次數為 0/${item.maxUses}`);
+    }
+  };
+
+  const handleResetOwner = async (item: GameItemRecord) => {
+    if (!isCommand) return;
+    audioFX.playTick();
+    const res = await resetGameItemOwnerInCloud(item.id, Date.now() + serverTimeOffsetRef.current);
+    if (!res.ok) {
+      audioFX.playError();
+      setFeedback({ ok: false, message: res.error });
+    } else {
+      onToast?.(`已重設道具 ${item.id} 為 UNCLAIMED（待認領）`);
     }
   };
 
@@ -213,7 +231,7 @@ export const GmItemManagerPanel: React.FC<GmItemManagerPanelProps> = ({
       return;
     }
     setConfirmDeleteId(null);
-    const res = await deleteGameItemInCloud(item.id, item.ownerId);
+    const res = await deleteGameItemInCloud(item.id, item.ownerId, item.publicCode);
     if (!res.ok) {
       audioFX.playError();
       setFeedback({ ok: false, message: res.error });
@@ -280,32 +298,46 @@ export const GmItemManagerPanel: React.FC<GmItemManagerPanelProps> = ({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
             <div>
               <label htmlFor="gm-item-id" className="block text-[11px] font-bold text-gold-300 mb-1">
-                唯一道具序號 (Unique ID)
+                私密核銷碼 (Secret PIN)
               </label>
               <input
                 id="gm-item-id"
                 type="text"
                 value={itemId}
                 onChange={(e) => setItemId(normalizeItemId(e.target.value))}
-                placeholder="例如：ITEM-SHIELD-01"
+                placeholder="例如：PIN-SHIELD-01"
                 className="w-full min-h-[42px] px-3 py-1.5 rounded-xl pv-well border border-gold-500/35 font-mono text-xs font-bold text-white"
               />
             </div>
 
             <div>
-              <label htmlFor="gm-item-name" className="block text-[11px] font-bold text-gold-300 mb-1">
-                道具名稱
+              <label htmlFor="gm-item-public-code" className="block text-[11px] font-bold text-gold-300 mb-1">
+                公開驗證碼 (Public Code，2.1 查真偽用)
               </label>
               <input
-                id="gm-item-name"
+                id="gm-item-public-code"
                 type="text"
-                maxLength={80}
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                placeholder="例如：雪橇防護罩"
-                className="w-full min-h-[42px] px-3 py-1.5 rounded-xl pv-well border border-gold-500/35 text-xs font-bold text-white"
+                value={publicCode}
+                onChange={(e) => setPublicCode(normalizeItemId(e.target.value))}
+                placeholder="留空同私密核銷碼"
+                className="w-full min-h-[42px] px-3 py-1.5 rounded-xl pv-well border border-gold-500/35 font-mono text-xs font-bold text-white"
               />
             </div>
+          </div>
+
+          <div>
+            <label htmlFor="gm-item-name" className="block text-[11px] font-bold text-gold-300 mb-1">
+              道具名稱
+            </label>
+            <input
+              id="gm-item-name"
+              type="text"
+              maxLength={80}
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="例如：雪橇防護罩"
+              className="w-full min-h-[42px] px-3 py-1.5 rounded-xl pv-well border border-gold-500/35 text-xs font-bold text-white"
+            />
           </div>
 
           <div>
@@ -356,7 +388,7 @@ export const GmItemManagerPanel: React.FC<GmItemManagerPanelProps> = ({
 
             <div className="space-y-1">
               <label htmlFor="gm-item-owner" className="block text-[11px] font-bold text-gold-300">
-                初始持有者 / 綁定（選填，如村民證編號）
+                初始持有者 (PV-01..PV-30，留空預設 UNCLAIMED)
               </label>
               <input
                 id="gm-item-owner"
@@ -364,27 +396,21 @@ export const GmItemManagerPanel: React.FC<GmItemManagerPanelProps> = ({
                 maxLength={32}
                 value={ownerId}
                 onChange={(e) => setOwnerId(e.target.value.toUpperCase())}
-                placeholder="留空則不綁定個人"
+                placeholder="留空設為 UNCLAIMED（首名玩家認領）"
                 className="w-full min-h-[38px] px-3 py-1 rounded-lg pv-well border border-gold-500/35 font-mono text-xs font-bold text-white"
               />
             </div>
           </div>
 
           <div className="flex items-center justify-between gap-2 pt-1">
-            <label className="inline-flex items-center gap-2 text-[11px] text-[#cfe3da] font-bold cursor-pointer">
-              <input
-                type="checkbox"
-                checked={lockToOwner}
-                onChange={(e) => setLockToOwner(e.target.checked)}
-                className="rounded border-gold-400/50 bg-black/40 text-gold-400"
-              />
-              <span>嚴格限定只准綁定持有者本人使用</span>
-            </label>
+            <span className="text-[10.5px] text-[#b8d3c7] font-semibold">
+              已啟用「嚴格持有者鎖定」及「UNCLAIMED 首次認領／過戶」
+            </span>
 
             <button
               type="submit"
               disabled={busy || !itemId.trim() || !name.trim()}
-              className="min-h-[42px] px-4 py-1.5 rounded-xl pv-btn-brass text-xs font-extrabold disabled:opacity-45"
+              className="min-h-[42px] px-4 py-1.5 rounded-xl pv-btn-brass text-xs font-extrabold disabled:opacity-45 shrink-0"
             >
               {busy ? '儲存中…' : '儲存道具'}
             </button>
@@ -409,7 +435,7 @@ export const GmItemManagerPanel: React.FC<GmItemManagerPanelProps> = ({
       <div className="space-y-2">
         {items.length === 0 ? (
           <div className="rounded-xl pv-twist-well p-4 text-center text-[#c7b3c3]">
-            暫未建立獨立道具。可按上方「載入示範道具」快速測試單次與多次使用效果。
+            暫未建立獨立道具。可按上方「載入示範道具」快速測試認領、過戶與核銷效果。
           </div>
         ) : (
           items.map((item) => {
@@ -431,13 +457,22 @@ export const GmItemManagerPanel: React.FC<GmItemManagerPanelProps> = ({
                   <div className="min-w-0">
                     <div className="flex items-center gap-1.5 flex-wrap">
                       <span className="font-mono font-extrabold text-gold-300 text-xs">{item.id}</span>
+                      {item.publicCode && item.publicCode !== item.id && (
+                        <span className="px-1.5 py-0.5 rounded bg-black/40 border border-white/15 font-mono text-[10px] text-[#b4cec2]">
+                          公開碼 {item.publicCode}
+                        </span>
+                      )}
                       <span className="font-serif font-extrabold text-sm text-[#f5f3ea]">{item.name}</span>
                     </div>
                     {item.description && (
                       <p className="text-[11px] text-[#cbb8c6] leading-snug mt-0.5">{item.description}</p>
                     )}
                     <div className="text-[10.5px] text-[#9bb8ab] mt-1 font-mono">
-                      持有人：{item.ownerId || '未指定'} · 最後使用：{formatClockHMS(item.lastUsedAt)}
+                      持有者：
+                      <strong className={item.ownerId === UNCLAIMED_OWNER_ID ? 'text-amber-300' : 'text-gold-200'}>
+                        {item.ownerId === UNCLAIMED_OWNER_ID ? 'UNCLAIMED（待認領）' : item.ownerId}
+                      </strong>
+                      {' · '}最後使用：{formatClockHMS(item.lastUsedAt)}
                       {item.lastUsedBy ? `（${item.lastUsedBy}）` : ''}
                     </div>
                   </div>
@@ -455,7 +490,7 @@ export const GmItemManagerPanel: React.FC<GmItemManagerPanelProps> = ({
                     className="min-h-[36px] px-2.5 py-1 rounded-lg pv-btn-ghost text-[11px] font-bold flex items-center gap-1"
                   >
                     <QrCode className="w-3.5 h-3.5" aria-hidden="true" />
-                    <span>QR</span>
+                    <span>公開碼 QR</span>
                   </button>
                   <button
                     type="button"
@@ -465,6 +500,15 @@ export const GmItemManagerPanel: React.FC<GmItemManagerPanelProps> = ({
                   >
                     {eff === 'expired' ? '恢復有效' : '設為過期'}
                   </button>
+                  {isCommand && item.ownerId !== UNCLAIMED_OWNER_ID && (
+                    <button
+                      type="button"
+                      onClick={() => void handleResetOwner(item)}
+                      className="min-h-[36px] px-2.5 py-1 rounded-lg pv-btn-ghost text-[11px] font-bold"
+                    >
+                      重設未認領
+                    </button>
+                  )}
                   {isCommand && (
                     <>
                       <button
@@ -509,7 +553,7 @@ export const GmItemManagerPanel: React.FC<GmItemManagerPanelProps> = ({
           >
             <span className="flex items-center gap-1.5">
               <History className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>即時使用紀錄（{logs.length} 筆）</span>
+              <span>即時道具異動紀錄（{logs.length} 筆）</span>
             </span>
             <span>{logsExpanded ? '收合 ▴' : '展開 ▾'}</span>
           </button>
@@ -525,6 +569,7 @@ export const GmItemManagerPanel: React.FC<GmItemManagerPanelProps> = ({
                     {log.itemName} · {log.actorName}
                   </span>
                   <span className="font-mono tabular-nums text-emerald-300 shrink-0">
+                    {log.action === 'claim' ? '認領 · ' : log.action === 'transfer' ? '過戶 · ' : ''}
                     {log.usedCountAfter}/{log.maxUses} · {formatClockHMS(log.usedAtMs)}
                   </span>
                 </div>
@@ -539,22 +584,22 @@ export const GmItemManagerPanel: React.FC<GmItemManagerPanelProps> = ({
         open={Boolean(qrTarget)}
         onClose={() => setQrTarget(null)}
         emoji="🎒"
-        title={qrTarget?.item.name || '道具 QR Code'}
-        subtitle={qrTarget?.item.id}
+        title={qrTarget?.item.name || '道具公開狀態 QR Code'}
+        subtitle={qrTarget ? `公開碼 ${qrTarget.item.publicCode || qrTarget.item.id}` : undefined}
       >
         {qrTarget && (
           <div className="text-center space-y-3">
             <img
               src={qrTarget.dataUrl}
-              alt={`${qrTarget.item.id} QR`}
+              alt={`${qrTarget.item.publicCode || qrTarget.item.id} QR`}
               className="w-52 h-52 mx-auto rounded-2xl border-4 border-white shadow-xl"
             />
             <div className="rounded-xl pv-well p-2.5 text-[11px] font-mono break-all text-gold-200">
-              {qrTarget.item.id}
+              公開碼：{qrTarget.item.publicCode || qrTarget.item.id}（私碼：{qrTarget.item.id}）
             </div>
             <div className="inline-flex items-center gap-1 text-[11px] text-emerald-300 font-bold">
               <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>玩家掃碼可直接進入「2.1 查詢道具狀態」即時核對效期與次數</span>
+              <span>玩家掃碼可直接進入「2.1 查詢道具狀態」驗證是否可使用</span>
             </div>
           </div>
         )}

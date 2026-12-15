@@ -35,12 +35,16 @@ import {
 } from '../lib/announcements';
 import {
   TESTING_GAME_ITEMS,
+  UNCLAIMED_OWNER_ID,
   ensureTestingItemsInitializedInCloud,
   evaluatePublicItemAvailability,
   extractItemIdFromScan,
+  fetchPublicItemAvailabilityOnce,
   isValidItemId,
+  loadOrClaimSecretItemInCloud,
   parseGameItemRecord,
   resolveEffectiveItemStatus,
+  transferGameItemOwnershipInCloud,
   useGameItemInCloud,
 } from '../lib/itemSystem';
 import {
@@ -257,11 +261,17 @@ describe('Workflow 3: Independent Anti-Cheat Item System (replaces removed secre
     expect(evaluatePublicItemAvailability(expiredByStatus, nowMs)).toBe('invalid');
   });
 
-  it('strictly separates 2.1 binary public verification from 2.2 item consumption in ItemsPage.tsx', () => {
+  it('strictly separates 2.1 binary public verification from 2.2 owner-locked claim, consumption & transfer in ItemsPage.tsx', () => {
     const rootDir = path.resolve(__dirname, '..');
     const itemsPage = fs.readFileSync(path.join(rootDir, 'pages/ItemsPage.tsx'), 'utf8');
 
-    expect(itemsPage).toContain('evaluatePublicItemAvailability');
+    expect(itemsPage).toContain('subscribePublicItemAvailability');
+    expect(itemsPage).toContain('fetchPublicItemAvailabilityOnce');
+    expect(itemsPage).toContain('loadOrClaimSecretItemInCloud');
+    expect(itemsPage).toContain('transferGameItemOwnershipInCloud');
+    expect(itemsPage).toContain('您並非此道具的持有者，無權查看或使用');
+    expect(itemsPage).toContain('轉讓道具給其他玩家');
+    expect(itemsPage).toContain('確認轉讓');
     expect(itemsPage).toContain("tabMode === 'status'");
     expect(itemsPage).toContain("tabMode === 'use'");
     expect(itemsPage).toContain('✅ 可使用');
@@ -273,6 +283,7 @@ describe('Workflow 3: Independent Anti-Cheat Item System (replaces removed secre
     expect(itemsPage).toContain('此道具已失效');
     expect(itemsPage).toContain('id="item-status-query"');
     expect(itemsPage).toContain('id="item-use-query"');
+    expect(itemsPage).toContain('id="item-transfer-target"');
 
     const statusUiStart = itemsPage.indexOf('id="item-status-query"');
     const statusUiEnd = itemsPage.indexOf('id="item-use-query"', statusUiStart);
@@ -290,6 +301,7 @@ describe('Workflow 3: Independent Anti-Cheat Item System (replaces removed secre
     expect(statusUiSection).not.toContain('.maxUses');
     expect(statusUiSection).not.toContain('handleAttemptUseClick');
     expect(statusUiSection).not.toContain('useGameItemInCloud');
+    expect(statusUiSection).not.toContain('transferGameItemOwnershipInCloud');
   });
 });
 
@@ -694,10 +706,24 @@ describe('Security, Zero-Spoiler, Zero-Leak & RTDB Rules Contracts', () => {
     expect(parsed.rules.personalPlot.unlocks.$cardSerial.clues.t000['.write'].length).toBeLessThanOrEqual(950);
   });
 
-  it('TEST-ITEM-01 (5 uses) & TEST-ITEM-02 (1 use) initialize idempotently, increment +1 without overwriting, and lock at cap', async () => {
+  it('TEST-ITEM-01 & TEST-ITEM-02 support idempotent init, UNCLAIMED first-claim, non-owner block, zero-cost transfer, and hardened secretItems RTDB rules', async () => {
     expect(TESTING_GAME_ITEMS.map((i) => i.id)).toEqual(['TEST-ITEM-01', 'TEST-ITEM-02']);
-    expect(TESTING_GAME_ITEMS[0]).toMatchObject({ name: '測試用多次道具', status: 'valid', usedCount: 0, maxUses: 5 });
-    expect(TESTING_GAME_ITEMS[1]).toMatchObject({ name: '測試用單次道具', status: 'valid', usedCount: 0, maxUses: 1 });
+    expect(TESTING_GAME_ITEMS[0]).toMatchObject({
+      publicCode: 'TEST-ITEM-01',
+      name: '測試用多次道具',
+      status: 'valid',
+      usedCount: 0,
+      maxUses: 5,
+      ownerId: UNCLAIMED_OWNER_ID,
+    });
+    expect(TESTING_GAME_ITEMS[1]).toMatchObject({
+      publicCode: 'TEST-ITEM-02',
+      name: '測試用單次道具',
+      status: 'valid',
+      usedCount: 0,
+      maxUses: 1,
+      ownerId: UNCLAIMED_OWNER_ID,
+    });
 
     const store = new Map<string, string>();
     vi.stubGlobal('localStorage', {
@@ -713,10 +739,99 @@ describe('Security, Zero-Spoiler, Zero-Leak & RTDB Rules Contracts', () => {
       const init1 = await ensureTestingItemsInitializedInCloud(1_765_500_000_000);
       expect(init1).toEqual({ ok: true, createdIds: ['TEST-ITEM-01', 'TEST-ITEM-02'] });
 
+      // Missing identity cannot claim or inspect secret items
+      const noIdentity = await loadOrClaimSecretItemInCloud({
+        secretPin: 'TEST-ITEM-01',
+        nowMs: 1_765_500_002_000,
+      });
+      expect(noIdentity.ok).toBe(false);
+      if (!noIdentity.ok) {
+        expect(noIdentity.reason).toBe('identity_required');
+      }
+
+      // 1. First-time claim by PV-01 automatically binds ownerId
+      const claimMulti = await loadOrClaimSecretItemInCloud({
+        secretPin: 'TEST-ITEM-01',
+        actorCard: 'PV-01',
+        actorName: '測試員01',
+        nowMs: 1_765_500_005_000,
+      });
+      expect(claimMulti.ok).toBe(true);
+      if (claimMulti.ok) {
+        expect(claimMulti.justClaimed).toBe(true);
+        expect(claimMulti.item.ownerId).toBe('PV-01');
+        expect(claimMulti.item.usedCount).toBe(0);
+      }
+
+      // 2. Non-owner PV-05 is strictly blocked without revealing item details
+      const blockedLoad = await loadOrClaimSecretItemInCloud({
+        secretPin: 'TEST-ITEM-01',
+        actorCard: 'PV-05',
+        actorName: '測試員05',
+        nowMs: 1_765_500_006_000,
+      });
+      expect(blockedLoad).toEqual({
+        ok: false,
+        reason: 'not_owner',
+        error: '您並非此道具的持有者，無權查看或使用',
+      });
+      expect('item' in blockedLoad).toBe(false);
+
+      const blockedUse = await useGameItemInCloud({
+        itemId: 'TEST-ITEM-01',
+        actorCard: 'PV-05',
+        actorName: '測試員05',
+        nowMs: 1_765_500_007_000,
+      });
+      expect(blockedUse.ok).toBe(false);
+      if (!blockedUse.ok) {
+        expect(blockedUse.reason).toBe('owner_mismatch');
+        expect(blockedUse.latestItem).toBeUndefined();
+      }
+
+      // 3. Ownership transfer PV-01 -> PV-05 consumes 0 uses and revokes PV-01 access
+      const xfer = await transferGameItemOwnershipInCloud({
+        secretPin: 'TEST-ITEM-01',
+        fromCard: 'PV-01',
+        toCard: 'PV-05',
+        fromName: '測試員01',
+        nowMs: 1_765_500_008_000,
+      });
+      expect(xfer.ok).toBe(true);
+      if (xfer.ok) {
+        expect(xfer.item.ownerId).toBe('PV-05');
+        expect(xfer.item.usedCount).toBe(0);
+      }
+
+      const postTransferOldOwner = await loadOrClaimSecretItemInCloud({
+        secretPin: 'TEST-ITEM-01',
+        actorCard: 'PV-01',
+        actorName: '測試員01',
+        nowMs: 1_765_500_009_000,
+      });
+      expect(postTransferOldOwner).toEqual({
+        ok: false,
+        reason: 'not_owner',
+        error: '您並非此道具的持有者，無權查看或使用',
+      });
+
+      const postTransferNewOwner = await loadOrClaimSecretItemInCloud({
+        secretPin: 'TEST-ITEM-01',
+        actorCard: 'PV-05',
+        actorName: '測試員05',
+        nowMs: 1_765_500_009_500,
+      });
+      expect(postTransferNewOwner.ok).toBe(true);
+      if (postTransferNewOwner.ok) {
+        expect(postTransferNewOwner.justClaimed).toBe(false);
+        expect(postTransferNewOwner.item.ownerId).toBe('PV-05');
+        expect(postTransferNewOwner.item.usedCount).toBe(0);
+      }
+
       const useMulti = await useGameItemInCloud({
         itemId: 'TEST-ITEM-01',
-        actorCard: 'PV-03',
-        actorName: '測試員03',
+        actorCard: 'PV-05',
+        actorName: '測試員05',
         nowMs: 1_765_500_010_000,
       });
       expect(useMulti.ok).toBe(true);
@@ -724,12 +839,28 @@ describe('Security, Zero-Spoiler, Zero-Leak & RTDB Rules Contracts', () => {
         expect(useMulti.item.usedCount).toBe(1);
         expect(useMulti.item.maxUses).toBe(5);
         expect(useMulti.item.status).toBe('valid');
+        expect(useMulti.item.ownerId).toBe('PV-05');
       }
+
+      // 4. Single-use item claim, use -> exhausted -> publicStatus invalid & cannot transfer
+      const claimSingle = await loadOrClaimSecretItemInCloud({
+        secretPin: 'TEST-ITEM-02',
+        actorCard: 'PV-05',
+        actorName: '測試員05',
+        nowMs: 1_765_500_015_000,
+      });
+      expect(claimSingle.ok).toBe(true);
+      if (claimSingle.ok) {
+        expect(claimSingle.justClaimed).toBe(true);
+      }
+
+      const pubBefore = await fetchPublicItemAvailabilityOnce('TEST-ITEM-02', 1_765_500_016_000);
+      expect(pubBefore).toEqual({ ok: true, availability: 'valid' });
 
       const useSingle = await useGameItemInCloud({
         itemId: 'TEST-ITEM-02',
-        actorCard: 'PV-03',
-        actorName: '測試員03',
+        actorCard: 'PV-05',
+        actorName: '測試員05',
         nowMs: 1_765_500_020_000,
       });
       expect(useSingle.ok).toBe(true);
@@ -739,19 +870,33 @@ describe('Security, Zero-Spoiler, Zero-Leak & RTDB Rules Contracts', () => {
         expect(useSingle.item.status).toBe('exhausted');
       }
 
-      // Calling init again must NOT overwrite usedCount/status
+      const pubAfter = await fetchPublicItemAvailabilityOnce('TEST-ITEM-02', 1_765_500_025_000);
+      expect(pubAfter).toEqual({ ok: true, availability: 'invalid' });
+
+      // Calling init again must NOT overwrite ownerId/usedCount/status
       const init2 = await ensureTestingItemsInitializedInCloud(1_765_500_030_000);
       expect(init2).toEqual({ ok: true, createdIds: [] });
 
       const retryExhausted = await useGameItemInCloud({
         itemId: 'TEST-ITEM-02',
-        actorCard: 'PV-03',
-        actorName: '測試員03',
+        actorCard: 'PV-05',
+        actorName: '測試員05',
         nowMs: 1_765_500_040_000,
       });
       expect(retryExhausted.ok).toBe(false);
       if (!retryExhausted.ok) {
         expect(retryExhausted.reason).toBe('exhausted');
+      }
+
+      const transferExhausted = await transferGameItemOwnershipInCloud({
+        secretPin: 'TEST-ITEM-02',
+        fromCard: 'PV-05',
+        toCard: 'PV-01',
+        nowMs: 1_765_500_045_000,
+      });
+      expect(transferExhausted.ok).toBe(false);
+      if (!transferExhausted.ok) {
+        expect(transferExhausted.reason).toBe('not_valid');
       }
     } finally {
       vi.unstubAllGlobals();
@@ -761,12 +906,57 @@ describe('Security, Zero-Spoiler, Zero-Leak & RTDB Rules Contracts', () => {
     const jsonMatch = md.match(/```json\s*([\s\S]*?)```/);
     const parsed = JSON.parse(jsonMatch![1]) as {
       rules: {
-        itemSystem: { items: { $itemId: { '.write': string } } };
+        itemSystem: {
+          publicStatus: { '.read': boolean; $publicCode: { '.read': string; '.write': string; '.validate': string } };
+          publicToSecret: { '.read': string; $publicCode: { '.write': string; '.validate': string } };
+          secretItems: {
+            '.read': string;
+            $secretPin: {
+              '.read': string;
+              '.write': string;
+              '.validate': string;
+              ownerId: { '.validate': string };
+              usedCount: { '.validate': string };
+              status: { '.validate': string };
+            };
+          };
+          playerItems: { $cardSerial: { '.read': string; $secretPin: { '.write': string } } };
+        };
       };
     };
-    const itemWrite = parsed.rules.itemSystem.items.$itemId['.write'];
-    expect(itemWrite).toContain('TEST-ITEM-01');
-    expect(itemWrite).toContain('TEST-ITEM-02');
-    expect(itemWrite.length).toBeLessThanOrEqual(950);
+
+    const pubRule = parsed.rules.itemSystem.publicStatus;
+    expect(pubRule['.read']).toBe(false);
+    expect(pubRule.$publicCode['.read']).toBe('auth != null');
+    expect(pubRule.$publicCode['.write']).toContain('publicToSecret');
+    expect(pubRule.$publicCode['.write'].length).toBeLessThanOrEqual(950);
+
+    const secPinRule = parsed.rules.itemSystem.secretItems.$secretPin;
+    expect(secPinRule['.read']).toContain('UNCLAIMED');
+    expect(secPinRule['.read']).toContain('playerBindings');
+    expect(secPinRule['.write']).toContain('UNCLAIMED');
+    expect(secPinRule['.write']).toContain('TEST-ITEM-01');
+    expect(secPinRule['.write']).toContain('TEST-ITEM-02');
+    expect(secPinRule['.write']).toContain('playerBindings');
+    expect(secPinRule.ownerId['.validate']).toContain('UNCLAIMED');
+    expect(secPinRule.ownerId['.validate']).toContain('playerBindings');
+    expect(secPinRule.usedCount['.validate']).toContain('UNCLAIMED');
+    expect(secPinRule.status['.validate']).toContain('exhausted');
+    expect(parsed.rules.itemSystem.playerItems.$cardSerial.$secretPin['.write']).toContain('secretItems');
+
+    for (const expr of [
+      pubRule.$publicCode['.write'],
+      pubRule.$publicCode['.validate'],
+      parsed.rules.itemSystem.publicToSecret.$publicCode['.write'],
+      secPinRule['.read'],
+      secPinRule['.write'],
+      secPinRule['.validate'],
+      secPinRule.ownerId['.validate'],
+      secPinRule.usedCount['.validate'],
+      secPinRule.status['.validate'],
+      parsed.rules.itemSystem.playerItems.$cardSerial.$secretPin['.write'],
+    ]) {
+      expect(expr.length).toBeLessThanOrEqual(950);
+    }
   });
 });
