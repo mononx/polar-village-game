@@ -1,6 +1,11 @@
 import { getOfficialVillagerSerialsByFaction } from '../data/cards';
 import { isLiveSyncConfigured } from './firebaseConfig';
-import { formatLiveSyncErrorZh, getFirebaseAuthLazy, getFirebaseDatabaseLazy } from './liveSync';
+import {
+  ensureStaffAuthReady,
+  formatLiveSyncErrorZh,
+  getFirebaseDatabaseLazy,
+  subscribeStaffRtdbNodes,
+} from './liveSync';
 import { isValidCardSerialFormat, normalizeCardSerial } from './playerIdentity';
 import {
   LOCAL_SNITCH_EVENT,
@@ -77,101 +82,65 @@ export function subscribeGmSnitchOverview(callbacks: {
     };
   }
 
-  let disposed = false;
-  const unsubs: Array<() => void> = [];
-
-  void Promise.all([getFirebaseDatabaseLazy(), import('firebase/database')])
-    .then(([db, { onValue, ref }]) => {
-      if (disposed) return;
-
-      unsubs.push(
-        onValue(
-          ref(db, `${SNITCH_SYSTEM_ROOT}/config`),
-          (snap) => {
-            if (!disposed) callbacks.onConfig(parseSnitchConfig(snap.val()));
-          },
-          (err) => {
-            if (!disposed) callbacks.onError?.(formatLiveSyncErrorZh(err));
-          },
-        ),
-      );
-
-      unsubs.push(
-        onValue(
-          ref(db, `${SNITCH_SYSTEM_ROOT}/gmFactions`),
-          (snap) => {
-            if (disposed) return;
-            const raw = snap.val();
-            const list: GmFactionEntry[] = [];
-            if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
-              for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
-                const serial = normalizeCardSerial(k);
-                if (!isValidCardSerialFormat(serial) || !v || typeof v !== 'object') continue;
-                const obj = v as Record<string, unknown>;
-                const faction = sanitizeSnitchFaction(obj.faction);
-                if (!faction) continue;
-                const playerName =
-                  typeof obj.playerName === 'string' && obj.playerName.trim()
-                    ? obj.playerName.trim().slice(0, 32)
-                    : `村民 ${serial}`;
-                const updatedAtMs =
-                  typeof obj.updatedAtMs === 'number' && Number.isFinite(obj.updatedAtMs)
-                    ? Math.floor(obj.updatedAtMs)
-                    : 0;
-                list.push({ cardSerial: serial, playerName, faction, updatedAtMs });
-              }
+  return subscribeStaffRtdbNodes(
+    [
+      {
+        path: `${SNITCH_SYSTEM_ROOT}/config`,
+        onSnapshot: (snap) => {
+          callbacks.onConfig(parseSnitchConfig(snap.val()));
+        },
+      },
+      {
+        path: `${SNITCH_SYSTEM_ROOT}/gmFactions`,
+        onSnapshot: (snap) => {
+          const raw = snap.val();
+          const list: GmFactionEntry[] = [];
+          if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+            for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+              const serial = normalizeCardSerial(k);
+              if (!isValidCardSerialFormat(serial) || !v || typeof v !== 'object') continue;
+              const obj = v as Record<string, unknown>;
+              const faction = sanitizeSnitchFaction(obj.faction);
+              if (!faction) continue;
+              const playerName =
+                typeof obj.playerName === 'string' && obj.playerName.trim()
+                  ? obj.playerName.trim().slice(0, 32)
+                  : `村民 ${serial}`;
+              const updatedAtMs =
+                typeof obj.updatedAtMs === 'number' && Number.isFinite(obj.updatedAtMs)
+                  ? Math.floor(obj.updatedAtMs)
+                  : 0;
+              list.push({ cardSerial: serial, playerName, faction, updatedAtMs });
             }
-            list.sort((a, b) => a.cardSerial.localeCompare(b.cardSerial));
-            callbacks.onFactions(list);
-          },
-          (err) => {
-            if (!disposed) callbacks.onError?.(formatLiveSyncErrorZh(err));
-          },
-        ),
-      );
-
-      unsubs.push(
-        onValue(
-          ref(db, `${SNITCH_SYSTEM_ROOT}/submissions`),
-          (snap) => {
-            if (disposed) return;
-            const raw = snap.val();
-            const list: SnitchSubmissionRecord[] = [];
-            if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
-              for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
-                const parsed = parseSnitchSubmission(k, v);
-                if (parsed) list.push(parsed);
-              }
+          }
+          list.sort((a, b) => a.cardSerial.localeCompare(b.cardSerial));
+          callbacks.onFactions(list);
+        },
+      },
+      {
+        path: `${SNITCH_SYSTEM_ROOT}/submissions`,
+        onSnapshot: (snap) => {
+          const raw = snap.val();
+          const list: SnitchSubmissionRecord[] = [];
+          if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+            for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+              const parsed = parseSnitchSubmission(k, v);
+              if (parsed) list.push(parsed);
             }
-            list.sort((a, b) => {
-              const priority = (s: SnitchSubmissionRecord['reportStatus']) =>
-                s === 'won_unclaimed' ? 0 : s === 'won_claimed' ? 1 : 2;
-              const diff = priority(a.reportStatus) - priority(b.reportStatus);
-              if (diff !== 0) return diff;
-              return b.submittedAtMs - a.submittedAtMs;
-            });
-            callbacks.onSubmissions(list);
-          },
-          (err) => {
-            if (!disposed) callbacks.onError?.(formatLiveSyncErrorZh(err));
-          },
-        ),
-      );
-    })
-    .catch((err) => {
-      if (!disposed) callbacks.onError?.(formatLiveSyncErrorZh(err));
-    });
-
-  return () => {
-    disposed = true;
-    for (const u of unsubs) {
-      try {
-        u();
-      } catch {
-        // ignore
-      }
-    }
-  };
+          }
+          list.sort((a, b) => {
+            const priority = (s: SnitchSubmissionRecord['reportStatus']) =>
+              s === 'won_unclaimed' ? 0 : s === 'won_claimed' ? 1 : 2;
+            const diff = priority(a.reportStatus) - priority(b.reportStatus);
+            if (diff !== 0) return diff;
+            return b.submittedAtMs - a.submittedAtMs;
+          });
+          callbacks.onSubmissions(list);
+        },
+      },
+    ],
+    callbacks.onError,
+  );
 }
 
 export async function updateSnitchRequiredCountInCloud(
@@ -189,14 +158,14 @@ export async function updateSnitchRequiredCountInCloud(
   }
 
   try {
-    const [db, auth, { ref, set }] = await Promise.all([
-      getFirebaseDatabaseLazy(),
-      getFirebaseAuthLazy(),
-      import('firebase/database'),
-    ]);
-    if (!auth.currentUser || auth.currentUser.isAnonymous) {
+    const staffAuth = await ensureStaffAuthReady();
+    if (!staffAuth.ok) {
       return { ok: false, error: '請先登入總控雲端帳號後再設定篤灰人數上限' };
     }
+    const [db, { ref, set }] = await Promise.all([
+      getFirebaseDatabaseLazy(),
+      import('firebase/database'),
+    ]);
     await set(ref(db, `${SNITCH_SYSTEM_ROOT}/config`), {
       requiredCount: count,
       updatedAtMs: ts,
@@ -228,14 +197,14 @@ export async function syncOfficialFactionsToCloud(
   }
 
   try {
-    const [db, auth, { get, ref, update }] = await Promise.all([
-      getFirebaseDatabaseLazy(),
-      getFirebaseAuthLazy(),
-      import('firebase/database'),
-    ]);
-    if (!auth.currentUser || auth.currentUser.isAnonymous) {
+    const staffAuth = await ensureStaffAuthReady();
+    if (!staffAuth.ok) {
       return { ok: false, error: '請先登入總控雲端帳號後再同步官方陣營名單' };
     }
+    const [db, { get, ref, update }] = await Promise.all([
+      getFirebaseDatabaseLazy(),
+      import('firebase/database'),
+    ]);
 
     const cfgSnap = await get(ref(db, `${SNITCH_SYSTEM_ROOT}/config`)).catch(() => null);
     const existingCfg = parseSnitchConfig(cfgSnap?.val());
@@ -285,14 +254,14 @@ export async function savePlayerFactionInCloud(
   }
 
   try {
-    const [db, auth, { ref, update }] = await Promise.all([
-      getFirebaseDatabaseLazy(),
-      getFirebaseAuthLazy(),
-      import('firebase/database'),
-    ]);
-    if (!auth.currentUser || auth.currentUser.isAnonymous) {
+    const staffAuth = await ensureStaffAuthReady();
+    if (!staffAuth.ok) {
       return { ok: false, error: '請先登入總控雲端帳號後再更新玩家陣營' };
     }
+    const [db, { ref, update }] = await Promise.all([
+      getFirebaseDatabaseLazy(),
+      import('firebase/database'),
+    ]);
     await update(ref(db, SNITCH_SYSTEM_ROOT), {
       [`gmFactions/${serial}`]: {
         cardSerial: serial,
@@ -333,14 +302,14 @@ export async function resetPlayerSnitchInCloud(
   }
 
   try {
-    const [db, auth, { ref, update }] = await Promise.all([
-      getFirebaseDatabaseLazy(),
-      getFirebaseAuthLazy(),
-      import('firebase/database'),
-    ]);
-    if (!auth.currentUser || auth.currentUser.isAnonymous) {
+    const staffAuth = await ensureStaffAuthReady();
+    if (!staffAuth.ok) {
       return { ok: false, error: '請先登入總控雲端帳號後再重設玩家篤灰狀態' };
     }
+    const [db, { ref, update }] = await Promise.all([
+      getFirebaseDatabaseLazy(),
+      import('firebase/database'),
+    ]);
     await update(ref(db, SNITCH_SYSTEM_ROOT), {
       [`attempts/${serial}`]: null,
       [`submissions/${serial}`]: null,
@@ -362,14 +331,14 @@ export async function clearAllSnitchSubmissionsInCloud(): Promise<
   }
 
   try {
-    const [db, auth, { ref, update }] = await Promise.all([
-      getFirebaseDatabaseLazy(),
-      getFirebaseAuthLazy(),
-      import('firebase/database'),
-    ]);
-    if (!auth.currentUser || auth.currentUser.isAnonymous) {
+    const staffAuth = await ensureStaffAuthReady();
+    if (!staffAuth.ok) {
       return { ok: false, error: '請先登入總控雲端帳號後再清空全部篤灰紀錄' };
     }
+    const [db, { ref, update }] = await Promise.all([
+      getFirebaseDatabaseLazy(),
+      import('firebase/database'),
+    ]);
     await update(ref(db, SNITCH_SYSTEM_ROOT), {
       attempts: null,
       submissions: null,

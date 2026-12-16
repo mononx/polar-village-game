@@ -1,6 +1,11 @@
 import { getOfficialVillagerSerialsByFaction } from '../data/cards';
 import { isLiveSyncConfigured } from './firebaseConfig';
-import { formatLiveSyncErrorZh, getFirebaseAuthLazy, getFirebaseDatabaseLazy } from './liveSync';
+import {
+  ensureStaffAuthReady,
+  formatLiveSyncErrorZh,
+  getFirebaseDatabaseLazy,
+  subscribeStaffRtdbNodes,
+} from './liveSync';
 import {
   clampOverride,
   clampRound,
@@ -225,63 +230,29 @@ export function subscribeGmPersonalPlot(callbacks: {
     return () => {};
   }
 
-  let disposed = false;
-  const unsubs: Array<() => void> = [];
-
-  void Promise.all([getFirebaseDatabaseLazy(), import('firebase/database')])
-    .then(([db, { onValue, ref }]) => {
-      if (disposed) return;
-
-      unsubs.push(
-        onValue(
-          ref(db, `${PERSONAL_PLOT_ROOT}/config`),
-          (snap) => {
-            if (!disposed) callbacks.onConfig(parsePlotConfig(snap.val()));
-          },
-          (err) => {
-            if (!disposed) callbacks.onError?.(formatLiveSyncErrorZh(err));
-          },
-        ),
-      );
-
-      unsubs.push(
-        onValue(
-          ref(db, `${PERSONAL_PLOT_ROOT}/gmMissions`),
-          (snap) => {
-            if (!disposed) callbacks.onGmMissions(parseGmPlotMissions(snap.val()));
-          },
-          (err) => {
-            if (!disposed) callbacks.onError?.(formatLiveSyncErrorZh(err));
-          },
-        ),
-      );
-
-      unsubs.push(
-        onValue(
-          ref(db, `${PERSONAL_PLOT_ROOT}/unlocks`),
-          (snap) => {
-            if (!disposed) callbacks.onUnlocks(parseAllPlayersUnlocks(snap.val()));
-          },
-          (err) => {
-            if (!disposed) callbacks.onError?.(formatLiveSyncErrorZh(err));
-          },
-        ),
-      );
-    })
-    .catch((err) => {
-      if (!disposed) callbacks.onError?.(formatLiveSyncErrorZh(err));
-    });
-
-  return () => {
-    disposed = true;
-    while (unsubs.length > 0) {
-      try {
-        unsubs.pop()?.();
-      } catch {
-        // ignore
-      }
-    }
-  };
+  return subscribeStaffRtdbNodes(
+    [
+      {
+        path: `${PERSONAL_PLOT_ROOT}/config`,
+        onSnapshot: (snap) => {
+          callbacks.onConfig(parsePlotConfig(snap.val()));
+        },
+      },
+      {
+        path: `${PERSONAL_PLOT_ROOT}/gmMissions`,
+        onSnapshot: (snap) => {
+          callbacks.onGmMissions(parseGmPlotMissions(snap.val()));
+        },
+      },
+      {
+        path: `${PERSONAL_PLOT_ROOT}/unlocks`,
+        onSnapshot: (snap) => {
+          callbacks.onUnlocks(parseAllPlayersUnlocks(snap.val()));
+        },
+      },
+    ],
+    callbacks.onError,
+  );
 }
 
 export async function setFinalClueOpenInCloud(params: {
@@ -293,14 +264,14 @@ export async function setFinalClueOpenInCloud(params: {
     return { ok: false, error: '尚未設定 Firebase 雲端資料庫' };
   }
   try {
-    const [db, auth, { get, ref, update }] = await Promise.all([
-      getFirebaseDatabaseLazy(),
-      getFirebaseAuthLazy(),
-      import('firebase/database'),
-    ]);
-    if (!auth.currentUser) {
+    const staffAuth = await ensureStaffAuthReady();
+    if (!staffAuth.ok) {
       return { ok: false, error: '請先登入總控雲端帳號後再操作最終線索開關' };
     }
+    const [db, { get, ref, update }] = await Promise.all([
+      getFirebaseDatabaseLazy(),
+      import('firebase/database'),
+    ]);
     const configRef = ref(db, `${PERSONAL_PLOT_ROOT}/config`);
     const existingSnap = await get(configRef);
     const existing = parsePlotConfig(existingSnap.val());
@@ -332,14 +303,14 @@ export async function setPlotRoundOverrideInCloud(params: {
     return { ok: false, error: '尚未設定 Firebase 雲端資料庫' };
   }
   try {
-    const [db, auth, { get, ref, update }] = await Promise.all([
-      getFirebaseDatabaseLazy(),
-      getFirebaseAuthLazy(),
-      import('firebase/database'),
-    ]);
-    if (!auth.currentUser) {
+    const staffAuth = await ensureStaffAuthReady();
+    if (!staffAuth.ok) {
       return { ok: false, error: '請先登入總控雲端帳號後再切換線索回合放行' };
     }
+    const [db, { get, ref, update }] = await Promise.all([
+      getFirebaseDatabaseLazy(),
+      import('firebase/database'),
+    ]);
     const configRef = ref(db, `${PERSONAL_PLOT_ROOT}/config`);
     const existingSnap = await get(configRef);
     const existing = parsePlotConfig(existingSnap.val());
@@ -432,14 +403,14 @@ export async function saveGmPlotMissionInCloud(
   const vaultKeysCount = Object.keys(vaultMap).length;
 
   try {
-    const [db, auth, { ref, update }] = await Promise.all([
-      getFirebaseDatabaseLazy(),
-      getFirebaseAuthLazy(),
-      import('firebase/database'),
-    ]);
-    if (!auth.currentUser) {
+    const staffAuth = await ensureStaffAuthReady();
+    if (!staffAuth.ok) {
       return { ok: false, error: '請先登入總控雲端帳號後再儲存任務與線索' };
     }
+    const [db, { ref, update }] = await Promise.all([
+      getFirebaseDatabaseLazy(),
+      import('firebase/database'),
+    ]);
 
     await update(ref(db, PERSONAL_PLOT_ROOT), {
       [`gmMissions/${missionId}`]: normalizedMission,
@@ -463,14 +434,14 @@ export async function deleteGmPlotMissionInCloud(
   }
 
   try {
-    const [db, auth, { ref, update }] = await Promise.all([
-      getFirebaseDatabaseLazy(),
-      getFirebaseAuthLazy(),
-      import('firebase/database'),
-    ]);
-    if (!auth.currentUser) {
+    const staffAuth = await ensureStaffAuthReady();
+    if (!staffAuth.ok) {
       return { ok: false, error: '請先登入總控雲端帳號後再刪除任務' };
     }
+    const [db, { ref, update }] = await Promise.all([
+      getFirebaseDatabaseLazy(),
+      import('firebase/database'),
+    ]);
     await update(ref(db, PERSONAL_PLOT_ROOT), {
       [`gmMissions/${missionId}`]: null,
       [`missions/${missionId}`]: null,
@@ -490,14 +461,14 @@ export async function seedDemoPlotMissionsInCloud(params: {
     return { ok: false, error: '尚未設定 Firebase 雲端資料庫' };
   }
   try {
-    const [db, auth, { get, ref, update }] = await Promise.all([
-      getFirebaseDatabaseLazy(),
-      getFirebaseAuthLazy(),
-      import('firebase/database'),
-    ]);
-    if (!auth.currentUser) {
+    const staffAuth = await ensureStaffAuthReady();
+    if (!staffAuth.ok) {
       return { ok: false, error: '請先登入總控雲端帳號後再載入示範任務' };
     }
+    const [db, { get, ref, update }] = await Promise.all([
+      getFirebaseDatabaseLazy(),
+      import('firebase/database'),
+    ]);
 
     const nowMs = Math.max(0, Math.floor(Number.isFinite(params.updatedAtMs) ? params.updatedAtMs : Date.now()));
     const cleanBy = sanitizeUpdatedBy(params.updatedBy);
@@ -550,14 +521,14 @@ export async function clearAllPlotUnlocksInCloud(): Promise<{ ok: true } | { ok:
     return { ok: false, error: '尚未設定 Firebase 雲端資料庫' };
   }
   try {
-    const [db, auth, { ref, remove }] = await Promise.all([
-      getFirebaseDatabaseLazy(),
-      getFirebaseAuthLazy(),
-      import('firebase/database'),
-    ]);
-    if (!auth.currentUser) {
+    const staffAuth = await ensureStaffAuthReady();
+    if (!staffAuth.ok) {
       return { ok: false, error: '請先登入總控雲端帳號後再清空玩家解鎖紀錄' };
     }
+    const [db, { ref, remove }] = await Promise.all([
+      getFirebaseDatabaseLazy(),
+      import('firebase/database'),
+    ]);
     await remove(ref(db, `${PERSONAL_PLOT_ROOT}/unlocks`));
     return { ok: true };
   } catch (err) {

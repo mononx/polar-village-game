@@ -31,6 +31,7 @@ export interface AnnouncementsPageProps {
   isGmMode: boolean;
   twistUnlocked: boolean;
   liveStatus?: LiveConnectionStatus;
+  liveSyncError?: string;
   serverTimeOffsetMs?: number;
   onBack: () => void;
   onGoToGmLogin?: () => void;
@@ -72,6 +73,7 @@ export const AnnouncementsPage: React.FC<AnnouncementsPageProps> = ({
   isGmMode,
   twistUnlocked,
   liveStatus = 'unconfigured',
+  liveSyncError = '',
   serverTimeOffsetMs = 0,
   onBack,
   onGoToGmLogin,
@@ -232,7 +234,15 @@ export const AnnouncementsPage: React.FC<AnnouncementsPageProps> = ({
                 : 'bg-amber-400'
             }`}
           />
-          <span>{!syncConfigured ? '本機模式' : liveStatus === 'connected' ? '即時同步' : '連線中'}</span>
+          <span>
+            {!syncConfigured
+              ? '本機模式'
+              : liveStatus === 'connected'
+              ? '即時同步'
+              : liveStatus === 'offline'
+              ? '已離線'
+              : '連線中'}
+          </span>
         </span>
       </header>
 
@@ -253,12 +263,12 @@ export const AnnouncementsPage: React.FC<AnnouncementsPageProps> = ({
         </p>
       </section>
 
-      {syncError && (
+      {(syncError || liveSyncError) && (
         <div
           role="alert"
           className="rounded-xl bg-crimson-900/80 border border-rose-400/50 px-3 py-2 text-xs font-bold text-rose-100 text-center"
         >
-          {syncError}
+          {syncError || liveSyncError}
         </div>
       )}
 

@@ -1,5 +1,10 @@
 import { isLiveSyncConfigured } from './firebaseConfig';
-import { formatLiveSyncErrorZh, getFirebaseAuthLazy, getFirebaseDatabaseLazy } from './liveSync';
+import {
+  ensureStaffAuthReady,
+  formatLiveSyncErrorZh,
+  getFirebaseDatabaseLazy,
+  subscribeStaffRtdbNodes,
+} from './liveSync';
 import { normalizeVerificationCode, sanitizeUpdatedBy } from './personalPlot';
 import { normalizeCardSerial } from './playerIdentity';
 import {
@@ -188,49 +193,23 @@ export function subscribeGmSecretScripts(callbacks: {
     return () => {};
   }
 
-  let disposed = false;
-  const unsubs: Array<() => void> = [];
-
-  void Promise.all([getFirebaseDatabaseLazy(), import('firebase/database')])
-    .then(([db, { onValue, ref }]) => {
-      if (disposed) return;
-      unsubs.push(
-        onValue(
-          ref(db, `${SECRET_SCRIPTS_ROOT}/gmCards`),
-          (snap) => {
-            if (!disposed) callbacks.onCards(parseGmSecretScriptCards(snap.val()));
-          },
-          (err) => {
-            if (!disposed) callbacks.onError?.(formatLiveSyncErrorZh(err));
-          },
-        ),
-      );
-      unsubs.push(
-        onValue(
-          ref(db, `${SECRET_SCRIPTS_ROOT}/claims`),
-          (snap) => {
-            if (!disposed) callbacks.onClaims(parseSecretScriptClaims(snap.val()));
-          },
-          (err) => {
-            if (!disposed) callbacks.onError?.(formatLiveSyncErrorZh(err));
-          },
-        ),
-      );
-    })
-    .catch((err) => {
-      if (!disposed) callbacks.onError?.(formatLiveSyncErrorZh(err));
-    });
-
-  return () => {
-    disposed = true;
-    while (unsubs.length > 0) {
-      try {
-        unsubs.pop()?.();
-      } catch {
-        // ignore
-      }
-    }
-  };
+  return subscribeStaffRtdbNodes(
+    [
+      {
+        path: `${SECRET_SCRIPTS_ROOT}/gmCards`,
+        onSnapshot: (snap) => {
+          callbacks.onCards(parseGmSecretScriptCards(snap.val()));
+        },
+      },
+      {
+        path: `${SECRET_SCRIPTS_ROOT}/claims`,
+        onSnapshot: (snap) => {
+          callbacks.onClaims(parseSecretScriptClaims(snap.val()));
+        },
+      },
+    ],
+    callbacks.onError,
+  );
 }
 
 export async function saveGmSecretScriptCardInCloud(
@@ -282,15 +261,14 @@ export async function saveGmSecretScriptCardInCloud(
   }
 
   try {
-    const [db, auth, { get, ref, update }] = await Promise.all([
-      getFirebaseDatabaseLazy(),
-      getFirebaseAuthLazy(),
-      import('firebase/database'),
-    ]);
-
-    if (!auth.currentUser || auth.currentUser.isAnonymous) {
+    const staffAuth = await ensureStaffAuthReady();
+    if (!staffAuth.ok) {
       return { ok: false, error: '請先登入總控雲端帳號後再儲存《幕後劇本》實體卡' };
     }
+    const [db, { get, ref, update }] = await Promise.all([
+      getFirebaseDatabaseLazy(),
+      import('firebase/database'),
+    ]);
 
     const existingSnap = await get(ref(db, `${SECRET_SCRIPTS_ROOT}/gmCards/${cardId}`));
     const existingRaw = existingSnap.val() as Record<string, unknown> | null;
@@ -326,14 +304,14 @@ export async function deleteGmSecretScriptCardInCloud(
   }
 
   try {
-    const [db, auth, { get, ref, update }] = await Promise.all([
-      getFirebaseDatabaseLazy(),
-      getFirebaseAuthLazy(),
-      import('firebase/database'),
-    ]);
-    if (!auth.currentUser || auth.currentUser.isAnonymous) {
+    const staffAuth = await ensureStaffAuthReady();
+    if (!staffAuth.ok) {
       return { ok: false, error: '請先登入總控雲端帳號後再刪除劇本卡' };
     }
+    const [db, { get, ref, update }] = await Promise.all([
+      getFirebaseDatabaseLazy(),
+      import('firebase/database'),
+    ]);
 
     const patch: Record<string, unknown> = {
       [`gmCards/${cardId}`]: null,
@@ -374,14 +352,14 @@ export async function seedDemoSecretScriptsInCloud(params: {
   }
 
   try {
-    const [db, auth, { get, ref, update }] = await Promise.all([
-      getFirebaseDatabaseLazy(),
-      getFirebaseAuthLazy(),
-      import('firebase/database'),
-    ]);
-    if (!auth.currentUser || auth.currentUser.isAnonymous) {
+    const staffAuth = await ensureStaffAuthReady();
+    if (!staffAuth.ok) {
       return { ok: false, error: '請先登入總控雲端帳號後再載入示範《幕後劇本》卡' };
     }
+    const [db, { get, ref, update }] = await Promise.all([
+      getFirebaseDatabaseLazy(),
+      import('firebase/database'),
+    ]);
 
     const nowMs = Math.max(
       0,
@@ -431,14 +409,14 @@ export async function resetSecretScriptClaimInCloud(params: {
   }
 
   try {
-    const [db, auth, { get, ref, update }] = await Promise.all([
-      getFirebaseDatabaseLazy(),
-      getFirebaseAuthLazy(),
-      import('firebase/database'),
-    ]);
-    if (!auth.currentUser || auth.currentUser.isAnonymous) {
+    const staffAuth = await ensureStaffAuthReady();
+    if (!staffAuth.ok) {
       return { ok: false, error: '請先登入總控雲端帳號後再重設領取狀態' };
     }
+    const [db, { get, ref, update }] = await Promise.all([
+      getFirebaseDatabaseLazy(),
+      import('firebase/database'),
+    ]);
 
     let ownerUid = params.ownerUid?.trim() ?? '';
     if (!ownerUid) {
@@ -471,14 +449,14 @@ export async function clearAllSecretScriptClaimsInCloud(): Promise<
   }
 
   try {
-    const [db, auth, { ref, update }] = await Promise.all([
-      getFirebaseDatabaseLazy(),
-      getFirebaseAuthLazy(),
-      import('firebase/database'),
-    ]);
-    if (!auth.currentUser || auth.currentUser.isAnonymous) {
+    const staffAuth = await ensureStaffAuthReady();
+    if (!staffAuth.ok) {
       return { ok: false, error: '請先登入總控雲端帳號後再清空領取紀錄' };
     }
+    const [db, { ref, update }] = await Promise.all([
+      getFirebaseDatabaseLazy(),
+      import('firebase/database'),
+    ]);
 
     await update(ref(db, SECRET_SCRIPTS_ROOT), {
       claims: null,

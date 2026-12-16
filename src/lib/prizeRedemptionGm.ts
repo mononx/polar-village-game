@@ -1,5 +1,10 @@
 import { isLiveSyncConfigured } from './firebaseConfig';
-import { formatLiveSyncErrorZh, getFirebaseAuthLazy, getFirebaseDatabaseLazy } from './liveSync';
+import {
+  ensureStaffAuthReady,
+  formatLiveSyncErrorZh,
+  getFirebaseDatabaseLazy,
+  subscribeStaffRtdbNodes,
+} from './liveSync';
 import {
   isValidPrizeRecordKey,
   normalizePrizeRecordKey,
@@ -47,38 +52,17 @@ export function subscribeAllPrizeRedemptions(callbacks: {
     return () => {};
   }
 
-  let disposed = false;
-  let unsubscribe: (() => void) | null = null;
-
-  void Promise.all([getFirebaseDatabaseLazy(), import('firebase/database')])
-    .then(([db, { onValue, ref }]) => {
-      if (disposed) return;
-      unsubscribe = onValue(
-        ref(db, PRIZE_REDEMPTIONS_ROOT),
-        (snap) => {
-          if (disposed) return;
+  return subscribeStaffRtdbNodes(
+    [
+      {
+        path: PRIZE_REDEMPTIONS_ROOT,
+        onSnapshot: (snap) => {
           callbacks.onRecords(parseAllPrizeRedemptions(snap.val()));
         },
-        (err) => {
-          if (disposed) return;
-          callbacks.onError?.(formatLiveSyncErrorZh(err));
-        },
-      );
-    })
-    .catch((err) => {
-      if (!disposed) {
-        callbacks.onError?.(formatLiveSyncErrorZh(err));
-      }
-    });
-
-  return () => {
-    disposed = true;
-    try {
-      unsubscribe?.();
-    } catch {
-      // ignore
-    }
-  };
+      },
+    ],
+    callbacks.onError,
+  );
 }
 
 export async function confirmPrizeRedemptionInCloud(
@@ -107,19 +91,19 @@ export async function confirmPrizeRedemptionInCloud(
       : undefined;
 
   try {
-    const [db, auth, { get, ref, runTransaction }] = await Promise.all([
-      getFirebaseDatabaseLazy(),
-      getFirebaseAuthLazy(),
-      import('firebase/database'),
-    ]);
-
-    if (!auth.currentUser || auth.currentUser.isAnonymous) {
+    const staffAuth = await ensureStaffAuthReady();
+    if (!staffAuth.ok) {
       return {
         ok: false,
         reason: 'unauthenticated',
         message: '請先登入工作人員或總控雲端帳號後再進行兌獎核銷',
       };
     }
+
+    const [db, { get, ref, runTransaction }] = await Promise.all([
+      getFirebaseDatabaseLazy(),
+      import('firebase/database'),
+    ]);
 
     const recordRef = ref(db, `${PRIZE_REDEMPTIONS_ROOT}/${canonicalKey}`);
     const initialSnap = await get(recordRef);
@@ -163,7 +147,7 @@ export async function confirmPrizeRedemptionInCloud(
       Math.floor(Number.isFinite(params.nowMs) ? (params.nowMs as number) : Date.now()),
     );
     const cleanEmail =
-      (params.actorEmail || auth.currentUser.email || '').trim().slice(0, 120) || 'staff';
+      (params.actorEmail || staffAuth.user.email || '').trim().slice(0, 120) || 'staff';
     const cleanRole = (params.actorRoleTag || '工作人員').trim().slice(0, 32) || '工作人員';
 
     const tx = await runTransaction(recordRef, (curr) => {
@@ -255,15 +239,14 @@ export async function clearAllPrizeRedemptionsInCloud(): Promise<
   }
 
   try {
-    const [db, auth, { ref, remove }] = await Promise.all([
-      getFirebaseDatabaseLazy(),
-      getFirebaseAuthLazy(),
-      import('firebase/database'),
-    ]);
-
-    if (!auth.currentUser || auth.currentUser.isAnonymous) {
+    const staffAuth = await ensureStaffAuthReady();
+    if (!staffAuth.ok) {
       return { ok: false, error: '請先登入總控雲端帳號後再清空全部兌獎紀錄' };
     }
+    const [db, { ref, remove }] = await Promise.all([
+      getFirebaseDatabaseLazy(),
+      import('firebase/database'),
+    ]);
 
     await remove(ref(db, PRIZE_REDEMPTIONS_ROOT));
     return { ok: true };

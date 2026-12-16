@@ -1,6 +1,12 @@
 import { isValidOfficialCardSerial } from '../data/cards';
 import { isLiveSyncConfigured } from './firebaseConfig';
-import { formatLiveSyncErrorZh, getFirebaseAuthLazy, getFirebaseDatabaseLazy } from './liveSync';
+import {
+  formatLiveSyncErrorZh,
+  getFirebaseAuthLazy,
+  getFirebaseDatabaseLazy,
+  isFirebasePermissionDeniedError as isPermissionDeniedError,
+  subscribeAuthedRtdbValue,
+} from './liveSync';
 import {
   bindPlayerCardInCloud,
   ensurePlayerCloudAuth,
@@ -170,11 +176,6 @@ export function parsePublicStatusAvailability(
     return 'invalid';
   }
   return 'valid';
-}
-
-function isPermissionDeniedError(err: unknown): boolean {
-  const msg = err instanceof Error ? err.message : String(err ?? '');
-  return msg.toUpperCase().includes('PERMISSION_DENIED');
 }
 
 async function syncPublicStatusInvalidInCloud(
@@ -447,64 +448,49 @@ export function subscribePublicItemAvailability(
   }
 
   let disposed = false;
-  let unsub: (() => void) | null = null;
-
-  void (async () => {
-    const authRes = await ensurePlayerCloudAuth();
-    if (disposed) return;
-    if (!authRes.ok) {
-      callbacks.onError?.(authRes.error);
-      return;
-    }
-    const [db, { onValue, ref }] = await Promise.all([
-      getFirebaseDatabaseLazy(),
-      import('firebase/database'),
-    ]);
-    if (disposed) return;
-    unsub = onValue(
-      ref(db, `${ITEM_SYSTEM_ROOT}/publicStatus/${normCode}`),
-      (snap) => {
-        if (disposed) return;
-        clearExpiryTimer();
-        const rawVal = snap.val();
-        const nowMs = getNowMs();
-        const avail = parsePublicStatusAvailability(rawVal, nowMs);
-        callbacks.onAvailability(avail);
-        if (
-          avail === 'valid' &&
-          rawVal &&
-          typeof rawVal === 'object' &&
-          !Array.isArray(rawVal)
-        ) {
-          const exp = (rawVal as Record<string, unknown>).expiresAt;
-          if (typeof exp === 'number' && Number.isFinite(exp) && exp > nowMs) {
-            const delayMs = Math.min(exp - nowMs + 50, 2_147_483_647);
-            expiryTimer = setTimeout(() => {
-              if (!disposed) {
-                callbacks.onAvailability(parsePublicStatusAvailability(rawVal, getNowMs()));
-              }
-            }, delayMs);
-          }
+  const unsubAuthed = subscribeAuthedRtdbValue({
+    path: `${ITEM_SYSTEM_ROOT}/publicStatus/${normCode}`,
+    ensureAuth: ensurePlayerCloudAuth,
+    onSnapshot: (snap) => {
+      if (disposed) return;
+      clearExpiryTimer();
+      const rawVal = snap.val();
+      const nowMs = getNowMs();
+      const avail = parsePublicStatusAvailability(rawVal, nowMs);
+      callbacks.onAvailability(avail);
+      if (
+        avail === 'valid' &&
+        rawVal &&
+        typeof rawVal === 'object' &&
+        !Array.isArray(rawVal)
+      ) {
+        const exp = (rawVal as Record<string, unknown>).expiresAt;
+        if (typeof exp === 'number' && Number.isFinite(exp) && exp > nowMs) {
+          const delayMs = Math.min(exp - nowMs + 50, 2_147_483_647);
+          expiryTimer = setTimeout(() => {
+            if (!disposed) {
+              callbacks.onAvailability(parsePublicStatusAvailability(rawVal, getNowMs()));
+            }
+          }, delayMs);
         }
-      },
-      (err) => {
-        if (disposed) return;
-        clearExpiryTimer();
-        callbacks.onError?.(formatLiveSyncErrorZh(err));
-      },
-    );
-  })().catch((err) => {
-    if (!disposed) callbacks.onError?.(formatLiveSyncErrorZh(err));
+      }
+    },
+    onAuthFailure: (res) => {
+      if (disposed) return;
+      clearExpiryTimer();
+      callbacks.onError?.(res.error);
+    },
+    onError: (err) => {
+      if (disposed) return;
+      clearExpiryTimer();
+      callbacks.onError?.(formatLiveSyncErrorZh(err));
+    },
   });
 
   return () => {
     disposed = true;
     clearExpiryTimer();
-    try {
-      unsub?.();
-    } catch {
-      // ignore
-    }
+    unsubAuthed();
   };
 }
 
@@ -579,57 +565,34 @@ export function subscribeGameItem(
   }
 
   let disposed = false;
-  let unsub: (() => void) | null = null;
-
-  void (async () => {
-    const authRes = await ensurePlayerCloudAuth();
-    if (disposed) return;
-    if (!authRes.ok) {
-      callbacks.onError?.(authRes.error);
-      return;
-    }
-    const [db, { onValue, ref }] = await Promise.all([
-      getFirebaseDatabaseLazy(),
-      import('firebase/database'),
-    ]);
-    if (disposed) return;
-    unsub = onValue(
-      ref(db, `${ITEM_SYSTEM_ROOT}/secretItems/${normId}`),
-      (snap) => {
-        if (disposed) return;
-        const parsed = parseGameItemRecord(normId, snap.val(), getNowMs());
-        if (parsed && normExpectedOwner && parsed.ownerId !== normExpectedOwner) {
-          callbacks.onAccessRevoked?.();
-          return;
-        }
-        callbacks.onItem(parsed);
-      },
-      (err) => {
-        if (disposed) return;
-        if (isPermissionDeniedError(err)) {
-          callbacks.onAccessRevoked?.();
-          return;
-        }
-        callbacks.onError?.(formatLiveSyncErrorZh(err));
-      },
-    );
-  })().catch((err) => {
-    if (!disposed) {
+  const unsubAuthed = subscribeAuthedRtdbValue({
+    path: `${ITEM_SYSTEM_ROOT}/secretItems/${normId}`,
+    ensureAuth: ensurePlayerCloudAuth,
+    onSnapshot: (snap) => {
+      if (disposed) return;
+      const parsed = parseGameItemRecord(normId, snap.val(), getNowMs());
+      if (parsed && normExpectedOwner && parsed.ownerId !== normExpectedOwner) {
+        callbacks.onAccessRevoked?.();
+        return;
+      }
+      callbacks.onItem(parsed);
+    },
+    onAuthFailure: (res) => {
+      if (!disposed) callbacks.onError?.(res.error);
+    },
+    onError: (err) => {
+      if (disposed) return;
       if (isPermissionDeniedError(err)) {
         callbacks.onAccessRevoked?.();
-      } else {
-        callbacks.onError?.(formatLiveSyncErrorZh(err));
+        return;
       }
-    }
+      callbacks.onError?.(formatLiveSyncErrorZh(err));
+    },
   });
 
   return () => {
     disposed = true;
-    try {
-      unsub?.();
-    } catch {
-      // ignore
-    }
+    unsubAuthed();
   };
 }
 
@@ -661,53 +624,28 @@ export function subscribePlayerBoundItems(
     };
   }
 
-  let disposed = false;
-  let unsub: (() => void) | null = null;
-
-  void (async () => {
-    const authRes = await ensurePlayerCloudAuth();
-    if (disposed) return;
-    if (!authRes.ok) {
-      callbacks.onError?.(authRes.error);
-      return;
-    }
-    const [db, { onValue, ref }] = await Promise.all([
-      getFirebaseDatabaseLazy(),
-      import('firebase/database'),
-    ]);
-    if (disposed) return;
-    unsub = onValue(
-      ref(db, `${ITEM_SYSTEM_ROOT}/playerItems/${normCard}`),
-      (snap) => {
-        if (disposed) return;
-        const val = snap.val();
-        if (!val || typeof val !== 'object') {
-          callbacks.onIds([]);
-          return;
-        }
-        const ids = Object.entries(val as Record<string, unknown>)
-          .filter(([, flag]) => Boolean(flag))
-          .map(([k]) => normalizeItemId(k))
-          .filter((k) => ITEM_ID_RE.test(k));
-        callbacks.onIds(ids);
-      },
-      (err) => {
-        if (disposed) return;
-        callbacks.onError?.(formatLiveSyncErrorZh(err));
-      },
-    );
-  })().catch((err) => {
-    if (!disposed) callbacks.onError?.(formatLiveSyncErrorZh(err));
+  return subscribeAuthedRtdbValue({
+    path: `${ITEM_SYSTEM_ROOT}/playerItems/${normCard}`,
+    ensureAuth: ensurePlayerCloudAuth,
+    onSnapshot: (snap) => {
+      const val = snap.val();
+      if (!val || typeof val !== 'object') {
+        callbacks.onIds([]);
+        return;
+      }
+      const ids = Object.entries(val as Record<string, unknown>)
+        .filter(([, flag]) => Boolean(flag))
+        .map(([k]) => normalizeItemId(k))
+        .filter((k) => ITEM_ID_RE.test(k));
+      callbacks.onIds(ids);
+    },
+    onAuthFailure: (res) => {
+      callbacks.onError?.(res.error);
+    },
+    onError: (err) => {
+      callbacks.onError?.(formatLiveSyncErrorZh(err));
+    },
   });
-
-  return () => {
-    disposed = true;
-    try {
-      unsub?.();
-    } catch {
-      // ignore
-    }
-  };
 }
 
 async function ensurePlayerCardBoundForItems(

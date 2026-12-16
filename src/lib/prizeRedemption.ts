@@ -1,6 +1,11 @@
 import { isValidOfficialCardSerial } from '../data/cards';
 import { isLiveSyncConfigured } from './firebaseConfig';
-import { formatLiveSyncErrorZh, getFirebaseDatabaseLazy } from './liveSync';
+import {
+  formatLiveSyncErrorZh,
+  getFirebaseDatabaseLazy,
+  isFirebasePermissionDeniedError as isPermissionDeniedErr,
+  subscribeAuthedRtdbValue,
+} from './liveSync';
 import {
   bindPlayerCardInCloud,
   ensurePlayerCloudAuth,
@@ -327,15 +332,6 @@ export function parseAllPrizeRedemptions(raw: unknown): PrizeRedemptionRecord[] 
   });
 }
 
-function isPermissionDeniedErr(err: unknown): boolean {
-  const code =
-    err && typeof err === 'object' && 'code' in err && typeof (err as { code?: unknown }).code === 'string'
-      ? (err as { code: string }).code
-      : '';
-  const msg = err instanceof Error ? err.message : String(err ?? '');
-  return `${code} ${msg}`.toUpperCase().includes('PERMISSION_DENIED');
-}
-
 export async function ensurePrizeRedemptionRecordInCloud(
   params: EnsurePrizeRecordParams,
 ): Promise<EnsurePrizeRecordResult> {
@@ -487,47 +483,19 @@ export function subscribePrizeRedemption(
     return () => {};
   }
 
-  let disposed = false;
-  let unsubscribe: (() => void) | null = null;
-
-  void Promise.all([
-    ensurePlayerCloudAuth(),
-    getFirebaseDatabaseLazy(),
-    import('firebase/database'),
-  ])
-    .then(([authRes, db, { onValue, ref }]) => {
-      if (disposed) return;
-      if (!authRes.ok) {
-        if (authRes.reason !== 'unconfigured') {
-          callbacks.onError?.(authRes.error);
-        }
-        return;
+  return subscribeAuthedRtdbValue({
+    path: `${PRIZE_REDEMPTIONS_ROOT}/${canonicalKey}`,
+    ensureAuth: ensurePlayerCloudAuth,
+    onSnapshot: (snap) => {
+      callbacks.onRecord(parsePrizeRedemptionRecord(canonicalKey, snap.val()));
+    },
+    onAuthFailure: (res) => {
+      if (res.reason !== 'unconfigured') {
+        callbacks.onError?.(res.error);
       }
-
-      unsubscribe = onValue(
-        ref(db, `${PRIZE_REDEMPTIONS_ROOT}/${canonicalKey}`),
-        (snap) => {
-          if (disposed) return;
-          callbacks.onRecord(parsePrizeRedemptionRecord(canonicalKey, snap.val()));
-        },
-        (err) => {
-          if (disposed) return;
-          callbacks.onError?.(formatLiveSyncErrorZh(err));
-        },
-      );
-    })
-    .catch((err) => {
-      if (!disposed) {
-        callbacks.onError?.(formatLiveSyncErrorZh(err));
-      }
-    });
-
-  return () => {
-    disposed = true;
-    try {
-      unsubscribe?.();
-    } catch {
-      // ignore
-    }
-  };
+    },
+    onError: (err) => {
+      callbacks.onError?.(formatLiveSyncErrorZh(err));
+    },
+  });
 }

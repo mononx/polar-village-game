@@ -154,6 +154,7 @@ export interface GmDashboardPageProps {
   liveClock: LiveClockState;
   onChangeClock: (next: LiveClockState) => void;
   liveStatus: LiveConnectionStatus;
+  liveSyncError?: string;
   serverTimeOffsetMs: number;
   cloudTwistUpdatedAtMs: number;
   openScoresSignal?: number;
@@ -312,6 +313,7 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
   liveClock: clock,
   onChangeClock,
   liveStatus,
+  liveSyncError = '',
   serverTimeOffsetMs,
   cloudTwistUpdatedAtMs,
   openScoresSignal = 0,
@@ -378,6 +380,7 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
   const [ledgerConfig, setLedgerConfig] = useState<LedgerConfig>({ ...DEFAULT_LEDGER_CONFIG });
   const [ledgerEvents, setLedgerEvents] = useState<GmLedgerEvent[]>([]);
   const [stationLedgerEvents, setStationLedgerEvents] = useState<GmLedgerEvent[]>([]);
+  const [cloudLedgerError, setCloudLedgerError] = useState<string>('');
   const isCommandRole = roleId === 'command';
   const cloudRole = useMemo(
     () => getStaffCloudRole(cloudUser, firebaseCfg.defaultStaffEmail),
@@ -804,14 +807,25 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
       setLedgerConfig({ ...DEFAULT_LEDGER_CONFIG });
       setLedgerEvents([]);
       setStationLedgerEvents([]);
+      setCloudLedgerError('');
       return;
     }
     return subscribeGameLedger({
       stationId: roleIdToDefaultStationId(roleId),
       isCommand: isCloudCommand,
-      onConfig: setLedgerConfig,
-      onEvents: setLedgerEvents,
-      onStationEvents: setStationLedgerEvents,
+      onConfig: (cfg) => {
+        setCloudLedgerError('');
+        setLedgerConfig(cfg);
+      },
+      onEvents: (ev) => {
+        setCloudLedgerError('');
+        setLedgerEvents(ev);
+      },
+      onStationEvents: (ev) => {
+        setCloudLedgerError('');
+        setStationLedgerEvents(ev);
+      },
+      onError: setCloudLedgerError,
     });
   }, [unlocked, syncConfigured, isCloudStaff, isCloudCommand, roleId]);
 
@@ -1546,6 +1560,9 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
       : rawBroadcastText;
   const clockProgressPct = fullStepSec > 0 ? Math.min(100, Math.max(0, (remainingSec / fullStepSec) * 100)) : 0;
 
+  const activeDashboardSyncError =
+    liveSyncError || cloudLedgerError || cloudScoreError || cloudPlotError;
+
   const cloudPillConfig = (() => {
     if (liveStatus === 'unconfigured') {
       return {
@@ -1554,11 +1571,25 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
         pillClass: 'bg-white/[0.06] border-white/20 text-[#bdd6cb] hover:border-gold-400/45',
       };
     }
-    if (liveStatus === 'connecting' || liveStatus === 'offline') {
+    if (liveStatus === 'connecting') {
       return {
-        label: '☁️ 重連中',
+        label: '☁️ 連線中',
         dotClass: 'bg-amber-400 animate-pulse',
         pillClass: 'bg-amber-950/80 border-amber-400/55 text-amber-200',
+      };
+    }
+    if (liveStatus === 'offline') {
+      return {
+        label: '☁️ 已離線',
+        dotClass: 'bg-rose-400 animate-pulse',
+        pillClass: 'bg-crimson-950/85 border-rose-400/60 text-rose-200',
+      };
+    }
+    if (activeDashboardSyncError) {
+      return {
+        label: '⚠️ 權限／同步異常',
+        dotClass: 'bg-rose-400 animate-pulse',
+        pillClass: 'bg-crimson-950/85 border-rose-400/60 text-rose-200',
       };
     }
     if (isCloudCommand) {
@@ -1646,6 +1677,26 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
           <span className="text-sm">{formatMMSS(remainingSec * 1000)}</span>
         </button>
       </header>
+
+      {syncConfigured && activeDashboardSyncError && (
+        <div
+          role="alert"
+          className={`rounded-2xl border px-3.5 py-2.5 text-xs flex items-center justify-between gap-2.5 ${
+            activeDashboardSyncError.includes('權限') || activeDashboardSyncError.includes('Firebase')
+              ? 'bg-crimson-950/85 border-rose-400/55 text-rose-100'
+              : 'bg-amber-950/85 border-amber-400/55 text-amber-100'
+          }`}
+        >
+          <span className="font-bold leading-relaxed min-w-0">⚠️ {activeDashboardSyncError}</span>
+          <button
+            type="button"
+            onClick={() => openModal('settings')}
+            className="min-h-[40px] px-2.5 py-1 rounded-xl bg-black/35 border border-white/20 text-[11px] font-extrabold text-gold-200 shrink-0 whitespace-nowrap active:scale-95"
+          >
+            診斷設定
+          </button>
+        </div>
+      )}
 
       {/* 2. Role & Phase-Aware Staff Tabs + Optional All-Tools Toggle */}
       <div className="space-y-1.5">
@@ -3476,7 +3527,9 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
                 className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold border whitespace-nowrap ${
                   !syncConfigured
                     ? 'bg-white/5 border-white/20 text-[#b4cec2]'
-                    : liveStatus === 'connecting' || liveStatus === 'offline'
+                    : liveStatus === 'offline' || activeDashboardSyncError
+                    ? 'bg-crimson-950/85 border-rose-400/55 text-rose-200'
+                    : liveStatus === 'connecting'
                     ? 'bg-amber-950/80 border-amber-400/50 text-amber-200'
                     : isCloudCommand
                     ? 'bg-emerald-950/80 border-emerald-400/55 text-emerald-200'
@@ -3487,8 +3540,12 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
               >
                 {!syncConfigured
                   ? '尚未接駁'
-                  : liveStatus === 'connecting' || liveStatus === 'offline'
-                  ? '連線中／重連中'
+                  : liveStatus === 'offline'
+                  ? '已離線／重連中'
+                  : liveStatus === 'connecting'
+                  ? '連線中'
+                  : activeDashboardSyncError
+                  ? '權限／同步異常'
                   : isCloudCommand
                   ? '已連線（總控可廣播）'
                   : cloudRole === 'staff'
@@ -3496,6 +3553,42 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
                   : '已連線（同步接收）'}
               </span>
             </div>
+
+            {syncConfigured && (activeDashboardSyncError || cloudAuthError || liveStatus === 'offline') && (
+              <div
+                role="alert"
+                className="rounded-xl bg-crimson-950/75 border border-rose-400/45 p-2.5 space-y-1.5 text-[11px] text-rose-100 leading-relaxed"
+              >
+                <div className="font-extrabold text-rose-200">🛠️ 雲端同步診斷狀態</div>
+                <div className="grid grid-cols-1 gap-0.5 text-[10.5px] text-[#e4d5d8]">
+                  <div>
+                    ・即時連線：
+                    <span className="font-bold">
+                      {liveStatus === 'connected'
+                        ? '已連線'
+                        : liveStatus === 'connecting'
+                        ? '連線中'
+                        : '已離線／重連中'}
+                    </span>
+                  </div>
+                  <div>
+                    ・登入身分：
+                    <span className="font-mono font-bold">
+                      {isCloudCommand && cloudUser
+                        ? `總控（${cloudUser.email}）`
+                        : cloudRole === 'staff' && cloudUser
+                        ? `關主（${cloudUser.email}）`
+                        : '未登入工作人員帳號（僅接收公開同步）'}
+                    </span>
+                  </div>
+                </div>
+                {liveSyncError && <div>・全場狀態／連線：{liveSyncError}</div>}
+                {cloudAuthError && <div>・帳號登入：{cloudAuthError}</div>}
+                {cloudLedgerError && <div>・跨關卡事件總帳：{cloudLedgerError}</div>}
+                {cloudScoreError && <div>・玩家分數總覽：{cloudScoreError}</div>}
+                {cloudPlotError && <div>・個人劇情與線索：{cloudPlotError}</div>}
+              </div>
+            )}
 
             {!syncConfigured ? (
               <div className="space-y-2 text-[11px] text-[#bfd8ce] leading-relaxed">

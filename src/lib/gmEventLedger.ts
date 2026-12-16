@@ -2,10 +2,13 @@ import { isValidOfficialCardSerial } from '../data/cards';
 import { STAFF_ROLES, type StaffRoleId } from '../data/handbook';
 import { isLiveSyncConfigured } from './firebaseConfig';
 import {
+  ensureStaffAuthReady,
   formatLiveSyncErrorZh,
-  getFirebaseAuthLazy,
   getFirebaseDatabaseLazy,
   getStaffCloudRole,
+  isFirebasePermissionDeniedError,
+  subscribeAuthedRtdbValue,
+  subscribeStaffRtdbNodes,
   type StaffCloudRole,
 } from './liveSync';
 import { ensurePlayerCloudAuth, isValidCardSerialFormat, normalizeCardSerial } from './playerIdentity';
@@ -410,15 +413,6 @@ function generateLedgerEventId(nowMs: number): string {
   return `ev_${tsPart}_${randPart}`.slice(0, 48);
 }
 
-function isPermissionDeniedError(err: unknown): boolean {
-  const code =
-    err && typeof err === 'object' && 'code' in err && typeof (err as { code?: unknown }).code === 'string'
-      ? (err as { code: string }).code
-      : '';
-  const msg = err instanceof Error ? err.message : String(err ?? '');
-  return `${code} ${msg}`.toUpperCase().includes('PERMISSION_DENIED');
-}
-
 export interface ConfirmGmEventParams {
   cardSerial: string;
   playerName?: string;
@@ -477,14 +471,8 @@ export async function confirmGmEventInCloud(
   }
 
   try {
-    const [db, auth, { get, ref, update }] = await Promise.all([
-      getFirebaseDatabaseLazy(),
-      getFirebaseAuthLazy(),
-      import('firebase/database'),
-    ]);
-
-    const fbUser = auth.currentUser;
-    if (!fbUser || fbUser.isAnonymous || !fbUser.email) {
+    const staffAuth = await ensureStaffAuthReady();
+    if (!staffAuth.ok) {
       return {
         ok: false,
         reason: 'unauthenticated',
@@ -492,7 +480,12 @@ export async function confirmGmEventInCloud(
       };
     }
 
-    const cloudRole = getStaffCloudRole({ uid: fbUser.uid, email: fbUser.email });
+    const [db, { get, ref, update }] = await Promise.all([
+      getFirebaseDatabaseLazy(),
+      import('firebase/database'),
+    ]);
+
+    const cloudRole = getStaffCloudRole({ uid: staffAuth.user.uid, email: staffAuth.user.email });
     const permCheck = canStaffConfirmPreset({
       cloudRole,
       actorRoleId: params.actorRoleId,
@@ -555,7 +548,7 @@ export async function confirmGmEventInCloud(
       eventLabel: preset.label,
       stationId: resolvedStationId,
       pointsDelta: preset.pointsDelta,
-      actorEmail: sanitizeShortText(fbUser.email, 64),
+      actorEmail: sanitizeShortText(staffAuth.user.email, 64),
       actorRoleTag: roleShort,
       createdAtMs: nowMs,
     };
@@ -582,7 +575,7 @@ export async function confirmGmEventInCloud(
         [`playerEvents/${normSerial}/${eventId}`]: eventRecord,
       });
     } catch (writeErr) {
-      if (isPermissionDeniedError(writeErr)) {
+      if (isFirebasePermissionDeniedError(writeErr)) {
         try {
           const raceSnap = await get(claimRef);
           if (raceSnap.exists()) {
@@ -640,125 +633,71 @@ export function subscribeGameLedger(callbacks: {
     return () => {};
   }
 
-  let disposed = false;
-  const unsubs: Array<() => void> = [];
+  const bindings: Array<{
+    path: string;
+    onSnapshot: (snap: import('firebase/database').DataSnapshot) => void;
+  }> = [];
 
-  void Promise.all([getFirebaseDatabaseLazy(), import('firebase/database')])
-    .then(([db, { onValue, ref }]) => {
-      if (disposed) return;
-
-      if (callbacks.onConfig) {
-        const onCfg = callbacks.onConfig;
-        unsubs.push(
-          onValue(
-            ref(db, `${GAME_LEDGER_ROOT}/config`),
-            (snap) => {
-              if (!disposed) onCfg(parseLedgerConfig(snap.val()));
-            },
-            (err) => {
-              if (!disposed) callbacks.onError?.(formatLiveSyncErrorZh(err));
-            },
-          ),
-        );
-      }
-
-      if (callbacks.onClaims) {
-        const onClm = callbacks.onClaims;
-        unsubs.push(
-          onValue(
-            ref(db, `${GAME_LEDGER_ROOT}/claims`),
-            (snap) => {
-              if (!disposed) onClm(parseLedgerClaimsMap(snap.val()));
-            },
-            (err) => {
-              if (!disposed) callbacks.onError?.(formatLiveSyncErrorZh(err));
-            },
-          ),
-        );
-      }
-
-      if (callbacks.isCommand && callbacks.onEvents) {
-        const onAllEvents = callbacks.onEvents;
-        unsubs.push(
-          onValue(
-            ref(db, `${GAME_LEDGER_ROOT}/events`),
-            (snap) => {
-              if (!disposed) onAllEvents(parseLedgerEventsMap(snap.val()));
-            },
-            (err) => {
-              if (!disposed) callbacks.onError?.(formatLiveSyncErrorZh(err));
-            },
-          ),
-        );
-      } else if (!callbacks.isCommand && callbacks.onEvents) {
-        callbacks.onEvents([]);
-      }
-
-      if (callbacks.onStationEvents && callbacks.stationId) {
-        const onStEvents = callbacks.onStationEvents;
-        if (callbacks.stationId === 'cp_lower') {
-          let lowerList: GmLedgerEvent[] = [];
-          let s5List: GmLedgerEvent[] = [];
-          const emitMerged = () => {
-            if (disposed) return;
-            const merged = [...lowerList, ...s5List].sort(
-              (a, b) => b.createdAtMs - a.createdAtMs || b.id.localeCompare(a.id),
-            );
-            onStEvents(merged);
-          };
-          unsubs.push(
-            onValue(
-              ref(db, `${GAME_LEDGER_ROOT}/stationLogs/cp_lower`),
-              (snap) => {
-                lowerList = parseLedgerEventsMap(snap.val());
-                emitMerged();
-              },
-              (err) => {
-                if (!disposed) callbacks.onError?.(formatLiveSyncErrorZh(err));
-              },
-            ),
-          );
-          unsubs.push(
-            onValue(
-              ref(db, `${GAME_LEDGER_ROOT}/stationLogs/cp_s5`),
-              (snap) => {
-                s5List = parseLedgerEventsMap(snap.val());
-                emitMerged();
-              },
-              (err) => {
-                if (!disposed) callbacks.onError?.(formatLiveSyncErrorZh(err));
-              },
-            ),
-          );
-        } else {
-          unsubs.push(
-            onValue(
-              ref(db, `${GAME_LEDGER_ROOT}/stationLogs/${callbacks.stationId}`),
-              (snap) => {
-                if (!disposed) onStEvents(parseLedgerEventsMap(snap.val()));
-              },
-              (err) => {
-                if (!disposed) callbacks.onError?.(formatLiveSyncErrorZh(err));
-              },
-            ),
-          );
-        }
-      }
-    })
-    .catch((err) => {
-      if (!disposed) callbacks.onError?.(formatLiveSyncErrorZh(err));
+  if (callbacks.onConfig) {
+    const onCfg = callbacks.onConfig;
+    bindings.push({
+      path: `${GAME_LEDGER_ROOT}/config`,
+      onSnapshot: (snap) => onCfg(parseLedgerConfig(snap.val())),
     });
+  }
 
-  return () => {
-    disposed = true;
-    while (unsubs.length > 0) {
-      try {
-        unsubs.pop()?.();
-      } catch {
-        // ignore
-      }
+  if (callbacks.onClaims) {
+    const onClm = callbacks.onClaims;
+    bindings.push({
+      path: `${GAME_LEDGER_ROOT}/claims`,
+      onSnapshot: (snap) => onClm(parseLedgerClaimsMap(snap.val())),
+    });
+  }
+
+  if (callbacks.isCommand && callbacks.onEvents) {
+    const onAllEvents = callbacks.onEvents;
+    bindings.push({
+      path: `${GAME_LEDGER_ROOT}/events`,
+      onSnapshot: (snap) => onAllEvents(parseLedgerEventsMap(snap.val())),
+    });
+  } else if (!callbacks.isCommand && callbacks.onEvents) {
+    callbacks.onEvents([]);
+  }
+
+  if (callbacks.onStationEvents && callbacks.stationId) {
+    const onStEvents = callbacks.onStationEvents;
+    if (callbacks.stationId === 'cp_lower') {
+      let lowerList: GmLedgerEvent[] = [];
+      let s5List: GmLedgerEvent[] = [];
+      const emitMerged = () => {
+        const merged = [...lowerList, ...s5List].sort(
+          (a, b) => b.createdAtMs - a.createdAtMs || b.id.localeCompare(a.id),
+        );
+        onStEvents(merged);
+      };
+      bindings.push({
+        path: `${GAME_LEDGER_ROOT}/stationLogs/cp_lower`,
+        onSnapshot: (snap) => {
+          lowerList = parseLedgerEventsMap(snap.val());
+          emitMerged();
+        },
+      });
+      bindings.push({
+        path: `${GAME_LEDGER_ROOT}/stationLogs/cp_s5`,
+        onSnapshot: (snap) => {
+          s5List = parseLedgerEventsMap(snap.val());
+          emitMerged();
+        },
+      });
+    } else {
+      bindings.push({
+        path: `${GAME_LEDGER_ROOT}/stationLogs/${callbacks.stationId}`,
+        onSnapshot: (snap) => onStEvents(parseLedgerEventsMap(snap.val())),
+      });
     }
-  };
+  }
+
+  return subscribeStaffRtdbNodes(bindings, callbacks.onError);
 }
 
 export function subscribePlayerLedgerView(
@@ -777,48 +716,67 @@ export function subscribePlayerLedgerView(
   }
 
   let disposed = false;
-  const unsubs: Array<() => void> = [];
+  let unsubConfig: (() => void) | null = null;
+  let unsubPlayerEvents: (() => void) | null = null;
+  let eventsListening = false;
 
-  void Promise.all([ensurePlayerCloudAuth(), getFirebaseDatabaseLazy(), import('firebase/database')])
-    .then(([authRes, db, { onValue, ref }]) => {
+  const detachPlayerEvents = () => {
+    eventsListening = false;
+    if (unsubPlayerEvents) {
+      try {
+        unsubPlayerEvents();
+      } catch {
+        // ignore
+      }
+      unsubPlayerEvents = null;
+    }
+  };
+
+  const attachPlayerEvents = () => {
+    if (disposed || eventsListening) return;
+    eventsListening = true;
+    unsubPlayerEvents = subscribeAuthedRtdbValue({
+      path: `${GAME_LEDGER_ROOT}/playerEvents/${normSerial}`,
+      ensureAuth: ensurePlayerCloudAuth,
+      onSnapshot: (snap) => {
+        if (!disposed) callbacks.onEvents(parseLedgerEventsMap(snap.val()));
+      },
+      onAuthFailure: (res) => {
+        if (!disposed) callbacks.onError?.(res.error);
+      },
+      onError: (err) => {
+        if (disposed) return;
+        if (isFirebasePermissionDeniedError(err)) {
+          callbacks.onEvents([]);
+          return;
+        }
+        callbacks.onError?.(formatLiveSyncErrorZh(err));
+      },
+    });
+  };
+
+  void Promise.all([getFirebaseDatabaseLazy(), import('firebase/database')])
+    .then(([db, { onValue, ref }]) => {
       if (disposed) return;
-      if (!authRes.ok && authRes.reason === 'auth_disabled') {
-        callbacks.onError?.(authRes.error);
-        return;
-      }
 
-      if (callbacks.onConfig) {
-        const onCfg = callbacks.onConfig;
-        unsubs.push(
-          onValue(
-            ref(db, `${GAME_LEDGER_ROOT}/config`),
-            (snap) => {
-              if (!disposed) onCfg(parseLedgerConfig(snap.val()));
-            },
-            (err) => {
-              if (!disposed && !isPermissionDeniedError(err)) {
-                callbacks.onError?.(formatLiveSyncErrorZh(err));
-              }
-            },
-          ),
-        );
-      }
-
-      unsubs.push(
-        onValue(
-          ref(db, `${GAME_LEDGER_ROOT}/playerEvents/${normSerial}`),
-          (snap) => {
-            if (!disposed) callbacks.onEvents(parseLedgerEventsMap(snap.val()));
-          },
-          (err) => {
-            if (disposed) return;
-            if (isPermissionDeniedError(err)) {
-              callbacks.onEvents([]);
-              return;
-            }
+      unsubConfig = onValue(
+        ref(db, `${GAME_LEDGER_ROOT}/config`),
+        (snap) => {
+          if (disposed) return;
+          const cfg = parseLedgerConfig(snap.val());
+          callbacks.onConfig?.(cfg);
+          if (cfg.allowPlayerLiveScore || cfg.allowPlayerPropView) {
+            attachPlayerEvents();
+          } else {
+            detachPlayerEvents();
+            callbacks.onEvents([]);
+          }
+        },
+        (err) => {
+          if (!disposed && !isFirebasePermissionDeniedError(err)) {
             callbacks.onError?.(formatLiveSyncErrorZh(err));
-          },
-        ),
+          }
+        },
       );
     })
     .catch((err) => {
@@ -827,12 +785,11 @@ export function subscribePlayerLedgerView(
 
   return () => {
     disposed = true;
-    while (unsubs.length > 0) {
-      try {
-        unsubs.pop()?.();
-      } catch {
-        // ignore
-      }
+    detachPlayerEvents();
+    try {
+      unsubConfig?.();
+    } catch {
+      // ignore
     }
   };
 }
@@ -848,20 +805,19 @@ export async function setLedgerVisibilityConfigInCloud(params: {
   }
 
   try {
-    const [db, auth, { ref, set }] = await Promise.all([
-      getFirebaseDatabaseLazy(),
-      getFirebaseAuthLazy(),
-      import('firebase/database'),
-    ]);
-
-    const fbUser = auth.currentUser;
-    if (!fbUser || fbUser.isAnonymous || !fbUser.email) {
+    const staffAuth = await ensureStaffAuthReady();
+    if (!staffAuth.ok) {
       return { ok: false, error: '請先登入總控雲端帳號後再更改玩家公開設定' };
     }
-    const cloudRole = getStaffCloudRole({ uid: fbUser.uid, email: fbUser.email });
+    const cloudRole = getStaffCloudRole({ uid: staffAuth.user.uid, email: staffAuth.user.email });
     if (cloudRole !== 'command') {
       return { ok: false, error: '只有「總控」帳號可以切換玩家即時查看官方得分開關' };
     }
+
+    const [db, { ref, set }] = await Promise.all([
+      getFirebaseDatabaseLazy(),
+      import('firebase/database'),
+    ]);
 
     const cleanBy = sanitizeShortText(params.updatedBy, 32);
     const payload: Record<string, unknown> = {
@@ -889,20 +845,19 @@ export async function clearAllGameLedgerInCloud(): Promise<{ ok: true } | { ok: 
   }
 
   try {
-    const [db, auth, { ref, update }] = await Promise.all([
-      getFirebaseDatabaseLazy(),
-      getFirebaseAuthLazy(),
-      import('firebase/database'),
-    ]);
-
-    const fbUser = auth.currentUser;
-    if (!fbUser || fbUser.isAnonymous || !fbUser.email) {
+    const staffAuth = await ensureStaffAuthReady();
+    if (!staffAuth.ok) {
       return { ok: false, error: '請先登入總控雲端帳號後再清空現場事件總帳' };
     }
-    const cloudRole = getStaffCloudRole({ uid: fbUser.uid, email: fbUser.email });
+    const cloudRole = getStaffCloudRole({ uid: staffAuth.user.uid, email: staffAuth.user.email });
     if (cloudRole !== 'command') {
       return { ok: false, error: '只有「總控」帳號可以清空全場事件總帳' };
     }
+
+    const [db, { ref, update }] = await Promise.all([
+      getFirebaseDatabaseLazy(),
+      import('firebase/database'),
+    ]);
 
     await update(ref(db, GAME_LEDGER_ROOT), {
       claims: null,

@@ -6,7 +6,13 @@ import {
 } from '../data/handbook';
 import type { LiveClockState } from './gameClock';
 import { isLiveSyncConfigured } from './firebaseConfig';
-import { formatLiveSyncErrorZh, getFirebaseAuthLazy, getFirebaseDatabaseLazy } from './liveSync';
+import {
+  formatLiveSyncErrorZh,
+  getFirebaseAuthLazy,
+  getFirebaseDatabaseLazy,
+  isFirebasePermissionDeniedError as isPermissionDeniedErr,
+  subscribeAuthedRtdbValue,
+} from './liveSync';
 import { bindPlayerCardInCloud, ensurePlayerCloudAuth } from './playerIdentity';
 
 export const PERSONAL_PLOT_ROOT = 'personalPlot';
@@ -523,40 +529,19 @@ export function subscribePlayerClueUnlocks(
     };
   }
 
-  let disposed = false;
-  let unsubscribe: (() => void) | null = null;
-
-  void Promise.all([ensurePlayerCloudAuth(), getFirebaseDatabaseLazy(), import('firebase/database')])
-    .then(([authRes, db, { onValue, ref }]) => {
-      if (disposed) return;
-      if (!authRes.ok && authRes.reason === 'auth_disabled') {
-        callbacks.onError?.(authRes.error);
-        return;
-      }
-      unsubscribe = onValue(
-        ref(db, `${PERSONAL_PLOT_ROOT}/unlocks/${normSerial}/clues`),
-        (snap) => {
-          if (disposed) return;
-          callbacks.onClues(parsePlayerCluesList(snap.val()));
-        },
-        (err) => {
-          if (disposed) return;
-          callbacks.onError?.(formatLiveSyncErrorZh(err));
-        },
-      );
-    })
-    .catch((err) => {
-      if (!disposed) callbacks.onError?.(formatLiveSyncErrorZh(err));
-    });
-
-  return () => {
-    disposed = true;
-    try {
-      unsubscribe?.();
-    } catch {
-      // ignore
-    }
-  };
+  return subscribeAuthedRtdbValue({
+    path: `${PERSONAL_PLOT_ROOT}/unlocks/${normSerial}/clues`,
+    ensureAuth: ensurePlayerCloudAuth,
+    onSnapshot: (snap) => {
+      callbacks.onClues(parsePlayerCluesList(snap.val()));
+    },
+    onAuthFailure: (res) => {
+      callbacks.onError?.(res.error);
+    },
+    onError: (err) => {
+      callbacks.onError?.(formatLiveSyncErrorZh(err));
+    },
+  });
 }
 
 export async function savePlayerClueProfileInCloud(params: {
@@ -596,15 +581,6 @@ export async function savePlayerClueProfileInCloud(params: {
   } catch (err) {
     return { ok: false, reason: 'network', error: formatLiveSyncErrorZh(err) };
   }
-}
-
-function isPermissionDeniedErr(err: unknown): boolean {
-  const code =
-    err && typeof err === 'object' && 'code' in err && typeof (err as { code?: unknown }).code === 'string'
-      ? (err as { code: string }).code
-      : '';
-  const msg = err instanceof Error ? err.message : String(err ?? '');
-  return `${code} ${msg}`.toUpperCase().includes('PERMISSION_DENIED');
 }
 
 export async function redeemMissionClueInCloud(params: {

@@ -12,9 +12,11 @@ import { computeRemainingSec, sanitizeLiveClock, type LiveClockState } from '../
 import {
   canStaffCollaborate,
   canStaffControlLiveSync,
+  classifyLiveSyncError,
   evaluateSubmittedPlayerScore,
   formatLiveSyncErrorZh,
   getStaffCloudRole,
+  isFirebasePermissionDeniedError,
   isValidPlayerScoreId,
   parseCloudDuskAuctions,
   parseCloudLiveState,
@@ -906,5 +908,70 @@ describe('Personal Plot & Clue Vault (Zero-Spoiler Crypto, Parsers & RTDB Rules)
     expect(personalPlotGm).toContain('parsePlotConfig(existingSnap.val())');
   });
 });
+
+describe('RTDB Permission Denied Classification & Live Sync Auth Initialization Guards', () => {
+  it('recognizes both Firebase v13 get() space-separated Permission denied and PERMISSION_DENIED errors', () => {
+    expect(isFirebasePermissionDeniedError(new Error('Permission denied'))).toBe(true);
+    expect(isFirebasePermissionDeniedError(new Error('PERMISSION_DENIED: Permission denied'))).toBe(true);
+    expect(isFirebasePermissionDeniedError({ code: 'PERMISSION_DENIED' })).toBe(true);
+    expect(isFirebasePermissionDeniedError(new Error('network error'))).toBe(false);
+    expect(isFirebasePermissionDeniedError(null)).toBe(false);
+  });
+
+  it('classifies permission, config/domain/auth-provider, and offline errors cleanly in Traditional Chinese', () => {
+    const permDiag = classifyLiveSyncError(new Error('Permission denied'));
+    expect(permDiag.category).toBe('permission');
+    expect(permDiag.message).toContain('寫入權限');
+    expect(permDiag.message).toContain('安全規則');
+    expect(formatLiveSyncErrorZh(new Error('Permission denied'))).toContain('寫入權限');
+
+    const domainDiag = classifyLiveSyncError({ code: 'auth/unauthorized-domain' });
+    expect(domainDiag.category).toBe('config');
+    expect(domainDiag.message).toContain('授權網域');
+
+    const anonDisabledDiag = classifyLiveSyncError({ code: 'auth/operation-not-allowed' });
+    expect(anonDisabledDiag.category).toBe('config');
+    expect(anonDisabledDiag.message).toContain('匿名登入');
+
+    const apiKeyDiag = classifyLiveSyncError({ code: 'auth/invalid-api-key' });
+    expect(apiKeyDiag.category).toBe('config');
+    expect(apiKeyDiag.message).toContain('設定');
+
+    const offlineDiag = classifyLiveSyncError(new Error('Client is offline'));
+    expect(offlineDiag.category).toBe('offline');
+    expect(offlineDiag.message).toContain('網路訊號不穩');
+  });
+
+  it('guarantees Auth readiness before getDatabase, resilient token-driven subscriptions, and unified permission checks across modules', () => {
+    const liveSyncSrc = fs.readFileSync(path.resolve(__dirname, '..', 'lib/liveSync.ts'), 'utf8');
+    const dbFnStart = liveSyncSrc.indexOf('export async function getFirebaseDatabaseLazy');
+    expect(dbFnStart).toBeGreaterThan(-1);
+    const dbSection = liveSyncSrc.slice(dbFnStart);
+    const authInitIdx = dbSection.indexOf('await getFirebaseAuthLazy()');
+    const getDbIdx = dbSection.indexOf('return getDatabase(app);');
+    expect(authInitIdx).toBeGreaterThan(-1);
+    expect(getDbIdx).toBeGreaterThan(authInitIdx);
+    expect(liveSyncSrc).toContain('await auth.authStateReady()');
+    expect(liveSyncSrc).toContain('onIdTokenChanged(auth');
+
+    const ledgerSrc = fs.readFileSync(path.resolve(__dirname, '..', 'lib/gmEventLedger.ts'), 'utf8');
+    expect(ledgerSrc).toContain('allowPlayerLiveScore || cfg.allowPlayerPropView');
+
+    const unifiedModules = [
+      'lib/itemSystem.ts',
+      'lib/playerIdentity.ts',
+      'lib/personalPlot.ts',
+      'lib/secretScripts.ts',
+      'lib/prizeRedemption.ts',
+      'lib/snitchSystem.ts',
+      'lib/gmEventLedger.ts',
+    ];
+    for (const relPath of unifiedModules) {
+      const src = fs.readFileSync(path.resolve(__dirname, '..', relPath), 'utf8');
+      expect(src).toContain('isFirebasePermissionDeniedError');
+    }
+  });
+});
+
 
 

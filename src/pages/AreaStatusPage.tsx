@@ -23,6 +23,7 @@ const GM_AREA_DECREE_TARGET_STORAGE = 'polar_gm_area_decree_target_v1';
 export interface AreaStatusPageProps {
   twistUnlocked: boolean;
   liveStatus?: LiveConnectionStatus;
+  liveSyncError?: string;
   isGmMode?: boolean;
   onBack: () => void;
 }
@@ -67,6 +68,7 @@ function readLocalFallbackPublicArea(): PublicAreaControlState {
 export const AreaStatusPage: React.FC<AreaStatusPageProps> = ({
   twistUnlocked,
   liveStatus = 'unconfigured',
+  liveSyncError = '',
   isGmMode = false,
   onBack,
 }) => {
@@ -106,6 +108,7 @@ export const AreaStatusPage: React.FC<AreaStatusPageProps> = ({
 
   const decreeFlipId = cloudPublic?.decreeFlipId ?? null;
   const decreeTargetTeam = cloudPublic?.decreeTargetTeam ?? 'blue';
+  const displayedError = syncError || liveSyncError;
 
   return (
     <div className="max-w-lg mx-auto px-3.5 pt-4 pb-8 space-y-3.5">
@@ -147,16 +150,24 @@ export const AreaStatusPage: React.FC<AreaStatusPageProps> = ({
                 : 'bg-amber-400'
             }`}
           />
-          <span>{!syncConfigured ? '本機檢視' : liveStatus === 'connected' ? '即時同步' : '連線中'}</span>
+          <span>
+            {!syncConfigured
+              ? '本機檢視'
+              : liveStatus === 'connected'
+              ? '即時同步'
+              : liveStatus === 'offline'
+              ? '已離線'
+              : '連線中'}
+          </span>
         </span>
       </header>
 
-      {syncError && (
+      {displayedError && (
         <div
           role="alert"
           className="rounded-xl bg-crimson-900/80 border border-rose-400/50 px-3 py-2 text-xs font-bold text-rose-100 text-center"
         >
-          {syncError}
+          {displayedError}
         </div>
       )}
 

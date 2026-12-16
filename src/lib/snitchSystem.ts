@@ -1,5 +1,11 @@
 import { isLiveSyncConfigured } from './firebaseConfig';
-import { formatLiveSyncErrorZh, getFirebaseAuthLazy, getFirebaseDatabaseLazy } from './liveSync';
+import {
+  formatLiveSyncErrorZh,
+  getFirebaseAuthLazy,
+  getFirebaseDatabaseLazy,
+  isFirebasePermissionDeniedError,
+  subscribeAuthedRtdbValue,
+} from './liveSync';
 import { ensurePlayerCloudAuth, isValidCardSerialFormat, normalizeCardSerial } from './playerIdentity';
 
 export const SNITCH_SYSTEM_ROOT = 'snitchSystem';
@@ -412,7 +418,6 @@ export function subscribePlayerSnitchStatus(
   }
 
   let disposed = false;
-  const unsubs: Array<() => void> = [];
   let latestSubmission: SnitchSubmissionRecord | null = null;
   let hasAttempt = false;
 
@@ -421,56 +426,44 @@ export function subscribePlayerSnitchStatus(
     callbacks.onStatus(latestSubmission, Boolean(hasAttempt && !latestSubmission));
   };
 
-  void (async () => {
-    const authRes = await ensurePlayerCloudAuth();
-    if (disposed) return;
-    if (!authRes.ok) {
-      callbacks.onError?.(authRes.error);
-      return;
-    }
-    const [db, { onValue, ref }] = await Promise.all([
-      getFirebaseDatabaseLazy(),
-      import('firebase/database'),
-    ]);
-    if (disposed) return;
+  const unsubSub = subscribeAuthedRtdbValue({
+    path: `${SNITCH_SYSTEM_ROOT}/submissions/${normCard}`,
+    ensureAuth: ensurePlayerCloudAuth,
+    onSnapshot: (snap) => {
+      if (disposed) return;
+      latestSubmission = parseSnitchSubmission(normCard, snap.val());
+      emit();
+    },
+    onAuthFailure: (res) => {
+      if (!disposed) callbacks.onError?.(res.error);
+    },
+    onError: (err) => {
+      if (!disposed) callbacks.onError?.(formatLiveSyncErrorZh(err));
+    },
+  });
 
-    unsubs.push(
-      onValue(
-        ref(db, `${SNITCH_SYSTEM_ROOT}/submissions/${normCard}`),
-        (snap) => {
-          latestSubmission = parseSnitchSubmission(normCard, snap.val());
-          emit();
-        },
-        (err) => {
-          if (!disposed) callbacks.onError?.(formatLiveSyncErrorZh(err));
-        },
-      ),
-    );
-    unsubs.push(
-      onValue(
-        ref(db, `${SNITCH_SYSTEM_ROOT}/attempts/${normCard}`),
-        (snap) => {
-          hasAttempt = snap.exists();
-          emit();
-        },
-        () => {
-          // ignore attempt read error when not created yet
-        },
-      ),
-    );
-  })().catch((err) => {
-    if (!disposed) callbacks.onError?.(formatLiveSyncErrorZh(err));
+  const unsubAttempt = subscribeAuthedRtdbValue({
+    path: `${SNITCH_SYSTEM_ROOT}/attempts/${normCard}`,
+    ensureAuth: ensurePlayerCloudAuth,
+    onSnapshot: (snap) => {
+      if (disposed) return;
+      hasAttempt = snap.exists();
+      emit();
+    },
+    onAuthFailure: () => {
+      // Reported by primary subscription listener
+    },
+    onError: (err) => {
+      if (!disposed && !isFirebasePermissionDeniedError(err)) {
+        callbacks.onError?.(formatLiveSyncErrorZh(err));
+      }
+    },
   });
 
   return () => {
     disposed = true;
-    for (const u of unsubs) {
-      try {
-        u();
-      } catch {
-        // ignore
-      }
-    }
+    unsubSub();
+    unsubAttempt();
   };
 }
 
@@ -591,8 +584,7 @@ export async function submitSnitchAttemptInCloud(params: {
         submittedAtMs: nowMs,
       });
     } catch (err) {
-      const rawMsg = err instanceof Error ? err.message : String(err ?? '');
-      if (rawMsg.toUpperCase().includes('PERMISSION_DENIED')) {
+      if (isFirebasePermissionDeniedError(err)) {
         const afterSnap = await get(subRef).catch(() => null);
         const afterParsed = afterSnap ? parseSnitchSubmission(normCard, afterSnap.val()) : null;
         return {
@@ -629,8 +621,7 @@ export async function submitSnitchAttemptInCloud(params: {
       };
       return { ok: true, outcome: 'won_unclaimed', record: wonRecord };
     } catch (err) {
-      const rawMsg = err instanceof Error ? err.message : String(err ?? '');
-      if (!rawMsg.toUpperCase().includes('PERMISSION_DENIED')) {
+      if (!isFirebasePermissionDeniedError(err)) {
         return { ok: false, reason: 'network', error: formatLiveSyncErrorZh(err) };
       }
 
@@ -702,7 +693,9 @@ export async function claimSnitchRewardInCloud(params: {
       import('firebase/database'),
     ]);
 
-    if (!auth.currentUser) {
+    if (auth.currentUser) {
+      await auth.currentUser.getIdToken().catch(() => {});
+    } else {
       const authRes = await ensurePlayerCloudAuth();
       if (!authRes.ok) return { ok: false, error: authRes.error };
     }

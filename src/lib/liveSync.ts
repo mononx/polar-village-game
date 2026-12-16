@@ -32,6 +32,7 @@ export interface LiveSyncCallbacks {
   onState: (state: CloudLiveState | null) => void;
   onStatus: (status: LiveConnectionStatus) => void;
   onServerTimeOffset?: (offsetMs: number) => void;
+  onError?: (error: string | null) => void;
 }
 
 export const LIVE_STATE_PATH = 'liveState';
@@ -114,7 +115,16 @@ export function canStaffCollaborate(params: {
   return !params.syncConfigured || params.cloudRole === 'command' || params.cloudRole === 'staff';
 }
 
-export function formatLiveSyncErrorZh(err: unknown): string {
+export type LiveSyncErrorCategory = 'offline' | 'auth' | 'permission' | 'config' | 'unknown';
+
+export interface LiveSyncDiagnostic {
+  category: LiveSyncErrorCategory;
+  title: string;
+  message: string;
+  code?: string;
+}
+
+export function isFirebasePermissionDeniedError(err: unknown): boolean {
   const rawCode =
     err && typeof err === 'object' && 'code' in err && typeof (err as { code?: unknown }).code === 'string'
       ? (err as { code: string }).code
@@ -125,8 +135,24 @@ export function formatLiveSyncErrorZh(err: unknown): string {
       : err && typeof err === 'object' && 'message' in err && typeof (err as { message?: unknown }).message === 'string'
       ? (err as { message: string }).message
       : String(err ?? '');
+  const upper = `${rawCode} ${rawMessage}`.toUpperCase();
+  return upper.includes('PERMISSION_DENIED') || upper.includes('PERMISSION DENIED');
+}
+
+export function classifyLiveSyncError(err: unknown): LiveSyncDiagnostic {
+  const rawCode =
+    err && typeof err === 'object' && 'code' in err && typeof (err as { code?: unknown }).code === 'string'
+      ? (err as { code: string }).code.trim()
+      : '';
+  const rawMessage =
+    err instanceof Error
+      ? err.message
+      : err && typeof err === 'object' && 'message' in err && typeof (err as { message?: unknown }).message === 'string'
+      ? (err as { message: string }).message
+      : String(err ?? '');
 
   const combined = `${rawCode} ${rawMessage}`;
+  const lower = combined.toLowerCase();
 
   if (
     rawCode === 'auth/invalid-credential' ||
@@ -134,25 +160,102 @@ export function formatLiveSyncErrorZh(err: unknown): string {
     rawCode === 'auth/user-not-found' ||
     combined.includes('INVALID_LOGIN_CREDENTIALS')
   ) {
-    return '雲端帳號或密碼不正確，請向總控確認後重試';
+    return {
+      category: 'auth',
+      title: '雲端帳號驗證失敗',
+      message: '雲端帳號或密碼不正確，請向總控確認後重試',
+      ...(rawCode ? { code: rawCode } : {}),
+    };
   }
   if (rawCode === 'auth/invalid-email') {
-    return '電郵格式不正確，請檢查後重試';
+    return {
+      category: 'auth',
+      title: '電郵格式不正確',
+      message: '電郵格式不正確，請檢查後重試',
+      ...(rawCode ? { code: rawCode } : {}),
+    };
   }
   if (rawCode === 'auth/too-many-requests') {
-    return '嘗試次數過多，請稍候再登入雲端帳號';
+    return {
+      category: 'auth',
+      title: '嘗試次數過多',
+      message: '嘗試次數過多，請稍候再登入雲端帳號',
+      ...(rawCode ? { code: rawCode } : {}),
+    };
   }
-  if (rawCode === 'auth/network-request-failed' || combined.toLowerCase().includes('network')) {
-    return '網路訊號不穩，未能連線至雲端伺服器';
+  if (rawCode === 'auth/operation-not-allowed' || rawCode === 'auth/admin-restricted-operation') {
+    return {
+      category: 'config',
+      title: 'Firebase 登入方式未啟用',
+      message: 'Firebase 尚未啟用匿名登入或電郵密碼登入，請至 Firebase Console → Authentication → Sign-in method 開啟',
+      code: rawCode,
+    };
+  }
+  if (rawCode === 'auth/unauthorized-domain') {
+    return {
+      category: 'config',
+      title: '網站網域未授權',
+      message: '目前網站網域尚未加入 Firebase Authentication 授權網域（Authorized domains），請於 Firebase Console 新增目前網域',
+      code: rawCode,
+    };
   }
   if (
-    rawCode === 'PERMISSION_DENIED' ||
-    combined.toUpperCase().includes('PERMISSION_DENIED') ||
-    combined.toLowerCase().includes('permission_denied')
+    rawCode === 'auth/invalid-api-key' ||
+    rawCode === 'auth/api-key-not-valid' ||
+    rawCode === 'auth/app-not-authorized' ||
+    rawCode === 'auth/configuration-not-found' ||
+    lower.includes('api-key-not-valid') ||
+    lower.includes('not configured')
   ) {
-    return '此帳號沒有寫入權限，請確認已登入對應的工作人員／總控帳號並套用最新安全規則';
+    return {
+      category: 'config',
+      title: 'Firebase 設定異常',
+      message: 'Firebase 專案設定（API Key／資料庫網址）無效或未完成設定，請檢查部署環境變數',
+      ...(rawCode ? { code: rawCode } : {}),
+    };
   }
-  return '雲端同步操作失敗，請稍候重試或改用備用廣播連結';
+  if (isFirebasePermissionDeniedError(err)) {
+    return {
+      category: 'permission',
+      title: '權限被拒或規則未發布',
+      message:
+        '權限被拒（沒有讀取或寫入權限）：請確認已登入對應的工作人員／總控帳號，並已於 Firebase Console 發布最新安全規則（FIREBASE_SETUP.md）',
+      ...(rawCode ? { code: rawCode } : {}),
+    };
+  }
+  if (
+    rawCode === 'auth/network-request-failed' ||
+    lower.includes('unavailable') ||
+    lower.includes('disconnected') ||
+    lower.includes('network') ||
+    lower.includes('offline') ||
+    lower.includes('timeout') ||
+    lower.includes('timed out') ||
+    lower.includes('failed to fetch') ||
+    lower.includes('err_internet_disconnected') ||
+    (typeof navigator !== 'undefined' && navigator.onLine === false)
+  ) {
+    return {
+      category: 'offline',
+      title: '網路訊號不穩或已離線',
+      message: '網路訊號不穩或已離線，暫時未能連線至雲端伺服器（恢復連線後將自動重新同步）',
+      ...(rawCode ? { code: rawCode } : {}),
+    };
+  }
+
+  const safeCode = /^[a-zA-Z0-9/_-]{2,48}$/.test(rawCode) ? rawCode : '';
+  return {
+    category: 'unknown',
+    title: '雲端同步操作失敗',
+    message: safeCode
+      ? `雲端同步操作失敗（${safeCode}），請稍候重試或改用備用廣播連結`
+      : '雲端同步操作失敗，請稍候重試或改用備用廣播連結',
+    ...(safeCode ? { code: safeCode } : {}),
+  };
+}
+
+export function formatLiveSyncErrorZh(err: unknown): string {
+  return classifyLiveSyncError(err).message;
 }
 
 type FirebaseAppType = import('firebase/app').FirebaseApp;
@@ -168,49 +271,465 @@ async function getFirebaseAppLazy(): Promise<FirebaseAppType> {
     throw new Error('Firebase live sync is not configured');
   }
   if (!appPromise) {
-    appPromise = import('firebase/app').then(({ getApps, initializeApp }) => {
-      const cfg = getFirebaseConfig();
-      const existing = getApps();
-      if (existing.length > 0) return existing[0];
-      return initializeApp({
-        apiKey: cfg.apiKey,
-        authDomain: cfg.authDomain,
-        databaseURL: cfg.databaseURL,
-        projectId: cfg.projectId,
-        appId: cfg.appId,
+    appPromise = import('firebase/app')
+      .then(({ getApps, initializeApp }) => {
+        const cfg = getFirebaseConfig();
+        const existing = getApps();
+        if (existing.length > 0) return existing[0];
+        return initializeApp({
+          apiKey: cfg.apiKey,
+          authDomain: cfg.authDomain,
+          databaseURL: cfg.databaseURL,
+          projectId: cfg.projectId,
+          appId: cfg.appId,
+        });
+      })
+      .catch((err) => {
+        appPromise = null;
+        throw err;
       });
-    });
   }
   return appPromise;
 }
 
+export async function getFirebaseAuthLazy(): Promise<FirebaseAuthType> {
+  if (!authPromise) {
+    authPromise = Promise.all([getFirebaseAppLazy(), import('firebase/auth')])
+      .then(async ([app, { getAuth }]) => {
+        const auth = getAuth(app);
+        if (typeof auth.authStateReady === 'function') {
+          await auth.authStateReady();
+        }
+        return auth;
+      })
+      .catch((err) => {
+        authPromise = null;
+        throw err;
+      });
+  }
+  return authPromise;
+}
+
 export async function getFirebaseDatabaseLazy(): Promise<FirebaseDatabaseType> {
   if (!dbPromise) {
-    dbPromise = Promise.all([getFirebaseAppLazy(), import('firebase/database')]).then(
-      ([app, { getDatabase }]) => getDatabase(app),
-    );
+    dbPromise = (async () => {
+      const app = await getFirebaseAppLazy();
+      // Ensure Firebase Auth is initialized and persisted user tokens are warmed BEFORE getDatabase(app),
+      // so RTDB's internal AuthTokenProvider does not open an unauthenticated WebSocket on cold start.
+      try {
+        const auth = await getFirebaseAuthLazy();
+        if (auth.currentUser) {
+          await auth.currentUser.getIdToken().catch(() => {});
+        }
+      } catch {
+        // Non-fatal so unauthenticated public listeners can still attempt connection
+      }
+      const { getDatabase } = await import('firebase/database');
+      return getDatabase(app);
+    })().catch((err) => {
+      dbPromise = null;
+      throw err;
+    });
   }
   return dbPromise;
 }
 
-export async function getFirebaseAuthLazy(): Promise<FirebaseAuthType> {
-  if (!authPromise) {
-    authPromise = Promise.all([getFirebaseAppLazy(), import('firebase/auth')]).then(([app, { getAuth }]) =>
-      getAuth(app),
-    );
+export async function ensureStaffAuthReady(): Promise<
+  | { ok: true; user: LiveAuthUser }
+  | { ok: false }
+> {
+  if (!isLiveSyncConfigured()) {
+    return { ok: false };
   }
-  return authPromise;
+  try {
+    const auth = await getFirebaseAuthLazy();
+    if (typeof auth.authStateReady === 'function') {
+      await auth.authStateReady();
+    }
+    const fbUser = auth.currentUser;
+    const cleanEmail = typeof fbUser?.email === 'string' ? fbUser.email.trim() : '';
+    if (!fbUser || fbUser.isAnonymous || !cleanEmail) {
+      return { ok: false };
+    }
+    await fbUser.getIdToken().catch(() => {});
+    return {
+      ok: true,
+      user: {
+        uid: fbUser.uid,
+        email: cleanEmail,
+        isAnonymous: false,
+      },
+    };
+  } catch {
+    return { ok: false };
+  }
+}
+
+export interface StaffRtdbNodeBinding {
+  path: string;
+  onSnapshot: (snap: import('firebase/database').DataSnapshot) => void;
+  onError?: (err: unknown) => void;
+}
+
+export function subscribeStaffRtdbNodes(
+  bindings: StaffRtdbNodeBinding[],
+  onError?: (err: string) => void,
+): () => void {
+  if (!isLiveSyncConfigured() || bindings.length === 0) {
+    return () => {};
+  }
+
+  let disposed = false;
+  let unsubscribeAuth: (() => void) | null = null;
+  let attachedUid: string | null = null;
+  let erroredOut = false;
+  const nodeCleanups: Array<() => void> = [];
+
+  const detachNodes = () => {
+    while (nodeCleanups.length > 0) {
+      try {
+        nodeCleanups.pop()?.();
+      } catch {
+        // ignore
+      }
+    }
+    attachedUid = null;
+    erroredOut = false;
+  };
+
+  const attachNodes = (
+    db: FirebaseDatabaseType,
+    onValueFn: (typeof import('firebase/database'))['onValue'],
+    refFn: (typeof import('firebase/database'))['ref'],
+    fbUser: NonNullable<FirebaseAuthType['currentUser']>,
+  ) => {
+    if (disposed) return;
+    for (const binding of bindings) {
+      let nodeDisposed = false;
+      let receivedData = false;
+      let retryCount = 0;
+      let retryTimer: ReturnType<typeof setTimeout> | null = null;
+      let currentUnsub: (() => void) | null = null;
+
+      const clearRetry = () => {
+        if (retryTimer !== null) {
+          clearTimeout(retryTimer);
+          retryTimer = null;
+        }
+      };
+
+      const attachOne = () => {
+        if (disposed || nodeDisposed) return;
+        try {
+          currentUnsub?.();
+        } catch {
+          // ignore
+        }
+        currentUnsub = onValueFn(
+          refFn(db, binding.path),
+          (snap) => {
+            if (disposed || nodeDisposed) return;
+            receivedData = true;
+            retryCount = 0;
+            clearRetry();
+            binding.onSnapshot(snap);
+          },
+          (err) => {
+            if (disposed || nodeDisposed) return;
+            if (!receivedData && isFirebasePermissionDeniedError(err) && retryCount < 2) {
+              const delayMs = retryCount === 0 ? 350 : 900;
+              retryCount += 1;
+              clearRetry();
+              retryTimer = setTimeout(() => {
+                retryTimer = null;
+                if (disposed || nodeDisposed) return;
+                void fbUser
+                  .getIdToken()
+                  .catch(() => {})
+                  .finally(() => {
+                    if (!disposed && !nodeDisposed) {
+                      attachOne();
+                    }
+                  });
+              }, delayMs);
+              return;
+            }
+            erroredOut = true;
+            binding.onError?.(err);
+            onError?.(formatLiveSyncErrorZh(err));
+          },
+        );
+      };
+
+      nodeCleanups.push(() => {
+        nodeDisposed = true;
+        clearRetry();
+        try {
+          currentUnsub?.();
+        } catch {
+          // ignore
+        }
+      });
+
+      attachOne();
+    }
+  };
+
+  void Promise.all([
+    getFirebaseAuthLazy(),
+    getFirebaseDatabaseLazy(),
+    import('firebase/auth'),
+    import('firebase/database'),
+  ])
+    .then(([auth, db, { onIdTokenChanged }, { onValue, ref }]) => {
+      if (disposed) return;
+      let generation = 0;
+
+      unsubscribeAuth = onIdTokenChanged(auth, (fbUser) => {
+        if (disposed) return;
+        const cleanEmail = typeof fbUser?.email === 'string' ? fbUser.email.trim() : '';
+        if (!fbUser || fbUser.isAnonymous || !cleanEmail) {
+          generation += 1;
+          detachNodes();
+          return;
+        }
+        if (attachedUid === fbUser.uid && !erroredOut) {
+          return;
+        }
+        const myGen = ++generation;
+        detachNodes();
+        attachedUid = fbUser.uid;
+        erroredOut = false;
+        void fbUser
+          .getIdToken()
+          .catch(() => {})
+          .finally(() => {
+            if (disposed || generation !== myGen) return;
+            attachNodes(db, onValue, ref, fbUser);
+          });
+      });
+    })
+    .catch((err) => {
+      if (!disposed) {
+        onError?.(formatLiveSyncErrorZh(err));
+      }
+    });
+
+  return () => {
+    disposed = true;
+    try {
+      unsubscribeAuth?.();
+    } catch {
+      // ignore
+    }
+    detachNodes();
+  };
+}
+
+export interface AuthedRtdbValueOptions {
+  path: string | ((uid: string) => string);
+  ensureAuth: () => Promise<
+    | { ok: true; uid: string }
+    | { ok: false; error: string; reason?: string }
+  >;
+  onSnapshot: (snap: import('firebase/database').DataSnapshot) => void;
+  onError?: (err: unknown) => void;
+  onAuthFailure?: (res: { error: string; reason?: string }) => void;
+  retryOnInitialPermissionDenied?: boolean;
+}
+
+export function subscribeAuthedRtdbValue(options: AuthedRtdbValueOptions): () => void {
+  if (!isLiveSyncConfigured()) {
+    return () => {};
+  }
+
+  let disposed = false;
+  let unsubValue: (() => void) | null = null;
+  let retryTimer: ReturnType<typeof setTimeout> | null = null;
+  let onlineHandler: (() => void) | null = null;
+
+  const clearRetryTimer = () => {
+    if (retryTimer !== null) {
+      clearTimeout(retryTimer);
+      retryTimer = null;
+    }
+  };
+
+  const clearOnlineListener = () => {
+    if (onlineHandler && typeof window !== 'undefined') {
+      window.removeEventListener('online', onlineHandler);
+      onlineHandler = null;
+    }
+  };
+
+  const start = () => {
+    if (disposed) return;
+    void (async () => {
+      const authRes = await options.ensureAuth();
+      if (disposed) return;
+      if (!authRes.ok) {
+        if (options.onAuthFailure) {
+          options.onAuthFailure(authRes);
+        } else {
+          options.onError?.(new Error(authRes.error));
+        }
+        if (authRes.reason === 'network' && typeof window !== 'undefined') {
+          clearOnlineListener();
+          onlineHandler = () => {
+            clearOnlineListener();
+            if (!disposed) {
+              start();
+            }
+          };
+          window.addEventListener('online', onlineHandler);
+        }
+        return;
+      }
+
+      const targetPath =
+        typeof options.path === 'function' ? options.path(authRes.uid) : options.path;
+      const [auth, db, { onValue, ref }] = await Promise.all([
+        getFirebaseAuthLazy(),
+        getFirebaseDatabaseLazy(),
+        import('firebase/database'),
+      ]);
+      if (disposed) return;
+
+      await auth.currentUser?.getIdToken().catch(() => {});
+      if (disposed) return;
+
+      let receivedData = false;
+      let retryCount = 0;
+
+      const attach = () => {
+        if (disposed) return;
+        try {
+          unsubValue?.();
+        } catch {
+          // ignore
+        }
+        unsubValue = onValue(
+          ref(db, targetPath),
+          (snap) => {
+            if (disposed) return;
+            receivedData = true;
+            retryCount = 0;
+            clearRetryTimer();
+            options.onSnapshot(snap);
+          },
+          (err) => {
+            if (disposed) return;
+            if (
+              !receivedData &&
+              options.retryOnInitialPermissionDenied !== false &&
+              isFirebasePermissionDeniedError(err) &&
+              retryCount < 1
+            ) {
+              retryCount += 1;
+              clearRetryTimer();
+              retryTimer = setTimeout(() => {
+                retryTimer = null;
+                if (disposed) return;
+                const tokenPromise = auth.currentUser
+                  ? auth.currentUser.getIdToken().catch(() => {})
+                  : Promise.resolve();
+                void tokenPromise.finally(() => {
+                  if (!disposed) {
+                    attach();
+                  }
+                });
+              }, 350);
+              return;
+            }
+            options.onError?.(err);
+          },
+        );
+      };
+
+      attach();
+    })().catch((err) => {
+      if (!disposed) {
+        options.onError?.(err);
+      }
+    });
+  };
+
+  start();
+
+  return () => {
+    disposed = true;
+    clearRetryTimer();
+    clearOnlineListener();
+    try {
+      unsubValue?.();
+    } catch {
+      // ignore
+    }
+  };
 }
 
 export function subscribeLiveState(callbacks: LiveSyncCallbacks): () => void {
   if (!isLiveSyncConfigured()) {
     callbacks.onStatus('unconfigured');
+    callbacks.onError?.(null);
     return () => {};
   }
 
   let disposed = false;
+  let hasConnectedOnce = false;
+  let isConnected = false;
+  let liveStateError: string | null = null;
+  let connectGraceTimer: ReturnType<typeof setTimeout> | null = null;
   const unsubscribers: Array<() => void> = [];
-  callbacks.onStatus('connecting');
+
+  const clearGraceTimer = () => {
+    if (connectGraceTimer !== null) {
+      clearTimeout(connectGraceTimer);
+      connectGraceTimer = null;
+    }
+  };
+
+  const initiallyOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
+  if (initiallyOffline) {
+    callbacks.onStatus('offline');
+    callbacks.onError?.('目前裝置已離線，恢復網路後將自動連線並同步');
+  } else {
+    callbacks.onStatus('connecting');
+    callbacks.onError?.(null);
+    connectGraceTimer = setTimeout(() => {
+      connectGraceTimer = null;
+      if (disposed || hasConnectedOnce) return;
+      callbacks.onStatus('offline');
+      if (!liveStateError) {
+        callbacks.onError?.('暫時未能連線至雲端資料庫，請檢查網路訊號或 Firebase 設定（系統會持續自動重連）');
+      }
+    }, 6000);
+  }
+
+  if (typeof window !== 'undefined') {
+    const onOffline = () => {
+      if (disposed) return;
+      isConnected = false;
+      clearGraceTimer();
+      callbacks.onStatus('offline');
+      if (!liveStateError) {
+        callbacks.onError?.('目前裝置已離線，恢復網路後將自動連線並同步');
+      }
+    };
+    const onOnline = () => {
+      if (disposed || isConnected) return;
+      callbacks.onStatus('connecting');
+      if (!liveStateError) {
+        callbacks.onError?.(null);
+      }
+    };
+    window.addEventListener('offline', onOffline);
+    window.addEventListener('online', onOnline);
+    unsubscribers.push(() => {
+      window.removeEventListener('offline', onOffline);
+      window.removeEventListener('online', onOnline);
+    });
+  }
 
   void Promise.all([getFirebaseDatabaseLazy(), import('firebase/database')])
     .then(([db, { onValue, ref }]) => {
@@ -218,7 +737,23 @@ export function subscribeLiveState(callbacks: LiveSyncCallbacks): () => void {
 
       const unsubConnected = onValue(ref(db, '.info/connected'), (snap) => {
         if (disposed) return;
-        callbacks.onStatus(snap.val() === true ? 'connected' : 'offline');
+        const connected = snap.val() === true;
+        isConnected = connected;
+        if (connected) {
+          hasConnectedOnce = true;
+          clearGraceTimer();
+          callbacks.onStatus('connected');
+          callbacks.onError?.(liveStateError);
+          return;
+        }
+        if (hasConnectedOnce) {
+          callbacks.onStatus('offline');
+          callbacks.onError?.(liveStateError ?? '與雲端資料庫連線中斷，正在嘗試自動重連…');
+        } else if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+          clearGraceTimer();
+          callbacks.onStatus('offline');
+          callbacks.onError?.(liveStateError ?? '目前裝置已離線，恢復網路後將自動連線並同步');
+        }
       });
       unsubscribers.push(unsubConnected);
 
@@ -236,23 +771,33 @@ export function subscribeLiveState(callbacks: LiveSyncCallbacks): () => void {
         ref(db, LIVE_STATE_PATH),
         (snap) => {
           if (disposed) return;
+          liveStateError = null;
+          callbacks.onError?.(null);
           callbacks.onState(parseCloudLiveState(snap.val()));
         },
-        () => {
+        (err) => {
           if (disposed) return;
-          callbacks.onStatus('offline');
+          liveStateError = formatLiveSyncErrorZh(err);
+          callbacks.onError?.(liveStateError);
+          if (!hasConnectedOnce) {
+            clearGraceTimer();
+            callbacks.onStatus('offline');
+          }
         },
       );
       unsubscribers.push(unsubState);
     })
-    .catch(() => {
+    .catch((err) => {
       if (!disposed) {
+        clearGraceTimer();
         callbacks.onStatus('offline');
+        callbacks.onError?.(formatLiveSyncErrorZh(err));
       }
     });
 
   return () => {
     disposed = true;
+    clearGraceTimer();
     while (unsubscribers.length > 0) {
       const fn = unsubscribers.pop();
       try {
@@ -327,6 +872,7 @@ export async function signInStaffCloud(
       // Ignore persistence errors in restricted private browsing modes
     }
     const cred = await signInWithEmailAndPassword(auth, cleanEmail, password);
+    await cred.user.getIdToken().catch(() => {});
     return {
       ok: true,
       user: {
@@ -357,15 +903,14 @@ export async function publishCloudLiveState(
   }
 
   try {
-    const [db, auth, { ref, set }] = await Promise.all([
-      getFirebaseDatabaseLazy(),
-      getFirebaseAuthLazy(),
-      import('firebase/database'),
-    ]);
-
-    if (!auth.currentUser) {
+    const staffAuth = await ensureStaffAuthReady();
+    if (!staffAuth.ok) {
       return { ok: false, error: '請先登入總控雲端帳號後再同步到全場' };
     }
+    const [db, { ref, set }] = await Promise.all([
+      getFirebaseDatabaseLazy(),
+      import('firebase/database'),
+    ]);
 
     const sanitizedClock = nextState.clock
       ? {
@@ -492,38 +1037,17 @@ export function subscribeDuskAuctions(callbacks: {
     return () => {};
   }
 
-  let disposed = false;
-  let unsubscribe: (() => void) | null = null;
-
-  void Promise.all([getFirebaseDatabaseLazy(), import('firebase/database')])
-    .then(([db, { onValue, ref }]) => {
-      if (disposed) return;
-      unsubscribe = onValue(
-        ref(db, DUSK_AUCTIONS_PATH),
-        (snap) => {
-          if (disposed) return;
+  return subscribeStaffRtdbNodes(
+    [
+      {
+        path: DUSK_AUCTIONS_PATH,
+        onSnapshot: (snap) => {
           callbacks.onData(parseCloudDuskAuctions(snap.val()));
         },
-        (err) => {
-          if (disposed) return;
-          callbacks.onError?.(formatLiveSyncErrorZh(err));
-        },
-      );
-    })
-    .catch((err) => {
-      if (!disposed) {
-        callbacks.onError?.(formatLiveSyncErrorZh(err));
-      }
-    });
-
-  return () => {
-    disposed = true;
-    try {
-      unsubscribe?.();
-    } catch {
-      // ignore
-    }
-  };
+      },
+    ],
+    callbacks.onError,
+  );
 }
 
 export async function publishDuskHouseUpdate(params: {
@@ -539,15 +1063,14 @@ export async function publishDuskHouseUpdate(params: {
   }
 
   try {
-    const [db, auth, { ref, set }] = await Promise.all([
-      getFirebaseDatabaseLazy(),
-      getFirebaseAuthLazy(),
-      import('firebase/database'),
-    ]);
-
-    if (!auth.currentUser) {
+    const staffAuth = await ensureStaffAuthReady();
+    if (!staffAuth.ok) {
       return { ok: false, error: '請先登入工作人員或總控雲端帳號後再同步煙囪屋數據' };
     }
+    const [db, { ref, set }] = await Promise.all([
+      getFirebaseDatabaseLazy(),
+      import('firebase/database'),
+    ]);
 
     const cleanUpdatedBy = sanitizeUpdatedBy(params.updatedBy);
     const payload: Record<string, unknown> = {
@@ -577,15 +1100,14 @@ export async function publishDuskBedsUpdate(params: {
   }
 
   try {
-    const [db, auth, { ref, update }] = await Promise.all([
-      getFirebaseDatabaseLazy(),
-      getFirebaseAuthLazy(),
-      import('firebase/database'),
-    ]);
-
-    if (!auth.currentUser) {
+    const staffAuth = await ensureStaffAuthReady();
+    if (!staffAuth.ok) {
       return { ok: false, error: '請先登入工作人員或總控雲端帳號後再同步床位設定' };
     }
+    const [db, { ref, update }] = await Promise.all([
+      getFirebaseDatabaseLazy(),
+      import('firebase/database'),
+    ]);
 
     const cleanUpdatedBy = sanitizeUpdatedBy(params.updatedBy);
     const payload: Record<string, unknown> = {
@@ -617,15 +1139,14 @@ export async function resetCloudDuskNight(params: {
   }
 
   try {
-    const [db, auth, { ref, set }] = await Promise.all([
-      getFirebaseDatabaseLazy(),
-      getFirebaseAuthLazy(),
-      import('firebase/database'),
-    ]);
-
-    if (!auth.currentUser) {
+    const staffAuth = await ensureStaffAuthReady();
+    if (!staffAuth.ok) {
       return { ok: false, error: '請先登入總控雲端帳號後再清空本晚雲端紀錄' };
     }
+    const [db, { ref, set }] = await Promise.all([
+      getFirebaseDatabaseLazy(),
+      import('firebase/database'),
+    ]);
 
     const cleanUpdatedBy = sanitizeUpdatedBy(params.updatedBy);
     const nowMs = Math.max(0, Math.floor(Number.isFinite(params.updatedAtMs) ? params.updatedAtMs : Date.now()));
@@ -879,56 +1400,23 @@ export function subscribePlayerScoresAndReviews(callbacks: {
     return () => {};
   }
 
-  let disposed = false;
-  const unsubscribers: Array<() => void> = [];
-
-  void Promise.all([getFirebaseDatabaseLazy(), import('firebase/database')])
-    .then(([db, { onValue, ref }]) => {
-      if (disposed) return;
-
-      const unsubScores = onValue(
-        ref(db, PLAYER_SCORES_PATH),
-        (snap) => {
-          if (disposed) return;
+  return subscribeStaffRtdbNodes(
+    [
+      {
+        path: PLAYER_SCORES_PATH,
+        onSnapshot: (snap) => {
           callbacks.onScores(parseCloudPlayerScores(snap.val()));
         },
-        (err) => {
-          if (disposed) return;
-          callbacks.onError?.(formatLiveSyncErrorZh(err));
-        },
-      );
-      unsubscribers.push(unsubScores);
-
-      const unsubReviews = onValue(
-        ref(db, SCORE_REVIEWS_PATH),
-        (snap) => {
-          if (disposed) return;
+      },
+      {
+        path: SCORE_REVIEWS_PATH,
+        onSnapshot: (snap) => {
           callbacks.onReviews(parseCloudScoreReviews(snap.val()));
         },
-        (err) => {
-          if (disposed) return;
-          callbacks.onError?.(formatLiveSyncErrorZh(err));
-        },
-      );
-      unsubscribers.push(unsubReviews);
-    })
-    .catch((err) => {
-      if (!disposed) {
-        callbacks.onError?.(formatLiveSyncErrorZh(err));
-      }
-    });
-
-  return () => {
-    disposed = true;
-    while (unsubscribers.length > 0) {
-      const fn = unsubscribers.pop();
-      try {
-        fn?.();
-      } catch {
-        // ignore
-      }
-    }
-  };
+      },
+    ],
+    callbacks.onError,
+  );
 }
 
 export async function updateScoreReviewInCloud(params: {
@@ -943,15 +1431,14 @@ export async function updateScoreReviewInCloud(params: {
   }
 
   try {
-    const [db, auth, { ref, set }] = await Promise.all([
-      getFirebaseDatabaseLazy(),
-      getFirebaseAuthLazy(),
-      import('firebase/database'),
-    ]);
-
-    if (!auth.currentUser) {
+    const staffAuth = await ensureStaffAuthReady();
+    if (!staffAuth.ok) {
       return { ok: false, error: '請先登入工作人員或總控雲端帳號後再核實分數' };
     }
+    const [db, { ref, set }] = await Promise.all([
+      getFirebaseDatabaseLazy(),
+      import('firebase/database'),
+    ]);
 
     const redNoseFromRed = Boolean(params.review.redNoseFromRed);
     const redNoseFromBlue = !redNoseFromRed && Boolean(params.review.redNoseFromBlue);
@@ -987,15 +1474,14 @@ export async function updateOfficialWinnerInCloud(params: {
   }
 
   try {
-    const [db, auth, { ref, update }] = await Promise.all([
-      getFirebaseDatabaseLazy(),
-      getFirebaseAuthLazy(),
-      import('firebase/database'),
-    ]);
-
-    if (!auth.currentUser) {
+    const staffAuth = await ensureStaffAuthReady();
+    if (!staffAuth.ok) {
       return { ok: false, error: '請先登入工作人員或總控雲端帳號後再切換勝方判定' };
     }
+    const [db, { ref, update }] = await Promise.all([
+      getFirebaseDatabaseLazy(),
+      import('firebase/database'),
+    ]);
 
     const cleanUpdatedBy = sanitizeUpdatedBy(params.updatedBy);
     const payload: Record<string, unknown> = {
@@ -1028,15 +1514,14 @@ export async function deletePlayerScoreInCloud(
   }
 
   try {
-    const [db, auth, { ref, update }] = await Promise.all([
-      getFirebaseDatabaseLazy(),
-      getFirebaseAuthLazy(),
-      import('firebase/database'),
-    ]);
-
-    if (!auth.currentUser) {
+    const staffAuth = await ensureStaffAuthReady();
+    if (!staffAuth.ok) {
       return { ok: false, error: '請先登入工作人員或總控雲端帳號' };
     }
+    const [db, { ref, update }] = await Promise.all([
+      getFirebaseDatabaseLazy(),
+      import('firebase/database'),
+    ]);
 
     await update(ref(db), {
       [`${PLAYER_SCORES_PATH}/${playerId}`]: null,
@@ -1054,15 +1539,14 @@ export async function clearAllPlayerScoresInCloud(): Promise<{ ok: true } | { ok
   }
 
   try {
-    const [db, auth, { ref, remove }] = await Promise.all([
-      getFirebaseDatabaseLazy(),
-      getFirebaseAuthLazy(),
-      import('firebase/database'),
-    ]);
-
-    if (!auth.currentUser) {
+    const staffAuth = await ensureStaffAuthReady();
+    if (!staffAuth.ok) {
       return { ok: false, error: '請先登入總控雲端帳號後再清空全部雲端分數' };
     }
+    const [db, { ref, remove }] = await Promise.all([
+      getFirebaseDatabaseLazy(),
+      import('firebase/database'),
+    ]);
 
     await Promise.all([remove(ref(db, PLAYER_SCORES_PATH)), remove(ref(db, SCORE_REVIEWS_PATH))]);
     return { ok: true };

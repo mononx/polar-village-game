@@ -1,6 +1,11 @@
 import { isValidOfficialCardSerial } from '../data/cards';
 import { isLiveSyncConfigured } from './firebaseConfig';
-import { formatLiveSyncErrorZh, getFirebaseDatabaseLazy } from './liveSync';
+import {
+  formatLiveSyncErrorZh,
+  getFirebaseDatabaseLazy,
+  isFirebasePermissionDeniedError as isPermissionDeniedErr,
+  subscribeAuthedRtdbValue,
+} from './liveSync';
 import { normalizeVerificationCode, sha256Hex } from './personalPlot';
 import {
   bindPlayerCardInCloud,
@@ -167,15 +172,6 @@ export function parsePlayerOwnedSecretScripts(raw: unknown): PlayerOwnedSecretSc
   return out.sort((a, b) => b.claimedAtMs - a.claimedAtMs || a.codeHash.localeCompare(b.codeHash));
 }
 
-function isPermissionDeniedErr(err: unknown): boolean {
-  const code =
-    err && typeof err === 'object' && 'code' in err && typeof (err as { code?: unknown }).code === 'string'
-      ? (err as { code: string }).code
-      : '';
-  const msg = err instanceof Error ? err.message : String(err ?? '');
-  return `${code} ${msg}`.toUpperCase().includes('PERMISSION_DENIED');
-}
-
 export function subscribePlayerOwnedSecretScripts(callbacks: {
   onScripts: (scripts: PlayerOwnedSecretScript[]) => void;
   onError?: (err: string) => void;
@@ -185,43 +181,19 @@ export function subscribePlayerOwnedSecretScripts(callbacks: {
     return () => {};
   }
 
-  let disposed = false;
-  let unsubscribe: (() => void) | null = null;
-
-  void Promise.all([ensurePlayerCloudAuth(), getFirebaseDatabaseLazy(), import('firebase/database')])
-    .then(([authRes, db, { onValue, ref }]) => {
-      if (disposed) return;
-      if (!authRes.ok) {
-        if (authRes.reason === 'auth_disabled') {
-          callbacks.onError?.(authRes.error);
-        }
-        return;
-      }
-
-      unsubscribe = onValue(
-        ref(db, `${SECRET_SCRIPTS_ROOT}/owners/${authRes.uid}`),
-        (snap) => {
-          if (disposed) return;
-          callbacks.onScripts(parsePlayerOwnedSecretScripts(snap.val()));
-        },
-        (err) => {
-          if (disposed) return;
-          callbacks.onError?.(formatLiveSyncErrorZh(err));
-        },
-      );
-    })
-    .catch((err) => {
-      if (!disposed) callbacks.onError?.(formatLiveSyncErrorZh(err));
-    });
-
-  return () => {
-    disposed = true;
-    try {
-      unsubscribe?.();
-    } catch {
-      // ignore
-    }
-  };
+  return subscribeAuthedRtdbValue({
+    path: (uid) => `${SECRET_SCRIPTS_ROOT}/owners/${uid}`,
+    ensureAuth: ensurePlayerCloudAuth,
+    onSnapshot: (snap) => {
+      callbacks.onScripts(parsePlayerOwnedSecretScripts(snap.val()));
+    },
+    onAuthFailure: (res) => {
+      callbacks.onError?.(res.error);
+    },
+    onError: (err) => {
+      callbacks.onError?.(formatLiveSyncErrorZh(err));
+    },
+  });
 }
 
 export async function redeemSecretScriptInCloud(params: {

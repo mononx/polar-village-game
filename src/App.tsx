@@ -311,6 +311,7 @@ export const App: React.FC = () => {
   const [liveStatus, setLiveStatus] = useState<LiveConnectionStatus>(() =>
     isLiveSyncConfigured() ? 'connecting' : 'unconfigured',
   );
+  const [liveSyncError, setLiveSyncError] = useState<string>('');
   const [serverTimeOffsetMs, setServerTimeOffsetMs] = useState<number>(0);
   const [liveClock, setLiveClock] = useState<LiveClockState>(() => loadLiveClock());
   const [cloudClockReady, setCloudClockReady] = useState<boolean>(false);
@@ -451,6 +452,7 @@ export const App: React.FC = () => {
   useEffect(() => {
     return subscribeLiveState({
       onStatus: setLiveStatus,
+      onError: (err) => setLiveSyncError(err ?? ''),
       onServerTimeOffset: setServerTimeOffsetMs,
       onState: (cloudState) => {
         if (cloudState) {
@@ -607,6 +609,7 @@ export const App: React.FC = () => {
             onNavigate={navigate}
             liveClock={cloudClockReady ? liveClock : null}
             liveStatus={liveStatus}
+            liveSyncError={liveSyncError}
             serverTimeOffsetMs={serverTimeOffsetMs}
             isGmMode={isGmMode}
             onBackToGm={() => navigate('#/gm')}
@@ -632,6 +635,7 @@ export const App: React.FC = () => {
                 twistUnlocked={twistUnlocked}
                 liveClock={cloudClockReady ? liveClock : null}
                 liveStatus={liveStatus}
+                liveSyncError={liveSyncError}
                 serverTimeOffsetMs={serverTimeOffsetMs}
                 initialScriptCode={route.view === 'clues' ? route.scriptCode : undefined}
                 isGmMode={isGmMode}
@@ -646,6 +650,7 @@ export const App: React.FC = () => {
                 twistUnlocked={twistUnlocked}
                 serverTimeOffsetMs={serverTimeOffsetMs}
                 liveStatus={liveStatus}
+                liveSyncError={liveSyncError}
                 onBack={backToHomeOrGm}
                 onGoToGmLogin={() => navigate('#/gm')}
               />
@@ -656,6 +661,7 @@ export const App: React.FC = () => {
                 twistUnlocked={twistUnlocked}
                 serverTimeOffsetMs={serverTimeOffsetMs}
                 liveStatus={liveStatus}
+                liveSyncError={liveSyncError}
                 initialClaimCard={route.view === 'snitch' ? route.claimCard : undefined}
                 initialClaimToken={route.view === 'snitch' ? route.claimToken : undefined}
                 onClearInitialClaim={() => navigate('#/snitch')}
@@ -668,6 +674,7 @@ export const App: React.FC = () => {
               <AreaStatusPage
                 twistUnlocked={twistUnlocked}
                 liveStatus={liveStatus}
+                liveSyncError={liveSyncError}
                 isGmMode={false}
                 onBack={backToHomeOrGm}
               />
@@ -677,6 +684,7 @@ export const App: React.FC = () => {
                 isGmMode={isGmMode}
                 twistUnlocked={twistUnlocked}
                 liveStatus={liveStatus}
+                liveSyncError={liveSyncError}
                 serverTimeOffsetMs={serverTimeOffsetMs}
                 onBack={backToHomeOrGm}
                 onGoToGmLogin={() => navigate('#/gm')}
@@ -691,6 +699,7 @@ export const App: React.FC = () => {
                 liveClock={liveClock}
                 onChangeClock={handleClockChange}
                 liveStatus={liveStatus}
+                liveSyncError={liveSyncError}
                 serverTimeOffsetMs={serverTimeOffsetMs}
                 cloudTwistUpdatedAtMs={cloudTwistUpdatedAtMs}
                 requestedTab={effectiveGmTab}

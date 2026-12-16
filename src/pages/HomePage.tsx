@@ -37,6 +37,7 @@ interface HomePageProps {
   onNavigate: (hash: string) => void;
   liveClock?: LiveClockState | null;
   liveStatus?: LiveConnectionStatus;
+  liveSyncError?: string;
   serverTimeOffsetMs?: number;
   isGmMode?: boolean;
   onBackToGm?: () => void;
@@ -166,6 +167,7 @@ export const HomePage: React.FC<HomePageProps> = ({
   onNavigate,
   liveClock = null,
   liveStatus = 'unconfigured',
+  liveSyncError = '',
   serverTimeOffsetMs = 0,
   isGmMode = false,
   onBackToGm,
@@ -566,6 +568,16 @@ export const HomePage: React.FC<HomePageProps> = ({
           </ol>
         </div>
       </section>
+
+      {liveSyncError && (
+        <div
+          role="alert"
+          className="rounded-2xl bg-amber-950/85 border border-amber-400/55 px-3.5 py-2.5 text-xs font-bold text-amber-100 flex items-start gap-2"
+        >
+          <span aria-hidden="true" className="shrink-0">⚠️</span>
+          <span className="leading-relaxed">{liveSyncError}</span>
+        </div>
+      )}
 
       {/* 2. Expedition Telemetry Strip (Tap -> Opens Full "當刻行動" Popup) */}
       <div className={`rounded-2xl ${cardClass} pv-tile overflow-hidden`}>

@@ -1,5 +1,10 @@
 import { isLiveSyncConfigured } from './firebaseConfig';
-import { formatLiveSyncErrorZh, getFirebaseAuthLazy, getFirebaseDatabaseLazy } from './liveSync';
+import {
+  ensureStaffAuthReady,
+  formatLiveSyncErrorZh,
+  getFirebaseDatabaseLazy,
+  subscribeStaffRtdbNodes,
+} from './liveSync';
 import { isValidCardSerialFormat, normalizeCardSerial } from './playerIdentity';
 import {
   ITEM_SYSTEM_ROOT,
@@ -103,49 +108,23 @@ export function subscribeAllGameItemsGm(
     };
   }
 
-  let disposed = false;
-  const unsubs: Array<() => void> = [];
-
-  void Promise.all([getFirebaseDatabaseLazy(), import('firebase/database')])
-    .then(([db, { onValue, ref }]) => {
-      if (disposed) return;
-      unsubs.push(
-        onValue(
-          ref(db, `${ITEM_SYSTEM_ROOT}/secretItems`),
-          (snap) => {
-            if (!disposed) callbacks.onItems(parseAllGameItems(snap.val(), getNowMs()));
-          },
-          (err) => {
-            if (!disposed) callbacks.onError?.(formatLiveSyncErrorZh(err));
-          },
-        ),
-      );
-      unsubs.push(
-        onValue(
-          ref(db, `${ITEM_SYSTEM_ROOT}/usageLogs`),
-          (snap) => {
-            if (!disposed) callbacks.onLogs(parseItemUsageLogs(snap.val()));
-          },
-          (err) => {
-            if (!disposed) callbacks.onError?.(formatLiveSyncErrorZh(err));
-          },
-        ),
-      );
-    })
-    .catch((err) => {
-      if (!disposed) callbacks.onError?.(formatLiveSyncErrorZh(err));
-    });
-
-  return () => {
-    disposed = true;
-    for (const u of unsubs) {
-      try {
-        u();
-      } catch {
-        // ignore
-      }
-    }
-  };
+  return subscribeStaffRtdbNodes(
+    [
+      {
+        path: `${ITEM_SYSTEM_ROOT}/secretItems`,
+        onSnapshot: (snap) => {
+          callbacks.onItems(parseAllGameItems(snap.val(), getNowMs()));
+        },
+      },
+      {
+        path: `${ITEM_SYSTEM_ROOT}/usageLogs`,
+        onSnapshot: (snap) => {
+          callbacks.onLogs(parseItemUsageLogs(snap.val()));
+        },
+      },
+    ],
+    callbacks.onError,
+  );
 }
 
 export async function saveGameItemInCloud(params: {
@@ -250,14 +229,14 @@ export async function saveGameItemInCloud(params: {
   }
 
   try {
-    const [db, auth, { get, ref, runTransaction, update }] = await Promise.all([
-      getFirebaseDatabaseLazy(),
-      getFirebaseAuthLazy(),
-      import('firebase/database'),
-    ]);
-    if (!auth.currentUser || auth.currentUser.isAnonymous) {
+    const staffAuth = await ensureStaffAuthReady();
+    if (!staffAuth.ok) {
       return { ok: false, error: '請先登入總控雲端帳號後再儲存道具' };
     }
+    const [db, { get, ref, runTransaction, update }] = await Promise.all([
+      getFirebaseDatabaseLazy(),
+      import('firebase/database'),
+    ]);
 
     const existingMapSnap = await get(ref(db, `${ITEM_SYSTEM_ROOT}/publicToSecret/${publicCode}`));
     const mappedRaw = existingMapSnap.val();
@@ -375,14 +354,14 @@ export async function setGameItemStatusInCloud(
   }
 
   try {
-    const [db, auth, { get, ref, update }] = await Promise.all([
-      getFirebaseDatabaseLazy(),
-      getFirebaseAuthLazy(),
-      import('firebase/database'),
-    ]);
-    if (!auth.currentUser || auth.currentUser.isAnonymous) {
+    const staffAuth = await ensureStaffAuthReady();
+    if (!staffAuth.ok) {
       return { ok: false, error: '請先登入總控或關主雲端帳號' };
     }
+    const [db, { get, ref, update }] = await Promise.all([
+      getFirebaseDatabaseLazy(),
+      import('firebase/database'),
+    ]);
     const snap = await get(ref(db, `${ITEM_SYSTEM_ROOT}/secretItems/${normId}`));
     const cur = parseGameItemRecord(normId, snap.val(), ts);
     if (!cur) return { ok: false, error: '找不到此道具' };
@@ -437,14 +416,14 @@ export async function resetGameItemUsesInCloud(
   }
 
   try {
-    const [db, auth, { get, ref, update }] = await Promise.all([
-      getFirebaseDatabaseLazy(),
-      getFirebaseAuthLazy(),
-      import('firebase/database'),
-    ]);
-    if (!auth.currentUser || auth.currentUser.isAnonymous) {
+    const staffAuth = await ensureStaffAuthReady();
+    if (!staffAuth.ok) {
       return { ok: false, error: '請先登入總控雲端帳號後再重設使用次數' };
     }
+    const [db, { get, ref, update }] = await Promise.all([
+      getFirebaseDatabaseLazy(),
+      import('firebase/database'),
+    ]);
     const snap = await get(ref(db, `${ITEM_SYSTEM_ROOT}/secretItems/${normId}`));
     const cur = parseGameItemRecord(normId, snap.val(), ts);
     const pubCode = cur?.publicCode || normId;
@@ -494,14 +473,14 @@ export async function resetGameItemOwnerInCloud(
   }
 
   try {
-    const [db, auth, { get, ref, update }] = await Promise.all([
-      getFirebaseDatabaseLazy(),
-      getFirebaseAuthLazy(),
-      import('firebase/database'),
-    ]);
-    if (!auth.currentUser || auth.currentUser.isAnonymous) {
+    const staffAuth = await ensureStaffAuthReady();
+    if (!staffAuth.ok) {
       return { ok: false, error: '請先登入總控雲端帳號後再重設持有者' };
     }
+    const [db, { get, ref, update }] = await Promise.all([
+      getFirebaseDatabaseLazy(),
+      import('firebase/database'),
+    ]);
     const snap = await get(ref(db, `${ITEM_SYSTEM_ROOT}/secretItems/${normId}`));
     const cur = parseGameItemRecord(normId, snap.val(), ts);
     if (!cur) return { ok: false, error: '找不到此道具' };
@@ -542,14 +521,14 @@ export async function deleteGameItemInCloud(
   }
 
   try {
-    const [db, auth, { get, ref, update }] = await Promise.all([
-      getFirebaseDatabaseLazy(),
-      getFirebaseAuthLazy(),
-      import('firebase/database'),
-    ]);
-    if (!auth.currentUser || auth.currentUser.isAnonymous) {
+    const staffAuth = await ensureStaffAuthReady();
+    if (!staffAuth.ok) {
       return { ok: false, error: '請先登入總控雲端帳號後再刪除道具' };
     }
+    const [db, { get, ref, update }] = await Promise.all([
+      getFirebaseDatabaseLazy(),
+      import('firebase/database'),
+    ]);
 
     const snap = await get(ref(db, `${ITEM_SYSTEM_ROOT}/secretItems/${normId}`));
     const live = parseGameItemRecord(normId, snap.val());
@@ -612,14 +591,14 @@ export async function seedDemoGameItemsInCloud(
   }
 
   try {
-    const [db, auth, { get, ref, update }] = await Promise.all([
-      getFirebaseDatabaseLazy(),
-      getFirebaseAuthLazy(),
-      import('firebase/database'),
-    ]);
-    if (!auth.currentUser || auth.currentUser.isAnonymous) {
+    const staffAuth = await ensureStaffAuthReady();
+    if (!staffAuth.ok) {
       return { ok: false, error: '請先登入總控雲端帳號後再載入示範道具' };
     }
+    const [db, { get, ref, update }] = await Promise.all([
+      getFirebaseDatabaseLazy(),
+      import('firebase/database'),
+    ]);
     const existingSnap = await get(ref(db, `${ITEM_SYSTEM_ROOT}/secretItems`));
     const existingObj = existingSnap.val();
     const existingIds = new Set(

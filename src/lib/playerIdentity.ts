@@ -1,6 +1,12 @@
 import { isValidOfficialCardSerial } from '../data/cards';
 import { isLiveSyncConfigured } from './firebaseConfig';
-import { formatLiveSyncErrorZh, getFirebaseAuthLazy, getFirebaseDatabaseLazy } from './liveSync';
+import {
+  ensureStaffAuthReady,
+  formatLiveSyncErrorZh,
+  getFirebaseAuthLazy,
+  getFirebaseDatabaseLazy,
+  isFirebasePermissionDeniedError,
+} from './liveSync';
 
 export const PLAYER_IDENTITY_STORAGE_KEY = 'polar_player_clue_identity_v1';
 export const PLAYER_BINDINGS_ROOT = 'playerBindings';
@@ -108,6 +114,7 @@ export async function ensurePlayerCloudAuth(): Promise<CloudAuthResult> {
         await auth.authStateReady();
       }
       if (auth.currentUser) {
+        await auth.currentUser.getIdToken().catch(() => {});
         return {
           ok: true,
           uid: auth.currentUser.uid,
@@ -120,6 +127,7 @@ export async function ensurePlayerCloudAuth(): Promise<CloudAuthResult> {
         // fallback to session persistence in restricted browsers
       }
       const cred = await signInAnonymously(auth);
+      await cred.user.getIdToken().catch(() => {});
       return {
         ok: true,
         uid: cred.user.uid,
@@ -138,6 +146,13 @@ export async function ensurePlayerCloudAuth(): Promise<CloudAuthResult> {
           ok: false,
           reason: 'auth_disabled',
           error: '請通知總控於 Firebase Console → Authentication → Sign-in method 啟用「匿名登入（Anonymous）」。',
+        };
+      }
+      if (rawCode === 'auth/unauthorized-domain') {
+        return {
+          ok: false,
+          reason: 'auth_disabled',
+          error: formatLiveSyncErrorZh(err),
         };
       }
       return { ok: false, reason: 'network', error: formatLiveSyncErrorZh(err) };
@@ -220,8 +235,7 @@ export async function bindPlayerCardInCloud(params: {
 
     return { ok: true, uid: authRes.uid };
   } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err ?? '');
-    if (msg.toUpperCase().includes('PERMISSION_DENIED')) {
+    if (isFirebasePermissionDeniedError(err)) {
       return {
         ok: false,
         reason: 'bound_other_device',
@@ -243,14 +257,14 @@ export async function resetPlayerCardBindingInCloud(
     return { ok: false, error: '尚未設定 Firebase 雲端資料庫' };
   }
   try {
-    const [db, auth, { ref, remove }] = await Promise.all([
-      getFirebaseDatabaseLazy(),
-      getFirebaseAuthLazy(),
-      import('firebase/database'),
-    ]);
-    if (!auth.currentUser || auth.currentUser.isAnonymous) {
+    const staffAuth = await ensureStaffAuthReady();
+    if (!staffAuth.ok) {
       return { ok: false, error: '請先登入總控雲端帳號後再解除裝置綁定' };
     }
+    const [db, { ref, remove }] = await Promise.all([
+      getFirebaseDatabaseLazy(),
+      import('firebase/database'),
+    ]);
     await remove(ref(db, `${PLAYER_BINDINGS_ROOT}/${normSerial}`));
     return { ok: true };
   } catch (err) {

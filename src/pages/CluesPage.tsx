@@ -48,6 +48,7 @@ export interface CluesPageProps {
   twistUnlocked: boolean;
   liveClock: LiveClockState | null;
   liveStatus: LiveConnectionStatus;
+  liveSyncError?: string;
   serverTimeOffsetMs: number;
   initialScriptCode?: string;
   isGmMode?: boolean;
@@ -79,6 +80,7 @@ export const CluesPage: React.FC<CluesPageProps> = ({
   twistUnlocked,
   liveClock,
   liveStatus,
+  liveSyncError = '',
   serverTimeOffsetMs,
   initialScriptCode,
   isGmMode = false,
@@ -108,6 +110,7 @@ export const CluesPage: React.FC<CluesPageProps> = ({
     ok: boolean;
     message: string;
   } | null>(null);
+  const [plotSyncError, setPlotSyncError] = useState<string>('');
   const [unlockSyncError, setUnlockSyncError] = useState<string>('');
   const [expandedMissionId, setExpandedMissionId] = useState<string | null>(() =>
     initialIdentity ? readLocalCachedClues(initialIdentity.cardSerial)[0]?.missionId ?? null : null,
@@ -157,8 +160,15 @@ export const CluesPage: React.FC<CluesPageProps> = ({
   // Public plot config & active mission list (no clue bodies or codes in this listener)
   useEffect(() => {
     return subscribePlotPublicState({
-      onConfig: setConfig,
-      onMissions: setMissions,
+      onConfig: (cfg) => {
+        setPlotSyncError('');
+        setConfig(cfg);
+      },
+      onMissions: (list) => {
+        setPlotSyncError('');
+        setMissions(list);
+      },
+      onError: setPlotSyncError,
     });
   }, []);
 
@@ -392,6 +402,8 @@ export const CluesPage: React.FC<CluesPageProps> = ({
               ? '離線模式'
               : liveStatus === 'connected'
               ? '☁️ 雲端已連線'
+              : liveStatus === 'offline'
+              ? '☁️ 已離線'
               : '☁️ 連線中'}
           </span>
           {config.finalClueOpen && (
@@ -401,6 +413,15 @@ export const CluesPage: React.FC<CluesPageProps> = ({
           )}
         </div>
       </header>
+
+      {(liveSyncError || plotSyncError) && (
+        <div
+          role="alert"
+          className="rounded-xl bg-amber-950/85 border border-amber-400/55 px-3 py-2 text-xs font-bold text-amber-100 text-center"
+        >
+          ⚠️ {liveSyncError || plotSyncError}
+        </div>
+      )}
 
       {/* Section 1: Player Identity Binding */}
       <section aria-labelledby="clue-identity-heading" className={`rounded-2xl ${cardSurfaceClass} p-4 space-y-3`}>

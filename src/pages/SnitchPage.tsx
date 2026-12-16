@@ -54,6 +54,7 @@ export interface SnitchPageProps {
   twistUnlocked: boolean;
   serverTimeOffsetMs?: number;
   liveStatus?: LiveConnectionStatus;
+  liveSyncError?: string;
   initialClaimCard?: string;
   initialClaimToken?: string;
   onClearInitialClaim?: () => void;
@@ -76,6 +77,7 @@ export const SnitchPage: React.FC<SnitchPageProps> = ({
   twistUnlocked,
   serverTimeOffsetMs = 0,
   liveStatus = 'unconfigured',
+  liveSyncError = '',
   initialClaimCard,
   initialClaimToken,
   onClearInitialClaim,
@@ -351,12 +353,12 @@ export const SnitchPage: React.FC<SnitchPageProps> = ({
         </span>
       </header>
 
-      {syncError && (
+      {(syncError || liveSyncError) && (
         <div
           role="alert"
           className="rounded-xl bg-crimson-900/80 border border-rose-400/55 px-3 py-2 text-xs font-bold text-rose-100 text-center"
         >
-          {syncError}
+          {syncError || liveSyncError}
         </div>
       )}
 

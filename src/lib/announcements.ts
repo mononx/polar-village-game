@@ -1,5 +1,5 @@
 import { isLiveSyncConfigured } from './firebaseConfig';
-import { formatLiveSyncErrorZh, getFirebaseAuthLazy, getFirebaseDatabaseLazy } from './liveSync';
+import { ensureStaffAuthReady, formatLiveSyncErrorZh, getFirebaseDatabaseLazy } from './liveSync';
 
 export const ANNOUNCEMENTS_ROOT = 'announcements';
 export const ANNOUNCEMENTS_LAST_READ_KEY = 'polar_announcements_last_read_ms_v1';
@@ -235,14 +235,14 @@ export async function publishAnnouncementInCloud(params: {
   }
 
   try {
-    const [db, auth, { ref, set }] = await Promise.all([
-      getFirebaseDatabaseLazy(),
-      getFirebaseAuthLazy(),
-      import('firebase/database'),
-    ]);
-    if (!auth.currentUser || auth.currentUser.isAnonymous) {
+    const staffAuth = await ensureStaffAuthReady();
+    if (!staffAuth.ok) {
       return { ok: false, error: '請先登入工作人員或總控雲端帳號後再發佈公告' };
     }
+    const [db, { ref, set }] = await Promise.all([
+      getFirebaseDatabaseLazy(),
+      import('firebase/database'),
+    ]);
     await set(ref(db, `${ANNOUNCEMENTS_ROOT}/${item.id}`), item);
     return { ok: true, item };
   } catch (err) {
@@ -268,14 +268,14 @@ export async function togglePinAnnouncementInCloud(
   }
 
   try {
-    const [db, auth, { ref, update }] = await Promise.all([
-      getFirebaseDatabaseLazy(),
-      getFirebaseAuthLazy(),
-      import('firebase/database'),
-    ]);
-    if (!auth.currentUser || auth.currentUser.isAnonymous) {
+    const staffAuth = await ensureStaffAuthReady();
+    if (!staffAuth.ok) {
       return { ok: false, error: '請先登入工作人員或總控雲端帳號後再設定置頂' };
     }
+    const [db, { ref, update }] = await Promise.all([
+      getFirebaseDatabaseLazy(),
+      import('firebase/database'),
+    ]);
     await update(ref(db, `${ANNOUNCEMENTS_ROOT}/${cleanId}`), {
       pinned: Boolean(pinned),
       updatedAtMs: ts,
@@ -299,14 +299,14 @@ export async function deleteAnnouncementInCloud(
   }
 
   try {
-    const [db, auth, { ref, remove }] = await Promise.all([
-      getFirebaseDatabaseLazy(),
-      getFirebaseAuthLazy(),
-      import('firebase/database'),
-    ]);
-    if (!auth.currentUser || auth.currentUser.isAnonymous) {
+    const staffAuth = await ensureStaffAuthReady();
+    if (!staffAuth.ok) {
       return { ok: false, error: '請先登入工作人員或總控雲端帳號後再刪除公告' };
     }
+    const [db, { ref, remove }] = await Promise.all([
+      getFirebaseDatabaseLazy(),
+      import('firebase/database'),
+    ]);
     await remove(ref(db, `${ANNOUNCEMENTS_ROOT}/${cleanId}`));
     return { ok: true };
   } catch (err) {

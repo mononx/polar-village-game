@@ -1,6 +1,11 @@
 import { INITIAL_CHECKPOINTS } from '../data/lore';
 import { isLiveSyncConfigured } from './firebaseConfig';
-import { formatLiveSyncErrorZh, getFirebaseAuthLazy, getFirebaseDatabaseLazy } from './liveSync';
+import {
+  ensureStaffAuthReady,
+  formatLiveSyncErrorZh,
+  getFirebaseDatabaseLazy,
+  subscribeStaffRtdbNodes,
+} from './liveSync';
 import { CHECKPOINT_MAX_BARRIER, clampBarrier } from './scoring';
 
 export const AREA_CONTROL_ROOT = 'areaControl';
@@ -215,38 +220,17 @@ export function subscribeAreaControl(callbacks: {
     return () => {};
   }
 
-  let disposed = false;
-  let unsubscribe: (() => void) | null = null;
-
-  void Promise.all([getFirebaseDatabaseLazy(), import('firebase/database')])
-    .then(([db, { onValue, ref }]) => {
-      if (disposed) return;
-      unsubscribe = onValue(
-        ref(db, AREA_CONTROL_ROOT),
-        (snap) => {
-          if (disposed) return;
+  return subscribeStaffRtdbNodes(
+    [
+      {
+        path: AREA_CONTROL_ROOT,
+        onSnapshot: (snap) => {
           callbacks.onData(parseCloudAreaControl(snap.val()));
         },
-        (err) => {
-          if (disposed) return;
-          callbacks.onError?.(formatLiveSyncErrorZh(err));
-        },
-      );
-    })
-    .catch((err) => {
-      if (!disposed) {
-        callbacks.onError?.(formatLiveSyncErrorZh(err));
-      }
-    });
-
-  return () => {
-    disposed = true;
-    try {
-      unsubscribe?.();
-    } catch {
-      // ignore
-    }
-  };
+      },
+    ],
+    callbacks.onError,
+  );
 }
 
 export function parsePublicAreaControl(raw: unknown): PublicAreaControlState | null {
@@ -321,19 +305,22 @@ async function writePublicAreaProjection(
   setFn: typeof import('firebase/database').set,
   refFn: typeof import('firebase/database').ref,
   state: Pick<CloudAreaControlState, 'barriers' | 'decreeFlipId' | 'decreeTargetTeam' | 'updatedAtMs'>,
-): Promise<void> {
+): Promise<{ ok: true } | { ok: false; error: string }> {
   const barriersObj: Record<string, number> = {};
   for (const id of CHECKPOINT_IDS) {
     barriersObj[String(id)] = clampBarrier(state.barriers[id]);
   }
-  await setFn(refFn(db, AREA_CONTROL_PUBLIC_ROOT), {
-    barriers: barriersObj,
-    decreeFlipId: state.decreeFlipId,
-    decreeTargetTeam: state.decreeTargetTeam,
-    updatedAtMs: state.updatedAtMs,
-  }).catch(() => {
-    // non-fatal best-effort public mirror
-  });
+  try {
+    await setFn(refFn(db, AREA_CONTROL_PUBLIC_ROOT), {
+      barriers: barriersObj,
+      decreeFlipId: state.decreeFlipId,
+      decreeTargetTeam: state.decreeTargetTeam,
+      updatedAtMs: state.updatedAtMs,
+    });
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: formatLiveSyncErrorZh(err) };
+  }
 }
 
 function serializeStateForRtdb(
@@ -381,15 +368,14 @@ export async function publishAreaBarrierActionInCloud(params: {
   }
 
   try {
-    const [db, auth, { ref, runTransaction, set }] = await Promise.all([
-      getFirebaseDatabaseLazy(),
-      getFirebaseAuthLazy(),
-      import('firebase/database'),
-    ]);
-
-    if (!auth.currentUser || auth.currentUser.isAnonymous) {
+    const staffAuth = await ensureStaffAuthReady();
+    if (!staffAuth.ok) {
       return { ok: false, error: '請先登入工作人員或總控雲端帳號後再同步據點結界' };
     }
+    const [db, { ref, runTransaction, set }] = await Promise.all([
+      getFirebaseDatabaseLazy(),
+      import('firebase/database'),
+    ]);
 
     const cleanActor = sanitizeShortText(params.actorRoleTag, 32);
     const cleanLabel = params.label.trim().slice(0, 80);
@@ -454,7 +440,13 @@ export async function publishAreaBarrierActionInCloud(params: {
     }
 
     const parsed = parseCloudAreaControl(tx.snapshot.val()) ?? createDefaultAreaControlState();
-    await writePublicAreaProjection(db, set, ref, parsed);
+    const proj = await writePublicAreaProjection(db, set, ref, parsed);
+    if (!proj.ok) {
+      return {
+        ok: false,
+        error: `據點內部紀錄已寫入，但公開「據點現況」投影同步失敗：${proj.error}`,
+      };
+    }
     return { ok: true, state: parsed };
   } catch (err) {
     return { ok: false, error: formatLiveSyncErrorZh(err) };
@@ -471,15 +463,14 @@ export async function undoAreaActionInCloud(params: {
   }
 
   try {
-    const [db, auth, { ref, runTransaction, set }] = await Promise.all([
-      getFirebaseDatabaseLazy(),
-      getFirebaseAuthLazy(),
-      import('firebase/database'),
-    ]);
-
-    if (!auth.currentUser || auth.currentUser.isAnonymous) {
+    const staffAuth = await ensureStaffAuthReady();
+    if (!staffAuth.ok) {
       return { ok: false, error: '請先登入工作人員或總控雲端帳號後再撤銷紀錄' };
     }
+    const [db, { ref, runTransaction, set }] = await Promise.all([
+      getFirebaseDatabaseLazy(),
+      import('firebase/database'),
+    ]);
 
     const cleanActor = sanitizeShortText(params.updatedBy, 32);
     const nowMs = Math.max(
@@ -534,7 +525,13 @@ export async function undoAreaActionInCloud(params: {
     }
 
     const parsed = parseCloudAreaControl(tx.snapshot.val()) ?? createDefaultAreaControlState();
-    await writePublicAreaProjection(db, set, ref, parsed);
+    const proj = await writePublicAreaProjection(db, set, ref, parsed);
+    if (!proj.ok) {
+      return {
+        ok: false,
+        error: `據點內部紀錄已撤銷，但公開「據點現況」投影同步失敗：${proj.error}`,
+      };
+    }
     return { ok: true, state: parsed };
   } catch (err) {
     return { ok: false, error: formatLiveSyncErrorZh(err) };
@@ -553,15 +550,14 @@ export async function publishAreaSettingsInCloud(params: {
   }
 
   try {
-    const [db, auth, { get, ref, set, update }] = await Promise.all([
-      getFirebaseDatabaseLazy(),
-      getFirebaseAuthLazy(),
-      import('firebase/database'),
-    ]);
-
-    if (!auth.currentUser || auth.currentUser.isAnonymous) {
+    const staffAuth = await ensureStaffAuthReady();
+    if (!staffAuth.ok) {
       return { ok: false, error: '請先登入工作人員或總控雲端帳號後再同步據點設定' };
     }
+    const [db, { get, ref, set, update }] = await Promise.all([
+      getFirebaseDatabaseLazy(),
+      import('firebase/database'),
+    ]);
 
     const cleanActor = sanitizeShortText(params.updatedBy, 32);
     const nowMs = Math.max(
@@ -586,7 +582,7 @@ export async function publishAreaSettingsInCloud(params: {
     await update(ref(db, AREA_CONTROL_ROOT), patch);
     const latestSnap = await get(ref(db, AREA_CONTROL_ROOT)).catch(() => null);
     const latestParsed = latestSnap ? parseCloudAreaControl(latestSnap.val()) : null;
-    await writePublicAreaProjection(
+    const proj = await writePublicAreaProjection(
       db,
       set,
       ref,
@@ -597,6 +593,12 @@ export async function publishAreaSettingsInCloud(params: {
         updatedAtMs: nowMs,
       },
     );
+    if (!proj.ok) {
+      return {
+        ok: false,
+        error: `據點內部設定已更新，但公開「據點現況」投影同步失敗：${proj.error}`,
+      };
+    }
     return { ok: true };
   } catch (err) {
     return { ok: false, error: formatLiveSyncErrorZh(err) };
@@ -612,15 +614,14 @@ export async function resetCloudAreaControl(params?: {
   }
 
   try {
-    const [db, auth, { ref, set }] = await Promise.all([
-      getFirebaseDatabaseLazy(),
-      getFirebaseAuthLazy(),
-      import('firebase/database'),
-    ]);
-
-    if (!auth.currentUser || auth.currentUser.isAnonymous) {
+    const staffAuth = await ensureStaffAuthReady();
+    if (!staffAuth.ok) {
       return { ok: false, error: '請先登入工作人員或總控雲端帳號後再重設雲端據點' };
     }
+    const [db, { ref, set }] = await Promise.all([
+      getFirebaseDatabaseLazy(),
+      import('firebase/database'),
+    ]);
 
     const cleanActor = sanitizeShortText(params?.updatedBy, 32);
     const nowMs = Math.max(
@@ -635,7 +636,13 @@ export async function resetCloudAreaControl(params?: {
     };
 
     await set(ref(db, AREA_CONTROL_ROOT), serializeStateForRtdb(resetState));
-    await writePublicAreaProjection(db, set, ref, resetState);
+    const proj = await writePublicAreaProjection(db, set, ref, resetState);
+    if (!proj.ok) {
+      return {
+        ok: false,
+        error: `據點內部紀錄已重設，但公開「據點現況」投影同步失敗：${proj.error}`,
+      };
+    }
     return { ok: true };
   } catch (err) {
     return { ok: false, error: formatLiveSyncErrorZh(err) };

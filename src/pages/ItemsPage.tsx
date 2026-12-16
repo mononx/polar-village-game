@@ -65,6 +65,7 @@ export interface ItemsPageProps {
   twistUnlocked: boolean;
   serverTimeOffsetMs?: number;
   liveStatus?: LiveConnectionStatus;
+  liveSyncError?: string;
   onBack: () => void;
   onGoToGmLogin?: () => void;
 }
@@ -109,6 +110,7 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
   twistUnlocked,
   serverTimeOffsetMs = 0,
   liveStatus = 'unconfigured',
+  liveSyncError = '',
   onBack,
   onGoToGmLogin,
 }) => {
@@ -868,7 +870,15 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
           }`}
         >
           {isGmMode && <Shield className="w-3 h-3 text-gold-300" aria-hidden="true" />}
-          <span>{!syncConfigured ? '本機模式' : '即時驗證'}</span>
+          <span>
+            {!syncConfigured
+              ? '本機模式'
+              : liveStatus === 'connected'
+              ? '即時驗證'
+              : liveStatus === 'offline'
+              ? '已離線'
+              : '連線中'}
+          </span>
         </span>
       </header>
 
@@ -929,6 +939,15 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
           )}
         </div>
       </section>
+
+      {liveSyncError && (
+        <div
+          role="alert"
+          className="rounded-xl bg-amber-950/85 border border-amber-400/55 px-3 py-2 text-xs font-bold text-amber-100 text-center"
+        >
+          ⚠️ {liveSyncError}
+        </div>
+      )}
 
       {tabMode === 'manage' && isGmMode ? (
         <section className={`rounded-2xl ${cardClass} p-4`}>
