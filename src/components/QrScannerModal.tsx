@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Camera, QrCode, X } from 'lucide-react';
 
 export interface QrScannerModalProps {
@@ -6,8 +7,48 @@ export interface QrScannerModalProps {
   title?: string;
   subtitle?: string;
   manualPlaceholder?: string;
+  fallbackHintLabel?: string;
+  onSwitchToManual?: () => void;
   onClose: () => void;
   onResult: (rawValue: string) => void;
+}
+
+export function classifyCameraErrorZh(
+  err: unknown,
+  options?: {
+    isSecureContext?: boolean;
+    hasMediaDevices?: boolean;
+    fallbackHint?: string;
+  },
+): string {
+  const fallbackHint = options?.fallbackHint?.trim() || '改用下方手動輸入';
+
+  if (options?.isSecureContext === false) {
+    return `目前連線環境並非 HTTPS 安全連線，手機瀏覽器已封鎖相機存取。請改用 HTTPS 網址開啟，或${fallbackHint}。`;
+  }
+
+  if (options?.hasMediaDevices === false) {
+    return `目前瀏覽器不支援網頁開啟相機（如於通訊軟體內開啟，建議改用 Safari / Chrome），請${fallbackHint}。`;
+  }
+
+  const errName =
+    err && typeof err === 'object' && 'name' in err && typeof (err as { name?: unknown }).name === 'string'
+      ? (err as { name: string }).name
+      : '';
+
+  if (errName === 'NotAllowedError' || errName === 'PermissionDeniedError' || errName === 'SecurityError') {
+    return `您已拒絕相機權限，無法啟動掃描器。請於手機瀏覽器設定中開啟相機權限，或直接${fallbackHint}。`;
+  }
+
+  if (errName === 'NotFoundError' || errName === 'DevicesNotFoundError') {
+    return `偵測不到可用的相機鏡頭，請直接${fallbackHint}。`;
+  }
+
+  if (errName === 'NotReadableError' || errName === 'TrackStartError' || errName === 'AbortError') {
+    return `相機目前正被其他應用程式佔用或無法啟動，請關閉其他程式後重試，或${fallbackHint}。`;
+  }
+
+  return `未能開啟相機（請檢查瀏覽器相機權限或確認目前為 HTTPS 安全連線），請直接${fallbackHint}。`;
 }
 
 interface NativeBarcodeDetectorCtor {
@@ -21,11 +62,14 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
   title = '📷 掃描 QR Code',
   subtitle = '將相機對準對方手機或實體卡片上的二維碼；若不便開相機亦可直接貼上代碼。',
   manualPlaceholder = '貼上二維碼網址或直接輸入代碼…',
+  fallbackHintLabel,
+  onSwitchToManual,
   onClose,
   onResult,
 }) => {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const manualInputRef = useRef<HTMLInputElement | null>(null);
   const [cameraError, setCameraError] = useState<string>('');
   const [cameraReady, setCameraReady] = useState<boolean>(false);
   const [manualText, setManualText] = useState<string>('');
@@ -34,6 +78,8 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
   onResultRef.current = onResult;
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
+  const fallbackHintRef = useRef(fallbackHintLabel);
+  fallbackHintRef.current = fallbackHintLabel;
 
   useEffect(() => {
     if (!open) return;
@@ -67,12 +113,28 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
     };
 
     const startCamera = async () => {
+      if (typeof window !== 'undefined' && window.isSecureContext === false) {
+        setCameraError(
+          classifyCameraErrorZh(null, {
+            isSecureContext: false,
+            fallbackHint: fallbackHintRef.current,
+          }),
+        );
+        return;
+      }
+
       if (
         typeof navigator === 'undefined' ||
         !navigator.mediaDevices ||
         typeof navigator.mediaDevices.getUserMedia !== 'function'
       ) {
-        setCameraError('此瀏覽器暫不支援網頁開相機，請改用手機原相機掃碼或下方手動輸入。');
+        setCameraError(
+          classifyCameraErrorZh(null, {
+            isSecureContext: true,
+            hasMediaDevices: false,
+            fallbackHint: fallbackHintRef.current,
+          }),
+        );
         return;
       }
 
@@ -156,9 +218,15 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
             scanningBusy = false;
           }
         }, 200);
-      } catch {
+      } catch (err) {
         if (!cancelled) {
-          setCameraError('未能開啟相機（請檢查瀏覽器權限或是否使用 HTTPS），請改用手動輸入或原生相機掃碼。');
+          setCameraError(
+            classifyCameraErrorZh(err, {
+              isSecureContext: typeof window === 'undefined' ? true : window.isSecureContext !== false,
+              hasMediaDevices: true,
+              fallbackHint: fallbackHintRef.current,
+            }),
+          );
         }
       }
     };
@@ -179,7 +247,7 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
     };
   }, [open]);
 
-  if (!open) return null;
+  if (!open || typeof document === 'undefined') return null;
 
   const handleManualSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -189,14 +257,18 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
     onResult(trimmed);
   };
 
-  return (
+  return createPortal(
     <div
       role="dialog"
       aria-modal="true"
       aria-labelledby="qr-scanner-title"
-      className="fixed inset-0 z-[90] bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-3"
+      onClick={onClose}
+      className="fixed inset-0 z-[200] bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 pb-[calc(env(safe-area-inset-bottom)+1rem)]"
     >
-      <div className="w-full max-w-md rounded-2xl pv-gold-card border border-gold-400/55 p-4 space-y-3 shadow-2xl max-h-[90vh] overflow-y-auto">
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="w-full max-w-md rounded-2xl pv-gold-card border border-gold-400/55 p-4 space-y-3 shadow-2xl max-h-[86dvh] overflow-y-auto"
+      >
         <div className="flex items-start justify-between gap-2">
           <div className="space-y-0.5 min-w-0">
             <h2 id="qr-scanner-title" className="font-serif text-base font-extrabold text-gold-200 flex items-center gap-1.5">
@@ -234,9 +306,25 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
             </div>
           )}
           {cameraError && (
-            <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 text-xs text-rose-100 bg-black/85 p-4 text-center leading-relaxed">
-              <Camera className="w-6 h-6 text-rose-300" aria-hidden="true" />
+            <div
+              role="alert"
+              className="absolute inset-0 flex flex-col items-center justify-center gap-2.5 text-xs text-rose-100 bg-black/88 p-4 text-center leading-relaxed"
+            >
+              <Camera className="w-6 h-6 text-rose-300 shrink-0" aria-hidden="true" />
               <span>{cameraError}</span>
+              <button
+                type="button"
+                onClick={() => {
+                  if (onSwitchToManual) {
+                    onSwitchToManual();
+                  } else {
+                    manualInputRef.current?.focus();
+                  }
+                }}
+                className="mt-1 min-h-[40px] px-4 py-1.5 rounded-xl pv-btn-brass text-xs font-extrabold"
+              >
+                改用手動輸入
+              </button>
             </div>
           )}
         </div>
@@ -247,6 +335,7 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
           </label>
           <div className="flex items-center gap-2">
             <input
+              ref={manualInputRef}
               id="qr-manual-fallback"
               type="text"
               autoCorrect="off"
@@ -267,6 +356,7 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
           </div>
         </form>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 };

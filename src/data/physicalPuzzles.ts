@@ -196,14 +196,50 @@ function normalizeAnswer(raw: string): string {
   return toHalfWidth(raw).replace(/\s+/g, '').toUpperCase();
 }
 
-function normalizeCodeStrict(raw: string): string {
+export function extractTaskCodeFromScan(raw: string): string {
   let s = toHalfWidth(raw).trim();
+  if (!s) return '';
+
   const hashIdx = s.indexOf('#');
   if (hashIdx >= 0) {
-    s = s.slice(hashIdx);
+    let hashPart = s.slice(hashIdx);
+    const qInHash = hashPart.indexOf('?');
+    if (qInHash >= 0) {
+      hashPart = hashPart.slice(0, qInHash);
+    }
+    const routeMatch = hashPart.match(/^#?\/?(?:p|q|claim|awaken)\/([^/?#]+)/i);
+    if (routeMatch?.[1]) {
+      try {
+        return decodeURIComponent(routeMatch[1]).trim();
+      } catch {
+        return routeMatch[1].trim();
+      }
+    }
+    return hashPart.replace(/^#?\/?/, '').replace(/\/+$/, '').trim();
   }
-  return s
-    .replace(/^#?\/?(?:p|q|claim)\//i, '')
+
+  const queryIdx = s.indexOf('?');
+  if (queryIdx >= 0) {
+    try {
+      const params = new URLSearchParams(s.slice(queryIdx + 1));
+      const paramCode =
+        params.get('code') || params.get('task') || params.get('puzzle') || params.get('id');
+      if (paramCode && paramCode.trim()) {
+        return paramCode.trim();
+      }
+    } catch {
+      // fall through
+    }
+    s = s.slice(0, queryIdx).trim();
+  }
+
+  return s.replace(/\/+$/, '').trim();
+}
+
+function normalizeCodeStrict(raw: string): string {
+  const extracted = extractTaskCodeFromScan(raw);
+  return toHalfWidth(extracted)
+    .replace(/^#?\/?(?:p|q|claim|awaken)\//i, '')
     .replace(/\s+/g, '')
     .toUpperCase();
 }

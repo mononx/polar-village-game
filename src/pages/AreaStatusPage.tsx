@@ -8,7 +8,12 @@ import {
 } from '../lib/areaControlSync';
 import { isLiveSyncConfigured } from '../lib/firebaseConfig';
 import type { LiveConnectionStatus } from '../lib/liveSync';
-import { clampBarrier, type CheckpointState } from '../lib/scoring';
+import {
+  CHECKPOINT_MAX_BARRIER,
+  clampBarrier,
+  getBarrierProgressPercent,
+  type CheckpointState,
+} from '../lib/scoring';
 import { audioFX } from '../lib/audio';
 
 const GM_CP_STORAGE = 'polar_gm_checkpoints_v1';
@@ -158,7 +163,7 @@ export const AreaStatusPage: React.FC<AreaStatusPageProps> = ({
       {/* Strictly 4 items per checkpoint: 1. 據點名稱 2. 據點地點 3. 據點分數 Bar 4. 右上角概況 */}
       <section aria-label="據點現況" className="space-y-3">
         {checkpoints.map((cp) => {
-          const pct = ((cp.barrier + 5) / 10) * 100;
+          const pct = getBarrierProgressPercent(cp.barrier);
           const flipped = decreeFlipId === cp.id;
           const effectiveOwner: 'blue' | 'red' | 'neutral' = flipped
             ? cp.barrier < 0
@@ -209,7 +214,7 @@ export const AreaStatusPage: React.FC<AreaStatusPageProps> = ({
               {/* 3. 據點分數 Bar */}
               <div className="space-y-1">
                 <div className={`rounded-full ${wellClass} p-[2px]`}>
-                  <div className="relative h-2.5 w-full rounded-full bg-gradient-to-r from-rose-700 via-pine-700 to-sky-600">
+                  <div className="relative h-2.5 w-full rounded-full overflow-hidden bg-gradient-to-r from-rose-700 via-pine-700 to-sky-600">
                     <div
                       aria-hidden="true"
                       className="absolute top-0 bottom-0 left-1/2 -translate-x-1/2 w-px bg-white/40"
@@ -221,9 +226,9 @@ export const AreaStatusPage: React.FC<AreaStatusPageProps> = ({
                   </div>
                 </div>
                 <div className="flex items-center justify-between text-[10px] font-mono tabular-nums text-[#9bb8ab] px-0.5">
-                  <span className="text-rose-300/90">−5</span>
+                  <span className="text-rose-300/90">−{CHECKPOINT_MAX_BARRIER}</span>
                   <span>0 中立</span>
-                  <span className="text-sky-300/90">+5</span>
+                  <span className="text-sky-300/90">+{CHECKPOINT_MAX_BARRIER}</span>
                 </div>
               </div>
             </div>

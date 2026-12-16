@@ -11,6 +11,7 @@ import {
 } from '../data/handbook';
 import { audioFX } from '../lib/audio';
 import { computeRemainingSec, type LiveClockState } from '../lib/gameClock';
+import { CHECKPOINT_MAX_BARRIER } from '../lib/scoring';
 import { formatMMSS } from '../lib/storage';
 import type { LiveConnectionStatus } from '../lib/liveSync';
 import { ChristmasGarlandDivider } from '../components/ChristmasAtmosphere';
@@ -1684,7 +1685,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                             {openRuleSection === 'control' && (
                               <div className="px-3.5 pb-3.5 pt-2.5 border-t border-white/10 space-y-2">
                                 <div className="text-xs font-semibold text-[#e2d4df] font-mono tabular-nums">
-                                  各據點初值 +1｜結界範圍 −5 至 +5
+                                  各據點初值 +1｜結界範圍 −{CHECKPOINT_MAX_BARRIER} 至 +{CHECKPOINT_MAX_BARRIER}
                                 </div>
                                 {ASYMMETRIC_CONTROL_TABLE.map((row) => {
                                   const effectColorClass = row.effect.startsWith('-')

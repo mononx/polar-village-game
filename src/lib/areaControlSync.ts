@@ -1,11 +1,12 @@
 import { INITIAL_CHECKPOINTS } from '../data/lore';
 import { isLiveSyncConfigured } from './firebaseConfig';
 import { formatLiveSyncErrorZh, getFirebaseAuthLazy, getFirebaseDatabaseLazy } from './liveSync';
-import { clampBarrier } from './scoring';
+import { CHECKPOINT_MAX_BARRIER, clampBarrier } from './scoring';
 
 export const AREA_CONTROL_ROOT = 'areaControl';
 export const AREA_CONTROL_PUBLIC_ROOT = 'areaControlPublic';
 const MAX_CLOUD_AREA_LOGS = 200;
+const MAX_SINGLE_BARRIER_DELTA = Math.max(20, CHECKPOINT_MAX_BARRIER * 2);
 
 export type AreaMode = 'rulebook' | 'meeting';
 export type DecreeTargetTeam = 'blue' | 'red';
@@ -117,7 +118,9 @@ function parseSingleAreaLog(fallbackId: string, raw: unknown): AreaActionLog | n
   const id = sanitizeAreaLogId(typeof obj.id === 'string' && obj.id.trim() ? obj.id : fallbackId);
   const ts = typeof obj.ts === 'string' ? obj.ts.trim().slice(0, 16) : '--:--:--';
   const deltaRaw = typeof obj.delta === 'number' ? obj.delta : Number(obj.delta);
-  const delta = Number.isFinite(deltaRaw) ? Math.max(-20, Math.min(20, Math.floor(deltaRaw))) : 0;
+  const delta = Number.isFinite(deltaRaw)
+    ? Math.max(-MAX_SINGLE_BARRIER_DELTA, Math.min(MAX_SINGLE_BARRIER_DELTA, Math.floor(deltaRaw)))
+    : 0;
   const stickersAdded = clampNonNegInt(obj.stickersAdded, 9999);
   const prevRaw = typeof obj.prevBarrier === 'number' ? obj.prevBarrier : Number(obj.prevBarrier);
   const prevBarrier = clampBarrier(Number.isFinite(prevRaw) ? Math.floor(prevRaw) : 1);
@@ -391,7 +394,10 @@ export async function publishAreaBarrierActionInCloud(params: {
     const cleanActor = sanitizeShortText(params.actorRoleTag, 32);
     const cleanLabel = params.label.trim().slice(0, 80);
     const addStickers = clampNonNegInt(params.stickersAdded, 9999);
-    const delta = Math.max(-20, Math.min(20, Math.floor(params.delta)));
+    const delta = Math.max(
+      -MAX_SINGLE_BARRIER_DELTA,
+      Math.min(MAX_SINGLE_BARRIER_DELTA, Math.floor(params.delta)),
+    );
     const createdAtMs = Math.max(
       0,
       Math.floor(Number.isFinite(params.createdAtMs) ? params.createdAtMs : Date.now()),

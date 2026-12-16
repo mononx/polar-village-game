@@ -1,7 +1,13 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { INITIAL_CHECKPOINTS } from '../../data/lore';
 import { calculateGroupAreaControl, STAFF_ROLES, type StaffRoleId } from '../../data/handbook';
-import { clampBarrier, evaluateMapControl, type CheckpointState } from '../../lib/scoring';
+import {
+  CHECKPOINT_MAX_BARRIER,
+  clampBarrier,
+  evaluateMapControl,
+  getBarrierProgressPercent,
+  type CheckpointState,
+} from '../../lib/scoring';
 import { audioFX } from '../../lib/audio';
 import { getFirebaseConfig, isLiveSyncConfigured } from '../../lib/firebaseConfig';
 import {
@@ -429,7 +435,11 @@ export const AreaControlPanel: React.FC<AreaControlPanelProps> = ({
     const nextBarrier = clampBarrier(rawNext);
     if (rawNext !== nextBarrier) {
       setClampNotice(
-        `⚠️ 據點 ${cpId} 結界已達${nextBarrier >= 5 ? '上限 +5' : '下限 −5'}，超出格數自動封頂（貼紙照常記入）`,
+        `⚠️ 據點 ${cpId} 結界已達${
+          nextBarrier >= CHECKPOINT_MAX_BARRIER
+            ? `上限 +${CHECKPOINT_MAX_BARRIER}`
+            : `下限 −${CHECKPOINT_MAX_BARRIER}`
+        }，超出格數自動封頂（貼紙照常記入）`,
       );
     }
     setCheckpoints((prev) =>
@@ -983,7 +993,7 @@ export const AreaControlPanel: React.FC<AreaControlPanelProps> = ({
 
       {/* Checkpoint Cards (filtered by cpFilter) */}
       {visibleCheckpoints.map((cp) => {
-        const pct = ((cp.barrier + 5) / 10) * 100;
+        const pct = getBarrierProgressPercent(cp.barrier);
         const flipped = decreeFlipId === cp.id;
         const flippedOwner: 'blue' | 'red' = resolveDecreeOwner(cp.barrier);
         const cpStickerCount = cpStickers[cp.id as CheckpointId] ?? 0;
@@ -1028,10 +1038,10 @@ export const AreaControlPanel: React.FC<AreaControlPanelProps> = ({
               </div>
             )}
 
-            {/* -5..+5 Gauge with clamped marker dot so extremes never clip */}
+            {/* Dynamic ±CHECKPOINT_MAX_BARRIER Gauge with overflow-hidden and clamped marker dot */}
             <div className="space-y-1">
               <div className="rounded-full pv-well p-[2px]">
-                <div className="relative h-2.5 w-full rounded-full bg-gradient-to-r from-rose-700 via-pine-700 to-sky-600">
+                <div className="relative h-2.5 w-full rounded-full overflow-hidden bg-gradient-to-r from-rose-700 via-pine-700 to-sky-600">
                   <div
                     aria-hidden="true"
                     className="absolute top-0 bottom-0 left-1/2 -translate-x-1/2 w-px bg-white/40"
@@ -1043,9 +1053,9 @@ export const AreaControlPanel: React.FC<AreaControlPanelProps> = ({
                 </div>
               </div>
               <div className="flex items-center justify-between text-[10px] font-mono tabular-nums text-[#9bb8ab] px-0.5">
-                <span className="text-rose-300/90">−5 紅</span>
+                <span className="text-rose-300/90">−{CHECKPOINT_MAX_BARRIER} 紅</span>
                 <span>0 中立</span>
-                <span className="text-sky-300/90">+5 藍</span>
+                <span className="text-sky-300/90">+{CHECKPOINT_MAX_BARRIER} 藍</span>
               </div>
             </div>
 

@@ -1,8 +1,9 @@
-import React, { useState } from 'react';
-import { QrCode, ArrowLeft, ArrowRight, ScanLine, AlertCircle, Keyboard, Shield } from 'lucide-react';
-import { findPuzzleRouteByCode } from '../data/physicalPuzzles';
+import React, { useRef, useState } from 'react';
+import { QrCode, ArrowLeft, ArrowRight, Camera, ScanLine, AlertCircle, Keyboard, Shield } from 'lucide-react';
+import { extractTaskCodeFromScan, findPuzzleRouteByCode } from '../data/physicalPuzzles';
 import { verifyTwistCode } from '../lib/prng';
 import { audioFX } from '../lib/audio';
+import { QrScannerModal } from '../components/QrScannerModal';
 
 interface PuzzlesHubPageProps {
   onNavigate: (hash: string) => void;
@@ -21,16 +22,16 @@ export const PuzzlesHubPage: React.FC<PuzzlesHubPageProps> = ({
 }) => {
   const [codeInput, setCodeInput] = useState('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [scannerOpen, setScannerOpen] = useState(false);
+  const codeInputRef = useRef<HTMLInputElement | null>(null);
 
   const cardClass = twistUnlocked ? 'pv-twist-card' : 'pv-gold-card';
   const wellClass = twistUnlocked ? 'pv-twist-well' : 'pv-well';
 
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    audioFX.unlock();
-    const trimmed = codeInput.trim();
+  const resolveAndOpenCode = (raw: string, fromScanner: boolean) => {
+    const trimmed = raw.trim();
     if (!trimmed) {
-      setErrorMsg('請先輸入題紙上的題目編號（例：S101、T201、逃R1.1）。');
+      setErrorMsg('請先輸入題紙上的題目編號（例：T000、S101、逃R1.1）。');
       audioFX.playTick();
       return;
     }
@@ -38,27 +39,41 @@ export const PuzzlesHubPage: React.FC<PuzzlesHubPageProps> = ({
     const match = findPuzzleRouteByCode(trimmed);
     if (match) {
       if (!twistUnlocked && POST_TWIST_YUAN_ROUTE_RE.test(match.route)) {
+        setScannerOpen(false);
         setErrorMsg('⏳ 此題目尚未開放，請核對目前回合的題紙編號！');
         audioFX.playError();
         navigator.vibrate?.(35);
         return;
       }
+      setScannerOpen(false);
       setErrorMsg(null);
       audioFX.playTick();
       onNavigate(match.route);
       return;
     }
 
-    if (verifyTwistCode(trimmed)) {
+    const extracted = extractTaskCodeFromScan(trimmed);
+    if (verifyTwistCode(extracted)) {
+      setScannerOpen(false);
       setErrorMsg(null);
       audioFX.playTick();
-      onNavigate(`#/awaken/${encodeURIComponent(trimmed)}`);
+      onNavigate(`#/awaken/${encodeURIComponent(extracted)}`);
       return;
     }
 
-    setErrorMsg('找不到這道題目，請核對題紙上的編號（例：S101、T201、逃R1.1）或直接用手機相機掃描 QR Code。');
+    setScannerOpen(false);
+    if (fromScanner) {
+      setCodeInput(extracted || trimmed);
+    }
+    setErrorMsg('找不到這道題目，請核對題紙上的編號（例：T000、S101、逃R1.1）並改以手動輸入。');
     audioFX.playError();
     navigator.vibrate?.(35);
+  };
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    audioFX.unlock();
+    resolveAndOpenCode(codeInput, false);
   };
 
   return (
@@ -102,10 +117,9 @@ export const PuzzlesHubPage: React.FC<PuzzlesHubPageProps> = ({
           </div>
         </header>
 
-        {/* Informational QR Scan Guidance Card (Non-interactive optical reticle motif) */}
-        <section className={`rounded-2xl ${wellClass} p-4`}>
+        {/* Interactive Camera QR Scan Card */}
+        <section className={`rounded-2xl ${wellClass} p-4 space-y-3`}>
           <div className="flex items-start gap-3.5">
-            {/* Optical Viewfinder Emblem */}
             <div
               aria-hidden="true"
               className="relative w-12 h-12 rounded-xl bg-pine-900/70 border border-gold-500/20 flex items-center justify-center text-gold-300 shrink-0"
@@ -118,19 +132,30 @@ export const PuzzlesHubPage: React.FC<PuzzlesHubPageProps> = ({
             </div>
             <div className="space-y-1 min-w-0">
               <h2 className="text-sm font-extrabold text-[#f5f3ea] leading-snug">
-                領取題紙後，直接用手機相機掃描 QR Code
+                直接開啟相機掃描任務 QR Code
               </h2>
-              <p className="text-[11px] font-bold text-gold-300/90">
-                本頁不設內置相機，請開啟手機原裝相機掃描
-              </p>
               <p className="text-xs leading-relaxed text-[#b4cec2]">
-                對準題紙角落的 QR Code 即可直接進入限時作答畫面，通關後再出示給關主核實領獎。
+                對準題紙角落的 QR Code 掃描即可自動解析題號並進入限時作答畫面；通關後會自動寫入線索並跳轉兌獎畫面。
               </p>
             </div>
           </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              audioFX.unlock();
+              audioFX.playTick();
+              setErrorMsg(null);
+              setScannerOpen(true);
+            }}
+            className="w-full min-h-[52px] px-4 py-3 rounded-xl pv-btn-brass font-extrabold text-sm flex items-center justify-center gap-2 active:scale-[0.98]"
+          >
+            <Camera className="w-5 h-5 shrink-0" strokeWidth={2.2} aria-hidden="true" />
+            <span>開啟相機掃描 QR Code</span>
+          </button>
         </section>
 
-        {/* Primary Code Entry Card */}
+        {/* Primary Manual Code Entry Fallback Card */}
         <section className={`rounded-2xl ${cardClass} pv-hero-plaque p-4 space-y-3.5`}>
           <div className="flex items-center justify-between gap-2 flex-wrap">
             <label
@@ -138,7 +163,7 @@ export const PuzzlesHubPage: React.FC<PuzzlesHubPageProps> = ({
               className="inline-flex items-center gap-1.5 text-sm font-extrabold text-gold-200"
             >
               <Keyboard className="w-4 h-4 text-gold-300 shrink-0" />
-              <span>無法掃碼？輸入題目編號</span>
+              <span>無法掃碼？手動輸入題目編號</span>
             </label>
             <span className="text-[11px] font-medium text-[#9fbdb0]">大小寫、空格皆可</span>
           </div>
@@ -146,6 +171,7 @@ export const PuzzlesHubPage: React.FC<PuzzlesHubPageProps> = ({
           <form onSubmit={handleSubmit} className="space-y-3">
             <div className="flex items-stretch gap-2 min-w-0">
               <input
+                ref={codeInputRef}
                 id="puzzle-code-input"
                 type="text"
                 value={codeInput}
@@ -217,6 +243,24 @@ export const PuzzlesHubPage: React.FC<PuzzlesHubPageProps> = ({
           ))}
         </div>
       </section>
+
+      <QrScannerModal
+        open={scannerOpen}
+        title="📷 掃描任務 QR Code"
+        subtitle="對準實體題紙上的 QR Code，辨識成功後會自動關閉相機並直接進入該題任務。"
+        manualPlaceholder="或手動貼上任務連結／題目編號（例：T000、S101）…"
+        fallbackHintLabel="改用手動輸入題目編號"
+        onClose={() => setScannerOpen(false)}
+        onSwitchToManual={() => {
+          setScannerOpen(false);
+          window.setTimeout(() => {
+            codeInputRef.current?.focus();
+          }, 60);
+        }}
+        onResult={(raw) => {
+          resolveAndOpenCode(raw, true);
+        }}
+      />
     </div>
   );
 };

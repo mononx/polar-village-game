@@ -53,9 +53,17 @@ import {
   unlockTaskAutoClueInCloud,
 } from '../lib/personalPlot';
 import {
+  extractTaskCodeFromScan,
   findPuzzleRouteByCode,
   getPhysicalPuzzle,
 } from '../data/physicalPuzzles';
+import {
+  CHECKPOINT_MAX_BARRIER,
+  CHECKPOINT_MIN_BARRIER,
+  clampBarrier,
+  getBarrierProgressPercent,
+} from '../lib/scoring';
+import { classifyCameraErrorZh } from '../components/QrScannerModal';
 import {
   DEFAULT_SNITCH_TARGET_COUNT,
   parseSnitchConfig,
@@ -496,8 +504,8 @@ describe('Workflow 5: GM Event Ledger & Cloud Area Control (gm_sync.jpg & overal
       decreeTargetTeam: 'red',
     });
     expect(parsed?.mode).toBe('meeting');
-    expect(parsed?.barriers[1]).toBe(5);
-    expect(parsed?.barriers[2]).toBe(-5);
+    expect(parsed?.barriers[1]).toBe(CHECKPOINT_MAX_BARRIER);
+    expect(parsed?.barriers[2]).toBe(CHECKPOINT_MIN_BARRIER);
     expect(parsed?.decreeFlipId).toBe(3);
     expect(parsed?.totalStickers).toBe(6);
   });
@@ -958,5 +966,87 @@ describe('Security, Zero-Spoiler, Zero-Leak & RTDB Rules Contracts', () => {
     ]) {
       expect(expr.length).toBeLessThanOrEqual(950);
     }
+  });
+});
+
+describe('Workflow 6: Dynamic Checkpoint Score Cap & Task QR Scanner (PuzzlesHubPage)', () => {
+  it('scales CHECKPOINT_MAX_BARRIER, clampBarrier, and getBarrierProgressPercent accurately without overflow', () => {
+    expect(CHECKPOINT_MAX_BARRIER).toBe(15);
+    expect(CHECKPOINT_MIN_BARRIER).toBe(-15);
+
+    expect(clampBarrier(99999)).toBe(CHECKPOINT_MAX_BARRIER);
+    expect(clampBarrier(-99999)).toBe(CHECKPOINT_MIN_BARRIER);
+    expect(clampBarrier(Number.NaN)).toBe(0);
+    expect(clampBarrier(8)).toBe(8);
+    expect(clampBarrier(-8)).toBe(-8);
+
+    expect(getBarrierProgressPercent(CHECKPOINT_MIN_BARRIER)).toBe(0);
+    expect(getBarrierProgressPercent(0)).toBe(50);
+    expect(getBarrierProgressPercent(CHECKPOINT_MAX_BARRIER)).toBe(100);
+    expect(getBarrierProgressPercent(-99999)).toBe(0);
+    expect(getBarrierProgressPercent(99999)).toBe(100);
+
+    // Works seamlessly when scaled up to 10000
+    expect(getBarrierProgressPercent(-10000, 10000)).toBe(0);
+    expect(getBarrierProgressPercent(0, 10000)).toBe(50);
+    expect(getBarrierProgressPercent(5000, 10000)).toBe(75);
+    expect(getBarrierProgressPercent(10000, 10000)).toBe(100);
+
+    const areaStatusSrc = fs.readFileSync(path.resolve(__dirname, '../pages/AreaStatusPage.tsx'), 'utf8');
+    const areaPanelSrc = fs.readFileSync(
+      path.resolve(__dirname, '../components/gm/AreaControlPanel.tsx'),
+      'utf8',
+    );
+    expect(areaStatusSrc).toContain('CHECKPOINT_MAX_BARRIER');
+    expect(areaStatusSrc).toContain('getBarrierProgressPercent');
+    expect(areaStatusSrc).not.toContain('/ 10) * 100');
+    expect(areaPanelSrc).toContain('CHECKPOINT_MAX_BARRIER');
+    expect(areaPanelSrc).toContain('getBarrierProgressPercent');
+    expect(areaPanelSrc).not.toContain('/ 10) * 100');
+  });
+
+  it('extracts task codes from QR URLs cleanly, classifies HTTPS/camera permission errors in Chinese, and integrates QrScannerModal in PuzzlesHubPage', () => {
+    expect(extractTaskCodeFromScan('T000')).toBe('T000');
+    expect(
+      extractTaskCodeFromScan('https://mononx.github.io/polar-village-game/#/q/t000?role=gm'),
+    ).toBe('t000');
+    expect(
+      extractTaskCodeFromScan('https://mononx.github.io/polar-village-game/#/p/tao-r1-1/'),
+    ).toBe('tao-r1-1');
+    expect(extractTaskCodeFromScan('https://example.com/?code=S101')).toBe('S101');
+
+    expect(findPuzzleRouteByCode('T000')?.route).toBe('#/q/t000');
+    expect(
+      findPuzzleRouteByCode('https://mononx.github.io/polar-village-game/#/q/t000?role=gm')?.route,
+    ).toBe('#/q/t000');
+    expect(
+      findPuzzleRouteByCode('https://mononx.github.io/polar-village-game/#/p/tao-r1-1/')?.route,
+    ).toBe('#/p/tao-r1-1');
+    expect(findPuzzleRouteByCode('https://example.com/?code=S101')?.route).toBe('#/q/shi-r1-1');
+
+    const httpsErr = classifyCameraErrorZh(null, {
+      isSecureContext: false,
+      fallbackHint: '改用手動輸入題目編號',
+    });
+    expect(httpsErr).toContain('HTTPS');
+    expect(httpsErr).toContain('改用手動輸入題目編號');
+
+    const permErr = classifyCameraErrorZh({ name: 'NotAllowedError' }, { isSecureContext: true });
+    expect(permErr).toContain('拒絕相機權限');
+    expect(permErr).toContain('手動輸入');
+
+    const notFoundErr = classifyCameraErrorZh({ name: 'NotFoundError' }, { isSecureContext: true });
+    expect(notFoundErr).toContain('偵測不到可用的相機鏡頭');
+    expect(notFoundErr).toContain('手動輸入');
+
+    const hubSrc = fs.readFileSync(path.resolve(__dirname, '../pages/PuzzlesHubPage.tsx'), 'utf8');
+    expect(hubSrc).toContain('QrScannerModal');
+    expect(hubSrc).toContain('開啟相機掃描 QR Code');
+    expect(hubSrc).toContain('id="puzzle-code-input"');
+    expect(hubSrc).toContain('T000');
+
+    const scannerSrc = fs.readFileSync(path.resolve(__dirname, '../components/QrScannerModal.tsx'), 'utf8');
+    expect(scannerSrc).toContain('createPortal');
+    expect(scannerSrc).toContain('z-[200]');
   });
 });

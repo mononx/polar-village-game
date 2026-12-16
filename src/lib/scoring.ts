@@ -1,6 +1,7 @@
 /**
  * Official 《聖誕極地山村》 (30-player edition) scoring, 5-checkpoint barrier
- * control (-5 to +5), Santa's Decree reversal, and Round 4 Sled Seat calculator.
+ * control (CHECKPOINT_MIN_BARRIER to CHECKPOINT_MAX_BARRIER), Santa's Decree reversal,
+ * and Round 4 Sled Seat calculator.
  */
 
 export type TeamFaction = 'blue' | 'red';
@@ -85,13 +86,31 @@ export interface CheckpointState {
   id: number;
   name: string;
   location: string;
-  barrier: number; // -5 (Red broken) .. +5 (Blue sealed); R3 starts at +1
+  barrier: number; // CHECKPOINT_MIN_BARRIER..CHECKPOINT_MAX_BARRIER; R3 starts at +1
   duskAttendance: number;
   duskMinBid: number;
 }
 
+/**
+ * 佔領據點分數上限（單側最大絕對值，由原上限 5 調高為 3 倍 = 15，即 −15 至 +15）。
+ * 日後只需修改此常數（例如改為 30、100 或 10000），封頂計算、進度條百分比與刻度標籤皆會自動同步縮放。
+ */
+export const CHECKPOINT_MAX_BARRIER = 15;
+export const CHECKPOINT_MIN_BARRIER = -CHECKPOINT_MAX_BARRIER;
+
 export function clampBarrier(v: number): number {
-  return Math.max(-5, Math.min(5, v));
+  if (!Number.isFinite(v)) return 0;
+  return Math.max(CHECKPOINT_MIN_BARRIER, Math.min(CHECKPOINT_MAX_BARRIER, Math.trunc(v)));
+}
+
+export function getBarrierProgressPercent(
+  barrier: number,
+  maxAbs: number = CHECKPOINT_MAX_BARRIER,
+): number {
+  const safeMax = Number.isFinite(maxAbs) && maxAbs > 0 ? maxAbs : CHECKPOINT_MAX_BARRIER;
+  const clamped = Math.max(-safeMax, Math.min(safeMax, Number.isFinite(barrier) ? barrier : 0));
+  const pct = ((clamped + safeMax) / (safeMax * 2)) * 100;
+  return Math.max(0, Math.min(100, pct));
 }
 
 export function getSledSeatsForRedCount(redControlledCount: number): number | 'UNLIMITED' {
