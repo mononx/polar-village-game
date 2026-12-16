@@ -4,6 +4,7 @@ import {
   Cloud,
   History,
   Lock,
+  Pencil,
   Plus,
   QrCode,
   RotateCcw,
@@ -73,7 +74,7 @@ export const GmItemManagerPanel: React.FC<GmItemManagerPanelProps> = ({
   const [description, setDescription] = useState('');
   const [maxUses, setMaxUses] = useState<number>(1);
   const [ownerId, setOwnerId] = useState<string>('');
-  const [editingPrevOwner, setEditingPrevOwner] = useState<string>('');
+  const [editingItem, setEditingItem] = useState<GameItemRecord | null>(null);
 
   const [busy, setBusy] = useState(false);
   const [seedBusy, setSeedBusy] = useState(false);
@@ -82,6 +83,7 @@ export const GmItemManagerPanel: React.FC<GmItemManagerPanelProps> = ({
   const [logsExpanded, setLogsExpanded] = useState(false);
   const [qrTarget, setQrTarget] = useState<{ item: GameItemRecord; dataUrl: string; url: string } | null>(null);
 
+  const formRef = useRef<HTMLFormElement | null>(null);
   const serverTimeOffsetRef = useRef(serverTimeOffsetMs);
   serverTimeOffsetRef.current = serverTimeOffsetMs;
 
@@ -110,27 +112,70 @@ export const GmItemManagerPanel: React.FC<GmItemManagerPanelProps> = ({
     return () => window.clearTimeout(id);
   }, [confirmDeleteId]);
 
+  const resetFormFields = () => {
+    setEditingItem(null);
+    setItemId(generateItemId('PIN'));
+    setPublicCode(generateItemId('PUB'));
+    setName('');
+    setDescription('');
+    setMaxUses(1);
+    setOwnerId('');
+  };
+
+  const handleStartEdit = (item: GameItemRecord) => {
+    if (!isCommand) return;
+    audioFX.playTick();
+    setFeedback(null);
+    setEditingItem(item);
+    setItemId(item.id);
+    setPublicCode(item.publicCode || item.id);
+    setName(item.name);
+    setDescription(item.description);
+    setMaxUses(item.maxUses);
+    setOwnerId(item.ownerId === UNCLAIMED_OWNER_ID ? '' : item.ownerId);
+    formRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  };
+
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!canEdit || busy) return;
+    if (!isCommand || busy) return;
     audioFX.playTick();
     setFeedback(null);
     setBusy(true);
     const nowMs = Date.now() + serverTimeOffsetRef.current;
+    const normPin = normalizeItemId(itemId);
+    const existing = editingItem ?? items.find((i) => i.id === normPin) ?? null;
+    const safeMaxUses = Math.max(1, Math.min(99, Math.floor(maxUses || 1)));
+    const preservedUsed = existing ? Math.min(safeMaxUses, existing.usedCount) : 0;
+    const preservedStatus = existing
+      ? resolveEffectiveItemStatus(
+          {
+            status: existing.status,
+            usedCount: preservedUsed,
+            maxUses: safeMaxUses,
+            expiresAt: existing.expiresAt,
+          },
+          nowMs,
+        )
+      : 'valid';
+
     const res = await saveGameItemInCloud({
       item: {
         id: itemId,
         publicCode: publicCode.trim() || itemId,
         name,
         description,
-        status: 'valid',
-        usedCount: 0,
-        maxUses,
+        status: preservedStatus,
+        usedCount: preservedUsed,
+        maxUses: safeMaxUses,
         ownerId: ownerId.trim() || UNCLAIMED_OWNER_ID,
-        lastUsedAt: null,
+        lastUsedAt: existing?.lastUsedAt ?? null,
+        ...(existing?.lastUsedBy ? { lastUsedBy: existing.lastUsedBy } : {}),
+        ...(existing?.expiresAt ? { expiresAt: existing.expiresAt } : {}),
         updatedAtMs: nowMs,
       },
-      previousOwnerId: editingPrevOwner,
+      previousOwnerId: existing?.ownerId,
+      previousPublicCode: existing?.publicCode,
     });
     setBusy(false);
     if (!res.ok) {
@@ -141,20 +186,14 @@ export const GmItemManagerPanel: React.FC<GmItemManagerPanelProps> = ({
     audioFX.playVictory();
     setFeedback({
       ok: true,
-      message: `已儲存道具「${res.item.name}」（私碼 ${res.item.id} · 公開碼 ${res.item.publicCode}）`,
+      message: `${existing ? '已更新' : '已儲存'}道具「${res.item.name}」（私碼 ${res.item.id} · 公開碼 ${res.item.publicCode}）`,
     });
-    onToast?.(`已儲存道具 ${res.item.id}`);
-    setItemId(generateItemId('PIN'));
-    setPublicCode(generateItemId('PUB'));
-    setName('');
-    setDescription('');
-    setMaxUses(1);
-    setOwnerId('');
-    setEditingPrevOwner('');
+    onToast?.(`${existing ? '已更新' : '已儲存'}道具 ${res.item.id}`);
+    resetFormFields();
   };
 
   const handleSeedDemo = async () => {
-    if (!canEdit || seedBusy) return;
+    if (!isCommand || seedBusy) return;
     audioFX.playTick();
     setSeedBusy(true);
     const res = await seedDemoGameItemsInCloud(Date.now() + serverTimeOffsetRef.current);
@@ -165,8 +204,14 @@ export const GmItemManagerPanel: React.FC<GmItemManagerPanelProps> = ({
       return;
     }
     audioFX.playVictory();
-    setFeedback({ ok: true, message: `已載入 ${res.count} 個示範道具（含 UNCLAIMED 認領與分碼範例）！` });
-    onToast?.('已載入示範道具');
+    setFeedback({
+      ok: true,
+      message:
+        res.count === 0
+          ? '示範道具皆已存在（已保留現有持有者與使用次數，未覆蓋）。'
+          : `已補齊 ${res.count} 個示範道具（現有道具紀錄維持不變）！`,
+    });
+    onToast?.(res.count === 0 ? '示範道具皆已就緒' : `已新增 ${res.count} 個示範道具`);
   };
 
   const handleShowQr = async (item: GameItemRecord) => {
@@ -271,42 +316,71 @@ export const GmItemManagerPanel: React.FC<GmItemManagerPanelProps> = ({
         </div>
       )}
 
-      {/* Quick Seed Demo Button */}
+      {/* Quick Seed Demo Button (Command-only) */}
       <div className="flex items-center justify-between gap-2 rounded-xl pv-twist-well px-3 py-2">
         <span className="text-[11px] text-[#d5c3d1] font-semibold">
           即時連線：{syncConfigured ? liveStatus : '本機示範模式'} · 共 {items.length} 件道具
         </span>
-        <button
-          type="button"
-          disabled={!canEdit || seedBusy}
-          onClick={() => void handleSeedDemo()}
-          className="min-h-[38px] px-3 py-1 rounded-xl pv-btn-brass text-[11px] font-extrabold flex items-center gap-1 shrink-0 disabled:opacity-45"
-        >
-          <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
-          <span>{seedBusy ? '載入中…' : '載入示範道具'}</span>
-        </button>
+        {isCommand && (
+          <button
+            type="button"
+            disabled={!isCommand || seedBusy}
+            onClick={() => void handleSeedDemo()}
+            className="min-h-[38px] px-3 py-1 rounded-xl pv-btn-brass text-[11px] font-extrabold flex items-center gap-1 shrink-0 disabled:opacity-45"
+          >
+            <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>{seedBusy ? '載入中…' : '載入示範道具'}</span>
+          </button>
+        )}
       </div>
 
       {/* Create / Edit Item Form */}
       {isCommand && (
-        <form onSubmit={handleSave} className="rounded-2xl pv-gold-card p-3.5 space-y-2.5">
-          <div className="font-serif font-extrabold text-sm text-gold-200 flex items-center gap-1.5">
-            <Plus className="w-4 h-4 text-gold-300" aria-hidden="true" />
-            <span>建立／更新獨立防作弊道具</span>
+        <form ref={formRef} onSubmit={handleSave} className="rounded-2xl pv-gold-card p-3.5 space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <div className="font-serif font-extrabold text-sm text-gold-200 flex items-center gap-1.5">
+              {editingItem ? (
+                <Pencil className="w-4 h-4 text-gold-300" aria-hidden="true" />
+              ) : (
+                <Plus className="w-4 h-4 text-gold-300" aria-hidden="true" />
+              )}
+              <span>{editingItem ? `編輯既有道具：${editingItem.id}` : '建立／更新獨立防作弊道具'}</span>
+            </div>
+            {editingItem && (
+              <button
+                type="button"
+                onClick={() => {
+                  audioFX.playTick();
+                  resetFormFields();
+                }}
+                className="min-h-[34px] px-2.5 py-1 rounded-lg pv-btn-ghost text-[11px] font-bold"
+              >
+                取消編輯
+              </button>
+            )}
           </div>
+
+          {editingItem && (
+            <div className="rounded-xl bg-amber-950/75 border border-amber-400/50 px-3 py-2 text-[11px] text-amber-100 font-bold">
+              正在編輯道具 {editingItem.id}（保留已使用 {editingItem.usedCount}/{editingItem.maxUses} 次；修改公開碼或持有者會自動清理舊索引）
+            </div>
+          )}
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
             <div>
               <label htmlFor="gm-item-id" className="block text-[11px] font-bold text-gold-300 mb-1">
-                私密核銷碼 (Secret PIN)
+                私密核銷碼 (Secret PIN){editingItem ? '（編輯鎖定）' : ''}
               </label>
               <input
                 id="gm-item-id"
                 type="text"
+                readOnly={Boolean(editingItem)}
                 value={itemId}
                 onChange={(e) => setItemId(normalizeItemId(e.target.value))}
                 placeholder="例如：PIN-SHIELD-01"
-                className="w-full min-h-[42px] px-3 py-1.5 rounded-xl pv-well border border-gold-500/35 font-mono text-xs font-bold text-white"
+                className={`w-full min-h-[42px] px-3 py-1.5 rounded-xl pv-well border border-gold-500/35 font-mono text-xs font-bold ${
+                  editingItem ? 'text-[#9bb8ab] opacity-75 cursor-not-allowed' : 'text-white'
+                }`}
               />
             </div>
 
@@ -412,7 +486,7 @@ export const GmItemManagerPanel: React.FC<GmItemManagerPanelProps> = ({
               disabled={busy || !itemId.trim() || !name.trim()}
               className="min-h-[42px] px-4 py-1.5 rounded-xl pv-btn-brass text-xs font-extrabold disabled:opacity-45 shrink-0"
             >
-              {busy ? '儲存中…' : '儲存道具'}
+              {busy ? '儲存中…' : editingItem ? '更新道具' : '儲存道具'}
             </button>
           </div>
         </form>
@@ -511,6 +585,14 @@ export const GmItemManagerPanel: React.FC<GmItemManagerPanelProps> = ({
                   )}
                   {isCommand && (
                     <>
+                      <button
+                        type="button"
+                        onClick={() => handleStartEdit(item)}
+                        className="min-h-[36px] px-2.5 py-1 rounded-lg pv-btn-ghost text-[11px] font-bold flex items-center gap-1"
+                      >
+                        <Pencil className="w-3 h-3" aria-hidden="true" />
+                        <span>編輯</span>
+                      </button>
                       <button
                         type="button"
                         onClick={() => void handleResetUses(item)}

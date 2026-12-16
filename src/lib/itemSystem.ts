@@ -26,7 +26,6 @@ export interface GameItemRecord {
   usedCount: number;
   maxUses: number;
   ownerId: string;
-  lockToOwner?: boolean;
   lastUsedAt: number | null;
   lastUsedBy?: string;
   expiresAt?: number | null;
@@ -178,6 +177,32 @@ function isPermissionDeniedError(err: unknown): boolean {
   return msg.toUpperCase().includes('PERMISSION_DENIED');
 }
 
+async function syncPublicStatusInvalidInCloud(
+  db: Awaited<ReturnType<typeof getFirebaseDatabaseLazy>>,
+  setFn: (typeof import('firebase/database'))['set'],
+  refFn: (typeof import('firebase/database'))['ref'],
+  item: Pick<GameItemRecord, 'publicCode' | 'expiresAt'>,
+  nowMs: number,
+): Promise<void> {
+  const payload = {
+    status: 'invalid',
+    ...(item.expiresAt ? { expiresAt: item.expiresAt } : {}),
+    updatedAtMs: nowMs,
+  };
+  const targetRef = refFn(db, `${ITEM_SYSTEM_ROOT}/publicStatus/${item.publicCode}`);
+  try {
+    await setFn(targetRef, payload);
+  } catch (err) {
+    if (isPermissionDeniedError(err)) return;
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    try {
+      await setFn(targetRef, payload);
+    } catch {
+      // non-fatal after single retry
+    }
+  }
+}
+
 export function parseGameItemRecord(fallbackId: string, raw: unknown): GameItemRecord | null {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
   const obj = raw as Record<string, unknown>;
@@ -236,7 +261,6 @@ export function parseGameItemRecord(fallbackId: string, raw: unknown): GameItemR
     usedCount,
     maxUses,
     ownerId,
-    ...(obj.lockToOwner === true ? { lockToOwner: true } : {}),
     lastUsedAt,
     ...(lastUsedBy ? { lastUsedBy } : {}),
     ...(expiresAt ? { expiresAt } : {}),
@@ -340,7 +364,7 @@ export async function fetchPublicItemAvailabilityOnce(
   }
   if (!isLiveSyncConfigured()) {
     const items = Object.values(readLocalFallbackItemsMap());
-    const found = items.find((item) => item.publicCode === normCode || item.id === normCode) ?? null;
+    const found = items.find((item) => item.publicCode === normCode) ?? null;
     return { ok: true, availability: evaluatePublicItemAvailability(found, nowMs) };
   }
 
@@ -378,7 +402,7 @@ export function subscribePublicItemAvailability(
   if (!isLiveSyncConfigured()) {
     const emitLocal = () => {
       const items = Object.values(readLocalFallbackItemsMap());
-      const found = items.find((item) => item.publicCode === normCode || item.id === normCode) ?? null;
+      const found = items.find((item) => item.publicCode === normCode) ?? null;
       callbacks.onAvailability(evaluatePublicItemAvailability(found, getNowMs()));
     };
     emitLocal();
@@ -866,7 +890,7 @@ export async function loadOrClaimSecretItemInCloud(params: {
         updatedAtMs: nowMs,
       };
 
-      void set(ref(db, `${ITEM_SYSTEM_ROOT}/playerItems/${normCard}/${normPin}`), true).catch(() => {
+      await set(ref(db, `${ITEM_SYSTEM_ROOT}/playerItems/${normCard}/${normPin}`), true).catch(() => {
         // non-fatal playerItems index
       });
 
@@ -887,6 +911,10 @@ export async function loadOrClaimSecretItemInCloud(params: {
         // non-fatal audit log
       });
 
+      if (resolveEffectiveItemStatus(claimed, nowMs) !== 'valid') {
+        void syncPublicStatusInvalidInCloud(db, set, ref, claimed, nowMs);
+      }
+
       return { ok: true, item: claimed, justClaimed: true };
     }
 
@@ -898,9 +926,13 @@ export async function loadOrClaimSecretItemInCloud(params: {
       };
     }
 
-    void set(ref(db, `${ITEM_SYSTEM_ROOT}/playerItems/${normCard}/${normPin}`), true).catch(() => {
+    await set(ref(db, `${ITEM_SYSTEM_ROOT}/playerItems/${normCard}/${normPin}`), true).catch(() => {
       // non-fatal playerItems sync for transferred/assigned items
     });
+
+    if (resolveEffectiveItemStatus(parsed, nowMs) !== 'valid') {
+      void syncPublicStatusInvalidInCloud(db, set, ref, parsed, nowMs);
+    }
 
     return { ok: true, item: parsed, justClaimed: false };
   } catch (err) {
@@ -1064,6 +1096,7 @@ export async function useGameItemInCloud(params: {
 
     const preEffective = resolveEffectiveItemStatus(preParsed, nowMs);
     if (preEffective === 'expired') {
+      void syncPublicStatusInvalidInCloud(db, set, ref, preParsed, nowMs);
       return {
         ok: false,
         reason: 'expired',
@@ -1072,6 +1105,7 @@ export async function useGameItemInCloud(params: {
       };
     }
     if (preEffective === 'exhausted') {
+      void syncPublicStatusInvalidInCloud(db, set, ref, preParsed, nowMs);
       return {
         ok: false,
         reason: 'exhausted',
@@ -1137,8 +1171,10 @@ export async function useGameItemInCloud(params: {
       const latestSnap = await get(itemRef).catch(() => null);
       const latestItem = latestSnap ? parseGameItemRecord(normId, latestSnap.val()) : preParsed;
       if (abortReason === 'expired') {
+        if (latestItem) void syncPublicStatusInvalidInCloud(db, set, ref, latestItem, nowMs);
         return { ok: false, reason: 'expired', error: '此道具已過期，無法使用。', latestItem };
       }
+      if (latestItem) void syncPublicStatusInvalidInCloud(db, set, ref, latestItem, nowMs);
       return {
         ok: false,
         reason: 'exhausted',
@@ -1157,13 +1193,7 @@ export async function useGameItemInCloud(params: {
     };
 
     if (updatedItem.status !== 'valid') {
-      void set(ref(db, `${ITEM_SYSTEM_ROOT}/publicStatus/${updatedItem.publicCode}`), {
-        status: 'invalid',
-        ...(updatedItem.expiresAt ? { expiresAt: updatedItem.expiresAt } : {}),
-        updatedAtMs: nowMs,
-      }).catch(() => {
-        // non-fatal public status sync
-      });
+      await syncPublicStatusInvalidInCloud(db, set, ref, updatedItem, nowMs);
     }
 
     const randSuffix = Math.floor(Math.random() * 0xffff)
@@ -1337,12 +1367,10 @@ export async function transferGameItemOwnershipInCloud(params: {
       return { ok: false, reason: 'network', error: '轉讓狀態異常，請重試。' };
     }
 
-    void remove(ref(db, `${ITEM_SYSTEM_ROOT}/playerItems/${normFrom}/${normPin}`)).catch(() => {
-      // non-fatal playerItems cleanup
-    });
-    void set(ref(db, `${ITEM_SYSTEM_ROOT}/playerItems/${normTo}/${normPin}`), true).catch(() => {
-      // non-fatal playerItems assign
-    });
+    await Promise.allSettled([
+      remove(ref(db, `${ITEM_SYSTEM_ROOT}/playerItems/${normFrom}/${normPin}`)),
+      set(ref(db, `${ITEM_SYSTEM_ROOT}/playerItems/${normTo}/${normPin}`), true),
+    ]);
 
     const randSuffix = Math.floor(Math.random() * 0xffff)
       .toString(36)

@@ -123,6 +123,7 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
     initialMode === 'use' ? 'use' : 'status',
   );
   const [cloudRole, setCloudRole] = useState<StaffCloudRole>('none');
+  const needsGmCloudLogin = isGmMode && syncConfigured && cloudRole === 'none';
 
   // === 2.1 Public Binary Status Check State (strictly isolated; reads ONLY publicStatus) ===
   const [statusInput, setStatusInput] = useState<string>(() =>
@@ -160,6 +161,7 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
 
   const [transferOpen, setTransferOpen] = useState<boolean>(false);
   const [transferTarget, setTransferTarget] = useState<string>('');
+  const [confirmTransferTarget, setConfirmTransferTarget] = useState<string | null>(null);
   const [transferBusy, setTransferBusy] = useState<boolean>(false);
   const [transferError, setTransferError] = useState<string>('');
 
@@ -304,6 +306,7 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
           setUseItemLoaded(false);
           setConfirmUseOpen(false);
           setTransferOpen(false);
+          setConfirmTransferTarget(null);
           setUseItemError('您並非此道具的持有者，無權查看或使用');
         },
         onError: (err) => {
@@ -406,6 +409,7 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
     setConfirmUseOpen(false);
     setTransferOpen(false);
     setTransferTarget('');
+    setConfirmTransferTarget(null);
     setTransferError('');
     audioFX.playTick();
   };
@@ -421,10 +425,17 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
     setConfirmUseOpen(false);
     setTransferOpen(false);
     setTransferTarget('');
+    setConfirmTransferTarget(null);
     setTransferError('');
     setUseActiveId('');
     setUseItemData(null);
     setUseItemLoaded(false);
+
+    if (needsGmCloudLogin) {
+      audioFX.playError();
+      setUseItemError('請先登入總控或關主雲端帳號後，再於 GM 模式載入或核銷道具。');
+      return;
+    }
 
     if (!isValidItemId(target)) {
       audioFX.playError();
@@ -625,11 +636,31 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
     }
   };
 
-  const handleConfirmTransfer = async (e: React.FormEvent) => {
+  const handleRequestTransfer = (e: React.FormEvent) => {
     e.preventDefault();
     if (!useItemData || !identity || transferBusy || transferLockRef.current) return;
     audioFX.unlock();
+    const normTo = normalizeCardSerial(transferTarget);
+    if (!isValidCardSerialFormat(normTo) || !isValidOfficialCardSerial(normTo)) {
+      audioFX.playError();
+      setTransferError('請輸入有效的接收方玩家編號（PV-01 至 PV-30）。');
+      return;
+    }
+    if (normTo === identity.cardSerial) {
+      audioFX.playError();
+      setTransferError('接收方不可為目前持有者本人，請輸入其他玩家編號。');
+      return;
+    }
+    setTransferError('');
+    audioFX.playTick();
+    setConfirmTransferTarget(normTo);
+  };
+
+  const executeConfirmedTransfer = async (targetCard: string) => {
+    if (!useItemData || !identity || transferBusy || transferLockRef.current) return;
+    audioFX.unlock();
     transferLockRef.current = true;
+    setConfirmTransferTarget(null);
     setTransferBusy(true);
     setTransferError('');
     setUseActionAlert(null);
@@ -638,7 +669,7 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
       const res = await transferGameItemOwnershipInCloud({
         secretPin: useItemData.id,
         fromCard: identity.cardSerial,
-        toCard: transferTarget,
+        toCard: targetCard,
         fromName: identity.playerName,
         nowMs: Date.now() + serverTimeOffsetRef.current,
       });
@@ -667,6 +698,7 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
       setConfirmUseOpen(false);
       setTransferOpen(false);
       setTransferTarget('');
+      setConfirmTransferTarget(null);
       setTransferError('');
       audioFX.playVictory();
       setUseActionAlert({
@@ -803,10 +835,10 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
           <section className={`rounded-2xl ${cardClass} p-4 space-y-3 text-xs`}>
             <form onSubmit={(e) => void handleStatusQuerySubmit(e)} className="space-y-2.5">
               <label htmlFor="item-status-query" className="block font-serif font-extrabold text-sm text-gold-200">
-                輸入任意道具序號驗證場上狀態
+                輸入卡面「公開驗證碼」驗證場上狀態
               </label>
               <p className="text-[11px] text-[#b4cec2] leading-relaxed">
-                不限持有人，任何玩家皆可輸入序號查驗他人或自己手中的道具目前是否有效；為保護情報，僅會顯示可使用或已失效。
+                不限持有人，任何玩家皆可輸入卡面公開驗證碼（Public Code）查驗道具目前是否有效；如為雙碼實體卡，私密核銷碼請於「2.2 使用道具」輸入。為保護情報，此頁僅顯示可使用或已失效。
               </p>
               <div className="flex items-stretch gap-2">
                 <input
@@ -814,7 +846,7 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
                   type="text"
                   value={statusInput}
                   onChange={(e) => setStatusInput(normalizeItemId(e.target.value))}
-                  placeholder="輸入道具序號（例如 TEST-ITEM-01）"
+                  placeholder="輸入公開驗證碼（例如 PUB-ONCE-01、TEST-ITEM-01）"
                   autoComplete="off"
                   spellCheck={false}
                   className={`flex-1 min-w-0 min-h-[48px] px-3 py-2 rounded-xl ${wellClass} border border-gold-500/40 font-mono text-sm font-bold text-white focus:outline-none focus:border-gold-300`}
@@ -899,6 +931,29 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
       ) : (
         /* ==================== 2.2 使用道具（嚴格持有者驗證＋一鍵過戶＋防連點） ==================== */
         <>
+          {needsGmCloudLogin && (
+            <section className="rounded-2xl bg-sky-950/75 border border-sky-400/45 p-3.5 text-xs flex items-center justify-between gap-2.5">
+              <div className="space-y-0.5 text-sky-100 leading-snug">
+                <div className="font-extrabold text-sky-200">🔒 尚未登入工作人員雲端帳號</div>
+                <p className="text-[11px] text-sky-100/90">
+                  目前僅通過本機 PIN 進入 GM 模式，請先登入雲端帳號才可讀取或核銷場上道具。
+                </p>
+              </div>
+              {onGoToGmLogin && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    audioFX.playTick();
+                    onGoToGmLogin();
+                  }}
+                  className="min-h-[42px] px-3 py-1.5 rounded-xl pv-btn-brass text-xs font-extrabold shrink-0"
+                >
+                  前往登入
+                </button>
+              )}
+            </section>
+          )}
+
           {/* Player Card Identity Strip (required in 2.2 Use tab) */}
           {!isGmMode && (
             <section className={`rounded-2xl ${cardClass} p-3.5 text-xs space-y-2.5`}>
@@ -1194,7 +1249,7 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
 
                   {transferOpen && (
                     <form
-                      onSubmit={(e) => void handleConfirmTransfer(e)}
+                      onSubmit={handleRequestTransfer}
                       className="px-3.5 pb-3.5 pt-2 border-t border-white/10 space-y-2.5"
                     >
                       <label htmlFor="item-transfer-target" className="block text-[11px] font-bold text-gold-300">
@@ -1276,6 +1331,48 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
                 className="min-h-[46px] rounded-xl pv-btn-brass font-extrabold"
               >
                 確定使用道具
+              </button>
+            </div>
+          </div>
+        )}
+      </BottomSheetModal>
+
+      {/* Confirmation Modal Before Transferring Item Ownership */}
+      <BottomSheetModal
+        open={Boolean(confirmTransferTarget && useItemData && identity)}
+        onClose={() => setConfirmTransferTarget(null)}
+        variant={twistUnlocked ? 'twist' : 'gold'}
+        emoji="🤝"
+        title="確認轉讓道具持有權"
+        subtitle={useItemData ? `${useItemData.name}（${useItemData.id}）` : undefined}
+      >
+        {confirmTransferTarget && useItemData && identity && (
+          <div className="space-y-4 text-xs">
+            <div className="rounded-xl pv-well border border-amber-400/45 p-3.5 text-[#f5f3ea] leading-relaxed space-y-1.5">
+              <div>
+                即將把此道具持有權從{' '}
+                <strong className="font-mono text-gold-200">{identity.cardSerial}</strong> 過戶給{' '}
+                <strong className="font-mono text-emerald-300">{confirmTransferTarget}</strong>。
+              </div>
+              <div className="text-[11px] text-amber-200/95">
+                轉讓不會消耗使用次數。確認後，您將立即喪失此道具的查看與使用權限，新持有者可用同一組私密核銷碼載入使用，無法自行撤回。
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                autoFocus
+                onClick={() => setConfirmTransferTarget(null)}
+                className="min-h-[46px] rounded-xl pv-btn-ghost font-extrabold"
+              >
+                取消
+              </button>
+              <button
+                type="button"
+                onClick={() => void executeConfirmedTransfer(confirmTransferTarget)}
+                className="min-h-[46px] rounded-xl pv-btn-brass font-extrabold"
+              >
+                確定轉讓過戶
               </button>
             </div>
           </div>

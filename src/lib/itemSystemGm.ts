@@ -61,10 +61,23 @@ export const DEMO_GAME_ITEMS: GameItemRecord[] = [
   },
 ];
 
+const ITEM_CODE_ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
+
 export function generateItemId(prefix = 'ITEM'): string {
   const cleanPrefix = normalizeItemId(prefix) || 'ITEM';
-  const rand = Math.floor(1000 + Math.random() * 9000);
-  return `${cleanPrefix}-${rand}`.slice(0, 32);
+  let suffix = '';
+  const bytes = new Uint8Array(8);
+  if (typeof globalThis.crypto !== 'undefined' && typeof globalThis.crypto.getRandomValues === 'function') {
+    globalThis.crypto.getRandomValues(bytes);
+    for (let i = 0; i < bytes.length; i += 1) {
+      suffix += ITEM_CODE_ALPHABET[bytes[i] % ITEM_CODE_ALPHABET.length];
+    }
+  } else {
+    for (let i = 0; i < 8; i += 1) {
+      suffix += ITEM_CODE_ALPHABET[Math.floor(Math.random() * ITEM_CODE_ALPHABET.length)];
+    }
+  }
+  return `${cleanPrefix}-${suffix}`.slice(0, 32);
 }
 
 export function subscribeAllGameItemsGm(callbacks: {
@@ -243,7 +256,11 @@ export async function setGameItemStatusInCloud(
     const map = readLocalFallbackItemsMap();
     const cur = map[normId];
     if (!cur) return { ok: false, error: '找不到道具' };
-    map[normId] = { ...cur, status, updatedAtMs: ts };
+    const nextItem: GameItemRecord = { ...cur, status, updatedAtMs: ts };
+    if (status === 'valid' && cur.expiresAt && cur.expiresAt <= ts) {
+      delete nextItem.expiresAt;
+    }
+    map[normId] = nextItem;
     writeLocalFallbackItemsMap(map);
     return { ok: true };
   }
@@ -262,15 +279,20 @@ export async function setGameItemStatusInCloud(
     if (!cur) return { ok: false, error: '找不到此道具' };
     const resolvedStatus: ItemStatus =
       status === 'valid' && cur.usedCount >= cur.maxUses ? 'exhausted' : status;
-    await update(ref(db, ITEM_SYSTEM_ROOT), {
+    const clearExpiredAt = resolvedStatus === 'valid' && Boolean(cur.expiresAt && cur.expiresAt <= ts);
+    const patch: Record<string, unknown> = {
       [`secretItems/${normId}/status`]: resolvedStatus,
       [`secretItems/${normId}/updatedAtMs`]: ts,
       [`publicStatus/${cur.publicCode}`]: {
         status: resolvedStatus === 'valid' ? 'valid' : 'invalid',
-        ...(cur.expiresAt ? { expiresAt: cur.expiresAt } : {}),
+        ...(!clearExpiredAt && cur.expiresAt ? { expiresAt: cur.expiresAt } : {}),
         updatedAtMs: ts,
       },
-    });
+    };
+    if (clearExpiredAt) {
+      patch[`secretItems/${normId}/expiresAt`] = null;
+    }
+    await update(ref(db, ITEM_SYSTEM_ROOT), patch);
     return { ok: true };
   } catch (err) {
     return { ok: false, error: formatLiveSyncErrorZh(err) };
@@ -289,7 +311,7 @@ export async function resetGameItemUsesInCloud(
     const map = readLocalFallbackItemsMap();
     const cur = map[normId];
     if (!cur) return { ok: false, error: '找不到道具' };
-    map[normId] = {
+    const nextItem: GameItemRecord = {
       ...cur,
       status: 'valid',
       usedCount: 0,
@@ -297,6 +319,10 @@ export async function resetGameItemUsesInCloud(
       lastUsedBy: undefined,
       updatedAtMs: ts,
     };
+    if (cur.expiresAt && cur.expiresAt <= ts) {
+      delete nextItem.expiresAt;
+    }
+    map[normId] = nextItem;
     writeLocalFallbackItemsMap(map);
     return { ok: true };
   }
@@ -313,7 +339,8 @@ export async function resetGameItemUsesInCloud(
     const snap = await get(ref(db, `${ITEM_SYSTEM_ROOT}/secretItems/${normId}`));
     const cur = parseGameItemRecord(normId, snap.val());
     const pubCode = cur?.publicCode || normId;
-    await update(ref(db, ITEM_SYSTEM_ROOT), {
+    const clearExpiredAt = Boolean(cur?.expiresAt && cur.expiresAt <= ts);
+    const patch: Record<string, unknown> = {
       [`secretItems/${normId}/status`]: 'valid',
       [`secretItems/${normId}/usedCount`]: 0,
       [`secretItems/${normId}/lastUsedAt`]: null,
@@ -321,10 +348,14 @@ export async function resetGameItemUsesInCloud(
       [`secretItems/${normId}/updatedAtMs`]: ts,
       [`publicStatus/${pubCode}`]: {
         status: 'valid',
-        ...(cur?.expiresAt ? { expiresAt: cur.expiresAt } : {}),
+        ...(!clearExpiredAt && cur?.expiresAt ? { expiresAt: cur.expiresAt } : {}),
         updatedAtMs: ts,
       },
-    });
+    };
+    if (clearExpiredAt) {
+      patch[`secretItems/${normId}/expiresAt`] = null;
+    }
+    await update(ref(db, ITEM_SYSTEM_ROOT), patch);
     return { ok: true };
   } catch (err) {
     return { ok: false, error: formatLiveSyncErrorZh(err) };
@@ -434,18 +465,23 @@ export async function seedDemoGameItemsInCloud(
   const ts = Math.max(1, Math.floor(nowMs));
   if (!isLiveSyncConfigured()) {
     const map = readLocalFallbackItemsMap();
+    let createdCount = 0;
     for (const demo of DEMO_GAME_ITEMS) {
+      if (map[demo.id]) continue;
       map[demo.id] = {
         ...demo,
         updatedAtMs: demo.updatedAtMs || ts,
       };
+      createdCount += 1;
     }
-    writeLocalFallbackItemsMap(map);
-    return { ok: true, count: DEMO_GAME_ITEMS.length };
+    if (createdCount > 0) {
+      writeLocalFallbackItemsMap(map);
+    }
+    return { ok: true, count: createdCount };
   }
 
   try {
-    const [db, auth, { ref, update }] = await Promise.all([
+    const [db, auth, { get, ref, update }] = await Promise.all([
       getFirebaseDatabaseLazy(),
       getFirebaseAuthLazy(),
       import('firebase/database'),
@@ -453,8 +489,18 @@ export async function seedDemoGameItemsInCloud(
     if (!auth.currentUser || auth.currentUser.isAnonymous) {
       return { ok: false, error: '請先登入總控雲端帳號後再載入示範道具' };
     }
+    const existingSnap = await get(ref(db, `${ITEM_SYSTEM_ROOT}/secretItems`));
+    const existingObj = existingSnap.val();
+    const existingIds = new Set(
+      existingObj && typeof existingObj === 'object' && !Array.isArray(existingObj)
+        ? Object.keys(existingObj as Record<string, unknown>).map((k) => normalizeItemId(k))
+        : [],
+    );
+
     const patch: Record<string, unknown> = {};
+    let createdCount = 0;
     for (const demo of DEMO_GAME_ITEMS) {
+      if (existingIds.has(demo.id)) continue;
       const normalized: GameItemRecord = {
         ...demo,
         updatedAtMs: demo.updatedAtMs || ts,
@@ -472,9 +518,12 @@ export async function seedDemoGameItemsInCloud(
       ) {
         patch[`playerItems/${demo.ownerId}/${demo.id}`] = true;
       }
+      createdCount += 1;
     }
-    await update(ref(db, ITEM_SYSTEM_ROOT), patch);
-    return { ok: true, count: DEMO_GAME_ITEMS.length };
+    if (createdCount > 0) {
+      await update(ref(db, ITEM_SYSTEM_ROOT), patch);
+    }
+    return { ok: true, count: createdCount };
   } catch (err) {
     return { ok: false, error: formatLiveSyncErrorZh(err) };
   }

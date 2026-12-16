@@ -48,6 +48,13 @@ import {
   useGameItemInCloud,
 } from '../lib/itemSystem';
 import {
+  generateItemId,
+  resetGameItemUsesInCloud,
+  saveGameItemInCloud,
+  seedDemoGameItemsInCloud,
+  setGameItemStatusInCloud,
+} from '../lib/itemSystemGm';
+import {
   TEST_TASK_T000_ID,
   readLocalCachedClues,
   unlockTaskAutoClueInCloud,
@@ -923,21 +930,22 @@ describe('Security, Zero-Spoiler, Zero-Leak & RTDB Rules Contracts', () => {
         itemSystem: {
           publicStatus: { '.read': boolean; $publicCode: { '.read': string; '.write': string; '.validate': string } };
           publicToSecret: { '.read': string; $publicCode: { '.write': string; '.validate': string } };
-          secretItems: {
-            '.read': string;
-            $secretPin: {
+            secretItems: {
               '.read': string;
-              '.write': string;
-              '.validate': string;
-              ownerId: { '.validate': string };
-              usedCount: { '.validate': string };
-              status: { '.validate': string };
+              $secretPin: {
+                '.read': string;
+                '.write': string;
+                '.validate': string;
+                ownerId: { '.validate': string };
+                usedCount: { '.validate': string };
+                status: { '.validate': string };
+              };
             };
+            playerItems: { $cardSerial: { '.read': string; $secretPin: { '.write': string } } };
+            usageLogs: { $logId: { '.write': string } };
           };
-          playerItems: { $cardSerial: { '.read': string; $secretPin: { '.write': string } } };
         };
       };
-    };
 
     const pubRule = parsed.rules.itemSystem.publicStatus;
     expect(pubRule['.read']).toBe(false);
@@ -954,9 +962,20 @@ describe('Security, Zero-Spoiler, Zero-Leak & RTDB Rules Contracts', () => {
     expect(secPinRule['.write']).toContain('playerBindings');
     expect(secPinRule.ownerId['.validate']).toContain('UNCLAIMED');
     expect(secPinRule.ownerId['.validate']).toContain('playerBindings');
+    expect(secPinRule.ownerId['.validate']).toContain('expiresAt');
     expect(secPinRule.usedCount['.validate']).toContain('UNCLAIMED');
+    expect(secPinRule.usedCount['.validate']).toContain(
+      "newData.parent().child('ownerId').val() == data.parent().child('ownerId').val()",
+    );
+    expect(secPinRule.usedCount['.validate']).not.toContain(
+      "data.parent().child('ownerId').val() == data.parent().child('ownerId').val()",
+    );
     expect(secPinRule.status['.validate']).toContain('exhausted');
     expect(parsed.rules.itemSystem.playerItems.$cardSerial.$secretPin['.write']).toContain('secretItems');
+
+    const usageLogWrite = parsed.rules.itemSystem.usageLogs.$logId['.write'];
+    expect(usageLogWrite).toContain("root.child('itemSystem/secretItems/'");
+    expect(usageLogWrite).toContain('length <= 80');
 
     for (const expr of [
       pubRule.$publicCode['.write'],
@@ -969,6 +988,7 @@ describe('Security, Zero-Spoiler, Zero-Leak & RTDB Rules Contracts', () => {
       secPinRule.usedCount['.validate'],
       secPinRule.status['.validate'],
       parsed.rules.itemSystem.playerItems.$cardSerial.$secretPin['.write'],
+      usageLogWrite,
     ]) {
       expect(expr.length).toBeLessThanOrEqual(950);
     }
@@ -1083,5 +1103,121 @@ describe('Workflow 7: Complete removal of deprecated 破曉 (dawn) phase', () =>
       const content = fs.readFileSync(path.resolve(__dirname, rel), 'utf8');
       expect(content, `${rel} must not contain 破曉`).not.toContain('破曉');
     }
+  });
+});
+
+describe('Workflow 8: Item system hardening, edit preservation, transfer confirmation & dual-code parity', () => {
+  it('generates high-entropy item IDs, enforces dual-code offline parity, seeds safely, and clears expired expiresAt on restore/reset', async () => {
+    const store = new Map<string, string>();
+    vi.stubGlobal('localStorage', {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        store.set(k, String(v));
+      },
+      removeItem: (k: string) => {
+        store.delete(k);
+      },
+      clear: () => store.clear(),
+    });
+    vi.stubGlobal('window', {
+      dispatchEvent: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    });
+
+    try {
+      const generatedPin = generateItemId('PIN');
+      expect(generatedPin).toMatch(/^PIN-[2-9A-HJ-NP-Z]{8}$/);
+
+      // Dual-code offline parity: publicCode passes 2.1, secretPin fails 2.1
+      await saveGameItemInCloud({
+        item: {
+          id: 'SECRET-CARD-99',
+          publicCode: 'PUB-CARD-99',
+          name: '雙碼測試護符',
+          description: '驗證 2.1 只認公開碼。',
+          status: 'valid',
+          usedCount: 0,
+          maxUses: 2,
+          ownerId: 'PV-02',
+          lastUsedAt: null,
+          updatedAtMs: 1000,
+        },
+      });
+      const pubHit = await fetchPublicItemAvailabilityOnce('PUB-CARD-99', 2000);
+      expect(pubHit).toEqual({ ok: true, availability: 'valid' });
+      const secretMiss = await fetchPublicItemAvailabilityOnce('SECRET-CARD-99', 2000);
+      expect(secretMiss).toEqual({ ok: true, availability: 'invalid' });
+
+      // Non-destructive seeding preserves claimed/used TEST-ITEM-01
+      await ensureTestingItemsInitializedInCloud(3000);
+      await loadOrClaimSecretItemInCloud({ secretPin: 'TEST-ITEM-01', actorCard: 'PV-04', actorName: '四號', nowMs: 3100 });
+      await useGameItemInCloud({ itemId: 'TEST-ITEM-01', actorCard: 'PV-04', actorName: '四號', nowMs: 3200 });
+      const seedRes = await seedDemoGameItemsInCloud(4000);
+      expect(seedRes.ok).toBe(true);
+      if (seedRes.ok) {
+        expect(seedRes.count).toBe(3); // ONLY ITEM-ONCE-01, ITEM-MULTI-05, ITEM-USED-02
+      }
+      const afterSeed = await loadOrClaimSecretItemInCloud({ secretPin: 'TEST-ITEM-01', actorCard: 'PV-04', nowMs: 4100 });
+      expect(afterSeed.ok).toBe(true);
+      if (afterSeed.ok) {
+        expect(afterSeed.item.ownerId).toBe('PV-04');
+        expect(afterSeed.item.usedCount).toBe(1);
+      }
+
+      // Past expiresAt is cleared on setGameItemStatusInCloud(valid) & resetGameItemUsesInCloud
+      await saveGameItemInCloud({
+        item: {
+          id: 'EXP-ITEM-01',
+          publicCode: 'PUB-EXP-01',
+          name: '限時測試符',
+          description: '會過期。',
+          status: 'valid',
+          usedCount: 1,
+          maxUses: 2,
+          ownerId: 'PV-04',
+          lastUsedAt: 1000,
+          expiresAt: 5000,
+          updatedAtMs: 2000,
+        },
+      });
+      await setGameItemStatusInCloud('EXP-ITEM-01', 'valid', 9000);
+      const restored = await fetchPublicItemAvailabilityOnce('PUB-EXP-01', 9001);
+      expect(restored).toEqual({ ok: true, availability: 'valid' });
+
+      await saveGameItemInCloud({
+        item: {
+          id: 'EXP-ITEM-02',
+          publicCode: 'PUB-EXP-02',
+          name: '限時重設符',
+          description: '會過期。',
+          status: 'expired',
+          usedCount: 1,
+          maxUses: 1,
+          ownerId: 'PV-04',
+          lastUsedAt: 1000,
+          expiresAt: 5000,
+          updatedAtMs: 2000,
+        },
+      });
+      await resetGameItemUsesInCloud('EXP-ITEM-02', 9000);
+      const resetAvail = await fetchPublicItemAvailabilityOnce('PUB-EXP-02', 9001);
+      expect(resetAvail).toEqual({ ok: true, availability: 'valid' });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+
+    const itemSysSrc = fs.readFileSync(path.resolve(__dirname, '../lib/itemSystem.ts'), 'utf8');
+    expect(itemSysSrc).not.toContain('lockToOwner');
+
+    const itemsPageSrc = fs.readFileSync(path.resolve(__dirname, '../pages/ItemsPage.tsx'), 'utf8');
+    expect(itemsPageSrc).toContain('confirmTransferTarget');
+    expect(itemsPageSrc).toContain('確定轉讓過戶');
+    expect(itemsPageSrc).toContain('needsGmCloudLogin');
+
+    const gmPanelSrc = fs.readFileSync(path.resolve(__dirname, '../components/gm/GmItemManagerPanel.tsx'), 'utf8');
+    expect(gmPanelSrc).toContain('editingItem');
+    expect(gmPanelSrc).toContain('previousPublicCode');
+    expect(gmPanelSrc).toContain('previousOwnerId');
   });
 });
