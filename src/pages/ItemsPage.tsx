@@ -30,6 +30,7 @@ import {
   isValidCardSerialFormat,
   loadPlayerIdentity,
   normalizeCardSerial,
+  PLAYER_IDENTITY_EVENT,
   savePlayerIdentity,
   type PlayerIdentity,
 } from '../lib/playerIdentity';
@@ -82,7 +83,7 @@ function syncItemsUrlHash(params: {
   try {
     const query = new URLSearchParams();
     query.set('mode', params.mode === 'use' ? 'use' : 'status');
-    if (params.mode !== 'manage' && params.itemId && isValidItemId(params.itemId)) {
+    if (params.mode === 'status' && params.itemId && isValidItemId(params.itemId)) {
       query.set('id', params.itemId);
     }
     if (params.isGmMode) {
@@ -165,6 +166,8 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
   const [transferBusy, setTransferBusy] = useState<boolean>(false);
   const [transferError, setTransferError] = useState<string>('');
 
+  const [boundItemsRefreshTick, setBoundItemsRefreshTick] = useState<number>(0);
+  const [publicCodeHintId, setPublicCodeHintId] = useState<string>('');
   const [scannerOpen, setScannerOpen] = useState<boolean>(false);
 
   const serverTimeOffsetRef = useRef(serverTimeOffsetMs);
@@ -173,6 +176,11 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
   const transferLockRef = useRef<boolean>(false);
   const justTransferredRef = useRef<boolean>(false);
   const autoLoadedUsePinRef = useRef<string>('');
+  const statusLookupSeqRef = useRef<number>(0);
+  const useLookupSeqRef = useRef<number>(0);
+  const boundItemsSubErrorRef = useRef<boolean>(false);
+
+  const effectivePlayerIdentity = isGmMode ? null : identity;
 
   useEffect(() => {
     setTabMode((prev) => {
@@ -180,6 +188,24 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
       return initialMode === 'use' ? 'use' : 'status';
     });
   }, [initialMode, isGmMode]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onIdentitySync = () => {
+      const latest = loadPlayerIdentity();
+      setIdentity(latest);
+      if (latest) {
+        setDraftSerial(latest.cardSerial);
+        setDraftName(latest.playerName);
+      }
+    };
+    window.addEventListener(PLAYER_IDENTITY_EVENT, onIdentitySync);
+    window.addEventListener('storage', onIdentitySync);
+    return () => {
+      window.removeEventListener(PLAYER_IDENTITY_EVENT, onIdentitySync);
+      window.removeEventListener('storage', onIdentitySync);
+    };
+  }, []);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -209,19 +235,21 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
 
   useEffect(() => {
     if (tabMode === 'manage') return;
-    if (tabMode === 'use' && !useActiveId && parsedInitialId && autoLoadedUsePinRef.current !== parsedInitialId) {
+    if (tabMode === 'use' && parsedInitialId && autoLoadedUsePinRef.current !== parsedInitialId) {
       return;
     }
     syncItemsUrlHash({
       mode: tabMode,
-      itemId: tabMode === 'use' ? useActiveId : statusActiveId,
+      itemId: tabMode === 'status' ? statusActiveId : undefined,
       isGmMode,
     });
   }, [tabMode, useActiveId, statusActiveId, isGmMode, parsedInitialId]);
 
   useEffect(() => {
-    void ensureTestingItemsInitializedInCloud(Date.now() + serverTimeOffsetRef.current);
-  }, []);
+    if (!syncConfigured || (isGmMode && cloudRole !== 'none')) {
+      void ensureTestingItemsInitializedInCloud(Date.now() + serverTimeOffsetRef.current);
+    }
+  }, [syncConfigured, isGmMode, cloudRole]);
 
   useEffect(() => {
     if (!isGmMode || !syncConfigured) {
@@ -233,19 +261,24 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
     });
   }, [isGmMode, syncConfigured, firebaseCfg.defaultStaffEmail]);
 
-  // 2.2 Bound item IDs helper (only used inside 2.2 Use tab)
+  // 2.2 Bound item IDs helper (only used inside 2.2 Use tab for non-GM players)
   useEffect(() => {
-    if (!identity) {
+    if (!effectivePlayerIdentity) {
       setBoundItemIds([]);
+      boundItemsSubErrorRef.current = false;
       return;
     }
-    return subscribePlayerBoundItems(identity.cardSerial, {
-      onIds: setBoundItemIds,
+    boundItemsSubErrorRef.current = false;
+    return subscribePlayerBoundItems(effectivePlayerIdentity.cardSerial, {
+      onIds: (ids) => {
+        boundItemsSubErrorRef.current = false;
+        setBoundItemIds(ids);
+      },
       onError: () => {
-        // non-fatal
+        boundItemsSubErrorRef.current = true;
       },
     });
-  }, [identity]);
+  }, [effectivePlayerIdentity, boundItemsRefreshTick]);
 
   // 2.1 Live Subscription (reads ONLY publicStatus/$publicCode -> binary valid | invalid)
   useEffect(() => {
@@ -315,9 +348,10 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
           setUseItemLoaded(true);
         },
       },
-      isGmMode ? undefined : identity?.cardSerial,
+      effectivePlayerIdentity?.cardSerial,
+      () => Date.now() + serverTimeOffsetRef.current,
     );
-  }, [useActiveId, isGmMode, identity?.cardSerial]);
+  }, [useActiveId, effectivePlayerIdentity?.cardSerial]);
 
   useEffect(() => {
     if (!useItemData) return;
@@ -334,6 +368,7 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
   const handleStatusQuerySubmit = async (e?: React.FormEvent, explicitId?: string) => {
     e?.preventDefault();
     audioFX.unlock();
+    const seq = ++statusLookupSeqRef.current;
     const target = normalizeItemId(explicitId ?? extractItemIdFromScan(statusInput));
     if (!isValidItemId(target)) {
       audioFX.playError();
@@ -342,14 +377,19 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
     }
     setStatusError('');
     setStatusInput(target);
-    if (target === 'TEST-ITEM-01' || target === 'TEST-ITEM-02') {
+    if (
+      (target === 'TEST-ITEM-01' || target === 'TEST-ITEM-02') &&
+      (!syncConfigured || (isGmMode && cloudRole !== 'none'))
+    ) {
       await ensureTestingItemsInitializedInCloud(Date.now() + serverTimeOffsetRef.current);
+      if (seq !== statusLookupSeqRef.current) return;
     }
     setStatusActiveId(target);
     const immediate = await fetchPublicItemAvailabilityOnce(
       target,
       Date.now() + serverTimeOffsetRef.current,
     );
+    if (seq !== statusLookupSeqRef.current) return;
     if (!immediate.ok) {
       setStatusError(immediate.error);
     } else {
@@ -399,12 +439,14 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
     setEditingIdentity(false);
 
     // Switching identity immediately clears any prior loaded item details to prevent cross-player leaks
+    useLookupSeqRef.current += 1;
     justTransferredRef.current = false;
     setUseActiveId('');
     setUseInput('');
     setUseItemData(null);
     setUseItemLoaded(false);
     setUseItemError('');
+    setPublicCodeHintId('');
     setUseActionAlert(null);
     setConfirmUseOpen(false);
     setTransferOpen(false);
@@ -414,14 +456,20 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
     audioFX.playTick();
   };
 
-  const handleUseLookupSubmit = async (e?: React.FormEvent, explicitId?: string) => {
+  const handleUseLookupSubmit = async (
+    e?: React.FormEvent,
+    explicitId?: string,
+    options?: { fromPublicHint?: boolean },
+  ) => {
     e?.preventDefault();
     audioFX.unlock();
+    const seq = ++useLookupSeqRef.current;
     const target = normalizeItemId(explicitId ?? extractItemIdFromScan(useInput));
 
     justTransferredRef.current = false;
     setUseActionAlert(null);
     setUseItemError('');
+    setPublicCodeHintId('');
     setConfirmUseOpen(false);
     setTransferOpen(false);
     setTransferTarget('');
@@ -445,24 +493,39 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
 
     setUseInput(target);
     const now = Date.now() + serverTimeOffsetRef.current;
-    if (target === 'TEST-ITEM-01' || target === 'TEST-ITEM-02') {
+    if (
+      (target === 'TEST-ITEM-01' || target === 'TEST-ITEM-02') &&
+      (!syncConfigured || (isGmMode && cloudRole !== 'none'))
+    ) {
       await ensureTestingItemsInitializedInCloud(now);
+      if (seq !== useLookupSeqRef.current) return;
     }
 
     const claimRes = await loadOrClaimSecretItemInCloud({
       secretPin: target,
-      actorCard: identity?.cardSerial,
-      actorName: identity?.playerName,
+      actorCard: effectivePlayerIdentity?.cardSerial,
+      actorName: effectivePlayerIdentity?.playerName,
       isGmStaff: isGmMode && (!syncConfigured || cloudRole !== 'none'),
       nowMs: now,
     });
+    if (seq !== useLookupSeqRef.current) return;
 
     if (!claimRes.ok) {
       audioFX.playError();
       setUseItemData(null);
       setUseActiveId('');
       setUseItemLoaded(false);
-      setUseItemError(claimRes.error);
+      if (
+        claimRes.reason === 'not_found' &&
+        (options?.fromPublicHint || /^PUB[-_]/i.test(target))
+      ) {
+        setPublicCodeHintId(target);
+        setUseItemError(
+          `「${target}」看起來是公開驗證碼（Public Code），請至「2.1 查詢道具狀態」驗證真偽；若要使用或認領，請改輸入私密核銷碼。`,
+        );
+      } else {
+        setUseItemError(claimRes.error);
+      }
       if (claimRes.reason === 'identity_required') {
         setEditingIdentity(true);
       }
@@ -473,6 +536,16 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
     setUseItemData(claimRes.item);
     setUseItemLoaded(true);
     setUseVerifiedAtMs(Date.now() + serverTimeOffsetRef.current);
+
+    if (
+      !isGmMode &&
+      (boundItemsSubErrorRef.current ||
+        claimRes.justClaimed ||
+        !boundItemIds.includes(claimRes.item.id))
+    ) {
+      boundItemsSubErrorRef.current = false;
+      setBoundItemsRefreshTick((n) => n + 1);
+    }
 
     if (claimRes.justClaimed) {
       audioFX.playVictory();
@@ -485,32 +558,41 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
     }
   };
 
-  // Cold URL persistence (#/items?mode=use&id=<secretPin>) via strict owner verification
+  // Cold URL persistence (#/items?mode=use&id=<secretPin>) via strict owner verification, then strip PIN from hash
   useEffect(() => {
     if (initialMode !== 'use' || !parsedInitialId || !isValidItemId(parsedInitialId)) return;
     if (autoLoadedUsePinRef.current === parsedInitialId) return;
     if (isGmMode) {
       if (syncConfigured && cloudRole === 'none') return;
       autoLoadedUsePinRef.current = parsedInitialId;
+      syncItemsUrlHash({ mode: 'use', isGmMode });
       void handleUseLookupSubmit(undefined, parsedInitialId);
       return;
     }
-    if (!identity) return;
+    if (!effectivePlayerIdentity) return;
     autoLoadedUsePinRef.current = parsedInitialId;
+    syncItemsUrlHash({ mode: 'use', isGmMode });
     void handleUseLookupSubmit(undefined, parsedInitialId);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [initialMode, parsedInitialId, isGmMode, syncConfigured, cloudRole, identity?.cardSerial]);
+  }, [
+    initialMode,
+    parsedInitialId,
+    isGmMode,
+    syncConfigured,
+    cloudRole,
+    effectivePlayerIdentity?.cardSerial,
+  ]);
 
   const useEffectiveStatus = useItemData
-    ? resolveEffectiveItemStatus(useItemData, Date.now() + serverTimeOffsetRef.current)
+    ? resolveEffectiveItemStatus(useItemData, useVerifiedAtMs)
     : null;
   const useRemaining = useItemData ? Math.max(0, useItemData.maxUses - useItemData.usedCount) : 0;
   const isVerifiedOwner = Boolean(
     useItemData &&
-      (isGmMode ||
-        (identity &&
+      ((isGmMode && !needsGmCloudLogin) ||
+        (effectivePlayerIdentity &&
           useItemData.ownerId !== UNCLAIMED_OWNER_ID &&
-          useItemData.ownerId === identity.cardSerial)),
+          useItemData.ownerId === effectivePlayerIdentity.cardSerial)),
   );
   const canConsumeNow = Boolean(
     useItemData &&
@@ -524,8 +606,8 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
   const canTransferNow = Boolean(
     useItemData &&
       !isGmMode &&
-      identity &&
-      useItemData.ownerId === identity.cardSerial &&
+      effectivePlayerIdentity &&
+      useItemData.ownerId === effectivePlayerIdentity.cardSerial &&
       useEffectiveStatus === 'valid' &&
       useRemaining > 0 &&
       !useBusy &&
@@ -533,13 +615,23 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
   );
 
   const handleAttemptUseClick = async () => {
-    if (!useItemData || !isVerifiedOwner || useBusy || usePreCheckBusy || useLockRef.current) return;
+    if (
+      needsGmCloudLogin ||
+      !useItemData ||
+      !isVerifiedOwner ||
+      useBusy ||
+      usePreCheckBusy ||
+      useLockRef.current
+    ) {
+      return;
+    }
     audioFX.unlock();
     setUseActionAlert(null);
     setUsePreCheckBusy(true);
     try {
+      const now = Date.now() + serverTimeOffsetRef.current;
       // Pre-use live verification against Firebase
-      const latestRes = await fetchGameItemOnce(useItemData.id);
+      const latestRes = await fetchGameItemOnce(useItemData.id, now);
       if (!latestRes.ok) {
         audioFX.playError();
         if (latestRes.error.includes('持有者')) {
@@ -554,7 +646,9 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
       }
       if (
         !isGmMode &&
-        (!latestRes.item || !identity || latestRes.item.ownerId !== identity.cardSerial)
+        (!latestRes.item ||
+          !effectivePlayerIdentity ||
+          latestRes.item.ownerId !== effectivePlayerIdentity.cardSerial)
       ) {
         audioFX.playError();
         setUseActiveId('');
@@ -563,14 +657,16 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
         setUseItemError('您並非此道具的持有者，無權查看或使用');
         return;
       }
-      const now = Date.now() + serverTimeOffsetRef.current;
-      if (!latestRes.item || evaluatePublicItemAvailability(latestRes.item, now) !== 'valid') {
+      const checkNow = Date.now() + serverTimeOffsetRef.current;
+      if (!latestRes.item || evaluatePublicItemAvailability(latestRes.item, checkNow) !== 'valid') {
         setUseItemData(latestRes.item);
+        setUseVerifiedAtMs(checkNow);
         audioFX.playError();
         setUseActionAlert({ ok: false, message: '⛔ 此道具已失效！無法使用。' });
         return;
       }
       setUseItemData(latestRes.item);
+      setUseVerifiedAtMs(checkNow);
       audioFX.playTick();
       setConfirmUseOpen(true);
     } finally {
@@ -579,7 +675,9 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
   };
 
   const handleConfirmUse = async () => {
-    if (!useItemData || !isVerifiedOwner || useBusy || useLockRef.current) return;
+    if (needsGmCloudLogin || !useItemData || !isVerifiedOwner || useBusy || useLockRef.current) {
+      return;
+    }
     useLockRef.current = true;
     setConfirmUseOpen(false);
     setUseBusy(true);
@@ -589,8 +687,12 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
       const now = Date.now() + serverTimeOffsetRef.current;
       const res = await useGameItemInCloud({
         itemId: useItemData.id,
-        actorCard: identity?.cardSerial,
-        actorName: identity?.playerName || (isGmMode ? 'GM 總控' : undefined),
+        actorCard: effectivePlayerIdentity?.cardSerial,
+        actorName: isGmMode
+          ? cloudRole === 'command'
+            ? 'GM 總控'
+            : '關主'
+          : effectivePlayerIdentity?.playerName,
         isGmStaff: isGmMode && (!syncConfigured || cloudRole !== 'none'),
         nowMs: now,
       });
@@ -606,6 +708,7 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
         }
         if (res.latestItem !== undefined) {
           setUseItemData(res.latestItem);
+          setUseVerifiedAtMs(Date.now() + serverTimeOffsetRef.current);
         }
         setUseActionAlert({
           ok: false,
@@ -618,10 +721,9 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
       }
 
       setUseItemData(res.item);
-      const nextAvailability = evaluatePublicItemAvailability(
-        res.item,
-        Date.now() + serverTimeOffsetRef.current,
-      );
+      const afterNow = Date.now() + serverTimeOffsetRef.current;
+      setUseVerifiedAtMs(afterNow);
+      const nextAvailability = evaluatePublicItemAvailability(res.item, afterNow);
       audioFX.playVictory();
       setUseActionAlert({
         ok: true,
@@ -638,7 +740,7 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
 
   const handleRequestTransfer = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!useItemData || !identity || transferBusy || transferLockRef.current) return;
+    if (!useItemData || !effectivePlayerIdentity || transferBusy || transferLockRef.current) return;
     audioFX.unlock();
     const normTo = normalizeCardSerial(transferTarget);
     if (!isValidCardSerialFormat(normTo) || !isValidOfficialCardSerial(normTo)) {
@@ -646,7 +748,7 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
       setTransferError('請輸入有效的接收方玩家編號（PV-01 至 PV-30）。');
       return;
     }
-    if (normTo === identity.cardSerial) {
+    if (normTo === effectivePlayerIdentity.cardSerial) {
       audioFX.playError();
       setTransferError('接收方不可為目前持有者本人，請輸入其他玩家編號。');
       return;
@@ -657,7 +759,7 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
   };
 
   const executeConfirmedTransfer = async (targetCard: string) => {
-    if (!useItemData || !identity || transferBusy || transferLockRef.current) return;
+    if (!useItemData || !effectivePlayerIdentity || transferBusy || transferLockRef.current) return;
     audioFX.unlock();
     transferLockRef.current = true;
     setConfirmTransferTarget(null);
@@ -668,9 +770,9 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
     try {
       const res = await transferGameItemOwnershipInCloud({
         secretPin: useItemData.id,
-        fromCard: identity.cardSerial,
+        fromCard: effectivePlayerIdentity.cardSerial,
         toCard: targetCard,
-        fromName: identity.playerName,
+        fromName: effectivePlayerIdentity.playerName,
         nowMs: Date.now() + serverTimeOffsetRef.current,
       });
 
@@ -689,12 +791,14 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
       }
 
       // Immediately close item details & revoke access for previous owner
+      useLookupSeqRef.current += 1;
       justTransferredRef.current = true;
       setUseActiveId('');
       setUseInput('');
       setUseItemData(null);
       setUseItemLoaded(false);
       setUseItemError('');
+      setPublicCodeHintId('');
       setConfirmUseOpen(false);
       setTransferOpen(false);
       setTransferTarget('');
@@ -720,8 +824,15 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
         barClass: 'from-emerald-400 to-teal-300',
       };
     }
+    if (useEffectiveStatus === 'expired') {
+      return {
+        label: `⌛ 已過期・已失效（已使用 ${useItemData.usedCount}/${useItemData.maxUses} 次）`,
+        boxClass: 'bg-crimson-900/90 border-rose-400/80 text-rose-100',
+        barClass: 'from-rose-600 to-crimson-500',
+      };
+    }
     return {
-      label: `❌ 已失效（已使用 ${useItemData.usedCount}/${useItemData.maxUses} 次）`,
+      label: `❌ 次數已用盡・已失效（已使用 ${useItemData.usedCount}/${useItemData.maxUses} 次）`,
       boxClass: 'bg-crimson-900/90 border-rose-400/80 text-rose-100',
       barClass: 'from-rose-600 to-crimson-500',
     };
@@ -1105,9 +1216,25 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
             {useItemError && (
               <div
                 role="alert"
-                className="rounded-xl bg-crimson-900/80 border border-rose-400/55 px-3 py-2 text-xs font-bold text-rose-100"
+                className="rounded-xl bg-crimson-900/80 border border-rose-400/55 px-3 py-2 text-xs font-bold text-rose-100 space-y-2"
               >
-                {useItemError}
+                <div>{useItemError}</div>
+                {publicCodeHintId && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const hintCode = publicCodeHintId;
+                      setPublicCodeHintId('');
+                      setUseItemError('');
+                      setTabMode('status');
+                      void handleStatusQuerySubmit(undefined, hintCode);
+                    }}
+                    className="min-h-[38px] px-3 py-1 rounded-lg pv-btn-brass text-[11px] font-extrabold inline-flex items-center gap-1.5"
+                  >
+                    <Search className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>切換至 2.1 查詢公開碼 {publicCodeHintId}</span>
+                  </button>
+                )}
               </div>
             )}
 
@@ -1198,7 +1325,11 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
                   className="rounded-xl bg-crimson-900/85 border border-rose-400/65 px-3 py-2 text-xs font-extrabold text-rose-100 flex items-center gap-2"
                 >
                   <ShieldAlert className="w-4 h-4 text-rose-300 shrink-0" aria-hidden="true" />
-                  <span>此道具已失效，按鈕已永久鎖定（重整網頁亦無法再使用）。</span>
+                  <span>
+                    {useEffectiveStatus === 'expired'
+                      ? '此道具已過期並失效，按鈕已永久鎖定（重整網頁亦無法再使用）。'
+                      : '此道具已失效（次數已用盡），按鈕已永久鎖定（重整網頁亦無法再使用）。'}
+                  </span>
                 </div>
               )}
 
@@ -1220,7 +1351,9 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
                     ? '驗證道具狀態中…'
                     : canConsumeNow
                     ? `使用道具（剩餘 ${useRemaining} 次）`
-                    : '❌ 已失效（無法使用）'}
+                    : useEffectiveStatus === 'expired'
+                    ? '❌ 已失效（已過期，無法使用）'
+                    : '❌ 已失效（次數已用盡）'}
                 </span>
               </button>
 
@@ -1339,19 +1472,19 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
 
       {/* Confirmation Modal Before Transferring Item Ownership */}
       <BottomSheetModal
-        open={Boolean(confirmTransferTarget && useItemData && identity)}
+        open={Boolean(confirmTransferTarget && useItemData && effectivePlayerIdentity)}
         onClose={() => setConfirmTransferTarget(null)}
         variant={twistUnlocked ? 'twist' : 'gold'}
         emoji="🤝"
         title="確認轉讓道具持有權"
         subtitle={useItemData ? `${useItemData.name}（${useItemData.id}）` : undefined}
       >
-        {confirmTransferTarget && useItemData && identity && (
+        {confirmTransferTarget && useItemData && effectivePlayerIdentity && (
           <div className="space-y-4 text-xs">
             <div className="rounded-xl pv-well border border-amber-400/45 p-3.5 text-[#f5f3ea] leading-relaxed space-y-1.5">
               <div>
                 即將把此道具持有權從{' '}
-                <strong className="font-mono text-gold-200">{identity.cardSerial}</strong> 過戶給{' '}
+                <strong className="font-mono text-gold-200">{effectivePlayerIdentity.cardSerial}</strong> 過戶給{' '}
                 <strong className="font-mono text-emerald-300">{confirmTransferTarget}</strong>。
               </div>
               <div className="text-[11px] text-amber-200/95">
@@ -1394,7 +1527,8 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
           setScannerOpen(false);
           const extracted = extractItemIdFromScan(raw);
           if (tabMode === 'use') {
-            void handleUseLookupSubmit(undefined, extracted);
+            const fromPublicHint = /[?&]mode=status\b/i.test(raw) || /^PUB[-_]/i.test(extracted);
+            void handleUseLookupSubmit(undefined, extracted, { fromPublicHint });
           } else {
             void handleStatusQuerySubmit(undefined, extracted);
           }

@@ -14,7 +14,7 @@ import {
 import { audioFX } from '../../lib/audio';
 import { isLiveSyncConfigured } from '../../lib/firebaseConfig';
 import type { LiveConnectionStatus, StaffCloudRole } from '../../lib/liveSync';
-import { renderQrDataUrl } from '../../lib/playerIdentity';
+import { normalizeCardSerial, renderQrDataUrl } from '../../lib/playerIdentity';
 import {
   ensureTestingItemsInitializedInCloud,
   normalizeItemId,
@@ -75,6 +75,8 @@ export const GmItemManagerPanel: React.FC<GmItemManagerPanelProps> = ({
   const [maxUses, setMaxUses] = useState<number>(1);
   const [ownerId, setOwnerId] = useState<string>('');
   const [editingItem, setEditingItem] = useState<GameItemRecord | null>(null);
+  const [editingInitialOwnerId, setEditingInitialOwnerId] = useState<string>(UNCLAIMED_OWNER_ID);
+  const [nowClockMs, setNowClockMs] = useState<number>(() => Date.now() + serverTimeOffsetMs);
 
   const [busy, setBusy] = useState(false);
   const [seedBusy, setSeedBusy] = useState(false);
@@ -88,6 +90,18 @@ export const GmItemManagerPanel: React.FC<GmItemManagerPanelProps> = ({
   serverTimeOffsetRef.current = serverTimeOffsetMs;
 
   useEffect(() => {
+    setNowClockMs(Date.now() + serverTimeOffsetMs);
+  }, [serverTimeOffsetMs]);
+
+  useEffect(() => {
+    if (!items.some((item) => Boolean(item.expiresAt))) return;
+    const id = window.setInterval(() => {
+      setNowClockMs(Date.now() + serverTimeOffsetRef.current);
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [items]);
+
+  useEffect(() => {
     if (syncConfigured && cloudRole === 'none') {
       setItems([]);
       setLogs([]);
@@ -96,14 +110,18 @@ export const GmItemManagerPanel: React.FC<GmItemManagerPanelProps> = ({
     if (canEdit) {
       void ensureTestingItemsInitializedInCloud(Date.now() + serverTimeOffsetRef.current);
     }
-    return subscribeAllGameItemsGm({
-      onItems: (next) => {
-        setSyncError('');
-        setItems(next);
+    return subscribeAllGameItemsGm(
+      {
+        onItems: (next) => {
+          setSyncError('');
+          setItems(next);
+          setNowClockMs(Date.now() + serverTimeOffsetRef.current);
+        },
+        onLogs: (nextLogs) => setLogs(nextLogs),
+        onError: (err) => setSyncError(err),
       },
-      onLogs: (nextLogs) => setLogs(nextLogs),
-      onError: (err) => setSyncError(err),
-    });
+      () => Date.now() + serverTimeOffsetRef.current,
+    );
   }, [syncConfigured, cloudRole, canEdit]);
 
   useEffect(() => {
@@ -114,6 +132,7 @@ export const GmItemManagerPanel: React.FC<GmItemManagerPanelProps> = ({
 
   const resetFormFields = () => {
     setEditingItem(null);
+    setEditingInitialOwnerId(UNCLAIMED_OWNER_ID);
     setItemId(generateItemId('PIN'));
     setPublicCode(generateItemId('PUB'));
     setName('');
@@ -127,6 +146,7 @@ export const GmItemManagerPanel: React.FC<GmItemManagerPanelProps> = ({
     audioFX.playTick();
     setFeedback(null);
     setEditingItem(item);
+    setEditingInitialOwnerId(item.ownerId);
     setItemId(item.id);
     setPublicCode(item.publicCode || item.id);
     setName(item.name);
@@ -141,23 +161,41 @@ export const GmItemManagerPanel: React.FC<GmItemManagerPanelProps> = ({
     if (!isCommand || busy) return;
     audioFX.playTick();
     setFeedback(null);
-    setBusy(true);
+
     const nowMs = Date.now() + serverTimeOffsetRef.current;
     const normPin = normalizeItemId(itemId);
-    const existing = editingItem ?? items.find((i) => i.id === normPin) ?? null;
+    const liveExisting = items.find((i) => i.id === (editingItem?.id ?? normPin)) ?? editingItem ?? null;
+    const targetPub = normalizeItemId(publicCode.trim() || itemId);
+    const pubCollision = items.find((i) => i.id !== normPin && i.publicCode === targetPub);
+    if (pubCollision) {
+      audioFX.playError();
+      setFeedback({
+        ok: false,
+        message: `公開驗證碼「${targetPub}」已被其他道具（${pubCollision.id}）使用，請更換其他公開碼。`,
+      });
+      return;
+    }
+
+    setBusy(true);
     const safeMaxUses = Math.max(1, Math.min(99, Math.floor(maxUses || 1)));
-    const preservedUsed = existing ? Math.min(safeMaxUses, existing.usedCount) : 0;
-    const preservedStatus = existing
+    const preservedUsed = liveExisting ? Math.min(safeMaxUses, liveExisting.usedCount) : 0;
+    const preservedStatus = liveExisting
       ? resolveEffectiveItemStatus(
           {
-            status: existing.status,
+            status: liveExisting.status,
             usedCount: preservedUsed,
             maxUses: safeMaxUses,
-            expiresAt: existing.expiresAt,
+            expiresAt: liveExisting.expiresAt,
           },
           nowMs,
         )
       : 'valid';
+    const nextOwnerId = ownerId.trim() ? normalizeCardSerial(ownerId) : UNCLAIMED_OWNER_ID;
+    const ownerChanged = !liveExisting
+      ? true
+      : editingItem
+      ? nextOwnerId !== editingInitialOwnerId
+      : ownerId.trim() !== '' && nextOwnerId !== liveExisting.ownerId;
 
     const res = await saveGameItemInCloud({
       item: {
@@ -168,14 +206,17 @@ export const GmItemManagerPanel: React.FC<GmItemManagerPanelProps> = ({
         status: preservedStatus,
         usedCount: preservedUsed,
         maxUses: safeMaxUses,
-        ownerId: ownerId.trim() || UNCLAIMED_OWNER_ID,
-        lastUsedAt: existing?.lastUsedAt ?? null,
-        ...(existing?.lastUsedBy ? { lastUsedBy: existing.lastUsedBy } : {}),
-        ...(existing?.expiresAt ? { expiresAt: existing.expiresAt } : {}),
+        ownerId: nextOwnerId,
+        lastUsedAt: liveExisting?.lastUsedAt ?? null,
+        ...(liveExisting?.lastUsedBy ? { lastUsedBy: liveExisting.lastUsedBy } : {}),
+        ...(liveExisting?.expiresAt ? { expiresAt: liveExisting.expiresAt } : {}),
         updatedAtMs: nowMs,
       },
-      previousOwnerId: existing?.ownerId,
-      previousPublicCode: existing?.publicCode,
+      previousOwnerId: liveExisting?.ownerId,
+      previousPublicCode: liveExisting?.publicCode,
+      preserveLiveUsage: Boolean(liveExisting),
+      ownerChanged,
+      nowMs,
     });
     setBusy(false);
     if (!res.ok) {
@@ -186,9 +227,9 @@ export const GmItemManagerPanel: React.FC<GmItemManagerPanelProps> = ({
     audioFX.playVictory();
     setFeedback({
       ok: true,
-      message: `${existing ? '已更新' : '已儲存'}道具「${res.item.name}」（私碼 ${res.item.id} · 公開碼 ${res.item.publicCode}）`,
+      message: `${liveExisting ? '已更新' : '已儲存'}道具「${res.item.name}」（私碼 ${res.item.id} · 公開碼 ${res.item.publicCode}）`,
     });
-    onToast?.(`${existing ? '已更新' : '已儲存'}道具 ${res.item.id}`);
+    onToast?.(`${liveExisting ? '已更新' : '已儲存'}道具 ${res.item.id}`);
     resetFormFields();
   };
 
@@ -255,13 +296,10 @@ export const GmItemManagerPanel: React.FC<GmItemManagerPanelProps> = ({
   const handleToggleExpire = async (item: GameItemRecord) => {
     if (!canEdit) return;
     audioFX.playTick();
-    const eff = resolveEffectiveItemStatus(item);
+    const nowMs = Date.now() + serverTimeOffsetRef.current;
+    const eff = resolveEffectiveItemStatus(item, nowMs);
     const nextStatus = eff === 'expired' ? (item.usedCount >= item.maxUses ? 'exhausted' : 'valid') : 'expired';
-    const res = await setGameItemStatusInCloud(
-      item.id,
-      nextStatus,
-      Date.now() + serverTimeOffsetRef.current,
-    );
+    const res = await setGameItemStatusInCloud(item.id, nextStatus, nowMs);
     if (!res.ok) {
       audioFX.playError();
       setFeedback({ ok: false, message: res.error });
@@ -513,7 +551,7 @@ export const GmItemManagerPanel: React.FC<GmItemManagerPanelProps> = ({
           </div>
         ) : (
           items.map((item) => {
-            const eff = resolveEffectiveItemStatus(item);
+            const eff = resolveEffectiveItemStatus(item, nowClockMs);
             const badge =
               eff === 'valid'
                 ? 'bg-emerald-950/85 border-emerald-400/60 text-emerald-200'

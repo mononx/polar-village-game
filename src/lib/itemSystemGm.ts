@@ -80,14 +80,17 @@ export function generateItemId(prefix = 'ITEM'): string {
   return `${cleanPrefix}-${suffix}`.slice(0, 32);
 }
 
-export function subscribeAllGameItemsGm(callbacks: {
-  onItems: (items: GameItemRecord[]) => void;
-  onLogs: (logs: ItemUsageLogRecord[]) => void;
-  onError?: (err: string) => void;
-}): () => void {
+export function subscribeAllGameItemsGm(
+  callbacks: {
+    onItems: (items: GameItemRecord[]) => void;
+    onLogs: (logs: ItemUsageLogRecord[]) => void;
+    onError?: (err: string) => void;
+  },
+  getNowMs: () => number = () => Date.now(),
+): () => void {
   if (!isLiveSyncConfigured()) {
     const emitLocal = () => {
-      callbacks.onItems(parseAllGameItems(readLocalFallbackItemsMap()));
+      callbacks.onItems(parseAllGameItems(readLocalFallbackItemsMap(getNowMs()), getNowMs()));
       callbacks.onLogs([]);
     };
     emitLocal();
@@ -110,7 +113,7 @@ export function subscribeAllGameItemsGm(callbacks: {
         onValue(
           ref(db, `${ITEM_SYSTEM_ROOT}/secretItems`),
           (snap) => {
-            if (!disposed) callbacks.onItems(parseAllGameItems(snap.val()));
+            if (!disposed) callbacks.onItems(parseAllGameItems(snap.val(), getNowMs()));
           },
           (err) => {
             if (!disposed) callbacks.onError?.(formatLiveSyncErrorZh(err));
@@ -149,6 +152,9 @@ export async function saveGameItemInCloud(params: {
   item: GameItemRecord;
   previousOwnerId?: string;
   previousPublicCode?: string;
+  preserveLiveUsage?: boolean;
+  ownerChanged?: boolean;
+  nowMs?: number;
 }): Promise<{ ok: true; item: GameItemRecord } | { ok: false; error: string }> {
   const normId = normalizeItemId(params.item.id);
   if (!isValidItemId(normId)) {
@@ -167,14 +173,23 @@ export async function saveGameItemInCloud(params: {
   const ownerId = normalizeItemOwnerId(params.item.ownerId);
   const nowMs = Math.max(
     1,
-    Math.floor(Number.isFinite(params.item.updatedAtMs) && params.item.updatedAtMs > 0 ? params.item.updatedAtMs : Date.now()),
+    Math.floor(
+      Number.isFinite(params.nowMs) && (params.nowMs as number) > 0
+        ? (params.nowMs as number)
+        : Number.isFinite(params.item.updatedAtMs) && params.item.updatedAtMs > 0
+        ? params.item.updatedAtMs
+        : Date.now(),
+    ),
   );
-  const status = resolveEffectiveItemStatus({
-    status: params.item.status,
-    usedCount,
-    maxUses,
-    expiresAt: params.item.expiresAt,
-  });
+  const status = resolveEffectiveItemStatus(
+    {
+      status: params.item.status,
+      usedCount,
+      maxUses,
+      expiresAt: params.item.expiresAt,
+    },
+    nowMs,
+  );
 
   const normalized: GameItemRecord = {
     id: normId,
@@ -192,14 +207,50 @@ export async function saveGameItemInCloud(params: {
   };
 
   if (!isLiveSyncConfigured()) {
-    const map = readLocalFallbackItemsMap();
+    const map = readLocalFallbackItemsMap(nowMs);
+    const collision = Object.values(map).find(
+      (other) => other.id !== normId && other.publicCode === publicCode,
+    );
+    if (collision) {
+      return {
+        ok: false,
+        error: `公開驗證碼「${publicCode}」已被其他道具（${collision.id}）使用，請更換其他公開碼。`,
+      };
+    }
+    const live = params.preserveLiveUsage ? map[normId] : undefined;
+    if (live) {
+      const mergedUsed = Math.max(0, Math.min(maxUses, live.usedCount));
+      const finalOwner = params.ownerChanged === false ? live.ownerId : ownerId;
+      const mergedStatus = resolveEffectiveItemStatus(
+        {
+          status: live.status,
+          usedCount: mergedUsed,
+          maxUses,
+          expiresAt: live.expiresAt,
+        },
+        nowMs,
+      );
+      const merged: GameItemRecord = {
+        ...normalized,
+        status: mergedStatus,
+        usedCount: mergedUsed,
+        ownerId: finalOwner,
+        lastUsedAt: live.lastUsedAt ?? null,
+        ...(live.lastUsedBy ? { lastUsedBy: live.lastUsedBy } : {}),
+        ...(live.expiresAt ? { expiresAt: live.expiresAt } : {}),
+        updatedAtMs: nowMs,
+      };
+      map[normId] = merged;
+      writeLocalFallbackItemsMap(map);
+      return { ok: true, item: merged };
+    }
     map[normId] = normalized;
     writeLocalFallbackItemsMap(map);
     return { ok: true, item: normalized };
   }
 
   try {
-    const [db, auth, { ref, update }] = await Promise.all([
+    const [db, auth, { get, ref, runTransaction, update }] = await Promise.all([
       getFirebaseDatabaseLazy(),
       getFirebaseAuthLazy(),
       import('firebase/database'),
@@ -208,36 +259,94 @@ export async function saveGameItemInCloud(params: {
       return { ok: false, error: '請先登入總控雲端帳號後再儲存道具' };
     }
 
+    const existingMapSnap = await get(ref(db, `${ITEM_SYSTEM_ROOT}/publicToSecret/${publicCode}`));
+    const mappedRaw = existingMapSnap.val();
+    const mappedId = typeof mappedRaw === 'string' ? normalizeItemId(mappedRaw) : '';
+    if (mappedId && mappedId !== normId) {
+      const mappedItemSnap = await get(ref(db, `${ITEM_SYSTEM_ROOT}/secretItems/${mappedId}`));
+      if (mappedItemSnap.exists()) {
+        return {
+          ok: false,
+          error: `公開驗證碼「${publicCode}」已被其他道具（${mappedId}）使用，請更換其他公開碼。`,
+        };
+      }
+    }
+
+    let finalSaved: GameItemRecord = normalized;
+    let actualPrevOwner = params.previousOwnerId ? normalizeCardSerial(params.previousOwnerId) : '';
+    let actualPrevPub = params.previousPublicCode ? normalizeItemId(params.previousPublicCode) : '';
+
+    if (params.preserveLiveUsage) {
+      const itemRef = ref(db, `${ITEM_SYSTEM_ROOT}/secretItems/${normId}`);
+      const tx = await runTransaction(itemRef, (currentRaw) => {
+        const live = parseGameItemRecord(normId, currentRaw, nowMs);
+        if (!live) {
+          finalSaved = normalized;
+          return normalized;
+        }
+        actualPrevOwner = live.ownerId;
+        actualPrevPub = live.publicCode;
+        const mergedUsed = Math.max(0, Math.min(maxUses, live.usedCount));
+        const finalOwner = params.ownerChanged === false ? live.ownerId : ownerId;
+        const mergedStatus = resolveEffectiveItemStatus(
+          {
+            status: live.status,
+            usedCount: mergedUsed,
+            maxUses,
+            expiresAt: live.expiresAt,
+          },
+          nowMs,
+        );
+        finalSaved = {
+          id: normId,
+          publicCode,
+          name: cleanName,
+          description: cleanDesc,
+          status: mergedStatus,
+          usedCount: mergedUsed,
+          maxUses,
+          ownerId: finalOwner,
+          lastUsedAt: live.lastUsedAt ?? null,
+          ...(live.lastUsedBy ? { lastUsedBy: live.lastUsedBy } : {}),
+          ...(live.expiresAt ? { expiresAt: live.expiresAt } : {}),
+          updatedAtMs: nowMs,
+        };
+        return finalSaved;
+      });
+      if (!tx.committed) {
+        return { ok: false, error: '雲端同步衝突，未能更新道具，請重試。' };
+      }
+      finalSaved = parseGameItemRecord(normId, tx.snapshot.val(), nowMs) ?? finalSaved;
+    }
+
     const patch: Record<string, unknown> = {
-      [`secretItems/${normId}`]: normalized,
+      ...(params.preserveLiveUsage ? {} : { [`secretItems/${normId}`]: finalSaved }),
       [`publicStatus/${publicCode}`]: {
-        status: status === 'valid' ? 'valid' : 'invalid',
-        ...(normalized.expiresAt ? { expiresAt: normalized.expiresAt } : {}),
+        status: finalSaved.status === 'valid' ? 'valid' : 'invalid',
+        ...(finalSaved.expiresAt ? { expiresAt: finalSaved.expiresAt } : {}),
         updatedAtMs: nowMs,
       },
       [`publicToSecret/${publicCode}`]: normId,
     };
 
-    const prevPub = params.previousPublicCode ? normalizeItemId(params.previousPublicCode) : '';
-    if (prevPub && isValidItemId(prevPub) && prevPub !== publicCode) {
-      patch[`publicStatus/${prevPub}`] = null;
-      patch[`publicToSecret/${prevPub}`] = null;
+    if (actualPrevPub && isValidItemId(actualPrevPub) && actualPrevPub !== publicCode) {
+      patch[`publicStatus/${actualPrevPub}`] = null;
+      patch[`publicToSecret/${actualPrevPub}`] = null;
     }
 
-    const prevOwnerNorm = params.previousOwnerId ? normalizeCardSerial(params.previousOwnerId) : '';
     if (
-      prevOwnerNorm &&
-      prevOwnerNorm !== UNCLAIMED_OWNER_ID &&
-      isValidCardSerialFormat(prevOwnerNorm) &&
-      prevOwnerNorm !== ownerId
+      actualPrevOwner &&
+      actualPrevOwner !== UNCLAIMED_OWNER_ID &&
+      isValidCardSerialFormat(actualPrevOwner) &&
+      actualPrevOwner !== finalSaved.ownerId
     ) {
-      patch[`playerItems/${prevOwnerNorm}/${normId}`] = null;
+      patch[`playerItems/${actualPrevOwner}/${normId}`] = null;
     }
-    if (ownerId !== UNCLAIMED_OWNER_ID && isValidCardSerialFormat(ownerId)) {
-      patch[`playerItems/${ownerId}/${normId}`] = true;
+    if (finalSaved.ownerId !== UNCLAIMED_OWNER_ID && isValidCardSerialFormat(finalSaved.ownerId)) {
+      patch[`playerItems/${finalSaved.ownerId}/${normId}`] = true;
     }
     await update(ref(db, ITEM_SYSTEM_ROOT), patch);
-    return { ok: true, item: normalized };
+    return { ok: true, item: finalSaved };
   } catch (err) {
     return { ok: false, error: formatLiveSyncErrorZh(err) };
   }
@@ -253,7 +362,7 @@ export async function setGameItemStatusInCloud(
   const ts = Math.max(1, Math.floor(nowMs));
 
   if (!isLiveSyncConfigured()) {
-    const map = readLocalFallbackItemsMap();
+    const map = readLocalFallbackItemsMap(ts);
     const cur = map[normId];
     if (!cur) return { ok: false, error: '找不到道具' };
     const nextItem: GameItemRecord = { ...cur, status, updatedAtMs: ts };
@@ -275,7 +384,7 @@ export async function setGameItemStatusInCloud(
       return { ok: false, error: '請先登入總控或關主雲端帳號' };
     }
     const snap = await get(ref(db, `${ITEM_SYSTEM_ROOT}/secretItems/${normId}`));
-    const cur = parseGameItemRecord(normId, snap.val());
+    const cur = parseGameItemRecord(normId, snap.val(), ts);
     if (!cur) return { ok: false, error: '找不到此道具' };
     const resolvedStatus: ItemStatus =
       status === 'valid' && cur.usedCount >= cur.maxUses ? 'exhausted' : status;
@@ -308,7 +417,7 @@ export async function resetGameItemUsesInCloud(
   const ts = Math.max(1, Math.floor(nowMs));
 
   if (!isLiveSyncConfigured()) {
-    const map = readLocalFallbackItemsMap();
+    const map = readLocalFallbackItemsMap(ts);
     const cur = map[normId];
     if (!cur) return { ok: false, error: '找不到道具' };
     const nextItem: GameItemRecord = {
@@ -337,7 +446,7 @@ export async function resetGameItemUsesInCloud(
       return { ok: false, error: '請先登入總控雲端帳號後再重設使用次數' };
     }
     const snap = await get(ref(db, `${ITEM_SYSTEM_ROOT}/secretItems/${normId}`));
-    const cur = parseGameItemRecord(normId, snap.val());
+    const cur = parseGameItemRecord(normId, snap.val(), ts);
     const pubCode = cur?.publicCode || normId;
     const clearExpiredAt = Boolean(cur?.expiresAt && cur.expiresAt <= ts);
     const patch: Record<string, unknown> = {
@@ -345,6 +454,7 @@ export async function resetGameItemUsesInCloud(
       [`secretItems/${normId}/usedCount`]: 0,
       [`secretItems/${normId}/lastUsedAt`]: null,
       [`secretItems/${normId}/lastUsedBy`]: null,
+      [`secretItems/${normId}/lastTransferFrom`]: null,
       [`secretItems/${normId}/updatedAtMs`]: ts,
       [`publicStatus/${pubCode}`]: {
         status: 'valid',
@@ -371,7 +481,7 @@ export async function resetGameItemOwnerInCloud(
   const ts = Math.max(1, Math.floor(nowMs));
 
   if (!isLiveSyncConfigured()) {
-    const map = readLocalFallbackItemsMap();
+    const map = readLocalFallbackItemsMap(ts);
     const cur = map[normId];
     if (!cur) return { ok: false, error: '找不到道具' };
     map[normId] = {
@@ -393,11 +503,12 @@ export async function resetGameItemOwnerInCloud(
       return { ok: false, error: '請先登入總控雲端帳號後再重設持有者' };
     }
     const snap = await get(ref(db, `${ITEM_SYSTEM_ROOT}/secretItems/${normId}`));
-    const cur = parseGameItemRecord(normId, snap.val());
+    const cur = parseGameItemRecord(normId, snap.val(), ts);
     if (!cur) return { ok: false, error: '找不到此道具' };
 
     const patch: Record<string, unknown> = {
       [`secretItems/${normId}/ownerId`]: UNCLAIMED_OWNER_ID,
+      [`secretItems/${normId}/lastTransferFrom`]: null,
       [`secretItems/${normId}/updatedAtMs`]: ts,
     };
     if (
@@ -421,7 +532,7 @@ export async function deleteGameItemInCloud(
 ): Promise<{ ok: true } | { ok: false; error: string }> {
   const normId = normalizeItemId(itemId);
   if (!isValidItemId(normId)) return { ok: false, error: '無效道具序號' };
-  const normPub = normalizeItemId(publicCode || '') || normId;
+  const fallbackPub = normalizeItemId(publicCode || '') || normId;
 
   if (!isLiveSyncConfigured()) {
     const map = readLocalFallbackItemsMap();
@@ -431,7 +542,7 @@ export async function deleteGameItemInCloud(
   }
 
   try {
-    const [db, auth, { ref, update }] = await Promise.all([
+    const [db, auth, { get, ref, update }] = await Promise.all([
       getFirebaseDatabaseLazy(),
       getFirebaseAuthLazy(),
       import('firebase/database'),
@@ -439,18 +550,38 @@ export async function deleteGameItemInCloud(
     if (!auth.currentUser || auth.currentUser.isAnonymous) {
       return { ok: false, error: '請先登入總控雲端帳號後再刪除道具' };
     }
+
+    const snap = await get(ref(db, `${ITEM_SYSTEM_ROOT}/secretItems/${normId}`));
+    const live = parseGameItemRecord(normId, snap.val());
+    const effectivePub = live?.publicCode || fallbackPub;
+    const effectiveOwner = live?.ownerId || (ownerId ? normalizeCardSerial(ownerId) : '');
+
     const patch: Record<string, unknown> = {
       [`secretItems/${normId}`]: null,
-      [`publicStatus/${normPub}`]: null,
-      [`publicToSecret/${normPub}`]: null,
     };
-    const ownerNorm = ownerId ? normalizeCardSerial(ownerId) : '';
+
+    const mapSnap = await get(ref(db, `${ITEM_SYSTEM_ROOT}/publicToSecret/${effectivePub}`));
+    const mappedTarget = typeof mapSnap.val() === 'string' ? normalizeItemId(mapSnap.val()) : '';
+    if (!mappedTarget || mappedTarget === normId) {
+      patch[`publicStatus/${effectivePub}`] = null;
+      patch[`publicToSecret/${effectivePub}`] = null;
+    }
+
     if (
-      ownerNorm &&
-      ownerNorm !== UNCLAIMED_OWNER_ID &&
-      isValidCardSerialFormat(ownerNorm)
+      effectiveOwner &&
+      effectiveOwner !== UNCLAIMED_OWNER_ID &&
+      isValidCardSerialFormat(effectiveOwner)
     ) {
-      patch[`playerItems/${ownerNorm}/${normId}`] = null;
+      patch[`playerItems/${effectiveOwner}/${normId}`] = null;
+    }
+    const passedOwnerNorm = ownerId ? normalizeCardSerial(ownerId) : '';
+    if (
+      passedOwnerNorm &&
+      passedOwnerNorm !== UNCLAIMED_OWNER_ID &&
+      isValidCardSerialFormat(passedOwnerNorm) &&
+      passedOwnerNorm !== effectiveOwner
+    ) {
+      patch[`playerItems/${passedOwnerNorm}/${normId}`] = null;
     }
     await update(ref(db, ITEM_SYSTEM_ROOT), patch);
     return { ok: true };

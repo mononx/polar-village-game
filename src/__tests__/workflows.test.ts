@@ -44,6 +44,7 @@ import {
   loadOrClaimSecretItemInCloud,
   parseGameItemRecord,
   resolveEffectiveItemStatus,
+  subscribePublicItemAvailability,
   transferGameItemOwnershipInCloud,
   useGameItemInCloud,
 } from '../lib/itemSystem';
@@ -1219,5 +1220,285 @@ describe('Workflow 8: Item system hardening, edit preservation, transfer confirm
     expect(gmPanelSrc).toContain('editingItem');
     expect(gmPanelSrc).toContain('previousPublicCode');
     expect(gmPanelSrc).toContain('previousOwnerId');
+  });
+
+  it('blocks claiming invalid UNCLAIMED items, prevents publicCode collision, preserves live usage on GM edit, expires 2.1 live, and locks RTDB/URL security', async () => {
+    const store = new Map<string, string>();
+    vi.stubGlobal('localStorage', {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        store.set(k, String(v));
+      },
+      removeItem: (k: string) => {
+        store.delete(k);
+      },
+      clear: () => store.clear(),
+    });
+    vi.stubGlobal('window', {
+      dispatchEvent: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    });
+
+    try {
+      // 1. parseGameItemRecord respects server-adjusted nowMs instead of local wall-clock
+      const futureAtServer = parseGameItemRecord(
+        'SERVER-TIME-01',
+        {
+          id: 'SERVER-TIME-01',
+          publicCode: 'PUB-SERVER-01',
+          name: '時鐘校正道具',
+          description: '伺服器時間尚未過期。',
+          status: 'valid',
+          usedCount: 0,
+          maxUses: 2,
+          ownerId: UNCLAIMED_OWNER_ID,
+          lastUsedAt: null,
+          expiresAt: 10_000,
+          updatedAtMs: 5_000,
+        },
+        9_000,
+      );
+      expect(futureAtServer?.status).toBe('valid');
+
+      // 2. Exhausted or expired UNCLAIMED items cannot be claimed
+      await saveGameItemInCloud({
+        item: {
+          id: 'DEAD-EXHAUSTED-01',
+          publicCode: 'PUB-DEAD-01',
+          name: '已耗盡待認領道具',
+          description: '次數用盡。',
+          status: 'exhausted',
+          usedCount: 1,
+          maxUses: 1,
+          ownerId: UNCLAIMED_OWNER_ID,
+          lastUsedAt: 1000,
+          updatedAtMs: 1000,
+        },
+        nowMs: 1000,
+      });
+      const claimExhausted = await loadOrClaimSecretItemInCloud({
+        secretPin: 'DEAD-EXHAUSTED-01',
+        actorCard: 'PV-02',
+        actorName: '二號',
+        nowMs: 2000,
+      });
+      expect(claimExhausted).toEqual({
+        ok: false,
+        reason: 'item_invalid',
+        error: '此道具已失效，無法認領',
+      });
+
+      await saveGameItemInCloud({
+        item: {
+          id: 'DEAD-EXPIRED-01',
+          publicCode: 'PUB-DEAD-02',
+          name: '已過期待認領道具',
+          description: '時間已過。',
+          status: 'valid',
+          usedCount: 0,
+          maxUses: 2,
+          ownerId: UNCLAIMED_OWNER_ID,
+          lastUsedAt: null,
+          expiresAt: 1500,
+          updatedAtMs: 1000,
+        },
+        nowMs: 1000,
+      });
+      const claimExpired = await loadOrClaimSecretItemInCloud({
+        secretPin: 'DEAD-EXPIRED-01',
+        actorCard: 'PV-02',
+        actorName: '二號',
+        nowMs: 2000,
+      });
+      expect(claimExpired).toEqual({
+        ok: false,
+        reason: 'item_invalid',
+        error: '此道具已失效，無法認領',
+      });
+
+      // Owner remains UNCLAIMED even for GM inspection
+      const gmCheck = await loadOrClaimSecretItemInCloud({
+        secretPin: 'DEAD-EXHAUSTED-01',
+        isGmStaff: true,
+        nowMs: 2100,
+      });
+      expect(gmCheck.ok).toBe(true);
+      if (gmCheck.ok) {
+        expect(gmCheck.item.ownerId).toBe(UNCLAIMED_OWNER_ID);
+      }
+
+      // 3. PublicCode collision check & live usage preservation on GM edit
+      await saveGameItemInCloud({
+        item: {
+          id: 'LIVE-ITEM-01',
+          publicCode: 'PUB-LIVE-01',
+          name: '原始名稱',
+          description: '原始說明',
+          status: 'valid',
+          usedCount: 0,
+          maxUses: 5,
+          ownerId: UNCLAIMED_OWNER_ID,
+          lastUsedAt: null,
+          updatedAtMs: 3000,
+        },
+        nowMs: 3000,
+      });
+      await saveGameItemInCloud({
+        item: {
+          id: 'OTHER-ITEM-02',
+          publicCode: 'PUB-OTHER-02',
+          name: '另一件道具',
+          description: '測試撞碼。',
+          status: 'valid',
+          usedCount: 0,
+          maxUses: 1,
+          ownerId: UNCLAIMED_OWNER_ID,
+          lastUsedAt: null,
+          updatedAtMs: 3000,
+        },
+        nowMs: 3000,
+      });
+
+      const collideSave = await saveGameItemInCloud({
+        item: {
+          id: 'OTHER-ITEM-02',
+          publicCode: 'PUB-LIVE-01',
+          name: '撞碼編輯',
+          description: '應被阻擋。',
+          status: 'valid',
+          usedCount: 0,
+          maxUses: 1,
+          ownerId: UNCLAIMED_OWNER_ID,
+          lastUsedAt: null,
+          updatedAtMs: 3100,
+        },
+        nowMs: 3100,
+      });
+      expect(collideSave.ok).toBe(false);
+
+      // Simulate concurrent player claim & use while GM edit form was open
+      await loadOrClaimSecretItemInCloud({
+        secretPin: 'LIVE-ITEM-01',
+        actorCard: 'PV-07',
+        actorName: '七號',
+        nowMs: 3200,
+      });
+      await useGameItemInCloud({
+        itemId: 'LIVE-ITEM-01',
+        actorCard: 'PV-07',
+        actorName: '七號',
+        nowMs: 3300,
+      });
+
+      const mergedEdit = await saveGameItemInCloud({
+        item: {
+          id: 'LIVE-ITEM-01',
+          publicCode: 'PUB-LIVE-01',
+          name: 'GM 修改後名稱',
+          description: 'GM 修改後說明',
+          status: 'valid',
+          usedCount: 0,
+          maxUses: 6,
+          ownerId: UNCLAIMED_OWNER_ID,
+          lastUsedAt: null,
+          updatedAtMs: 3400,
+        },
+        preserveLiveUsage: true,
+        ownerChanged: false,
+        nowMs: 3400,
+      });
+      expect(mergedEdit.ok).toBe(true);
+      if (mergedEdit.ok) {
+        expect(mergedEdit.item.name).toBe('GM 修改後名稱');
+        expect(mergedEdit.item.maxUses).toBe(6);
+        expect(mergedEdit.item.usedCount).toBe(1);
+        expect(mergedEdit.item.ownerId).toBe('PV-07');
+      }
+
+      // 4. 2.1 subscribePublicItemAvailability auto-transitions to invalid upon expiry
+      vi.useFakeTimers();
+      let nowClock = 10_000;
+      await saveGameItemInCloud({
+        item: {
+          id: 'TIMED-ITEM-01',
+          publicCode: 'PUB-TIMED-01',
+          name: '限時 1 秒道具',
+          description: '會自動過期。',
+          status: 'valid',
+          usedCount: 0,
+          maxUses: 1,
+          ownerId: 'PV-08',
+          lastUsedAt: null,
+          expiresAt: 11_000,
+          updatedAtMs: 10_000,
+        },
+        nowMs: 10_000,
+      });
+      const events: string[] = [];
+      const unsubPub = subscribePublicItemAvailability(
+        'PUB-TIMED-01',
+        {
+          onAvailability: (avail) => events.push(avail),
+        },
+        () => nowClock,
+      );
+      expect(events).toEqual(['valid']);
+      nowClock = 11_200;
+      vi.advanceTimersByTime(1_100);
+      expect(events).toEqual(['valid', 'invalid']);
+      unsubPub();
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    }
+
+    // 5. ItemsPage privacy, sequence lock, GM isolation, and UX contracts
+    const itemsPageSrc = fs.readFileSync(path.resolve(__dirname, '../pages/ItemsPage.tsx'), 'utf8');
+    expect(itemsPageSrc).toContain("params.mode === 'status' && params.itemId");
+    expect(itemsPageSrc).toContain('useLookupSeqRef');
+    expect(itemsPageSrc).toContain('effectivePlayerIdentity');
+    expect(itemsPageSrc).toContain('已過期');
+    expect(itemsPageSrc).toContain('公開驗證碼（Public Code）');
+    expect(itemsPageSrc).toContain('!syncConfigured || (isGmMode && cloudRole !==');
+
+    // 6. Tightened FIREBASE_SETUP.md itemSystem rules
+    const md = fs.readFileSync(path.resolve(__dirname, '../..', 'FIREBASE_SETUP.md'), 'utf8');
+    const jsonMatch = md.match(/```json\s*([\s\S]*?)```/);
+    const parsed = JSON.parse(jsonMatch![1]) as {
+      rules: {
+        itemSystem: {
+          secretItems: {
+            $secretPin: {
+              ownerId: { '.validate': string };
+              lastTransferFrom: { '.validate': string };
+            };
+          };
+          playerItems: { $cardSerial: { $secretPin: { '.write': string } } };
+          usageLogs: { $logId: { '.write': string; '.validate': string } };
+        };
+      };
+    };
+
+    const ownerValidate = parsed.rules.itemSystem.secretItems.$secretPin.ownerId['.validate'];
+    expect(ownerValidate).toContain('usedCount');
+    expect(ownerValidate).toContain('maxUses');
+    expect(ownerValidate.length).toBeLessThanOrEqual(950);
+
+    const lastTransferValidate =
+      parsed.rules.itemSystem.secretItems.$secretPin.lastTransferFrom['.validate'];
+    expect(lastTransferValidate).toContain('playerBindings');
+    expect(lastTransferValidate.length).toBeLessThanOrEqual(950);
+
+    const playerItemsWrite = parsed.rules.itemSystem.playerItems.$cardSerial.$secretPin['.write'];
+    expect(playerItemsWrite).toContain('playerBindings');
+    expect(playerItemsWrite).toContain('lastTransferFrom');
+    expect(playerItemsWrite.length).toBeLessThanOrEqual(950);
+
+    const usageLogsWrite = parsed.rules.itemSystem.usageLogs.$logId['.write'];
+    expect(usageLogsWrite).toContain('playerBindings');
+    expect(usageLogsWrite).toContain('lastTransferFrom');
+    expect(usageLogsWrite.length).toBeLessThanOrEqual(950);
+    expect(parsed.rules.itemSystem.usageLogs.$logId['.validate'].length).toBeLessThanOrEqual(950);
   });
 });

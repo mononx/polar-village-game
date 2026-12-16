@@ -20,6 +20,7 @@ export interface CloudLiveState {
 export interface LiveAuthUser {
   uid: string;
   email: string;
+  isAnonymous?: boolean;
 }
 
 export interface TwistSyncDecision {
@@ -100,8 +101,10 @@ export function getStaffCloudRole(
   user: LiveAuthUser | null,
   commandEmail = getFirebaseConfig().defaultStaffEmail,
 ): StaffCloudRole {
-  if (!user) return 'none';
-  return user.email.trim().toLowerCase() === commandEmail.trim().toLowerCase() ? 'command' : 'staff';
+  if (!user || user.isAnonymous === true) return 'none';
+  const cleanEmail = typeof user.email === 'string' ? user.email.trim().toLowerCase() : '';
+  if (!cleanEmail) return 'none';
+  return cleanEmail === commandEmail.trim().toLowerCase() ? 'command' : 'staff';
 }
 
 export function canStaffCollaborate(params: {
@@ -275,10 +278,12 @@ export function subscribeStaffCloudAuth(onUser: (user: LiveAuthUser | null) => v
       if (disposed) return;
       unsubscribeAuth = onAuthStateChanged(auth, (fbUser) => {
         if (disposed) return;
-        if (fbUser) {
+        const cleanEmail = typeof fbUser?.email === 'string' ? fbUser.email.trim() : '';
+        if (fbUser && !fbUser.isAnonymous && cleanEmail) {
           onUser({
             uid: fbUser.uid,
-            email: fbUser.email ?? '',
+            email: cleanEmail,
+            isAnonymous: false,
           });
         } else {
           onUser(null);

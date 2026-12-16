@@ -317,6 +317,14 @@ describe('Twist Sync Decision & Clock Offset Math', () => {
 describe('2-Tier Staff Auth Roles & Multi-Staff Dusk Auction Sync', () => {
   it('resolves command vs field staff roles case-insensitively and gates collaboration accurately', () => {
     expect(getStaffCloudRole(null, 'gm@polar-village.hk')).toBe('none');
+    expect(getStaffCloudRole({ uid: 'anon', email: '' }, 'gm@polar-village.hk')).toBe('none');
+    expect(getStaffCloudRole({ uid: 'anon', email: '   ' }, 'gm@polar-village.hk')).toBe('none');
+    expect(
+      getStaffCloudRole(
+        { uid: 'anon', email: 'staff@polar-village.hk', isAnonymous: true },
+        'gm@polar-village.hk',
+      ),
+    ).toBe('none');
     expect(getStaffCloudRole({ uid: '1', email: 'GM@POLAR-VILLAGE.HK ' }, 'gm@polar-village.hk')).toBe(
       'command',
     );
@@ -328,6 +336,11 @@ describe('2-Tier Staff Auth Roles & Multi-Staff Dusk Auction Sync', () => {
     expect(canStaffCollaborate({ syncConfigured: true, cloudRole: 'none' })).toBe(false);
     expect(canStaffCollaborate({ syncConfigured: true, cloudRole: 'staff' })).toBe(true);
     expect(canStaffCollaborate({ syncConfigured: true, cloudRole: 'command' })).toBe(true);
+
+    const playerIdentitySrc = fs.readFileSync(path.resolve(__dirname, '../lib/playerIdentity.ts'), 'utf8');
+    expect(playerIdentitySrc).toContain('authStateReady');
+    const liveSyncSrc = fs.readFileSync(path.resolve(__dirname, '../lib/liveSync.ts'), 'utf8');
+    expect(liveSyncSrc).toContain('!fbUser.isAnonymous');
   });
 
   it('parses valid /duskAuctions payloads, clamps bounds, ignores invalid keys, and returns null when empty', () => {

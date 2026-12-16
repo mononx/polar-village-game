@@ -104,6 +104,9 @@ export async function ensurePlayerCloudAuth(): Promise<CloudAuthResult> {
         getFirebaseAuthLazy(),
         import('firebase/auth'),
       ]);
+      if (typeof auth.authStateReady === 'function') {
+        await auth.authStateReady();
+      }
       if (auth.currentUser) {
         return {
           ok: true,
