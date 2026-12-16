@@ -528,7 +528,8 @@ describe('Interactive Rule Book, Staff Handbook, Dusk Auction & Meeting Area Con
     expect(r1NightJailed.headline).toContain('押送中');
   });
 
-  it('provides actionable checklists for every staff role across all 18 timeline steps', () => {
+  it('provides actionable checklists for every staff role across all 15 timeline steps', () => {
+    expect(TIMELINE_STEPS).toHaveLength(15);
     for (const role of STAFF_ROLES) {
       for (const step of TIMELINE_STEPS) {
         const guide = getStaffNowGuide(role.id, step);
@@ -614,7 +615,7 @@ describe('Zero-Spoiler Participant Guarantees & Twist Auto-Unlock Validation', (
 
   it('R1–R2 timeline steps and player guides contain zero spoiler keywords across all phases and night statuses', () => {
     const publicSteps = TIMELINE_STEPS.filter((s) => !s.isTwistOrAfter);
-    expect(publicSteps).toHaveLength(10);
+    expect(publicSteps).toHaveLength(8);
 
     const nightStatuses = ['housed', 'roaming', 'jailed'] as const;
     for (const step of publicSteps) {
@@ -754,7 +755,8 @@ describe('Zero-Spoiler Participant Guarantees & Twist Auto-Unlock Validation', (
     expect(gmDash).toContain('#/p/');
     expect(gmDash).toContain('#/q/');
     expect(gmDash).toContain('wakeLock');
-    expect(gmDash).toContain('polar_gm_unlocked_until_v1');
+    expect(gmDash).toContain('isGmSessionUnlocked');
+    expect(readSrc('lib/roleSession.ts')).toContain('polar_gm_unlocked_until_v1');
 
     const appTsx = readSrc('App.tsx');
     expect(appTsx).toContain("startsWith('awaken/')");
@@ -903,7 +905,8 @@ describe('Zero-Spoiler Participant Guarantees & Twist Auto-Unlock Validation', (
     expect(homePage).toContain('報到');
     expect(homePage).toContain('暗拍');
     expect(homePage).toContain('夜晚');
-    expect(homePage).toContain('破曉');
+    expect(homePage).not.toContain('破曉');
+    expect(homePage).toContain('grid-cols-4');
     expect(homePage).toContain('📍 查看各時段玩法（點此切換）');
 
     const gmPinModal = readSrc('components/GmPinModal.tsx');
@@ -1095,7 +1098,7 @@ describe('Progressive Disclosure UX Contracts (Participant & Staff)', () => {
     expect(gmDash).toContain("const STAFF_SHOW_ALL_TABS_KEY = 'polar_staff_show_all_tabs_v1'");
     expect(gmDash).toContain('roleId={roleId}');
     expect(gmDash).toContain('onChangeRole={setRoleId}');
-    expect(gmDash).toContain('twistUnlocked || clock.stepIdx >= 10');
+    expect(gmDash).toContain('twistUnlocked || clock.stepIdx >= TWIST_STEP_IDX');
     expect(gmDash).toContain('＋ 全部工具');
     expect(gmDash).not.toContain('1225');
   });

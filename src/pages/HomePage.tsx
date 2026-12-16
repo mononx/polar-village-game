@@ -48,7 +48,7 @@ type RulesAccordionId = 'control' | 'sled' | 'shop' | 'dusk' | 'night' | 'team';
 const PREVIEW_STORAGE_KEY = 'polar_player_preview_v1';
 
 const VALID_ROUNDS: RoundId[] = ['r1', 'r2', 'twist', 'r3', 'r4'];
-const VALID_PHASES: PhaseKind[] = ['day', 'dusk1', 'dusk2', 'night', 'dawn', 'twist', 'final1', 'final2'];
+const VALID_PHASES: PhaseKind[] = ['day', 'dusk1', 'dusk2', 'night', 'twist', 'final1', 'final2'];
 const VALID_FACTIONS: PlayerFactionView[] = ['unknown', 'red', 'blue'];
 
 interface StoredPreviewState {
@@ -101,7 +101,7 @@ function getDefaultRulesSection(
     return 'control';
   }
   if (selectedPhase === 'dusk1' || selectedPhase === 'dusk2') return 'dusk';
-  if (selectedPhase === 'night' || selectedPhase === 'dawn') return 'night';
+  if (selectedPhase === 'night') return 'night';
   return 'shop';
 }
 
@@ -118,7 +118,6 @@ const STANDARD_PHASES: { kind: PhaseKind; label: string; emoji: string }[] = [
   { kind: 'dusk1', label: '報到', emoji: '🌇' },
   { kind: 'dusk2', label: '暗拍', emoji: '🔥' },
   { kind: 'night', label: '夜晚', emoji: '🦌' },
-  { kind: 'dawn', label: '破曉', emoji: '🌅' },
 ];
 
 const QUICK_FLOW_PRE: { step: string; stage: string; action: string }[] = [
@@ -142,10 +141,8 @@ const RULES_STAT_TILES = [
   { icon: '🚌', title: '嚴禁校巴', sub: '全程徒步禁躲廁' },
 ];
 
-function getRouteStatusWord(open: boolean, detail: string): string {
-  if (!open) return '禁行';
-  if (detail === '已結束') return '安全';
-  return '開放';
+function getRouteStatusWord(open: boolean): string {
+  return open ? '開放' : '禁行';
 }
 
 function formatLivePhaseBadge(round: RoundId, phase: PhaseKind): string {
@@ -158,7 +155,6 @@ function formatLivePhaseBadge(round: RoundId, phase: PhaseKind): string {
     dusk1: '🌇 報到',
     dusk2: '🔥 暗拍',
     night: '🦌 夜晚',
-    dawn: '🌅 破曉',
   };
   return `${roundShort}・${phaseLabelMap[phase] ?? '☀️ 日間'}`;
 }
@@ -621,7 +617,7 @@ export const HomePage: React.FC<HomePageProps> = ({
 
           <div className="grid grid-cols-3 gap-1.5">
             {nowGuide.routeStatus.map((rt) => {
-              const statusWord = getRouteStatusWord(rt.open, rt.detail);
+              const statusWord = getRouteStatusWord(rt.open);
               return (
                 <div
                   key={rt.label}
@@ -855,7 +851,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                         {[
                           '日間探索 5 處據點解謎賺薑餅幣、技能卡與線索，到炎公雪具補裝備。',
                           '黃昏趕往 5 間煙囪屋暗拍 20 張安全床位，落選者享 2 分鐘逃生緩衝。',
-                          '入夜避開溫迪哥夜巡；被捕押送大學站反省室，破曉首 15 分鐘可越獄。',
+                          '入夜避開溫迪哥夜巡；被捕押送大學站反省室，下輪日間首 15 分鐘可越獄。',
                         ].map((summary, idx) => (
                           <li key={idx} className="flex items-start gap-2.5">
                             <span className="w-5 h-5 rounded-full bg-gold-400/20 border border-gold-400/55 text-gold-200 font-mono text-[11px] font-extrabold flex items-center justify-center shrink-0 mt-0.5 tabular-nums">
@@ -1124,7 +1120,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                             </div>
                           ) : (
                             <div className="space-y-1.5">
-                              <div className="grid grid-cols-5 gap-1">
+                              <div className="grid grid-cols-4 gap-1">
                                 {STANDARD_PHASES.map((p) => {
                                   const active = selectedPhase === p.kind;
                                   return (
@@ -1247,7 +1243,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                       {/* 3-Column Route / Facility Status Badge Grid (Crisp Vector Dots) */}
                       <div className="grid grid-cols-3 gap-1.5">
                         {nowGuide.routeStatus.map((rt) => {
-                          const statusWord = getRouteStatusWord(rt.open, rt.detail);
+                          const statusWord = getRouteStatusWord(rt.open);
                           return (
                             <div
                               key={rt.label}
@@ -1569,13 +1565,13 @@ export const HomePage: React.FC<HomePageProps> = ({
                                 : '🚨 監獄反省室・大學站廣場至 Inno 330'}
                             </div>
                             <span className="px-2 py-0.5 rounded-full bg-rose-500/20 border border-rose-400/40 text-[10px] font-extrabold text-rose-200 shrink-0">
-                              {twistUnlocked ? '越獄／雪橇' : '破曉越獄'}
+                              {twistUnlocked ? '越獄／雪橇' : '15分鐘越獄'}
                             </span>
                           </div>
                           <p className="text-xs text-[#d6e8e0] leading-relaxed">
                             {twistUnlocked
-                              ? '夜晚被捕將押送至此，破曉首 15 分鐘開放越獄；第 4 回合終局決戰於此驗票登乘極地雪橇！'
-                              : '夜晚流落街頭被捕者將被押送至此看管；破曉起首 15 分鐘為越獄空窗期，可解題自救或待同伴營救。'}
+                              ? '夜晚被捕將押送至此，下輪日間開局首 15 分鐘開放越獄；第 4 回合終局決戰於此驗票登乘極地雪橇！'
+                              : '夜晚流落街頭被捕者將被押送至此看管；下輪日間開局首 15 分鐘為越獄空窗期，可解題自救或待同伴營救。'}
                           </p>
                         </div>
                       </div>
@@ -1891,7 +1887,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                             <ul className="text-[13px] text-[#f6e6ea] leading-relaxed space-y-1.5 list-disc pl-4">
                               <li>夜晚巡邏 10 分鐘：以 1x 焦距閃光燈「拍照＋叫名」即算捕獲，不可奔跑推撞。</li>
                               <li>被捕者須立即步行前往大學站 Inno 330 反省室報到。</li>
-                              <li>破曉起首 15 分鐘為越獄空窗期，可於反省室解題自救或等待同伴前來營救！</li>
+                              <li>下輪日間開局首 15 分鐘為越獄空窗期，可於反省室解題自救或等待同伴前來營救！</li>
                             </ul>
                           </div>
                         )}

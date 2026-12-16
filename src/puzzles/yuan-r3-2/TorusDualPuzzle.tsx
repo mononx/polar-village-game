@@ -3,7 +3,6 @@ import type { PuzzleRenderContext } from '../../components/PuzzleShell';
 import {
   COL_LABELS,
   ROW_LABELS,
-  TORUS_SIZE,
   countBits,
   evaluateTorusBoard,
   generateTorusBoardFromSeed,

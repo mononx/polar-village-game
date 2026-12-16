@@ -4,7 +4,7 @@
  */
 
 export type RoundId = 'r1' | 'r2' | 'twist' | 'r3' | 'r4';
-export type PhaseKind = 'day' | 'dusk1' | 'dusk2' | 'night' | 'dawn' | 'twist' | 'final1' | 'final2';
+export type PhaseKind = 'day' | 'dusk1' | 'dusk2' | 'night' | 'twist' | 'final1' | 'final2';
 export type PlayerFactionView = 'unknown' | 'red' | 'blue';
 export type PlayerNightStatus = 'housed' | 'roaming' | 'jailed';
 
@@ -84,19 +84,6 @@ export const TIMELINE_STEPS: TimelineStep[] = [
       '🦌【極地山村・第一夜降臨】\n大雪封山，所有捷徑與室內區域已封鎖！溫迪哥部隊正式巡邏！\n• 留宿者：屋內安全休息、自由交易與交換情報\n• 遊蕩者：僅可於 1 號校巴幹道躲避，禁樓梯奔跑／躲廁所／入室內\n• 被捕者：請立即高舉「押送中」步行往大學站 Inno 330 報到！',
   },
   {
-    id: 'r1-dawn',
-    roundId: 'r1',
-    roundLabel: '第一回合',
-    phaseKind: 'dawn',
-    phaseLabel: '破曉・行情公佈與噩兆',
-    meetingClock: '14:50–14:53',
-    defaultMinutes: 3,
-    isTwistOrAfter: false,
-    summary: '巡邏結束！司令台公佈 5 屋最低成交價與異星噩兆；反省室囚犯展開 15 分鐘越獄倒數。',
-    broadcastTemplate:
-      '🌅【極地山村・第一回合 破曉】\n晨曦初現，溫迪哥部隊已撤退！\n• 反省室囚犯現正式開始 15 分鐘解謎越獄\n• 即將公佈昨晚 5 間煙囪屋最低成交價及本輪「異星噩兆」\n• 準備迎接第二回合：自由組隊即將開放！',
-  },
-  {
     id: 'r2-day',
     roundId: 'r2',
     roundLabel: '第二回合',
@@ -150,25 +137,12 @@ export const TIMELINE_STEPS: TimelineStep[] = [
       '🦌【極地山村・第二夜降臨】\n大雪封山，溫迪哥部隊再次出動！遊蕩者僅可沿 1 號校巴幹道避戰，被捕請高舉「押送中」前往 Inno 330。',
   },
   {
-    id: 'r2-dawn',
-    roundId: 'r2',
-    roundLabel: '第二回合',
-    phaseKind: 'dawn',
-    phaseLabel: '破曉・第二夜行情與噩兆',
-    meetingClock: '15:50–15:53',
-    defaultMinutes: 3,
-    isTwistOrAfter: false,
-    summary: '公佈第 2 晚各煙囪屋行情與本輪異星噩兆，留意司令台最新廣播指示。',
-    broadcastTemplate:
-      '🌅【極地山村・第二回合 破曉】\n夜巡結束！即將公佈昨晚 5 間煙囪屋最低成交價與本輪「異星噩兆」，請全體村民留意司令台最新廣播指示！',
-  },
-  {
     id: 'twist',
     roundId: 'twist',
     roundLabel: '㊙️ 中場真相',
     phaseKind: 'twist',
     phaseLabel: '真相揭曉・同步刮卡',
-    meetingClock: '15:53–16:03',
+    meetingClock: '15:50–16:00',
     defaultMinutes: 10,
     isTwistOrAfter: true,
     summary: '揭曉「極地惡童感化村」與神聖馴鹿真相！全員同步刮開銀色身份卡（20 紅 vs 10 藍）並重組隊伍。',
@@ -181,7 +155,7 @@ export const TIMELINE_STEPS: TimelineStep[] = [
     roundLabel: '第三回合',
     phaseKind: 'day',
     phaseLabel: '日間・高額題與投幣佔點',
-    meetingClock: '16:03–16:33',
+    meetingClock: '16:00–16:30',
     defaultMinutes: 30,
     extendedDayMinutes: 40,
     isTwistOrAfter: true,
@@ -195,7 +169,7 @@ export const TIMELINE_STEPS: TimelineStep[] = [
     roundLabel: '第三回合',
     phaseKind: 'dusk1',
     phaseLabel: '黃昏報到・最後一夜領籌',
-    meetingClock: '16:33–16:38',
+    meetingClock: '16:30–16:35',
     defaultMinutes: 5,
     isTwistOrAfter: true,
     summary: '全場最後一次煙囪屋入住機會（第 4 回合不設夜晚）！商店封館，趕赴煙囪屋領籌號。',
@@ -208,7 +182,7 @@ export const TIMELINE_STEPS: TimelineStep[] = [
     roundLabel: '第三回合',
     phaseKind: 'dusk2',
     phaseLabel: '黃昏暗拍・最後出價與緩衝',
-    meetingClock: '16:38–16:43',
+    meetingClock: '16:35–16:40',
     defaultMinutes: 5,
     isTwistOrAfter: true,
     summary: '第 3 晚暗拍開標！落選者把握 2 分鐘逃生緩衝撤到戶外主幹道。',
@@ -221,25 +195,12 @@ export const TIMELINE_STEPS: TimelineStep[] = [
     roundLabel: '第三回合',
     phaseKind: 'night',
     phaseLabel: '夜晚・終夜神聖巡邏',
-    meetingClock: '16:43–16:53',
+    meetingClock: '16:40–16:50',
     defaultMinutes: 10,
     isTwistOrAfter: true,
     summary: '最後一夜！紅藍最後密謀；紅鼻子隊長可亮信物行使夜行、親手逮捕或特赦！',
     broadcastTemplate:
       '🦌✨【第三回合・最後之夜降臨】\n神聖馴鹿巡邏隊展開最終夜巡！大雪封山僅開 1 號校巴幹道（註：紅隊即使刻意坐監卡位，第 4 回合開局仍須親手解密碼鎖方可出獄排隊）。',
-  },
-  {
-    id: 'r3-dawn',
-    roundId: 'r3',
-    roundLabel: '第三回合',
-    phaseKind: 'dawn',
-    phaseLabel: '破曉・結界公佈迎終局',
-    meetingClock: '16:53–16:56',
-    defaultMinutes: 3,
-    isTwistOrAfter: true,
-    summary: '公佈 5 據點即時結界值與最後噩兆！大學站極地雪橇即將解封！',
-    broadcastTemplate:
-      '🌅【第三回合・破曉結界播報】\n神聖馴鹿巡邏永久結束！即將公佈 5 大據點最新結界數值，大學站「極地雪橇」即將解封，準備迎接 35 分鐘終局決戰！',
   },
   {
     id: 'r4-final1',
@@ -268,6 +229,10 @@ export const TIMELINE_STEPS: TimelineStep[] = [
       '⏳【第四回合・最後 20 分鐘總攻】\n剛剛已公佈 5 據點即時結界數值！\n• 投入據點每 1 幣可轉化為終局 +2 分榮譽貼紙\n• 尚未登車之紅隊請務必於完場鐘響前抵達大學站完成驗票！\n• 完場後請全體村民於 18:00 前返回龐萬倫 202 進行終局結算與頒獎！',
   },
 ];
+
+export const ROUND2_START_STEP_IDX = TIMELINE_STEPS.findIndex((s) => s.roundId === 'r2');
+export const TWIST_STEP_IDX = TIMELINE_STEPS.findIndex((s) => s.phaseKind === 'twist');
+export const ROUND4_START_STEP_IDX = TIMELINE_STEPS.findIndex((s) => s.roundId === 'r4');
 
 // =============================================================================
 // 1. 參加者互動引擎：「當刻我可以做什麼？」
@@ -353,7 +318,7 @@ export function getPlayerNowGuide(
     } else if (isR2) {
       actions.push('🤝 開放 1–5 人自由組隊，可隨時拆夥、結盟或獨行');
       actions.push('🍪 1–2 人每人 3 幣／3–5 人共 20 幣（上層據點 1–2 每人 +1 幣）');
-      actions.push('🔓 被捕者破曉起有 15 分鐘解鎖越獄・留意卡面紅字指令');
+      actions.push('🔓 被捕者新回合日間起有 15 分鐘解鎖越獄・留意卡面紅字指令');
     } else if (isR3) {
       if (faction === 'red') {
         actions.push('🔴 紅隊優先：做高額「願力匯聚」題賺幣，並集齊 2 件雪橇部件');
@@ -428,7 +393,7 @@ export function getPlayerNowGuide(
       moodBadge: '亮牌不改價',
       actions: [
         '✊ 把出價的薑餅幣握在手心，隨「3、2、1」全員同時亮牌',
-        '🛏️ 最高出價前 4 名（同價比籌號先後）付幣留宿至破曉',
+        '🛏️ 最高出價前 4 名（同價比籌號先後）付幣留宿至夜晚結束',
         '🏃 落選不扣幣，立即趁 2 分鐘逃生緩衝撤到戶外主幹道',
       ],
       routeStatus: [
@@ -450,7 +415,7 @@ export function getPlayerNowGuide(
     const isTwistNight = step.roundId === 'r3';
     const statusActions: Record<PlayerNightStatus, string[]> = {
       housed: [
-        '🛡️ 留在煙囪屋內絕對安全，安心休息至破曉',
+        '🛡️ 留在煙囪屋內絕對安全，安心休息至夜晚結束',
         '🤝 屋內可自由交易薑餅幣、技能卡與交換線索',
         isTwistNight
           ? '🗺️ 最後一夜，與同屋商議第 4 回合搶點或登車分工'
@@ -466,7 +431,7 @@ export function getPlayerNowGuide(
       jailed: [
         '🪪 群組確認被捕後，全程高舉「押送中」標示避免重複被捕',
         '🚶 沿主路步行前往大學站 Inno 330 反省室報到',
-        '⏰ 抵達後稍作待命，破曉鐘響即啟動 15 分鐘解鎖越獄',
+        '⏰ 抵達後稍作待命，夜晚結束進入下輪日間即啟動 15 分鐘解鎖越獄',
       ],
     };
 
@@ -488,39 +453,13 @@ export function getPlayerNowGuide(
         '⚠️ 全程無肢體接觸，切勿推撞或在樓梯奔跑',
         isTwistNight
           ? '🔑 反省室藏有重要謎題與隱藏秘密'
-          : '🔓 入獄別慌張，破曉後有 15 分鐘越獄重返戰局',
+          : '🔓 入獄別慌張，下輪日間開局有 15 分鐘越獄重返戰局',
       ],
       warnings: [
         '🚫 嚴禁跑樓梯、攀爬、乘搭校巴或躲進洗手間',
         '🤐 押送期間禁止交易、交談或向他人通風報信',
       ],
       quickFact: '📍 5 名巡邏員只會在各自據點周邊分段巡邏，不會跨區追擊',
-    };
-  }
-
-  // Dawn
-  if (step.phaseKind === 'dawn') {
-    const isR3Dawn = step.roundId === 'r3';
-    return {
-      headline: isR3Dawn ? '🌅 第 3 回合破曉・結界公佈迎終局' : '🌅 破曉・巡邏結束與行情公佈',
-      moodBadge: '轉場 3 分鐘',
-      actions: [
-        '📢 查看大會廣播：昨晚 5 間煙囪屋成交價＋本輪異星噩兆',
-        '🔓 Inno 330 囚犯正式展開 15 分鐘填字解鎖越獄',
-        isR3Dawn
-          ? '⚖️ 速看 5 處據點即時結界值，準備迎接第 4 回合終局決戰'
-          : '🎒 整頓裝備與隊伍，準備進入下一回合日間探索',
-      ],
-      routeStatus: [
-        { label: '🦌 巡邏', open: true, detail: '已結束' },
-        { label: '🌲 捷徑', open: true, detail: '將重開' },
-        { label: '🛍️ 雪具店', open: true, detail: '日間營業' },
-      ],
-      tips: ['🃏 留意異星噩兆會否影響床位數、捷徑或獎賞'],
-      warnings: ['📱 請緊盯大會廣播，別錯過本輪場地特殊效果'],
-      quickFact: isR3Dawn
-        ? '⚡ 第 4 回合不設黃昏與夜晚，35 分鐘終局決戰即將展開'
-        : '📊 記下昨晚各屋成交價，留作下晚暗拍出價參考',
     };
   }
 
@@ -596,7 +535,7 @@ export const STAFF_ROLES: StaffRoleMeta[] = [
       'GM 玩家分數總覽與《遊戲紀錄》核對表',
     ],
     secretNotes: [
-      '戰局嚴重一邊倒時，可於破曉按預案抽取平衡用「異星噩兆」微調局勢。',
+      '戰局嚴重一邊倒時，可於回合交接時按預案抽取平衡用「異星噩兆」微調局勢。',
       '紅鼻子隊長可拍照出示身份卡私訊司令台，代發全局限 1 次之「隊長號令」全場可視廣播。',
       '遇安全事故、嚴重通訊故障或大雨，立即發佈「緊急暫停」或「雨程方案（移入相鄰有蓋通道）」。',
     ],
@@ -728,24 +667,9 @@ export function getStaffNowGuide(role: StaffRoleId, step: TimelineStep): StaffNo
         checklist: [
           '實時核對馴鹿 #1–#5 上傳之「1x 閃光相片＋叫名」捕獲通報',
           '若紅鼻子隊長發相執行「禁軍統領」親手捕人或 1 分鐘內特赦，即時於群組核實公告',
-          '於夜晚最後 1 分鐘預備破曉廣播與「異星噩兆」事件卡',
+          '於夜晚最後 1 分鐘預備停巡廣播、煙囪屋行情公佈與「異星噩兆」事件卡（第 3 回合另備 5 據點結界值），並通知獄卒於下輪開局啟動 15 分鐘越獄計時',
         ],
         scriptLabel: '夜晚啟動廣播稿',
-        scriptText: step.broadcastTemplate,
-      };
-    }
-    if (step.phaseKind === 'dawn') {
-      return {
-        focus: `發佈 ${step.roundLabel} 破曉行情、異星噩兆${step.roundId === 'r3' ? '與 5 據點結界值' : ''}`,
-        checklist: [
-          '立即廣播「破曉」令 5 名馴鹿停止追捕並通知獄卒啟動 15 分鐘越獄計時',
-          '從「煙囪暗拍」分頁一鍵複製並發佈昨晚 5 屋到場人數與最低成交價',
-          '於「全場計時」分頁抽取並廣播 1 張「異星噩兆」（戰況一邊倒時可改抽平衡用噩兆）',
-          ...(step.roundId === 'r3'
-            ? ['從「據點佔領」分頁一鍵複製並廣播 5 大據點即時結界數值！']
-            : []),
-        ],
-        scriptLabel: '破曉廣播稿',
         scriptText: step.broadcastTemplate,
       };
     }
@@ -810,7 +734,7 @@ export function getStaffNowGuide(role: StaffRoleId, step: TimelineStep): StaffNo
       checklist: [
         '盤點紅／綠／紫三色袋剩餘禮物卡與已發出之雪橇部件數',
         '協助司令台核對紀錄表或補充找續用薑餅幣',
-        ...(step.phaseKind === 'dawn' ? ['做好準備於下輪日間鐘響一刻翻牌「營業中」'] : []),
+        ...(step.phaseKind === 'night' ? ['夜晚結束前做好準備，於下輪日間鐘響一刻翻牌「營業中」'] : []),
       ],
     };
   }
@@ -869,20 +793,13 @@ export function getStaffNowGuide(role: StaffRoleId, step: TimelineStep): StaffNo
           '發現遊蕩者：手機 1x 原生焦距（嚴禁放大鏡頭）＋強制開閃光燈拍攝任何部分，同時大聲喊出其姓名／花名',
           '立即把相片發到通報群並點名（例：「[相片] 捕獲 Hugo！」），毋須肢體接觸即判成功',
           '若遇亮出發光紅鼻信物之紅鼻子隊長：立即放行！若其於通報後 1 分鐘內喝令特赦，必須撤銷捕獲',
+          step.roundId === 'r3'
+            ? '夜晚結束即刻停止追捕、脫下變裝並回報最終結界值，永久收妥變裝包（第 4 回合無夜晚）'
+            : '夜晚結束即刻停止追捕、脫下變裝並整理據點迎客',
         ],
         scriptLabel: '捕獲通報範本',
         scriptText: '🦌 捕獲【玩家姓名】！（地點：據點附近主路，請高舉「押送中」前往大學站 Inno 330）',
         alert: '切勿於樓梯間追跑！看到高舉「押送中」標示證之玩家請放行勿重複捕捉。',
-      };
-    }
-    if (step.phaseKind === 'dawn') {
-      return {
-        focus: '聞破曉立即停止追捕・卸裝整理據點',
-        checklist: [
-          '立即停止追捕，脫下發光鹿角、鈴鐺與黑披風',
-          '整理據點題紙資料夾與找續薑餅幣，準備迎客',
-          ...(step.roundId === 'r3' ? ['核對本據點最終結界值並回報司令台，永久收好變裝包（第 4 回合無夜晚）'] : []),
-        ],
       };
     }
     if (step.phaseKind === 'twist') {
@@ -915,21 +832,9 @@ export function getStaffNowGuide(role: StaffRoleId, step: TimelineStep): StaffNo
       focus: '大學站 Inno 330 收押夜晚被捕玩家',
       checklist: [
         '接收高舉「押送中」前來報到之被捕玩家，核對通報群名單登記入獄',
-        '告知囚犯夜晚暫於反省室待命，翌晨「破曉」鐘響才正式開始 15 分鐘越獄計時',
+        '告知囚犯夜晚暫於反省室待命，夜晚結束進入下輪日間（或終局開局）即啟動 15 分鐘越獄計時',
         ...(step.roundId === 'r3'
           ? ['提醒刻意坐監的紅隊玩家：第 4 回合開局仍須親手解開密碼鎖方可出獄排隊登雪橇！']
-          : []),
-      ],
-    };
-  }
-  if (step.phaseKind === 'dawn') {
-    return {
-      focus: '啟動 15 分鐘越獄計時・發放 A3 填字盤',
-      checklist: [
-        '破曉鐘響即刻為反省室囚犯計時（上限 15 分鐘，逾時自動開鎖放人）',
-        '發放 A3 過膠中文縱橫填字盤與白板筆，讓囚犯解出 4 組數字成語開 4 位數密碼鎖',
-        ...(step.roundId === 'r3'
-          ? ['同步於大學站外空地佈置第 4 回合「極地雪橇」檢票口並備妥登車順位籌！']
           : []),
       ],
     };
@@ -938,6 +843,7 @@ export function getStaffNowGuide(role: StaffRoleId, step: TimelineStep): StaffNo
     return {
       focus: '監看越獄解謎・演繹對講機獨腳戲與紅鼻子暗號交接',
       checklist: [
+        '日間開局即刻為反省室囚犯啟動 15 分鐘越獄計時，發放 A3 過膠中文縱橫填字盤與白板筆（逾時自動開鎖放人）',
         '確認越獄成功者（解開密碼鎖或滿 15 分鐘）離場，10 秒抹淨 A3 填字盤並重置密碼鎖',
         '若尚有囚犯在內且紅鼻子隊長未覺醒，適時於反省室外大聲演出「對講機獨腳戲」',
         '若囚犯出獄核銷時單獨低語「紅鼻歸隊」：首位即密授【紅鼻子隊長套裝】（紅轉藍 +15／藍升級 +10 並蓋章）；後續說出暗號者私派 2 枚薑餅幣',

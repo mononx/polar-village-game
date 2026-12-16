@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 // @ts-expect-error qrcode has no bundled TypeScript declaration file
 import QRCode from 'qrcode';
 import { OMEN_CARDS } from '../data/lore';
-import { STAFF_ROLES, TIMELINE_STEPS, type StaffRoleId, type TimelineStep } from '../data/handbook';
+import { STAFF_ROLES, TIMELINE_STEPS, TWIST_STEP_IDX, type StaffRoleId, type TimelineStep } from '../data/handbook';
 import { verifyGmPin } from '../lib/prng';
 import { buildTwistUnlockUrl } from '../lib/staffSecrets';
 import {
@@ -95,8 +95,6 @@ import {
   X,
 } from 'lucide-react';
 
-const GM_SESSION_KEY = 'polar_gm_unlocked_v1';
-const GM_UNLOCKED_UNTIL_KEY = 'polar_gm_unlocked_until_v1';
 const GM_LOGIN_CD_UNTIL_KEY = 'polar_gm_login_cd_until_v1';
 const GM_DRAWN_OMEN_KEY = 'polar_gm_drawn_omen_v1';
 const GM_ACTIVE_TAB_KEY = 'polar_gm_active_tab_v1';
@@ -201,7 +199,6 @@ function formatStaffStepPill(step: TimelineStep): string {
     dusk1: '黃昏 1',
     dusk2: '黃昏 2',
     night: '夜間',
-    dawn: '破曉',
     twist: '真相揭曉',
     final1: '終局前半',
     final2: '終局後半',
@@ -461,7 +458,7 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
     const tabMap = new Map(ALL_GM_TABS.map((t) => [t.id, t]));
     if (roleId === 'cp_upper' || roleId === 'cp_lower') {
       const ids: GmTab[] =
-        twistUnlocked || clock.stepIdx >= 10
+        twistUnlocked || clock.stepIdx >= TWIST_STEP_IDX
           ? ['handbook', 'tools', 'dusk', 'area']
           : ['handbook', 'tools', 'dusk'];
       return ids.map((id) => tabMap.get(id)!);
@@ -2165,8 +2162,8 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
               <div className="min-w-0">
                 <div className="text-xs font-extrabold text-gold-200">
                   {canControlGlobalProgress
-                    ? '📋 切換其他時段（18 步總表）'
-                    : '📋 查看全場時段（18 步總表・唯讀）'}
+                    ? `📋 切換其他時段（${TIMELINE_STEPS.length} 步總表）`
+                    : `📋 查看全場時段（${TIMELINE_STEPS.length} 步總表・唯讀）`}
                 </div>
                 <div className="text-[11px] text-[#a6c2b6] mt-0.5 truncate">
                   目前第 <span className="font-mono tabular-nums">{clock.stepIdx + 1}</span> /{' '}
@@ -2184,7 +2181,7 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
               <div className="min-w-0">
                 <div className="text-xs font-extrabold text-gold-200">🌠 抽本輪事件卡（異星噩兆）</div>
                 <div className="text-[11px] text-[#a6c2b6] mt-0.5 truncate">
-                  {drawnOmen ? `上次抽出：${drawnOmen.title}` : '破曉時隨機抽出並複製廣播'}
+                  {drawnOmen ? `上次抽出：${drawnOmen.title}` : '回合交接時隨機抽出並複製廣播'}
                 </div>
               </div>
               <ChevronRight className="w-4 h-4 text-gold-300 shrink-0" aria-hidden="true" />
@@ -2924,12 +2921,16 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
 
       {/* ==================== POP-UP MODALS (z-50 Portal) ==================== */}
 
-      {/* MODAL A: 18-Step Timeline Switcher */}
+      {/* MODAL A: Timeline Switcher */}
       <BottomSheetModal
         open={activeModal === 'steps'}
         onClose={closeModal}
         emoji="📋"
-        title={canControlGlobalProgress ? '切換其他時段（18 步總表）' : '全場時段總表（18 步・唯讀）'}
+        title={
+          canControlGlobalProgress
+            ? `切換其他時段（${TIMELINE_STEPS.length} 步總表）`
+            : `全場時段總表（${TIMELINE_STEPS.length} 步・唯讀）`
+        }
         subtitle={
           canControlGlobalProgress
             ? '切換後「我的任務」會自動跟隨目前時段'
@@ -3039,7 +3040,7 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
         onClose={closeModal}
         emoji="🌠"
         title="抽本輪事件卡（異星噩兆）"
-        subtitle="破曉時隨機抽出 1 張並貼到全場群組"
+        subtitle="回合交接時隨機抽出 1 張並貼到全場群組"
       >
         <button
           type="button"

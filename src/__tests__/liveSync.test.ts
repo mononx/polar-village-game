@@ -306,7 +306,7 @@ describe('Twist Sync Decision & Clock Offset Math', () => {
     );
     expect(gmDash).toContain('canStaffControlLiveSync');
     expect(gmDash).toContain('🔒 全場計時由總控統一操作');
-    expect(gmDash).toContain('查看全場時段（18 步總表・唯讀）');
+    expect(gmDash).toContain('查看全場時段（${TIMELINE_STEPS.length} 步總表・唯讀）');
     expect(gmDash).toContain('🔑 我是總控／後備接手：展開主控登入');
     expect(gmDash).toContain('isCloudCommand');
     expect(gmDash).toContain('PlayerScoreOverviewPanel');
@@ -709,12 +709,16 @@ describe('Personal Plot & Clue Vault (Zero-Spoiler Crypto, Parsers & RTDB Rules)
     });
 
     expect(resolveEffectiveGameRound(makeClock(0), false, 0)).toBe(1);
-    expect(resolveEffectiveGameRound(makeClock(5), false, 0)).toBe(2);
-    expect(resolveEffectiveGameRound(makeClock(10), false, 0)).toBe(3);
-    expect(resolveEffectiveGameRound(makeClock(16), false, 0)).toBe(4);
+    expect(resolveEffectiveGameRound(makeClock(3), false, 0)).toBe(1);
+    expect(resolveEffectiveGameRound(makeClock(4), false, 0)).toBe(2);
+    expect(resolveEffectiveGameRound(makeClock(7), false, 0)).toBe(2);
+    expect(resolveEffectiveGameRound(makeClock(8), false, 0)).toBe(3);
+    expect(resolveEffectiveGameRound(makeClock(12), false, 0)).toBe(3);
+    expect(resolveEffectiveGameRound(makeClock(13), false, 0)).toBe(4);
+    expect(resolveEffectiveGameRound(makeClock(14), false, 0)).toBe(4);
     expect(resolveEffectiveGameRound(makeClock(0), true, 0)).toBe(3);
     expect(resolveEffectiveGameRound(makeClock(0), false, 4)).toBe(4);
-    expect(resolveEffectiveGameRound(makeClock(16), false, 2)).toBe(4);
+    expect(resolveEffectiveGameRound(makeClock(13), false, 2)).toBe(4);
   });
 
   it('parsers normalize valid cloud records and drop malformed or array-like entries', () => {
@@ -841,6 +845,10 @@ describe('Personal Plot & Clue Vault (Zero-Spoiler Crypto, Parsers & RTDB Rules)
     const vaultReadRule = pp.vault.$missionId.$vaultKey['.read'];
     expect(vaultReadRule).toContain(".child('minRound').isNumber()");
     expect(vaultReadRule).toContain(".child('liveState/clock/stepIdx').isNumber()");
+    expect(vaultReadRule).toContain(".child('liveState/clock/stepIdx').val() >= 4");
+    expect(vaultReadRule).toContain(".child('liveState/clock/stepIdx').val() >= 8");
+    expect(vaultReadRule).toContain(".child('liveState/clock/stepIdx').val() >= 13");
+    expect(vaultReadRule).not.toContain('.val() >= 16');
     expect(vaultReadRule).toContain(".child('personalPlot/config/currentRoundOverride').isNumber()");
     expect(vaultReadRule).not.toContain('===');
     expect(vaultReadRule).not.toContain('!==');

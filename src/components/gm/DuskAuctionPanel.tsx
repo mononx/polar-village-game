@@ -445,12 +445,12 @@ export const DuskAuctionPanel: React.FC<DuskAuctionPanelProps> = ({
         `• 煙囪屋 ${h.id}：到場 ${h.attendance} 人（已入住 ${Math.min(h.attendance, h.beds)}/${h.beds} 位）｜最低成交價 ${h.minBid} 薑餅幣`,
     );
     const text =
-      `🌅【極地山村・${nightLabel} 破曉行情廣播】\n` +
+      `🔥【極地山村・${nightLabel} 煙囪屋行情廣播】\n` +
       lines.join('\n') +
       `\n📊 全場已入住 ${summary.totalHoused} 人｜預計夜逃 ${summary.estimatedRoaming} 人｜最低均價 ${summary.avgMinBid} 幣`;
     try {
       await navigator.clipboard.writeText(text);
-      setCopiedMsg('已複製破曉行情廣播，可直接貼到群組！');
+      setCopiedMsg('已複製煙囪屋行情廣播，可直接貼到群組！');
     } catch {
       setCopiedMsg(text);
     }
@@ -654,7 +654,7 @@ export const DuskAuctionPanel: React.FC<DuskAuctionPanelProps> = ({
           className="w-full min-h-[48px] py-2.5 px-3.5 rounded-xl pv-btn-brass font-extrabold text-xs sm:text-sm flex items-center justify-center gap-2 whitespace-nowrap"
         >
           <Copy className="w-4 h-4 shrink-0" aria-hidden="true" />
-          <span>複製【{shortNightLabel}】破曉行情廣播</span>
+          <span>複製【{shortNightLabel}】煙囪屋行情廣播</span>
         </button>
         {copiedMsg && (
           <div role="status" aria-live="polite" className="text-xs text-emerald-300 font-bold text-center">

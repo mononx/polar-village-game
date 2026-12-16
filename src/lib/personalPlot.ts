@@ -1,4 +1,9 @@
 import { isValidOfficialCardSerial } from '../data/cards';
+import {
+  ROUND2_START_STEP_IDX,
+  ROUND4_START_STEP_IDX,
+  TWIST_STEP_IDX,
+} from '../data/handbook';
 import type { LiveClockState } from './gameClock';
 import { isLiveSyncConfigured } from './firebaseConfig';
 import { formatLiveSyncErrorZh, getFirebaseAuthLazy, getFirebaseDatabaseLazy } from './liveSync';
@@ -270,7 +275,14 @@ export function resolveEffectiveGameRound(
   roundOverride: number,
 ): 1 | 2 | 3 | 4 {
   const idx = clock && Number.isFinite(clock.stepIdx) ? Math.floor(clock.stepIdx) : 0;
-  let clockRound: 1 | 2 | 3 | 4 = idx >= 16 ? 4 : idx >= 10 ? 3 : idx >= 5 ? 2 : 1;
+  let clockRound: 1 | 2 | 3 | 4 =
+    idx >= ROUND4_START_STEP_IDX
+      ? 4
+      : idx >= TWIST_STEP_IDX
+      ? 3
+      : idx >= ROUND2_START_STEP_IDX
+      ? 2
+      : 1;
   if (twistUnlocked && clockRound < 3) {
     clockRound = 3;
   }

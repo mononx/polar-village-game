@@ -65,6 +65,12 @@ import {
 } from '../lib/scoring';
 import { classifyCameraErrorZh } from '../components/QrScannerModal';
 import {
+  ROUND2_START_STEP_IDX,
+  ROUND4_START_STEP_IDX,
+  TIMELINE_STEPS,
+  TWIST_STEP_IDX,
+} from '../data/handbook';
+import {
   DEFAULT_SNITCH_TARGET_COUNT,
   parseSnitchConfig,
   parseSnitchRoster,
@@ -1048,5 +1054,34 @@ describe('Workflow 6: Dynamic Checkpoint Score Cap & Task QR Scanner (PuzzlesHub
     const scannerSrc = fs.readFileSync(path.resolve(__dirname, '../components/QrScannerModal.tsx'), 'utf8');
     expect(scannerSrc).toContain('createPortal');
     expect(scannerSrc).toContain('z-[200]');
+  });
+});
+
+describe('Workflow 7: Complete removal of deprecated 破曉 (dawn) phase', () => {
+  it('reduces timeline to 15 steps with clean round indices and zero 破曉/dawn strings across source and rules', () => {
+    expect(TIMELINE_STEPS).toHaveLength(15);
+    expect(ROUND2_START_STEP_IDX).toBe(4);
+    expect(TWIST_STEP_IDX).toBe(8);
+    expect(ROUND4_START_STEP_IDX).toBe(13);
+
+    for (const step of TIMELINE_STEPS) {
+      expect(step.id).not.toContain('dawn');
+      expect((step.phaseKind as string) === 'dawn').toBe(false);
+    }
+
+    const targets = [
+      '../data/handbook.ts',
+      '../data/lore.ts',
+      '../pages/HomePage.tsx',
+      '../pages/GmDashboardPage.tsx',
+      '../components/gm/StaffHandbookPanel.tsx',
+      '../components/gm/DuskAuctionPanel.tsx',
+      '../pages/AnnouncementsPage.tsx',
+      '../../FIREBASE_SETUP.md',
+    ];
+    for (const rel of targets) {
+      const content = fs.readFileSync(path.resolve(__dirname, rel), 'utf8');
+      expect(content, `${rel} must not contain 破曉`).not.toContain('破曉');
+    }
   });
 });

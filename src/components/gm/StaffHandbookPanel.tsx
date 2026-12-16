@@ -149,7 +149,7 @@ export const StaffHandbookPanel: React.FC<StaffHandbookPanelProps> = ({
           '玩家手機不用輸入暗號！直接發送含自動解鎖連結的廣播稿，並向大家確認本場採用的據點佔領規則（標準版或組隊版）。',
       };
     }
-    if (roleId === 'command' && activeStep.id === 'r2-dawn') {
+    if (roleId === 'command' && activeStep.id === 'r2-night') {
       return {
         ...base,
         checklist: [
@@ -199,7 +199,7 @@ export const StaffHandbookPanel: React.FC<StaffHandbookPanelProps> = ({
   };
 
   const showTwistShortcut =
-    Boolean(onOpenTwistModal) && (activeStep.id === 'r2-dawn' || activeStep.phaseKind === 'twist');
+    Boolean(onOpenTwistModal) && (activeStep.id === 'r2-night' || activeStep.phaseKind === 'twist');
 
   return (
     <section className="space-y-3">

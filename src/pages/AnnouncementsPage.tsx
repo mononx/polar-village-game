@@ -323,7 +323,7 @@ export const AnnouncementsPage: React.FC<AnnouncementsPageProps> = ({
                 maxLength={80}
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
-                placeholder="例如：第 2 回合破曉提醒／緊急通知"
+                placeholder="例如：第 2 回合轉場提醒／緊急通知"
                 className={`w-full min-h-[44px] px-3 py-2 rounded-xl ${wellClass} border border-gold-500/35 text-sm font-bold text-white placeholder:text-[#6e8f81] focus:outline-none focus:border-gold-300`}
               />
             </div>
