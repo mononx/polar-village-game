@@ -29,7 +29,7 @@ export type AppRoute =
   | { view: 'physical'; slug: string }
   | { view: 'verify' }
   | { view: 'clues'; scriptCode?: string }
-  | { view: 'items'; mode?: 'status' | 'use'; itemId?: string }
+  | { view: 'items'; mode?: 'status' | 'use' | 'settle'; itemId?: string; eventId?: string }
   | { view: 'snitch'; claimCard?: string; claimToken?: string }
   | { view: 'area' }
   | { view: 'announcements' }

@@ -2,6 +2,7 @@ import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from 
 import { AlertTriangle, Home, RotateCw, X } from 'lucide-react';
 import { NavBar, type AppRoute } from './components/NavBar';
 import { ChristmasSnowOverlay } from './components/ChristmasAtmosphere';
+import { ItemEffectInboxModal } from './components/ItemEffectInboxModal';
 import { HomePage } from './pages/HomePage';
 import { verifyTwistCode } from './lib/prng';
 import { audioFX } from './lib/audio';
@@ -31,6 +32,10 @@ import {
   subscribePlayerSnitchStatus,
   type ReportStatus,
 } from './lib/snitchSystem';
+import {
+  subscribePlayerItemEffectInbox,
+  type ItemEffectEventRecord,
+} from './lib/itemSystem';
 
 const PuzzlesHubPage = lazy(() =>
   import('./pages/PuzzlesHubPage').then((m) => ({ default: m.PuzzlesHubPage })),
@@ -248,10 +253,17 @@ function parseHash(rawHash: string): AppRoute {
   }
   if (clean === 'items' || clean === 'trade') {
     const modeParam = query?.get('mode')?.trim().toLowerCase();
-    const mode: 'status' | 'use' | undefined =
-      modeParam === 'use' ? 'use' : modeParam === 'status' ? 'status' : undefined;
+    const mode: 'status' | 'use' | 'settle' | undefined =
+      modeParam === 'use'
+        ? 'use'
+        : modeParam === 'settle'
+        ? 'settle'
+        : modeParam === 'status'
+        ? 'status'
+        : undefined;
     const itemId = (query?.get('id') || query?.get('item'))?.trim() || undefined;
-    return { view: 'items', mode, itemId };
+    const eventId = query?.get('event')?.trim() || undefined;
+    return { view: 'items', mode, itemId, eventId };
   }
   if (clean.startsWith('items/')) {
     const rawId = clean.slice(6);
@@ -327,6 +339,7 @@ export const App: React.FC = () => {
     () => loadPlayerIdentity()?.cardSerial ?? '',
   );
   const [playerSnitchStatus, setPlayerSnitchStatus] = useState<ReportStatus>('unused');
+  const [playerEffectInbox, setPlayerEffectInbox] = useState<ItemEffectEventRecord[]>([]);
 
   const routeViewRef = useRef<AppRoute['view']>(route.view);
   routeViewRef.current = route.view;
@@ -448,6 +461,17 @@ export const App: React.FC = () => {
     });
   }, [isGmMode, playerCardSerial]);
 
+  // Subscribe globally to incoming item effects targeting this participant
+  useEffect(() => {
+    if (isGmMode || !playerCardSerial) {
+      setPlayerEffectInbox([]);
+      return;
+    }
+    return subscribePlayerItemEffectInbox(playerCardSerial, {
+      onEvents: setPlayerEffectInbox,
+    });
+  }, [isGmMode, playerCardSerial]);
+
   // Mount once: persistent global Firebase Realtime Database listener (if configured)
   useEffect(() => {
     return subscribeLiveState({
@@ -544,11 +568,22 @@ export const App: React.FC = () => {
     </div>
   ) : null;
 
+  const globalItemInbox =
+    !isGmMode && playerCardSerial ? (
+      <ItemEffectInboxModal
+        events={playerEffectInbox}
+        playerCardSerial={playerCardSerial}
+        serverTimeOffsetMs={serverTimeOffsetMs}
+        twistUnlocked={twistUnlocked}
+      />
+    ) : null;
+
   // Fullscreen distraction-free 100dvh console when playing a web or physical puzzle
   if (route.view === 'puzzle') {
     return (
       <>
         {floatingAwakenBanner}
+        {globalItemInbox}
         <RouteErrorBoundary
           resetKey={routeKey}
           fullscreen
@@ -569,6 +604,7 @@ export const App: React.FC = () => {
     return (
       <>
         {floatingAwakenBanner}
+        {globalItemInbox}
         <RouteErrorBoundary
           resetKey={routeKey}
           fullscreen
@@ -599,6 +635,7 @@ export const App: React.FC = () => {
       }`}
     >
       {floatingAwakenBanner}
+      {globalItemInbox}
       <ChristmasSnowOverlay twistUnlocked={twistUnlocked} />
       <div className="flex-1 relative z-10">
         {effectiveView === 'home' && (
@@ -646,6 +683,7 @@ export const App: React.FC = () => {
               <ItemsPage
                 initialMode={route.view === 'items' ? route.mode : undefined}
                 initialItemId={route.view === 'items' ? route.itemId : undefined}
+                initialEventId={route.view === 'items' ? route.eventId : undefined}
                 isGmMode={isGmMode}
                 twistUnlocked={twistUnlocked}
                 serverTimeOffsetMs={serverTimeOffsetMs}

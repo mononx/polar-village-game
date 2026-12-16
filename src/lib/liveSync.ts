@@ -668,6 +668,64 @@ export function subscribeAuthedRtdbValue(options: AuthedRtdbValueOptions): () =>
   };
 }
 
+export async function runTransactionWithLiveSeed(
+  targetRef: import('firebase/database').DatabaseReference,
+  transactionUpdate: (currentData: unknown) => unknown,
+  options?: { applyLocally?: boolean; seedTimeoutMs?: number },
+): Promise<import('firebase/database').TransactionResult> {
+  const { onValue, runTransaction } = await import('firebase/database');
+  const timeoutMs = Math.max(1500, options?.seedTimeoutMs ?? 12000);
+  let unsubSeed: () => void = () => {};
+  let timer: ReturnType<typeof setTimeout> | null = null;
+
+  try {
+    await new Promise<void>((resolve, reject) => {
+      let settled = false;
+      const finish = (err?: unknown) => {
+        if (settled) return;
+        settled = true;
+        if (timer !== null) {
+          clearTimeout(timer);
+          timer = null;
+        }
+        if (err !== undefined) {
+          reject(err);
+        } else {
+          resolve();
+        }
+      };
+
+      timer = setTimeout(() => {
+        finish(new Error('network: 雲端資料讀取逾時，請檢查網路連線後重試'));
+      }, timeoutMs);
+
+      unsubSeed = onValue(
+        targetRef,
+        () => {
+          finish();
+        },
+        (err) => {
+          finish(err);
+        },
+      );
+    });
+
+    return await runTransaction(targetRef, transactionUpdate, {
+      applyLocally: options?.applyLocally ?? true,
+    });
+  } finally {
+    if (timer !== null) {
+      clearTimeout(timer);
+      timer = null;
+    }
+    try {
+      unsubSeed();
+    } catch {
+      // ignore
+    }
+  }
+}
+
 export function subscribeLiveState(callbacks: LiveSyncCallbacks): () => void {
   if (!isLiveSyncConfigured()) {
     callbacks.onStatus('unconfigured');

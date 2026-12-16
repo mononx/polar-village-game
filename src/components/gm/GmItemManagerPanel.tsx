@@ -19,8 +19,10 @@ import {
   ensureTestingItemsInitializedInCloud,
   normalizeItemId,
   resolveEffectiveItemStatus,
+  settleItemEffectEventInCloud,
   UNCLAIMED_OWNER_ID,
   type GameItemRecord,
+  type ItemEffectEventRecord,
   type ItemUsageLogRecord,
 } from '../../lib/itemSystem';
 import {
@@ -66,6 +68,8 @@ export const GmItemManagerPanel: React.FC<GmItemManagerPanelProps> = ({
 
   const [items, setItems] = useState<GameItemRecord[]>([]);
   const [logs, setLogs] = useState<ItemUsageLogRecord[]>([]);
+  const [effects, setEffects] = useState<ItemEffectEventRecord[]>([]);
+  const [settlingEffectId, setSettlingEffectId] = useState<string | null>(null);
   const [syncError, setSyncError] = useState('');
 
   const [itemId, setItemId] = useState(() => generateItemId('PIN'));
@@ -105,6 +109,7 @@ export const GmItemManagerPanel: React.FC<GmItemManagerPanelProps> = ({
     if (syncConfigured && cloudRole === 'none') {
       setItems([]);
       setLogs([]);
+      setEffects([]);
       return;
     }
     if (canEdit) {
@@ -118,6 +123,7 @@ export const GmItemManagerPanel: React.FC<GmItemManagerPanelProps> = ({
           setNowClockMs(Date.now() + serverTimeOffsetRef.current);
         },
         onLogs: (nextLogs) => setLogs(nextLogs),
+        onEffects: (nextEffects) => setEffects(nextEffects),
         onError: (err) => setSyncError(err),
       },
       () => Date.now() + serverTimeOffsetRef.current,
@@ -323,6 +329,33 @@ export const GmItemManagerPanel: React.FC<GmItemManagerPanelProps> = ({
     }
   };
 
+  const handleGmSettleEffect = async (ev: ItemEffectEventRecord) => {
+    if (!canEdit || settlingEffectId) return;
+    audioFX.playTick();
+    setSettlingEffectId(ev.id);
+    const res = await settleItemEffectEventInCloud({
+      eventId: ev.id,
+      mode: 'gm',
+      targetCard: ev.targetCard,
+      settlerCard: 'GM',
+      settlerLabel: isCommand ? '總控代為結算' : '關主代為結算',
+      nowMs: Date.now() + serverTimeOffsetRef.current,
+    });
+    setSettlingEffectId(null);
+    if (!res.ok) {
+      audioFX.playError();
+      setFeedback({ ok: false, message: res.error });
+      return;
+    }
+    audioFX.playVictory();
+    onToast?.(res.alreadySettled ? '此道具事件已完成結算' : `已代為結算「${ev.itemName}」`);
+  };
+
+  const pendingEffects = useMemo(
+    () => effects.filter((ev) => ev.status === 'pending'),
+    [effects],
+  );
+
   return (
     <div className="space-y-3 text-xs">
       {/* Cloud Sync Guard */}
@@ -516,7 +549,7 @@ export const GmItemManagerPanel: React.FC<GmItemManagerPanelProps> = ({
 
           <div className="flex items-center justify-between gap-2 pt-1">
             <span className="text-[10.5px] text-[#b8d3c7] font-semibold">
-              已啟用「嚴格持有者鎖定」及「UNCLAIMED 首次認領／過戶」
+              已啟用「實體卡私碼核銷 · UNCLAIMED 首次認領 · 即時結算追蹤」
             </span>
 
             <button
@@ -547,7 +580,7 @@ export const GmItemManagerPanel: React.FC<GmItemManagerPanelProps> = ({
       <div className="space-y-2">
         {items.length === 0 ? (
           <div className="rounded-xl pv-twist-well p-4 text-center text-[#c7b3c3]">
-            暫未建立獨立道具。可按上方「載入示範道具」快速測試認領、過戶與核銷效果。
+            暫未建立獨立道具。可按上方「載入示範道具」快速測試認領、實體卡交收與即時結算效果。
           </div>
         ) : (
           items.map((item) => {
@@ -660,6 +693,93 @@ export const GmItemManagerPanel: React.FC<GmItemManagerPanelProps> = ({
         )}
       </div>
 
+      {/* Live Item Effect Settlement Tracking */}
+      {effects.length > 0 && (
+        <div className="rounded-xl pv-twist-card border border-amber-400/35 p-3 space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <div className="font-extrabold text-xs text-gold-200 flex items-center gap-1.5">
+              <span>⚡ 道具結算追蹤</span>
+              <span
+                className={`px-2 py-0.5 rounded-full text-[10px] font-mono border ${
+                  pendingEffects.length > 0
+                    ? 'bg-amber-950/90 border-amber-400/60 text-amber-200'
+                    : 'bg-emerald-950/85 border-emerald-400/50 text-emerald-200'
+                }`}
+              >
+                待結算 {pendingEffects.length} 筆 · 全部 {effects.length}
+              </span>
+            </div>
+          </div>
+
+          <div className="max-h-60 overflow-y-auto space-y-1.5">
+            {effects.slice(0, 25).map((ev) => {
+              const isPending = ev.status === 'pending';
+              const targetLabel =
+                ev.targetMode === 'player' && ev.targetCard
+                  ? `目標 ${ev.targetCard}`
+                  : '自用／場地效果';
+              const actorDisplay = ev.actorCard
+                ? ev.actorName
+                : ev.anonymousActor
+                ? '匿名玩家'
+                : ev.actorName;
+
+              return (
+                <div
+                  key={ev.id}
+                  className={`rounded-lg border px-2.5 py-2 space-y-1 text-[11px] ${
+                    isPending
+                      ? 'bg-amber-950/45 border-amber-400/45 text-amber-100'
+                      : 'bg-black/35 border-white/10 text-[#dceae3]'
+                  }`}
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0 space-y-0.5">
+                      <div className="font-extrabold text-gold-200 truncate">
+                        {ev.itemName}{' '}
+                        <span className="font-mono text-[10px] text-[#b4cec2]">
+                          ({ev.usedCountAfter}/{ev.maxUses} 次)
+                        </span>
+                      </div>
+                      <div className="text-[10.5px] text-[#cfe3da]">
+                        發動者：{actorDisplay} → <strong className="text-white">{targetLabel}</strong> ·{' '}
+                        <span className="font-mono">{formatClockHMS(ev.createdAtMs)}</span>
+                      </div>
+                      {ev.itemDescription && (
+                        <div className="text-[10.5px] text-[#b4cec2] line-clamp-2">
+                          {ev.itemDescription}
+                        </div>
+                      )}
+                    </div>
+
+                    {isPending ? (
+                      <button
+                        type="button"
+                        disabled={!canEdit || settlingEffectId === ev.id}
+                        onClick={() => void handleGmSettleEffect(ev)}
+                        className="min-h-[34px] px-2.5 py-1 rounded-lg pv-btn-brass text-[10.5px] font-extrabold shrink-0 disabled:opacity-45"
+                      >
+                        {settlingEffectId === ev.id ? '處理中…' : 'GM 代結算'}
+                      </button>
+                    ) : (
+                      <span className="px-2 py-0.5 rounded-full bg-emerald-950/85 border border-emerald-400/50 text-[10px] font-bold text-emerald-200 shrink-0 whitespace-nowrap">
+                        ✅ 已結算
+                      </span>
+                    )}
+                  </div>
+                  {!isPending && ev.settledAtMs && (
+                    <div className="text-[10px] font-mono text-emerald-300/90">
+                      結算時間：{formatClockHMS(ev.settledAtMs)}
+                      {ev.settledByLabel ? ` · ${ev.settledByLabel}` : ''}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
       {/* Collapsible Usage Logs */}
       {logs.length > 0 && (
         <div className="rounded-xl pv-twist-well p-2.5 space-y-2">
@@ -689,7 +809,7 @@ export const GmItemManagerPanel: React.FC<GmItemManagerPanelProps> = ({
                     {log.itemName} · {log.actorName}
                   </span>
                   <span className="font-mono tabular-nums text-emerald-300 shrink-0">
-                    {log.action === 'claim' ? '認領 · ' : log.action === 'transfer' ? '過戶 · ' : ''}
+                    {log.action === 'claim' ? '認領 · ' : ''}
                     {log.usedCountAfter}/{log.maxUses} · {formatClockHMS(log.usedAtMs)}
                   </span>
                 </div>

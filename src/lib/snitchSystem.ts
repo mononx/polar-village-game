@@ -4,6 +4,7 @@ import {
   getFirebaseAuthLazy,
   getFirebaseDatabaseLazy,
   isFirebasePermissionDeniedError,
+  runTransactionWithLiveSeed,
   subscribeAuthedRtdbValue,
 } from './liveSync';
 import { ensurePlayerCloudAuth, isValidCardSerialFormat, normalizeCardSerial } from './playerIdentity';
@@ -687,7 +688,7 @@ export async function claimSnitchRewardInCloud(params: {
   }
 
   try {
-    const [db, auth, { ref, runTransaction }] = await Promise.all([
+    const [db, auth, { ref }] = await Promise.all([
       getFirebaseDatabaseLazy(),
       getFirebaseAuthLazy(),
       import('firebase/database'),
@@ -702,7 +703,7 @@ export async function claimSnitchRewardInCloud(params: {
 
     const subRef = ref(db, `${SNITCH_SYSTEM_ROOT}/submissions/${normCard}`);
     let rejectMsg = '';
-    const tx = await runTransaction(subRef, (currentRaw) => {
+    const tx = await runTransactionWithLiveSeed(subRef, (currentRaw) => {
       const current = parseSnitchSubmission(normCard, currentRaw);
       if (!current) {
         rejectMsg = '找不到此玩家的兌獎紀錄。';

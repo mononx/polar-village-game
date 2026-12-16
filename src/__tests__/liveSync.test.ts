@@ -971,7 +971,26 @@ describe('RTDB Permission Denied Classification & Live Sync Auth Initialization 
       expect(src).toContain('isFirebasePermissionDeniedError');
     }
   });
+
+  it('exports runTransactionWithLiveSeed and uses it across item, snitch, and prize transactions to avoid cold-cache null aborts', () => {
+    const liveSyncSrc = fs.readFileSync(path.resolve(__dirname, '..', 'lib/liveSync.ts'), 'utf8');
+    expect(liveSyncSrc).toContain('export async function runTransactionWithLiveSeed');
+    expect(liveSyncSrc).toContain('onValue(');
+    expect(liveSyncSrc).toContain('runTransaction(');
+    expect(liveSyncSrc).toContain('finally');
+
+    for (const relPath of [
+      'lib/itemSystem.ts',
+      'lib/itemSystemGm.ts',
+      'lib/snitchSystem.ts',
+      'lib/prizeRedemptionGm.ts',
+    ]) {
+      const src = fs.readFileSync(path.resolve(__dirname, '..', relPath), 'utf8');
+      expect(src).toContain('runTransactionWithLiveSeed');
+    }
+  });
 });
+
 
 
 

@@ -3,11 +3,13 @@ import {
   ensureStaffAuthReady,
   formatLiveSyncErrorZh,
   getFirebaseDatabaseLazy,
+  runTransactionWithLiveSeed,
   subscribeStaffRtdbNodes,
 } from './liveSync';
 import { isValidCardSerialFormat, normalizeCardSerial } from './playerIdentity';
 import {
   ITEM_SYSTEM_ROOT,
+  LOCAL_ITEM_EFFECTS_EVENT,
   LOCAL_ITEMS_EVENT,
   TESTING_GAME_ITEMS,
   UNCLAIMED_OWNER_ID,
@@ -16,11 +18,14 @@ import {
   normalizeItemOwnerId,
   parseAllGameItems,
   parseGameItemRecord,
+  parseItemEffectEventsList,
   parseItemUsageLogs,
+  readLocalFallbackEffectEventsMap,
   readLocalFallbackItemsMap,
   resolveEffectiveItemStatus,
   writeLocalFallbackItemsMap,
   type GameItemRecord,
+  type ItemEffectEventRecord,
   type ItemStatus,
   type ItemUsageLogRecord,
 } from './itemSystem';
@@ -31,7 +36,7 @@ export const DEMO_GAME_ITEMS: GameItemRecord[] = [
     id: 'ITEM-ONCE-01',
     publicCode: 'PUB-ONCE-01',
     name: '一次性免死金牌（示範）',
-    description: '單次有效道具：卡面公開碼 PUB-ONCE-01 供 2.1 查真偽；持有人 PV-03 可於 2.2 使用或轉讓。',
+    description: '單次有效道具：卡面公開碼 PUB-ONCE-01 供 2.1 查真偽；持實體卡者可於 2.2 使用並即時向目標玩家出示結算畫面。',
     status: 'valid',
     usedCount: 0,
     maxUses: 1,
@@ -43,7 +48,7 @@ export const DEMO_GAME_ITEMS: GameItemRecord[] = [
     id: 'ITEM-MULTI-05',
     publicCode: 'PUB-MULTI-05',
     name: '極地補給通行證（5 次）',
-    description: '多次使用道具：卡面公開碼 PUB-MULTI-05 供 2.1 查真偽；最多可核銷 5 次並支援轉讓。',
+    description: '多次使用道具：卡面公開碼 PUB-MULTI-05 供 2.1 查真偽；最多可核銷 5 次，實體卡交易後新持有人可繼續使用。',
     status: 'valid',
     usedCount: 0,
     maxUses: 5,
@@ -89,6 +94,7 @@ export function subscribeAllGameItemsGm(
   callbacks: {
     onItems: (items: GameItemRecord[]) => void;
     onLogs: (logs: ItemUsageLogRecord[]) => void;
+    onEffects?: (effects: ItemEffectEventRecord[]) => void;
     onError?: (err: string) => void;
   },
   getNowMs: () => number = () => Date.now(),
@@ -97,13 +103,16 @@ export function subscribeAllGameItemsGm(
     const emitLocal = () => {
       callbacks.onItems(parseAllGameItems(readLocalFallbackItemsMap(getNowMs()), getNowMs()));
       callbacks.onLogs([]);
+      callbacks.onEffects?.(parseItemEffectEventsList(readLocalFallbackEffectEventsMap()));
     };
     emitLocal();
     if (typeof window === 'undefined') return () => {};
     window.addEventListener(LOCAL_ITEMS_EVENT, emitLocal);
+    window.addEventListener(LOCAL_ITEM_EFFECTS_EVENT, emitLocal);
     window.addEventListener('storage', emitLocal);
     return () => {
       window.removeEventListener(LOCAL_ITEMS_EVENT, emitLocal);
+      window.removeEventListener(LOCAL_ITEM_EFFECTS_EVENT, emitLocal);
       window.removeEventListener('storage', emitLocal);
     };
   }
@@ -120,6 +129,12 @@ export function subscribeAllGameItemsGm(
         path: `${ITEM_SYSTEM_ROOT}/usageLogs`,
         onSnapshot: (snap) => {
           callbacks.onLogs(parseItemUsageLogs(snap.val()));
+        },
+      },
+      {
+        path: `${ITEM_SYSTEM_ROOT}/effectEvents`,
+        onSnapshot: (snap) => {
+          callbacks.onEffects?.(parseItemEffectEventsList(snap.val()));
         },
       },
     ],
@@ -233,7 +248,7 @@ export async function saveGameItemInCloud(params: {
     if (!staffAuth.ok) {
       return { ok: false, error: '請先登入總控雲端帳號後再儲存道具' };
     }
-    const [db, { get, ref, runTransaction, update }] = await Promise.all([
+    const [db, { get, ref, update }] = await Promise.all([
       getFirebaseDatabaseLazy(),
       import('firebase/database'),
     ]);
@@ -257,7 +272,7 @@ export async function saveGameItemInCloud(params: {
 
     if (params.preserveLiveUsage) {
       const itemRef = ref(db, `${ITEM_SYSTEM_ROOT}/secretItems/${normId}`);
-      const tx = await runTransaction(itemRef, (currentRaw) => {
+      const tx = await runTransactionWithLiveSeed(itemRef, (currentRaw) => {
         const live = parseGameItemRecord(normId, currentRaw, nowMs);
         if (!live) {
           finalSaved = normalized;

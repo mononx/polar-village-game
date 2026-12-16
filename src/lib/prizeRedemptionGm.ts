@@ -3,6 +3,7 @@ import {
   ensureStaffAuthReady,
   formatLiveSyncErrorZh,
   getFirebaseDatabaseLazy,
+  runTransactionWithLiveSeed,
   subscribeStaffRtdbNodes,
 } from './liveSync';
 import {
@@ -100,7 +101,7 @@ export async function confirmPrizeRedemptionInCloud(
       };
     }
 
-    const [db, { get, ref, runTransaction }] = await Promise.all([
+    const [db, { get, ref }] = await Promise.all([
       getFirebaseDatabaseLazy(),
       import('firebase/database'),
     ]);
@@ -150,7 +151,7 @@ export async function confirmPrizeRedemptionInCloud(
       (params.actorEmail || staffAuth.user.email || '').trim().slice(0, 120) || 'staff';
     const cleanRole = (params.actorRoleTag || '工作人員').trim().slice(0, 32) || '工作人員';
 
-    const tx = await runTransaction(recordRef, (curr) => {
+    const tx = await runTransactionWithLiveSeed(recordRef, (curr) => {
       if (!curr || typeof curr !== 'object' || Array.isArray(curr)) {
         return undefined;
       }
