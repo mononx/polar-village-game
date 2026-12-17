@@ -1039,16 +1039,16 @@ export const AreaControlPanel: React.FC<AreaControlPanelProps> = ({
             )}
 
             {/* Dynamic ±CHECKPOINT_MAX_BARRIER Gauge with overflow-hidden and clamped marker dot */}
-            <div className="space-y-1">
-              <div className="rounded-full pv-well p-[2px]">
-                <div className="relative h-2.5 w-full rounded-full overflow-hidden bg-gradient-to-r from-rose-700 via-pine-700 to-sky-600">
+            <div className="space-y-1.5">
+              <div className="rounded-full pv-well p-[3px]">
+                <div className="relative h-4 w-full rounded-full overflow-hidden bg-gradient-to-r from-rose-700 via-pine-700 to-sky-600">
                   <div
                     aria-hidden="true"
-                    className="absolute top-0 bottom-0 left-1/2 -translate-x-1/2 w-px bg-white/40"
+                    className="absolute top-0 bottom-0 left-1/2 -translate-x-1/2 w-[2px] bg-white/45"
                   />
                   <div
-                    style={{ left: `clamp(0px, calc(${pct}% - 5px), calc(100% - 10px))` }}
-                    className="absolute top-0 w-2.5 h-2.5 rounded-full bg-gold-200 ring-1 ring-pine-950/80 shadow transition-[left] duration-150"
+                    style={{ left: `clamp(0px, calc(${pct}% - 8px), calc(100% - 16px))` }}
+                    className="absolute top-0 w-4 h-4 rounded-full bg-gold-200 ring-2 ring-pine-950/85 shadow transition-[left] duration-150"
                   />
                 </div>
               </div>
