@@ -714,13 +714,13 @@ export const SnitchPage: React.FC<SnitchPageProps> = ({
             type="password"
             inputMode="numeric"
             autoFocus
-            maxLength={6}
+            maxLength={8}
             value={gmPinInput}
             onChange={(e) => {
               setGmPinInput(e.target.value);
               if (gmPinErr) setGmPinErr('');
             }}
-            placeholder="請由 GM 輸入工作人員 6 位密碼"
+            placeholder="請由 GM 輸入工作人員密碼"
             className="w-full min-h-[48px] px-3.5 py-2.5 rounded-xl pv-twist-well border border-gold-400/50 font-mono text-base tracking-[0.2em] text-white"
           />
           {gmPinErr && <div className="text-rose-300 font-bold">{gmPinErr}</div>}

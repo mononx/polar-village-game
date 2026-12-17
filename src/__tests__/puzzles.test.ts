@@ -368,8 +368,9 @@ describe('Core Shell: 4-Layer Anti-F5 Storage, GM PIN, Cards & Official Scoring'
   });
 
   it('verifies production GM PIN, Midgame Twist token, shuffled Red/Blue cards, and skill auth keys (rejecting legacy demo secrets)', () => {
-    expect(verifyGmPin('849206')).toBe(true);
-    expect(verifyGmPin(' 849206 ')).toBe(true);
+    expect(verifyGmPin('20261226')).toBe(true);
+    expect(verifyGmPin(' 20261226 ')).toBe(true);
+    expect(verifyGmPin('849206')).toBe(false);
     expect(verifyGmPin('1225')).toBe(false);
     expect(verifyGmPin('0000')).toBe(false);
 
@@ -787,6 +788,7 @@ describe('Zero-Spoiler Participant Guarantees & Twist Auto-Unlock Validation', (
       'PV-20',
       'PV-99',
       '849206',
+      '20261226',
       'FROST-EYE-741',
       'AURORA-SEAL-839',
     ];

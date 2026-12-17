@@ -222,7 +222,7 @@ export const GmPinModal: React.FC<GmPinModalProps> = ({
                 type="password"
                 aria-label="工作人員密碼"
                 inputMode="numeric"
-                maxLength={6}
+                maxLength={8}
                 disabled={isLockedOut}
                 value={pin}
                 onChange={(e) => setPin(e.target.value)}

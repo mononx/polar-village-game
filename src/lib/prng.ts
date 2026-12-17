@@ -25,7 +25,7 @@ export function fnv1aHash(input: string): string {
 
 const GM_SALT = 'POLAR_GM_2026:';
 // Precomputed salted FNV-1a hash of the production staff PIN (zero plaintext in source)
-export const GM_PIN_HASH = '9f39e2b2';
+export const GM_PIN_HASH = '15206e3a';
 
 export function verifyGmPin(pin: string): boolean {
   return fnv1aHash(`${GM_SALT}${pin.trim()}`) === GM_PIN_HASH;
