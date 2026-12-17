@@ -48,6 +48,7 @@ import {
 import { ChristmasGarlandDivider } from '../components/ChristmasAtmosphere';
 import { BottomSheetModal } from '../components/ui/BottomSheetModal';
 import { GmSnitchPanel } from '../components/gm/GmSnitchPanel';
+import { EditableText } from '../components/EditableText';
 
 export interface SnitchPageProps {
   isGmMode: boolean;
@@ -335,9 +336,12 @@ export const SnitchPage: React.FC<SnitchPageProps> = ({
           <span>{isGmMode ? '返回 GM 控場台' : '返回'}</span>
         </button>
 
-        <h1 className="font-serif text-lg font-extrabold text-gold-200 tracking-wide truncate">
-          篤灰・陣營指認
-        </h1>
+        <EditableText
+          as="h1"
+          copyKey="page__snitch__title"
+          fallback="篤灰・陣營指認"
+          className="font-serif text-lg font-extrabold text-gold-200 tracking-wide truncate"
+        />
 
         <span
           className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[10.5px] font-bold shrink-0 ${
@@ -382,7 +386,10 @@ export const SnitchPage: React.FC<SnitchPageProps> = ({
             <span>先綁定你的村民證以使用【篤灰】</span>
           </div>
           <p className="text-[#b8d1c6] leading-relaxed">
-            篤灰機會與你的村民證綁定並受雲端鎖定，全場僅限使用一次。
+            <EditableText
+              copyKey="page__snitch__bind_desc"
+              fallback="篤灰機會與你的村民證綁定並受雲端鎖定，全場僅限使用一次。"
+            />
           </p>
           <form onSubmit={handleBindIdentity} className="space-y-2.5">
             <input

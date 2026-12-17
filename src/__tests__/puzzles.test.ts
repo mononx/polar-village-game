@@ -379,11 +379,11 @@ describe('Core Shell: 4-Layer Anti-F5 Storage, GM PIN, Cards & Official Scoring'
       expect(verifyTwistCode(legacy), `Legacy/invalid twist token "${legacy}" must be rejected`).toBe(false);
     }
 
-    const EXPECTED_BLUE_NUMS = new Set([3, 6, 9, 12, 14, 18, 21, 24, 27, 29]);
+    const EXPECTED_BLUE_NUMS = new Set([3, 6, 9, 12, 14, 18, 21, 24, 27, 29, 33, 36, 39]);
     let redTotal = 0;
     let blueTotal = 0;
 
-    for (let n = 1; n <= 30; n++) {
+    for (let n = 1; n <= 40; n++) {
       const serial = `PV-${String(n).padStart(2, '0')}`;
       const authCheck = verifyCardAuthenticity(serial);
       expect(authCheck.authentic, `${serial} should be authentic`).toBe(true);
@@ -400,8 +400,8 @@ describe('Core Shell: 4-Layer Anti-F5 Storage, GM PIN, Cards & Official Scoring'
       else redTotal++;
     }
 
-    expect(redTotal).toBe(20);
-    expect(blueTotal).toBe(10);
+    expect(redTotal).toBe(27);
+    expect(blueTotal).toBe(13);
 
     // Fake serial rejected
     expect(verifyCardAuthenticity('PV-99').authentic).toBe(false);
@@ -797,7 +797,7 @@ describe('Zero-Spoiler Participant Guarantees & Twist Auto-Unlock Validation', (
       }
     }
 
-    // Player-safe print-sheet.html: all 17 puzzles, ZERO staff/twist/score/verifier leaks
+    // Player-safe print-sheet.html: all 36 formal puzzles, ZERO staff/twist/score/verifier leaks
     const playerPrintSheet = readPublic('qr/print-sheet.html');
     for (const forbiddenRoute of ['#/gm', '#/score', '#/awaken', '#/verify', 'NORTHSTAR-9206']) {
       expect(playerPrintSheet, `Staff route "${forbiddenRoute}" leaked in public/qr/print-sheet.html`).not.toContain(
@@ -805,15 +805,15 @@ describe('Zero-Spoiler Participant Guarantees & Twist Auto-Unlock Validation', (
       );
     }
     const puzzleQrMatches = playerPrintSheet.match(/#\/(?:p|q)\/[a-z0-9-]+/g) ?? [];
-    expect(new Set(puzzleQrMatches).size).toBe(17);
+    expect(new Set(puzzleQrMatches).size).toBe(36);
 
-    // Staff complete print sheet: includes staff routes + all 17 puzzles
+    // Staff complete print sheet: includes staff routes + all 36 formal puzzles
     const staffPrintSheet = readPublic('qr/staff-print-sheet.html');
     expect(staffPrintSheet).toContain('#/gm');
     expect(staffPrintSheet).toContain('#/awaken/NORTHSTAR-9206');
     expect(staffPrintSheet).toContain('#/verify');
     const staffPuzzleMatches = staffPrintSheet.match(/#\/(?:p|q)\/[a-z0-9-]+/g) ?? [];
-    expect(new Set(staffPuzzleMatches).size).toBe(17);
+    expect(new Set(staffPuzzleMatches).size).toBe(36);
 
     // Offline Service Worker & PNG icons exist
     expect(fs.existsSync(path.resolve(__dirname, '..', '..', 'public', 'sw.js'))).toBe(true);
@@ -943,6 +943,7 @@ describe('Zero-Spoiler Participant Guarantees & Twist Auto-Unlock Validation', (
 });
 
 import {
+  FORMAL_MISSION_COUNT,
   PHYSICAL_PUZZLES,
   findPuzzleRouteByCode,
   getPhysicalPuzzle,
@@ -952,6 +953,8 @@ import { PUZZLE_REGISTRY } from '../puzzles/registry';
 
 describe('Physical Puzzles, Answer Normalization & Unified Code Routing', () => {
   it('defines valid, unique physical puzzles spanning R1–R4 and all 4 puzzle categories', () => {
+    expect(FORMAL_MISSION_COUNT).toBe(36);
+    expect(PUZZLE_REGISTRY.length + PHYSICAL_PUZZLES.filter((p) => !p.directComplete).length).toBe(36);
     expect(PHYSICAL_PUZZLES.length).toBeGreaterThanOrEqual(4);
     const slugs = new Set(PHYSICAL_PUZZLES.map((p) => p.slug));
     const lookupCodes = new Set(PHYSICAL_PUZZLES.map((p) => p.lookupCode.toUpperCase()));
@@ -1020,6 +1023,10 @@ describe('Physical Puzzles, Answer Normalization & Unified Code Routing', () => 
     expect(findPuzzleRouteByCode('s101')?.route).toBe('#/q/shi-r1-1');
     expect(findPuzzleRouteByCode(' Ｓ１０１ ')?.route).toBe('#/q/shi-r1-1');
     expect(findPuzzleRouteByCode('史1.1')?.route).toBe('#/q/shi-r1-1');
+    expect(findPuzzleRouteByCode('S102')?.route).toBe('#/q/shi-r1-2');
+    expect(findPuzzleRouteByCode('Y301')?.route).toBe('#/q/yi-r3-1');
+    expect(findPuzzleRouteByCode('T401')?.route).toBe('#/q/tao-r4-1');
+    expect(findPuzzleRouteByCode('W405')?.route).toBe('#/q/yuan-r4-5');
     expect(findPuzzleRouteByCode('#/q/yuan-r4-2')?.route).toBe('#/q/yuan-r4-2');
     expect(findPuzzleRouteByCode('#/claim/tao-r2-1')?.route).toBe('#/q/tao-r2-1');
     expect(findPuzzleRouteByCode('w403')?.route).toBe('#/q/yuan-r4-3');

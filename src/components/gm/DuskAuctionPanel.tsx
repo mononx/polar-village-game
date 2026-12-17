@@ -13,6 +13,7 @@ import {
   type StaffCloudRole,
 } from '../../lib/liveSync';
 import { AlertTriangle, Cloud, Copy, Flame, Home, Lock, RotateCcw } from 'lucide-react';
+import { OFFICIAL_PLAYER_COUNT } from '../../lib/playerConfig';
 
 const DUSK_STORAGE_KEY = 'polar_gm_dusk_auctions_v2';
 const DUSK_ACTIVE_NIGHT_KEY = 'polar_gm_dusk_active_night_v1';
@@ -224,12 +225,12 @@ export const DuskAuctionPanel: React.FC<DuskAuctionPanelProps> = ({
   }, [isCloudStaff]);
 
   const current = nights[activeNight];
-  const summary = useMemo(() => summarizeDuskAuction(current.houses, 30), [current.houses]);
+  const summary = useMemo(() => summarizeDuskAuction(current.houses, OFFICIAL_PLAYER_COUNT), [current.houses]);
   const totalBeds = useMemo(
     () => current.houses.reduce((acc, h) => acc + Math.max(0, h.beds), 0),
     [current.houses],
   );
-  const isAttendanceOverflow = summary.totalAttendance > 30;
+  const isAttendanceOverflow = summary.totalAttendance > OFFICIAL_PLAYER_COUNT;
   const reportedCount = useMemo(
     () =>
       current.houses.filter((h) => {
@@ -633,7 +634,7 @@ export const DuskAuctionPanel: React.FC<DuskAuctionPanelProps> = ({
           </div>
         </div>
 
-        {/* Non-blocking Amber Warning Banner when total attendance exceeds 30 */}
+        {/* Non-blocking Amber Warning Banner when total attendance exceeds OFFICIAL_PLAYER_COUNT */}
         {isAttendanceOverflow && (
           <div
             role="alert"
@@ -643,7 +644,7 @@ export const DuskAuctionPanel: React.FC<DuskAuctionPanelProps> = ({
             <span>
               ⚠️ 5 間煙囪屋合計人數達{' '}
               <strong className="font-mono tabular-nums text-amber-200">{summary.totalAttendance}</strong>{' '}
-              人（超過全場 30 人），請核對有否重複登記
+              人（超過全場 {OFFICIAL_PLAYER_COUNT} 人），請核對有否重複登記
             </span>
           </div>
         )}

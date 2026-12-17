@@ -6,6 +6,7 @@ import {
   getFirebaseDatabaseLazy,
   subscribeStaffRtdbNodes,
 } from './liveSync';
+import { getAllOfficialCardSerials } from './playerConfig';
 import { isValidCardSerialFormat, normalizeCardSerial } from './playerIdentity';
 import {
   LOCAL_SNITCH_EVENT,
@@ -34,17 +35,12 @@ export function buildOfficialDefaultFactionMap(
   nowMs = Date.now(),
 ): GmFactionEntry[] {
   const redSet = new Set(getOfficialVillagerSerialsByFaction('red'));
-  const entries: GmFactionEntry[] = [];
-  for (let n = 1; n <= 30; n += 1) {
-    const cardSerial = `PV-${String(n).padStart(2, '0')}`;
-    entries.push({
-      cardSerial,
-      playerName: existingNames[cardSerial]?.trim() || `村民 ${cardSerial}`,
-      faction: redSet.has(cardSerial) ? 'red' : 'blue',
-      updatedAtMs: nowMs,
-    });
-  }
-  return entries;
+  return getAllOfficialCardSerials().map((cardSerial) => ({
+    cardSerial,
+    playerName: existingNames[cardSerial]?.trim() || `村民 ${cardSerial}`,
+    faction: redSet.has(cardSerial) ? 'red' : 'blue',
+    updatedAtMs: nowMs,
+  }));
 }
 
 export function subscribeGmSnitchOverview(callbacks: {

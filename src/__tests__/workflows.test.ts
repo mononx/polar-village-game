@@ -65,8 +65,26 @@ import {
   extractTaskCodeFromScan,
   findPuzzleRouteByCode,
   getPhysicalPuzzle,
+  hashPhysicalAnswer,
+  isPostTwistPuzzle,
   isPostTwistPuzzleSlug,
+  verifyPhysicalAnswerWithHashes,
 } from '../data/physicalPuzzles';
+import {
+  CARD_SERIAL_RE,
+  OFFICIAL_BLUE_COUNT,
+  OFFICIAL_PLAYER_COUNT,
+  OFFICIAL_RED_COUNT,
+  getAllOfficialCardSerials,
+} from '../lib/playerConfig';
+import { parseTabularText, serializeCsv } from '../lib/csvCodec';
+import {
+  EMPTY_SITE_COPY_PUBLIC,
+  EMPTY_SITE_COPY_STAFF,
+  canUserEditSiteCopy,
+  previewCsvImport,
+} from '../lib/siteCopy';
+import type { FirebaseWebConfig } from '../lib/firebaseConfig';
 import { deletePrizeRedemptionInCloud } from '../lib/prizeRedemptionGm';
 import { computeRemainingMs } from '../lib/storage';
 import {
@@ -1525,12 +1543,12 @@ describe('Workflow 9: Task End-to-End Hardening (Twist Guard, Clock Bounds, Bind
     expect(isPostTwistPuzzleSlug('t000')).toBe(false);
 
     const puzzlePage = fs.readFileSync(path.resolve(__dirname, '../pages/PuzzlePage.tsx'), 'utf8');
-    expect(puzzlePage).toContain('isPostTwistPuzzleSlug');
+    expect(puzzlePage).toContain('isPostTwistPuzzle');
     expect(puzzlePage).toContain('onNavigate={onNavigate}');
     expect(puzzlePage).toContain('serverTimeOffsetMs={serverTimeOffsetMs}');
 
     const physicalPage = fs.readFileSync(path.resolve(__dirname, '../pages/PhysicalPuzzlePage.tsx'), 'utf8');
-    expect(physicalPage).toContain('isPostTwistPuzzleSlug');
+    expect(physicalPage).toContain('isPostTwistPuzzle');
     expect(physicalPage).toContain('serverTimeOffsetMs={serverTimeOffsetMs}');
 
     const appSrc = fs.readFileSync(path.resolve(__dirname, '../App.tsx'), 'utf8');
@@ -1579,4 +1597,101 @@ describe('Workflow 9: Task End-to-End Hardening (Twist Guard, Clock Bounds, Bind
     expect(scannerSrc).toContain('new win.BarcodeDetector');
   });
 });
+
+describe('Workflow 10: 40-Player Capacity, 36-Mission Architecture & SiteCopy CMS (Inline + Excel/CSV)', () => {
+  it('centralizes 40-player serial bounds (27 Red + 13 Blue) and validates PV-01..PV-40 cleanly', () => {
+    expect(OFFICIAL_PLAYER_COUNT).toBe(40);
+    expect(OFFICIAL_RED_COUNT).toBe(27);
+    expect(OFFICIAL_BLUE_COUNT).toBe(13);
+
+    const allSerials = getAllOfficialCardSerials();
+    expect(allSerials).toHaveLength(40);
+    expect(allSerials[0]).toBe('PV-01');
+    expect(allSerials[39]).toBe('PV-40');
+
+    expect(CARD_SERIAL_RE.test('PV-40')).toBe(true);
+    expect(CARD_SERIAL_RE.test('PV-41')).toBe(false);
+    expect(CARD_SERIAL_RE.test('PV-00')).toBe(false);
+  });
+
+  it('routes custom puzzle lookupCode overrides, enforces requiresTwist overrides, and verifies hashed answers', () => {
+    const publicOverrides = {
+      'shi-r1-2': {
+        lookupCode: 'NEW2026',
+        requiresTwist: true,
+        updatedAtMs: 1_000,
+      },
+    };
+
+    expect(findPuzzleRouteByCode('NEW2026', publicOverrides)?.route).toBe('#/q/shi-r1-2');
+    expect(isPostTwistPuzzle('shi-r1-2', publicOverrides)).toBe(true);
+    expect(isPostTwistPuzzle('shi-r1-1', publicOverrides)).toBe(false);
+
+    const shiR12 = getPhysicalPuzzle('shi-r1-2')!;
+    const hash = hashPhysicalAnswer('aurora');
+    expect(verifyPhysicalAnswerWithHashes(shiR12, '  ＡＵＲＯＲＡ  ', [hash])).toBe(true);
+    expect(verifyPhysicalAnswerWithHashes(shiR12, 'WRONG', [hash])).toBe(false);
+  });
+
+  it('round-trips UTF-8 Chinese CSV & Excel TSV paste and produces clean diffs via previewCsvImport', () => {
+    const csv = serializeCsv(
+      ['地址ID', '備註', '目前顯示文字(請改此欄)'],
+      [['home__hero_title_pre', '主標題，含逗號', '極地山村「新標題」']],
+    );
+    expect(csv.startsWith('\uFEFF')).toBe(true);
+    const parsedCsv = parseTabularText(csv);
+    expect(parsedCsv).toHaveLength(2);
+    expect(parsedCsv[1][1]).toBe('主標題，含逗號');
+    expect(parsedCsv[1][2]).toBe('極地山村「新標題」');
+
+    const tsv = '地址ID\t目前顯示文字(請改此欄)\nhome__hero_title_pre\t測試村莊標題\n';
+    const textPreview = previewCsvImport(tsv, EMPTY_SITE_COPY_PUBLIC, EMPTY_SITE_COPY_STAFF);
+    expect(textPreview.ok).toBe(true);
+    expect(textPreview.kind).toBe('texts');
+    expect(textPreview.textChanges).toHaveLength(1);
+    expect(textPreview.textChanges[0]).toMatchObject({
+      key: 'home__hero_title_pre',
+      after: '測試村莊標題',
+    });
+
+    const missionCsv = serializeCsv(
+      ['內部代碼(slug)', '任務標題', '題幹故事', '可接受答案(以|分隔)', 'GM提示'],
+      [['shi-r1-2', '雪鐘密函', '請觀察鐘樓數字。', 'BELL99|雪鐘', '留意右上角符號']],
+    );
+    const missionPreview = previewCsvImport(
+      missionCsv,
+      EMPTY_SITE_COPY_PUBLIC,
+      EMPTY_SITE_COPY_STAFF,
+    );
+    expect(missionPreview.ok).toBe(true);
+    expect(missionPreview.kind).toBe('missions');
+    expect(missionPreview.puzzleChanges).toHaveLength(1);
+    expect(missionPreview.puzzleChanges[0].slug).toBe('shi-r1-2');
+    expect(missionPreview.puzzleChanges[0].override?.acceptedAnswers).toEqual(['BELL99', '雪鐘']);
+    expect(missionPreview.puzzleChanges[0].override?.hint).toBe('留意右上角符號');
+  });
+
+  it('restricts canUserEditSiteCopy strictly to non-anonymous command and editor accounts', () => {
+    const cfg: FirebaseWebConfig = {
+      apiKey: 'AIzaSyTestKeyExample123456',
+      authDomain: 'polar-village-live.firebaseapp.com',
+      databaseURL: 'https://polar-village-live-default-rtdb.asia-southeast1.firebasedatabase.app',
+      projectId: 'polar-village-live',
+      appId: '1:1234567890:web:abcdef123456',
+      defaultStaffEmail: 'gm@polar-village.hk',
+      defaultFieldStaffEmail: 'staff@polar-village.hk',
+      defaultEditorEmail: 'editor@polar-village.hk',
+    };
+
+    expect(canUserEditSiteCopy({ uid: '1', email: 'gm@polar-village.hk' }, cfg)).toBe(true);
+    expect(canUserEditSiteCopy({ uid: '2', email: 'EDITOR@POLAR-VILLAGE.HK ' }, cfg)).toBe(true);
+    expect(canUserEditSiteCopy({ uid: '3', email: 'staff@polar-village.hk' }, cfg)).toBe(false);
+    expect(
+      canUserEditSiteCopy({ uid: 'anon', email: 'editor@polar-village.hk', isAnonymous: true }, cfg),
+    ).toBe(false);
+    expect(canUserEditSiteCopy({ uid: '4', email: 'random@example.com' }, cfg)).toBe(false);
+    expect(canUserEditSiteCopy(null, cfg)).toBe(false);
+  });
+});
+
 

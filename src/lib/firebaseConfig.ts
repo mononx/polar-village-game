@@ -6,6 +6,7 @@ export interface FirebaseWebConfig {
   appId: string;
   defaultStaffEmail: string;
   defaultFieldStaffEmail?: string;
+  defaultEditorEmail?: string;
 }
 
 /**
@@ -20,6 +21,7 @@ export const INLINE_FIREBASE_CONFIG: FirebaseWebConfig = {
   appId: '',
   defaultStaffEmail: 'gm@polar-village.hk',
   defaultFieldStaffEmail: 'staff@polar-village.hk',
+  defaultEditorEmail: 'editor@polar-village.hk',
 };
 
 function readEnv(key: string): string {
@@ -42,6 +44,10 @@ export function getFirebaseConfig(): FirebaseWebConfig {
       readEnv('VITE_FIREBASE_STAFF_EMAIL') ||
       INLINE_FIREBASE_CONFIG.defaultFieldStaffEmail?.trim() ||
       'staff@polar-village.hk',
+    defaultEditorEmail:
+      readEnv('VITE_FIREBASE_EDITOR_EMAIL') ||
+      INLINE_FIREBASE_CONFIG.defaultEditorEmail?.trim() ||
+      'editor@polar-village.hk',
   };
 }
 

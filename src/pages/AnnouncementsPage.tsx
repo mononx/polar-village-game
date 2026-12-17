@@ -26,6 +26,7 @@ import {
   type StaffCloudRole,
 } from '../lib/liveSync';
 import { ChristmasGarlandDivider } from '../components/ChristmasAtmosphere';
+import { EditableText } from '../components/EditableText';
 
 export interface AnnouncementsPageProps {
   isGmMode: boolean;
@@ -210,9 +211,12 @@ export const AnnouncementsPage: React.FC<AnnouncementsPageProps> = ({
           <span>{isGmMode ? '返回 GM 控場台' : '返回'}</span>
         </button>
 
-        <h1 className="font-serif text-lg font-extrabold text-gold-200 tracking-wide truncate">
-          公告欄
-        </h1>
+        <EditableText
+          as="h1"
+          copyKey="page__announcements__title"
+          fallback="公告欄"
+          className="font-serif text-lg font-extrabold text-gold-200 tracking-wide truncate"
+        />
 
         <span
           className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[10.5px] font-bold shrink-0 ${
@@ -257,9 +261,14 @@ export const AnnouncementsPage: React.FC<AnnouncementsPageProps> = ({
         </h2>
         <ChristmasGarlandDivider twistUnlocked={twistUnlocked} />
         <p className="text-xs text-[#b8d1c6] leading-relaxed">
-          {isGmMode
-            ? '在此直接發佈全場公告、緊急警報或置頂重要提醒，所有玩家打開「公告欄」即可即時收看。'
-            : '所有全場廣播、事件通知與臨時安排會即時顯示於此，請定時留意置頂訊息。'}
+          {isGmMode ? (
+            '在此直接發佈全場公告、緊急警報或置頂重要提醒，所有玩家打開「公告欄」即可即時收看。'
+          ) : (
+            <EditableText
+              copyKey="page__announcements__desc_player"
+              fallback="所有全場廣播、事件通知與臨時安排會即時顯示於此，請定時留意置頂訊息。"
+            />
+          )}
         </p>
       </section>
 

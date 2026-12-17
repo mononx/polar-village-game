@@ -1,8 +1,15 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 // @ts-expect-error qrcode has no bundled TypeScript declaration file
 import QRCode from 'qrcode';
-import { OMEN_CARDS } from '../data/lore';
 import { STAFF_ROLES, TIMELINE_STEPS, TWIST_STEP_IDX, type StaffRoleId, type TimelineStep } from '../data/handbook';
+import { useSiteCopy } from '../context/SiteCopyContext';
+import { OFFICIAL_PLAYER_COUNT } from '../lib/playerConfig';
+import {
+  resolveOmenCards,
+  resolvePhysicalPuzzle,
+  resolveTimelineSteps,
+  resolveWebPuzzleMeta,
+} from '../lib/siteCopy';
 import { verifyGmPin } from '../lib/prng';
 import { buildTwistUnlockUrl } from '../lib/staffSecrets';
 import {
@@ -34,8 +41,9 @@ import {
 import { subscribeGmPersonalPlot } from '../lib/personalPlotGm';
 import { clearPuzzleSession, formatMMSS } from '../lib/storage';
 import { audioFX } from '../lib/audio';
+import { OMEN_CARDS } from '../data/lore';
 import { PUZZLE_REGISTRY } from '../puzzles/registry';
-import { PHYSICAL_PUZZLES } from '../data/physicalPuzzles';
+import { FORMAL_MISSION_COUNT, PHYSICAL_PUZZLES } from '../data/physicalPuzzles';
 import { SeededAnswerPreview } from '../components/GmPinModal';
 import {
   DEFAULT_LEDGER_CONFIG,
@@ -79,6 +87,7 @@ import {
   LogOut,
   Megaphone,
   Pause,
+  Pencil,
   Play,
   Printer,
   QrCode,
@@ -469,40 +478,50 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
     return (['handbook', 'tools'] as const).map((id) => tabMap.get(id)!);
   }, [roleId, showAllTabs, twistUnlocked, clock.stepIdx]);
 
+  const { publicState, staffState, canEdit, editMode, toggleEditMode, openStudio } = useSiteCopy();
+  const resolvedTimelineSteps = useMemo(() => resolveTimelineSteps(publicState), [publicState]);
+  const resolvedOmenCards = useMemo(() => resolveOmenCards(publicState), [publicState]);
+
   const allDirectPuzzles = useMemo<DirectPuzzleEntry[]>(
     () => [
-      ...PUZZLE_REGISTRY.map((p) => ({
-        key: `web:${p.slug}`,
-        kind: 'web' as const,
-        slug: p.slug,
-        code: p.code,
-        lookupCode: p.slug.toUpperCase(),
-        stage: p.stage,
-        category: p.category,
-        title: p.title,
-        hashRoute: `#/p/${p.slug}`,
-        answersText: p.gmQuickAnswer,
-        hintText: p.gmHints[0]?.tip ?? '',
-        gmHints: p.gmHints,
-        seeded: p.seeded,
-      })),
-      ...PHYSICAL_PUZZLES.map((p) => ({
-        key: `phys:${p.slug}`,
-        kind: 'physical' as const,
-        slug: p.slug,
-        code: p.code,
-        lookupCode: p.lookupCode,
-        stage: p.stage,
-        category: p.category,
-        title: p.title,
-        hashRoute: `#/q/${p.slug}`,
-        answersText: p.acceptedAnswers.join(' ／ '),
-        hintText: p.hint,
-        gmHints: [],
-        seeded: false,
-      })),
+      ...PUZZLE_REGISTRY.map((p) => {
+        const meta = resolveWebPuzzleMeta(p, publicState, staffState);
+        return {
+          key: `web:${p.slug}`,
+          kind: 'web' as const,
+          slug: meta.slug,
+          code: meta.code,
+          lookupCode: meta.lookupCode,
+          stage: meta.stage,
+          category: meta.category,
+          title: meta.title,
+          hashRoute: `#/p/${meta.slug}`,
+          answersText: meta.gmQuickAnswer,
+          hintText: meta.gmHints[0]?.tip ?? '',
+          gmHints: meta.gmHints,
+          seeded: meta.seeded,
+        };
+      }),
+      ...PHYSICAL_PUZZLES.map((p) => {
+        const phys = resolvePhysicalPuzzle(p, publicState, staffState);
+        return {
+          key: `phys:${phys.slug}`,
+          kind: 'physical' as const,
+          slug: phys.slug,
+          code: phys.code,
+          lookupCode: phys.lookupCode,
+          stage: phys.stage,
+          category: phys.category,
+          title: phys.title,
+          hashRoute: `#/q/${phys.slug}`,
+          answersText: phys.acceptedAnswers.join(' ／ '),
+          hintText: phys.hint,
+          gmHints: [],
+          seeded: false,
+        };
+      }),
     ],
-    [],
+    [publicState, staffState],
   );
 
   const filteredDirectPuzzles = useMemo(
@@ -1219,14 +1238,14 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
     onGmLogout?.();
   };
 
-  const activeStep = TIMELINE_STEPS[clock.stepIdx] ?? TIMELINE_STEPS[0];
+  const activeStep = resolvedTimelineSteps[clock.stepIdx] ?? resolvedTimelineSteps[0];
   const fullStepSec = getStepDurationSec(activeStep, clock.extendedDay40);
   const stepHasElapsed = remainingSec < fullStepSec;
   const currentStepPill = formatStaffStepPill(activeStep);
 
   const commitSelectStep = (nextIdx: number, closeStepsModal = false) => {
     if (!canControlGlobalProgress) return;
-    const clamped = Math.max(0, Math.min(TIMELINE_STEPS.length - 1, nextIdx));
+    const clamped = Math.max(0, Math.min(resolvedTimelineSteps.length - 1, nextIdx));
     audioFX.playTick();
     setConfirmClockReset(false);
     setPendingClockAction(null);
@@ -1235,7 +1254,7 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
       ...prev,
       stepIdx: clamped,
       running: false,
-      baseRemainingSec: getStepDurationSec(TIMELINE_STEPS[clamped], prev.extendedDay40),
+      baseRemainingSec: getStepDurationSec(resolvedTimelineSteps[clamped], prev.extendedDay40),
       startedAtMs: null,
     }));
     if (closeStepsModal) {
@@ -1252,7 +1271,7 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
       warnedStepKeyRef.current = '';
     }
     updateClock((prev) => {
-      const step = TIMELINE_STEPS[prev.stepIdx];
+      const step = resolvedTimelineSteps[prev.stepIdx];
       if (step.phaseKind !== 'day') {
         return {
           ...prev,
@@ -1324,7 +1343,7 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
       const startBase =
         prev.baseRemainingSec > 0
           ? prev.baseRemainingSec
-          : getStepDurationSec(TIMELINE_STEPS[prev.stepIdx], prev.extendedDay40);
+          : getStepDurationSec(resolvedTimelineSteps[prev.stepIdx], prev.extendedDay40);
       return { ...prev, running: true, baseRemainingSec: startBase, startedAtMs: serverNow };
     });
   };
@@ -1642,7 +1661,7 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
                 }`}
               />
               <span className="font-mono tabular-nums text-gold-300 shrink-0">
-                第 {clock.stepIdx + 1}/{TIMELINE_STEPS.length} 步
+                第 {clock.stepIdx + 1}/{resolvedTimelineSteps.length} 步
               </span>
               <span aria-hidden="true" className="text-gold-500/60">
                 ·
@@ -2066,7 +2085,7 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
                   </button>
                   <button
                     type="button"
-                    disabled={clock.stepIdx >= TIMELINE_STEPS.length - 1}
+                    disabled={clock.stepIdx >= resolvedTimelineSteps.length - 1}
                     onClick={() =>
                       guardWhileRunning('next', '切至下一段', 'controls', () => commitSelectStep(clock.stepIdx + 1))
                     }
@@ -2656,6 +2675,84 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
             </div>
           </button>
 
+          {/* Direct Site Copy & 36-Mission Editor Entry */}
+          <div className="rounded-2xl pv-gold-card border border-gold-400/50 p-3.5 space-y-2.5 text-left">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <span className="w-10 h-10 rounded-xl bg-gold-400/15 border border-gold-400/45 flex items-center justify-center text-gold-200 shadow-inner shrink-0">
+                  <Pencil className="w-5 h-5" strokeWidth={2} aria-hidden="true" />
+                </span>
+                <div className="min-w-0">
+                  <div className="font-serif text-[15px] font-extrabold text-gold-200 truncate">
+                    📝 全站文案與 {FORMAL_MISSION_COUNT} 題編輯器
+                  </div>
+                  <div className="text-xs text-[#cfe3da] leading-snug truncate mt-0.5">
+                    點字直編・{FORMAL_MISSION_COUNT} 題題庫・Excel／CSV 匯入匯出
+                  </div>
+                </div>
+              </div>
+              <span
+                className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full border whitespace-nowrap ${
+                  canEdit
+                    ? 'bg-emerald-950/85 border-emerald-400/60 text-emerald-200'
+                    : 'bg-black/45 border-amber-400/45 text-amber-200'
+                }`}
+              >
+                {canEdit ? '已授權可編輯' : '須總控/編輯員'}
+              </span>
+            </div>
+
+            {canEdit ? (
+              <div className="grid grid-cols-3 gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    audioFX.playTick();
+                    toggleEditMode();
+                  }}
+                  className={`min-h-[42px] px-2 py-1.5 rounded-xl border text-[11px] font-extrabold ${
+                    editMode
+                      ? 'bg-amber-400 text-pine-950 border-amber-200'
+                      : 'pv-btn-ghost text-gold-200'
+                  }`}
+                >
+                  {editMode ? '✓ 直編開啟' : '✏️ 點字直編'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    audioFX.playTick();
+                    openStudio('missions');
+                  }}
+                  className="min-h-[42px] px-2 py-1.5 rounded-xl pv-btn-brass text-[11px] font-extrabold"
+                >
+                  🎯 {FORMAL_MISSION_COUNT} 題題庫
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    audioFX.playTick();
+                    openStudio('csv');
+                  }}
+                  className="min-h-[42px] px-2 py-1.5 rounded-xl pv-btn-ghost text-gold-200 text-[11px] font-extrabold"
+                >
+                  📥 Excel／CSV
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  audioFX.playTick();
+                  window.location.hash = '#/editor';
+                }}
+                className="w-full min-h-[42px] px-3 py-1.5 rounded-xl pv-btn-ghost text-xs font-extrabold text-gold-200 flex items-center justify-center gap-1.5"
+              >
+                <span>前往 #/editor 文案與 {FORMAL_MISSION_COUNT} 題編輯室登入 ↗</span>
+              </button>
+            )}
+          </div>
+
           {/* 2x2 Tactile Pop-Up Tool Grid (matching HomePage Almanac UX!) */}
           <div className="grid grid-cols-2 gap-2.5">
             <button
@@ -2794,7 +2891,7 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
                 </div>
               </div>
               <span className="px-2.5 py-0.5 rounded-full pv-twist-well font-mono tabular-nums text-[11px] font-bold text-gold-200 shrink-0 whitespace-nowrap">
-                {isCloudStaff ? `${cloudPlayerScores.length} / 30` : '18:00 總覽'}
+                {isCloudStaff ? `${cloudPlayerScores.length} / ${OFFICIAL_PLAYER_COUNT}` : '18:00 總覽'}
               </span>
             </div>
 
@@ -3016,7 +3113,7 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
         )}
 
         <div className="space-y-1.5">
-          {TIMELINE_STEPS.map((st, i) => {
+          {resolvedTimelineSteps.map((st, i) => {
             const mins = clock.extendedDay40 && st.extendedDayMinutes ? st.extendedDayMinutes : st.defaultMinutes;
             const actionKey = `step-${i}`;
             const isPendingRow = pendingClockAction?.key === actionKey;
@@ -3093,45 +3190,54 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
         title="抽本輪事件卡（異星噩兆）"
         subtitle="回合交接時隨機抽出 1 張並貼到全場群組"
       >
-        <button
-          type="button"
-          onClick={() => {
-            const pick = OMEN_CARDS[Math.floor(Math.random() * OMEN_CARDS.length)];
-            setDrawnOmen(pick);
-            audioFX.playTwistReveal();
-          }}
-          className={`w-full min-h-[48px] py-2.5 px-4 rounded-xl text-sm font-extrabold flex items-center justify-center gap-1.5 ${
-            drawnOmen ? 'pv-btn-ghost' : 'pv-btn-brass'
-          }`}
-        >
-          <span>{drawnOmen ? '🎲 再抽 1 張事件卡' : '🎲 隨機抽 1 張事件卡'}</span>
-        </button>
+        {(() => {
+          const activeDrawnOmen = drawnOmen
+            ? resolvedOmenCards.find((c) => c.id === drawnOmen.id) ?? drawnOmen
+            : null;
+          return (
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  const pick = resolvedOmenCards[Math.floor(Math.random() * resolvedOmenCards.length)];
+                  setDrawnOmen(pick);
+                  audioFX.playTwistReveal();
+                }}
+                className={`w-full min-h-[48px] py-2.5 px-4 rounded-xl text-sm font-extrabold flex items-center justify-center gap-1.5 ${
+                  activeDrawnOmen ? 'pv-btn-ghost' : 'pv-btn-brass'
+                }`}
+              >
+                <span>{activeDrawnOmen ? '🎲 再抽 1 張事件卡' : '🎲 隨機抽 1 張事件卡'}</span>
+              </button>
 
-        {drawnOmen ? (
-          <div className="pv-pop-in rounded-2xl pv-well border border-gold-400/50 p-4 space-y-3">
-            <div className="font-serif text-base font-extrabold text-gold-200 tracking-wide">
-              【異星噩兆：{drawnOmen.title}】
-            </div>
-            <p className="text-sm text-[#f5f3ea] leading-relaxed">{drawnOmen.effect}</p>
-            <button
-              type="button"
-              onClick={() =>
-                void copyText(
-                  `🌠【極地山村・本輪異星噩兆：${drawnOmen.title}】\n${drawnOmen.effect}`,
-                  '已複製事件卡廣播！',
-                )
-              }
-              className="w-full min-h-[46px] py-2.5 px-4 rounded-xl pv-btn-brass font-extrabold text-xs flex items-center justify-center gap-1.5"
-            >
-              <Copy className="w-4 h-4 shrink-0" aria-hidden="true" />
-              <span>📋 複製此事件卡廣播</span>
-            </button>
-          </div>
-        ) : (
-          <div className="rounded-2xl pv-well p-4 text-center text-xs text-[#b4cec2] leading-relaxed">
-            點上方按鈕即可隨機抽出 1 張本輪「異星噩兆」事件卡。
-          </div>
-        )}
+              {activeDrawnOmen ? (
+                <div className="pv-pop-in rounded-2xl pv-well border border-gold-400/50 p-4 space-y-3">
+                  <div className="font-serif text-base font-extrabold text-gold-200 tracking-wide">
+                    【異星噩兆：{activeDrawnOmen.title}】
+                  </div>
+                  <p className="text-sm text-[#f5f3ea] leading-relaxed">{activeDrawnOmen.effect}</p>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void copyText(
+                        `🌠【極地山村・本輪異星噩兆：${activeDrawnOmen.title}】\n${activeDrawnOmen.effect}`,
+                        '已複製事件卡廣播！',
+                      )
+                    }
+                    className="w-full min-h-[46px] py-2.5 px-4 rounded-xl pv-btn-brass font-extrabold text-xs flex items-center justify-center gap-1.5"
+                  >
+                    <Copy className="w-4 h-4 shrink-0" aria-hidden="true" />
+                    <span>📋 複製此事件卡廣播</span>
+                  </button>
+                </div>
+              ) : (
+                <div className="rounded-2xl pv-well p-4 text-center text-xs text-[#b4cec2] leading-relaxed">
+                  點上方按鈕即可隨機抽出 1 張本輪「異星噩兆」事件卡。
+                </div>
+              )}
+            </>
+          );
+        })()}
       </BottomSheetModal>
 
       {/* MODAL C: Round 3 Twist Control (Shared by Tab 1, Tab 2, Tab 5) */}
@@ -3930,6 +4036,52 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
             )}
           </div>
 
+          {/* 0. Site Copy & 36-Mission Editor */}
+          <div className="rounded-2xl pv-well border-gold-400/45 p-3.5 space-y-2.5">
+            <div className="font-extrabold text-gold-200 flex items-center gap-1.5">
+              <Pencil className="w-4 h-4 text-gold-300 shrink-0" aria-hidden="true" />
+              <span>📝 全站文案與 {FORMAL_MISSION_COUNT} 題題庫編輯（Excel／直編）</span>
+            </div>
+            <p className="text-[#b5cdc3] leading-relaxed">
+              可直接點擊網頁文字修改、在編輯表中補上 {FORMAL_MISSION_COUNT} 題任務內容，或用 Excel／CSV 一鍵匯入匯出。
+            </p>
+            {canEdit ? (
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    closeModal();
+                    openStudio('missions');
+                  }}
+                  className="min-h-[44px] py-2 px-3 rounded-xl pv-btn-brass font-extrabold text-xs"
+                >
+                  打開 {FORMAL_MISSION_COUNT} 題與文案表
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    closeModal();
+                    toggleEditMode();
+                  }}
+                  className="min-h-[44px] py-2 px-3 rounded-xl pv-btn-ghost font-extrabold text-xs text-gold-200"
+                >
+                  {editMode ? '關閉點字直編' : '開啟✏️點字直編'}
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  closeModal();
+                  window.location.hash = '#/editor';
+                }}
+                className="w-full min-h-[44px] py-2 px-3 rounded-xl pv-btn-ghost font-extrabold text-xs text-gold-200"
+              >
+                前往 #/editor 文案編輯室登入 ↗
+              </button>
+            )}
+          </div>
+
           {/* 1. Print 38x38mm QR Sheet (Staff Complete Sheet) */}
           <div className="rounded-2xl pv-well border-gold-500/30 p-3.5 space-y-2.5">
             <div className="font-extrabold text-gold-200 flex items-center gap-1.5">
@@ -3937,7 +4089,7 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
               <span>🖨️ 38×38mm 工作人員完整 QR 總表</span>
             </div>
             <p className="text-[#b5cdc3] leading-relaxed">
-              開啟工作人員專用 A4 實寸列印頁（含控場台、中場反轉解鎖碼、防偽器與全部 17 題）；如需單獨印玩家題紙可於頁內切換玩家安全版。
+              開啟工作人員專用 A4 實寸列印頁（含控場台、中場反轉解鎖碼、防偽器與全部 {FORMAL_MISSION_COUNT} 題）；如需單獨印玩家題紙可於頁內切換玩家安全版。
             </p>
             <a
               href="./qr/staff-print-sheet.html"

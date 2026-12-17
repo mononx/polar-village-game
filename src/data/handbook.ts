@@ -2,6 +2,7 @@
  * 《聖誕極地山村》互動規則書與工作人員第一至第四回合行動手冊核心資料層
  * 整合：12/8《規則總覽（工作人員完整版）》× 9/12《會議紀錄》×《道具/物資List》
  */
+import { OFFICIAL_PLAYER_COUNT } from '../lib/playerConfig';
 
 export type RoundId = 'r1' | 'r2' | 'twist' | 'r3' | 'r4';
 export type PhaseKind = 'day' | 'dusk1' | 'dusk2' | 'night' | 'twist' | 'final1' | 'final2';
@@ -382,7 +383,7 @@ export function getPlayerNowGuide(
       ],
       tips: ['📊 可參考前一晚各煙囪屋的人數與最低成交價'],
       warnings: ['⏰ 黃昏最後 1 分鐘截止入場，遲到不能參與暗拍'],
-      quickFact: '🎫 30 人爭 20 床位，愈早領小籌號，同價時愈佔先機',
+      quickFact: `🎫 ${OFFICIAL_PLAYER_COUNT} 人爭 20 床位，愈早領小籌號，同價時愈佔先機`,
     };
   }
 
@@ -921,7 +922,7 @@ export interface DuskNightSummary {
   avgMinBid: number;
 }
 
-export function summarizeDuskAuction(houses: DuskHouseRecord[], totalPlayers = 30): DuskNightSummary {
+export function summarizeDuskAuction(houses: DuskHouseRecord[], totalPlayers = OFFICIAL_PLAYER_COUNT): DuskNightSummary {
   const totalAttendance = houses.reduce((acc, h) => acc + Math.max(0, h.attendance), 0);
   const totalHoused = houses.reduce((acc, h) => acc + Math.min(Math.max(0, h.attendance), Math.max(0, h.beds)), 0);
   const estimatedRoaming = Math.max(0, totalPlayers - totalHoused);

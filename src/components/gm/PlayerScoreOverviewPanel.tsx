@@ -44,8 +44,9 @@ import {
   X,
 } from 'lucide-react';
 
+import { CARD_SERIAL_IN_TEXT_RE, OFFICIAL_PLAYER_COUNT } from '../../lib/playerConfig';
+
 const STAFF_ROLE_STORAGE_KEY = 'polar_staff_selected_role_v1';
-const CARD_SERIAL_IN_TEXT_RE = /\bPV-(0[1-9]|[12][0-9]|30)\b/i;
 
 type ScoreFilterKind = 'all' | 'main' | 'red' | 'blue' | 'pending';
 type OverviewSubTab = 'scores' | 'ledger';
@@ -672,7 +673,7 @@ export const PlayerScoreOverviewPanel: React.FC<PlayerScoreOverviewPanelProps> =
               <div className="text-[11px] font-bold text-[#d3c1cf]">已提交（已核實）</div>
               <div className="font-mono tabular-nums text-lg font-extrabold text-gold-200 mt-0.5">
                 {kpi.total}
-                <span className="text-xs text-[#9e8d9a] font-bold"> / 30</span>
+                <span className="text-xs text-[#9e8d9a] font-bold"> / {OFFICIAL_PLAYER_COUNT}</span>
               </div>
               <div className="text-[10px] font-bold text-emerald-300 mt-0.5">
                 已核實 {kpi.verifiedCount} 人

@@ -1,8 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ASYMMETRIC_CONTROL_TABLE, INITIAL_CHECKPOINTS } from '../data/lore';
 import {
-  TIMELINE_STEPS,
   getPlayerNowGuide,
   type PhaseKind,
   type PlayerFactionView,
@@ -15,6 +13,18 @@ import { CHECKPOINT_MAX_BARRIER } from '../lib/scoring';
 import { formatMMSS } from '../lib/storage';
 import type { LiveConnectionStatus } from '../lib/liveSync';
 import { ChristmasGarlandDivider } from '../components/ChristmasAtmosphere';
+import { useSiteCopy } from '../context/SiteCopyContext';
+import { EditableText } from '../components/EditableText';
+import {
+  OFFICIAL_BLUE_COUNT,
+  OFFICIAL_PLAYER_COUNT,
+  OFFICIAL_RED_COUNT,
+} from '../lib/playerConfig';
+import {
+  resolveAsymmetricControlTable,
+  resolveCheckpoints,
+  resolveTimelineSteps,
+} from '../lib/siteCopy';
 import {
   AlertTriangle,
   ArrowLeft,
@@ -199,13 +209,18 @@ export const HomePage: React.FC<HomePageProps> = ({
   const [calcWishPuzzle, setCalcWishPuzzle] = useState(false);
   const [calcPartsOwned, setCalcPartsOwned] = useState<0 | 1 | 2>(1);
 
+  const { publicState } = useSiteCopy();
+  const timelineSteps = useMemo(() => resolveTimelineSteps(publicState), [publicState]);
+  const checkpointsCopy = useMemo(() => resolveCheckpoints(publicState), [publicState]);
+  const controlTableRows = useMemo(() => resolveAsymmetricControlTable(publicState), [publicState]);
+
   const syncedLiveStep = useMemo(() => {
     if (!liveClock) return null;
-    const step = TIMELINE_STEPS[liveClock.stepIdx];
+    const step = timelineSteps[liveClock.stepIdx];
     if (!step) return null;
     if (!twistUnlocked && step.isTwistOrAfter) return null;
     return step;
-  }, [liveClock, twistUnlocked]);
+  }, [liveClock, twistUnlocked, timelineSteps]);
 
   const [liveRemSec, setLiveRemSec] = useState<number>(() =>
     liveClock ? computeRemainingSec(liveClock, Date.now() + serverTimeOffsetMs) : 0,
@@ -345,12 +360,12 @@ export const HomePage: React.FC<HomePageProps> = ({
   };
 
   const activeStep = useMemo(() => {
-    const match = TIMELINE_STEPS.find(
+    const match = timelineSteps.find(
       (s) => s.roundId === selectedRound && s.phaseKind === selectedPhase,
     );
     if (match) return match;
-    return TIMELINE_STEPS.find((s) => s.roundId === selectedRound) ?? TIMELINE_STEPS[0];
-  }, [selectedRound, selectedPhase]);
+    return timelineSteps.find((s) => s.roundId === selectedRound) ?? timelineSteps[0];
+  }, [timelineSteps, selectedRound, selectedPhase]);
 
   const nowGuide = useMemo(
     () => getPlayerNowGuide(activeStep, twistUnlocked, factionView, nightStatus),
@@ -512,7 +527,9 @@ export const HomePage: React.FC<HomePageProps> = ({
       >
         <div className="inline-flex items-center gap-2 text-[10px] font-mono font-bold tracking-[0.24em] text-gold-300/90 uppercase">
           <span className="w-4 h-px bg-gold-400/45" aria-hidden="true" />
-          <span>中大棋會・聖誕聯歡</span>
+          <span>
+            <EditableText copyKey="home__hero_eyebrow" fallback="中大棋會・聖誕聯歡" />
+          </span>
           <span className="w-4 h-px bg-gold-400/45" aria-hidden="true" />
         </div>
 
@@ -520,7 +537,11 @@ export const HomePage: React.FC<HomePageProps> = ({
           onClick={handleTitleTap}
           className="font-serif text-[27px] leading-tight font-extrabold tracking-[0.08em] text-gold-200 drop-shadow-sm select-none"
         >
-          {twistUnlocked ? '聖誕極地惡童感化村' : '聖誕極地山村'}
+          {twistUnlocked ? (
+            <EditableText copyKey="home__hero_title_post" fallback="聖誕極地惡童感化村" />
+          ) : (
+            <EditableText copyKey="home__hero_title_pre" fallback="聖誕極地山村" />
+          )}
         </h1>
 
         <ChristmasGarlandDivider twistUnlocked={twistUnlocked} />
@@ -533,7 +554,11 @@ export const HomePage: React.FC<HomePageProps> = ({
                 : 'bg-pine-950/85 border-gold-500/45 text-gold-200'
             }`}
           >
-            {twistUnlocked ? '🦌 感化村決戰' : '❄️ 雪夜求生'}
+            {twistUnlocked ? (
+              <EditableText copyKey="home__hero_badge_post" fallback="🦌 感化村決戰" />
+            ) : (
+              <EditableText copyKey="home__hero_badge_pre" fallback="❄️ 雪夜求生" />
+            )}
           </span>
         </div>
 
@@ -555,7 +580,10 @@ export const HomePage: React.FC<HomePageProps> = ({
                     {item.step} {item.stage}
                   </span>
                   <span className="text-[11px] font-bold text-[#f5f3ea] leading-tight whitespace-nowrap">
-                    {item.action}
+                    <EditableText
+                      copyKey={`home__flow_${twistUnlocked ? 'post' : 'pre'}_${idx + 1}_action`}
+                      fallback={item.action}
+                    />
                   </span>
                 </li>
                 {idx < quickFlowSteps.length - 1 && (
@@ -869,7 +897,9 @@ export const HomePage: React.FC<HomePageProps> = ({
                             <span className="w-5 h-5 rounded-full bg-gold-400/20 border border-gold-400/55 text-gold-200 font-mono text-[11px] font-extrabold flex items-center justify-center shrink-0 mt-0.5 tabular-nums">
                               {idx + 1}
                             </span>
-                            <span>{summary}</span>
+                            <span>
+                              <EditableText copyKey={`home__story_pre_summary_${idx + 1}`} fallback={summary} />
+                            </span>
                           </li>
                         ))}
                       </ol>
@@ -884,37 +914,49 @@ export const HomePage: React.FC<HomePageProps> = ({
 
                     <article className="rounded-2xl pv-well border-l-2 border-l-gold-400 p-4 space-y-2">
                       <h3 className="font-serif text-[13.5px] font-extrabold text-gold-300 tracking-wide">
-                        ❄️ 序章・暴雪孤村與失去的記憶
+                        <EditableText copyKey="home__story_pre_ch1_title" fallback="❄️ 序章・暴雪孤村與失去的記憶" />
                       </h3>
                       <p className="text-[13.5px] leading-[1.75] text-[#eef6f2]">
-                        刺骨寒風拍打著結霜的木窗，你在昏黃燭火與漫天暴雪中緩緩甦醒——腦海一片空白，既記不起自己的過去，也不知道為何會與這群陌生人一同流落於這座極寒暴雪籠罩的「極地山村」。四周大雪封山、通訊斷絕、與世隔絕，放眼望去盡是白茫茫的荒嶺與殘舊木屋，彷彿整座村落早已被世界徹底遺忘……
+                        <EditableText
+                          copyKey="home__story_pre_ch1_body"
+                          fallback="刺骨寒風拍打著結霜的木窗，你在昏黃燭火與漫天暴雪中緩緩甦醒——腦海一片空白，既記不起自己的過去，也不知道為何會與這群陌生人一同流落於這座極寒暴雪籠罩的「極地山村」。四周大雪封山、通訊斷絕、與世隔絕，放眼望去盡是白茫茫的荒嶺與殘舊木屋，彷彿整座村落早已被世界徹底遺忘……"
+                        />
                       </p>
                     </article>
 
                     <article className="rounded-2xl pv-well border-l-2 border-l-rose-400 p-4 space-y-2">
                       <h3 className="font-serif text-[13.5px] font-extrabold text-rose-300 tracking-wide">
-                        🦌 陰影・血腥老翁與溫迪哥夜巡
+                        <EditableText copyKey="home__story_pre_ch2_title" fallback="🦌 陰影・血腥老翁與溫迪哥夜巡" />
                       </h3>
                       <p className="text-[13.5px] leading-[1.75] text-[#f6e8eb]">
-                        山村之間流傳著令人不寒而慄的傳說：這片極寒之地由冷酷無情的「血腥老翁」暗中統治。每當夜幕降臨、寒風裡響起清脆而詭異的鈴鐺聲，長著發光鹿角的恐怖「溫迪哥部隊」便會傾巢而出，在漆黑的山道與巷弄間巡邏捕獵！凡是入夜後流落街頭、未能躲進安全屋簷下的人，一經溫迪哥發現即會當場被捕，押送往大學站旁的「監獄反省室」嚴加看管。
+                        <EditableText
+                          copyKey="home__story_pre_ch2_body"
+                          fallback="山村之間流傳著令人不寒而慄的傳說：這片極寒之地由冷酷無情的「血腥老翁」暗中統治。每當夜幕降臨、寒風裡響起清脆而詭異的鈴鐺聲，長著發光鹿角的恐怖「溫迪哥部隊」便會傾巢而出，在漆黑的山道與巷弄間巡邏捕獵！凡是入夜後流落街頭、未能躲進安全屋簷下的人，一經溫迪哥發現即會當場被捕，押送往大學站旁的「監獄反省室」嚴加看管。"
+                        />
                       </p>
                     </article>
 
                     <article className="rounded-2xl pv-well border-l-2 border-l-amber-400 p-4 space-y-2">
                       <h3 className="font-serif text-[13.5px] font-extrabold text-gold-300 tracking-wide">
-                        🔥 生路・日間解謎與煙囪屋求生
+                        <EditableText copyKey="home__story_pre_ch3_title" fallback="🔥 生路・日間解謎與煙囪屋求生" />
                       </h3>
                       <p className="text-[13.5px] leading-[1.75] text-[#eef6f2]">
-                        黑夜來臨前，白晝是你們唯一的喘息與生機。你們必須於日間冒險探索山村五處據點，聯手破解前人遺留的機關與謎題，賺取「薑餅幣」、神秘技能卡與失落線索，並前往「炎公雪具」添置保命道具。每逢黃昏，全村唯有五間「煙囪屋」會點燃溫暖爐火，每屋卻僅有四個床位——唯有及早趕往競投僅有的溫暖席位，方能在漫漫寒夜中存活下來！
+                        <EditableText
+                          copyKey="home__story_pre_ch3_body"
+                          fallback="黑夜來臨前，白晝是你們唯一的喘息與生機。你們必須於日間冒險探索山村五處據點，聯手破解前人遺留的機關與謎題，賺取「薑餅幣」、神秘技能卡與失落線索，並前往「炎公雪具」添置保命道具。每逢黃昏，全村唯有五間「煙囪屋」會點燃溫暖爐火，每屋卻僅有四個床位——唯有及早趕往競投僅有的溫暖席位，方能在漫漫寒夜中存活下來！"
+                        />
                       </p>
                     </article>
 
                     <article className="rounded-2xl pv-well border-l-2 border-l-emerald-400 p-4 space-y-2">
                       <h3 className="font-serif text-[13.5px] font-extrabold text-emerald-300 tracking-wide">
-                        🧭 懸念・拼湊真相，逃離極地山村
+                        <EditableText copyKey="home__story_pre_ch4_title" fallback="🧭 懸念・拼湊真相，逃離極地山村" />
                       </h3>
                       <p className="text-[13.5px] leading-[1.75] text-[#e7f5ee]">
-                        散落在山村各處的殘破報紙與零散線索，正悄悄勾勒出一個被掩蓋已久的秘密。活過寒夜、善用每一次合作與交易，在真假難辨的傳聞裡逐步拼湊失去的記憶，找出逃離極地山村的方法！
+                        <EditableText
+                          copyKey="home__story_pre_ch4_body"
+                          fallback="散落在山村各處的殘破報紙與零散線索，正悄悄勾勒出一個被掩蓋已久的秘密。活過寒夜、善用每一次合作與交易，在真假難辨的傳聞裡逐步拼湊失去的記憶，找出逃離極地山村的方法！"
+                        />
                       </p>
                     </article>
 
@@ -949,7 +991,9 @@ export const HomePage: React.FC<HomePageProps> = ({
                             <span className="w-5 h-5 rounded-full bg-gold-400/20 border border-gold-400/55 text-gold-200 font-mono text-[11px] font-extrabold flex items-center justify-center shrink-0 mt-0.5 tabular-nums">
                               {idx + 1}
                             </span>
-                            <span>{summary}</span>
+                            <span>
+                              <EditableText copyKey={`home__story_post_summary_${idx + 1}`} fallback={summary} />
+                            </span>
                           </li>
                         ))}
                       </ol>
@@ -964,40 +1008,56 @@ export const HomePage: React.FC<HomePageProps> = ({
 
                     <article className="rounded-2xl pv-twist-well border-l-2 border-l-gold-400 p-4 space-y-2">
                       <h3 className="font-serif text-[13.5px] font-extrabold text-gold-300 tracking-wide">
-                        🎄 真相揭曉・極地惡童感化村
+                        <EditableText copyKey="home__story_post_ch1_title" fallback="🎄 真相揭曉・極地惡童感化村" />
                       </h3>
                       <p className="text-[13.5px] leading-[1.75] text-[#f5edf3]">
-                        忘憂魔法徹底失效！這裡從來不是「血腥老翁」的牢籠，而是慈悲的聖誕老人親手建立的「極地惡童感化村」，專門收容史上最頑劣的壞細路。聖誕老人不忍懲罰，便施展溫柔的「忘憂魔法」抹去眾人的惡行記憶，希望讓大家在雪村互助求生之中重新學懂善良與合作。
+                        <EditableText
+                          copyKey="home__story_post_ch1_body"
+                          fallback="忘憂魔法徹底失效！這裡從來不是「血腥老翁」的牢籠，而是慈悲的聖誕老人親手建立的「極地惡童感化村」，專門收容史上最頑劣的壞細路。聖誕老人不忍懲罰，便施展溫柔的「忘憂魔法」抹去眾人的惡行記憶，希望讓大家在雪村互助求生之中重新學懂善良與合作。"
+                        />
                       </p>
                     </article>
 
                     <article className="rounded-2xl pv-twist-well border-l-2 border-l-rose-400 p-4 space-y-2">
                       <h3 className="font-serif text-[13.5px] font-extrabold text-rose-300 tracking-wide">
-                        🦌 結界鬆動・神聖馴鹿巡邏隊
+                        <EditableText copyKey="home__story_post_ch2_title" fallback="🦌 結界鬆動・神聖馴鹿巡邏隊" />
                       </h3>
                       <p className="text-[13.5px] leading-[1.75] text-[#f5edf3]">
-                        然而今年魔力減弱、封印結界日漸鬆動！你們聞風喪膽的「溫迪哥部隊」，實為對聖誕老人忠心耿耿的「神聖馴鹿巡邏隊」；而你們日間在五處據點破解的謎題，竟一直在悄悄削弱並破壞鎮壓感化村的守護結界！隨著記憶湧回，全村 30 人正式分裂為兩大陣營：
+                        <EditableText
+                          copyKey="home__story_post_ch2_body"
+                          fallback={`然而今年魔力減弱、封印結界日漸鬆動！你們聞風喪膽的「溫迪哥部隊」，實為對聖誕老人忠心耿耿的「神聖馴鹿巡邏隊」；而你們日間在五處據點破解的謎題，竟一直在悄悄削弱並破壞鎮壓感化村的守護結界！隨著記憶湧回，全村 ${OFFICIAL_PLAYER_COUNT} 人正式分裂為兩大陣營：`}
+                        />
                       </p>
                     </article>
 
                     {/* Red vs Blue Faction Cards */}
                     <div className="grid grid-cols-2 gap-2.5">
                       <div className="rounded-2xl bg-crimson-900/80 border border-rose-400/55 p-3.5 space-y-1.5">
-                        <div className="font-serif text-[13px] font-extrabold text-rose-200">🔴 紅隊「壞細路」</div>
+                        <div className="font-serif text-[13px] font-extrabold text-rose-200">
+                          <EditableText copyKey="home__faction_red_title" fallback="🔴 紅隊「壞細路」" />
+                        </div>
                         <div className="inline-block px-2 py-0.5 rounded-full bg-black/30 border border-rose-400/35 text-[11px] font-mono font-bold text-gold-200 tabular-nums">
-                          20 名玩家
+                          <EditableText copyKey="home__faction_red_count" fallback={`${OFFICIAL_RED_COUNT} 名玩家`} />
                         </div>
                         <p className="text-xs text-rose-100/95 leading-relaxed">
-                          拉低據點結界（−）擴充雪橇座位，第 4 回合湊齊 2 件雪橇部件逃離感化村！
+                          <EditableText
+                            copyKey="home__faction_red_body"
+                            fallback="拉低據點結界（−）擴充雪橇座位，第 4 回合湊齊 2 件雪橇部件逃離感化村！"
+                          />
                         </p>
                       </div>
                       <div className="rounded-2xl bg-navy-900/85 border border-sky-400/55 p-3.5 space-y-1.5">
-                        <div className="font-serif text-[13px] font-extrabold text-sky-200">🔵 藍隊「洗心者」</div>
+                        <div className="font-serif text-[13px] font-extrabold text-sky-200">
+                          <EditableText copyKey="home__faction_blue_title" fallback="🔵 藍隊「洗心者」" />
+                        </div>
                         <div className="inline-block px-2 py-0.5 rounded-full bg-black/30 border border-sky-400/35 text-[11px] font-mono font-bold text-gold-200 tabular-nums">
-                          10 名玩家
+                          <EditableText copyKey="home__faction_blue_count" fallback={`${OFFICIAL_BLUE_COUNT} 名玩家`} />
                         </div>
                         <p className="text-xs text-sky-100/95 leading-relaxed">
-                          各自單獨投幣享高倍率加固封印（＋），終局守住 3 個以上據點（&gt;0）即全員勝利！
+                          <EditableText
+                            copyKey="home__faction_blue_body"
+                            fallback="各自單獨投幣享高倍率加固封印（＋），終局守住 3 個以上據點（>0）即全員勝利！"
+                          />
                         </p>
                       </div>
                     </div>
@@ -1008,7 +1068,10 @@ export const HomePage: React.FC<HomePageProps> = ({
                         ⚖️ 下半場新規速覽
                       </h3>
                       <p className="text-[13px] text-[#eadde7] leading-relaxed">
-                        5 處據點由 +1 起步，紅藍暗箱投幣拔河並即時領取金色榮譽貼紙（+2 分）；第 4 回合依紅隊佔點數決定大學站雪橇座位（3／8／14／無限席）。
+                        <EditableText
+                          copyKey="home__story_post_rules_body"
+                          fallback="5 處據點由 +1 起步，紅藍暗箱投幣拔河並即時領取金色榮譽貼紙（+2 分）；第 4 回合依紅隊佔點數決定大學站雪橇座位（3／8／14／無限席）。"
+                        />
                       </p>
                       <button
                         type="button"
@@ -1501,7 +1564,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                         </span>
                       </div>
                       <div className="space-y-1.5">
-                        {INITIAL_CHECKPOINTS.filter((cp) => cp.id <= 2).map((cp) => (
+                        {checkpointsCopy.filter((cp) => cp.id <= 2).map((cp) => (
                           <div
                             key={cp.id}
                             className={`rounded-xl ${wellClass} border-l-2 border-l-gold-400 px-3 py-2.5 flex items-center gap-3`}
@@ -1510,8 +1573,12 @@ export const HomePage: React.FC<HomePageProps> = ({
                               0{cp.id}
                             </span>
                             <div className="min-w-0 flex-1">
-                              <div className="font-extrabold text-[#f5f3ea] text-[13px] leading-snug">{cp.name}</div>
-                              <div className="text-xs text-[#c5dcd2] mt-0.5 leading-snug">{cp.location}</div>
+                              <div className="font-extrabold text-[#f5f3ea] text-[13px] leading-snug">
+                                <EditableText copyKey={`lore__cp_${cp.id}_name`} fallback={cp.name} />
+                              </div>
+                              <div className="text-xs text-[#c5dcd2] mt-0.5 leading-snug">
+                                <EditableText copyKey={`lore__cp_${cp.id}_location`} fallback={cp.location} />
+                              </div>
                             </div>
                             <span className="px-2 py-1 rounded-lg bg-gold-500/20 border border-gold-400/50 text-[11px] font-mono font-extrabold text-gold-200 shrink-0 tabular-nums">
                               +1 幣
@@ -1532,7 +1599,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                         </span>
                       </div>
                       <div className="space-y-1.5">
-                        {INITIAL_CHECKPOINTS.filter((cp) => cp.id >= 3).map((cp) => (
+                        {checkpointsCopy.filter((cp) => cp.id >= 3).map((cp) => (
                           <div
                             key={cp.id}
                             className={`rounded-xl ${wellClass} px-3 py-2.5 flex items-center gap-3`}
@@ -1541,8 +1608,12 @@ export const HomePage: React.FC<HomePageProps> = ({
                               0{cp.id}
                             </span>
                             <div className="min-w-0 flex-1">
-                              <div className="font-extrabold text-[#f5f3ea] text-[13px] leading-snug">{cp.name}</div>
-                              <div className="text-xs text-[#c5dcd2] mt-0.5 leading-snug">{cp.location}</div>
+                              <div className="font-extrabold text-[#f5f3ea] text-[13px] leading-snug">
+                                <EditableText copyKey={`lore__cp_${cp.id}_name`} fallback={cp.name} />
+                              </div>
+                              <div className="text-xs text-[#c5dcd2] mt-0.5 leading-snug">
+                                <EditableText copyKey={`lore__cp_${cp.id}_location`} fallback={cp.location} />
+                              </div>
                             </div>
                           </div>
                         ))}
@@ -1558,14 +1629,20 @@ export const HomePage: React.FC<HomePageProps> = ({
                         <div className={`rounded-xl ${wellClass} border-l-2 border-l-gold-400 p-3.5 space-y-1.5`}>
                           <div className="flex items-center justify-between gap-2">
                             <div className="text-[13px] font-extrabold text-gold-200 leading-snug">
-                              🛍️ 商店「炎公雪具」・龐萬倫學生中心 202 室
+                              <EditableText
+                                copyKey="home__map_shop_title"
+                                fallback="🛍️ 商店「炎公雪具」・龐萬倫學生中心 202 室"
+                              />
                             </div>
                             <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-[10px] font-extrabold text-emerald-200 shrink-0">
                               日間營業
                             </span>
                           </div>
                           <p className="text-xs text-[#d6e8e0] leading-relaxed">
-                            位於崇基湖畔；僅於日間營業，黃昏一到即封館。發售紅、綠、紫三色高階禮物袋（每袋 6 幣）。
+                            <EditableText
+                              copyKey="home__map_shop_desc"
+                              fallback="位於崇基湖畔；僅於日間營業，黃昏一到即封館。發售紅、綠、紫三色高階禮物袋（每袋 6 幣）。"
+                            />
                           </p>
                         </div>
 
@@ -1581,9 +1658,17 @@ export const HomePage: React.FC<HomePageProps> = ({
                             </span>
                           </div>
                           <p className="text-xs text-[#d6e8e0] leading-relaxed">
-                            {twistUnlocked
-                              ? '夜晚被捕將押送至此，下輪日間開局首 15 分鐘開放越獄；第 4 回合終局決戰於此驗票登乘極地雪橇！'
-                              : '夜晚流落街頭被捕者將被押送至此看管；下輪日間開局首 15 分鐘為越獄空窗期，可解題自救或待同伴營救。'}
+                            {twistUnlocked ? (
+                              <EditableText
+                                copyKey="home__map_jail_desc_post"
+                                fallback="夜晚被捕將押送至此，下輪日間開局首 15 分鐘開放越獄；第 4 回合終局決戰於此驗票登乘極地雪橇！"
+                              />
+                            ) : (
+                              <EditableText
+                                copyKey="home__map_jail_desc_pre"
+                                fallback="夜晚流落街頭被捕者將被押送至此看管；下輪日間開局首 15 分鐘為越獄空窗期，可解題自救或待同伴營救。"
+                              />
+                            )}
                           </p>
                         </div>
                       </div>
@@ -1604,7 +1689,10 @@ export const HomePage: React.FC<HomePageProps> = ({
                             <span className="font-extrabold text-emerald-100">🌲 日間開放・入夜封鎖</span>
                           </div>
                           <p className="text-xs text-emerald-100/90 leading-relaxed">
-                            小橋流水、善衡／范克廉電梯與指定連接階梯僅供日間使用，黃昏暗拍後全面禁止通行。
+                            <EditableText
+                              copyKey="home__map_green_desc"
+                              fallback="小橋流水、善衡／范克廉電梯與指定連接階梯僅供日間使用，黃昏暗拍後全面禁止通行。"
+                            />
                           </p>
                         </div>
 
@@ -1617,7 +1705,10 @@ export const HomePage: React.FC<HomePageProps> = ({
                             <span className="font-extrabold text-gold-200">🛣️ 日夜全天候開放</span>
                           </div>
                           <p className="text-xs text-[#d6e8e0] leading-relaxed">
-                            全場日夜皆可合法步行通行；夜晚躲避追捕時請留意路面安全。
+                            <EditableText
+                              copyKey="home__map_gold_desc"
+                              fallback="全場日夜皆可合法步行通行；夜晚躲避追捕時請留意路面安全。"
+                            />
                           </p>
                         </div>
 
@@ -1630,7 +1721,10 @@ export const HomePage: React.FC<HomePageProps> = ({
                             <span className="font-extrabold text-rose-100">🚌 全場禁令</span>
                           </div>
                           <p className="text-xs text-rose-100/90 leading-relaxed">
-                            活動全程嚴禁乘搭中大校巴或任何交通工具；夜晚嚴禁躲進洗手間或未開放建築物內。
+                            <EditableText
+                              copyKey="home__map_red_desc"
+                              fallback="活動全程嚴禁乘搭中大校巴或任何交通工具；夜晚嚴禁躲進洗手間或未開放建築物內。"
+                            />
                           </p>
                         </div>
                       </div>
@@ -1695,7 +1789,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                                 <div className="text-xs font-semibold text-[#e2d4df] font-mono tabular-nums">
                                   各據點初值 +1｜結界範圍 −{CHECKPOINT_MAX_BARRIER} 至 +{CHECKPOINT_MAX_BARRIER}
                                 </div>
-                                {ASYMMETRIC_CONTROL_TABLE.map((row) => {
+                                {controlTableRows.map((row, idx) => {
                                   const effectColorClass = row.effect.startsWith('-')
                                     ? 'text-rose-300'
                                     : row.effect.includes('+3')
@@ -1707,13 +1801,19 @@ export const HomePage: React.FC<HomePageProps> = ({
                                       className="rounded-xl pv-twist-well px-3 py-2.5 space-y-1 text-xs"
                                     >
                                       <div className="flex items-center justify-between gap-2">
-                                        <span className="font-extrabold text-gold-200">{row.role}</span>
+                                        <span className="font-extrabold text-gold-200">
+                                          <EditableText copyKey={`lore__ctrl_${idx}_role`} fallback={row.role} />
+                                        </span>
                                         <span className={`font-mono font-extrabold tabular-nums shrink-0 ${effectColorClass}`}>
-                                          {row.effect}
+                                          <EditableText copyKey={`lore__ctrl_${idx}_effect`} fallback={row.effect} />
                                         </span>
                                       </div>
-                                      <div className="text-xs text-[#f0e4ed] font-medium">代價：{row.cost}</div>
-                                      <div className="text-[11px] text-[#d3c1cf] leading-relaxed">{row.note}</div>
+                                      <div className="text-xs text-[#f0e4ed] font-medium">
+                                        代價：<EditableText copyKey={`lore__ctrl_${idx}_cost`} fallback={row.cost} />
+                                      </div>
+                                      <div className="text-[11px] text-[#d3c1cf] leading-relaxed">
+                                        <EditableText copyKey={`lore__ctrl_${idx}_note`} fallback={row.note} />
+                                      </div>
                                     </div>
                                   );
                                 })}
@@ -1935,7 +2035,10 @@ export const HomePage: React.FC<HomePageProps> = ({
                         {openRuleSection === 'team' && (
                           <div className="px-3.5 pb-3.5 pt-2.5 border-t border-white/10">
                             <p className="text-[13px] text-[#e5f2ec] leading-relaxed">
-                              第 1 回合固定 5 人一隊探索；第 2 回合起全面開放自由組隊、拆夥與私下交易薑餅幣／道具。凡道具卡上印有「紅字指令」者均具強制約束力，黑字敘述則可依現場協議運用。
+                              <EditableText
+                                copyKey="home__rules_team_body"
+                                fallback="第 1 回合固定 5 人一隊探索；第 2 回合起全面開放自由組隊、拆夥與私下交易薑餅幣／道具。凡道具卡上印有「紅字指令」者均具強制約束力，黑字敘述則可依現場協議運用。"
+                              />
                             </p>
                           </div>
                         )}

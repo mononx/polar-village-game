@@ -1,4 +1,5 @@
 import { PUZZLE_REGISTRY } from '../puzzles/registry';
+import { fnv1aHash } from '../lib/prng';
 
 export interface AutoClueReward {
   missionId: string;
@@ -21,14 +22,46 @@ export interface PhysicalPuzzleDef {
   durationSec: number;
   hint: string;
   directComplete?: boolean;
+  isPlaceholder?: boolean;
   autoClue?: AutoClueReward;
+}
+
+export interface PuzzleRouteOverrideLike {
+  code?: string;
+  lookupCode?: string;
+  title?: string;
+  requiresTwist?: boolean;
+}
+
+function makePlaceholderSlot(params: {
+  slug: string;
+  code: string;
+  lookupCode: string;
+  stage: PhysicalPuzzleDef['stage'];
+  category: PhysicalPuzzleDef['category'];
+}): PhysicalPuzzleDef {
+  return {
+    slug: params.slug,
+    code: params.code,
+    lookupCode: params.lookupCode,
+    stage: params.stage,
+    category: params.category,
+    title: `待填任務・${params.lookupCode}（${params.code}）`,
+    prompt:
+      '【待填題目內容】此任務槽位已建立，請由團隊於「文案與 36 題編輯器」或匯入 Excel 填入正式題幹、答案與提示。',
+    answerPlaceholder: '輸入本題答案',
+    acceptedAnswers: [params.lookupCode],
+    durationSec: 300,
+    hint: `【待填提示】目前預設測試答案為題碼 ${params.lookupCode}，請於「文案與 36 題編輯器」補上正式答案與提示。`,
+    isPlaceholder: true,
+  };
 }
 
 /**
  * Physical A4 laminated puzzle verification definitions for 《聖誕極地山村》.
- * Players scan the QR code or enter the lookup code from the laminated sheet,
- * run the unified 5-minute anti-F5 timer, submit their physical-sheet answer,
- * and present the live GM reward-redemption & claim-stamp screen to staff.
+ * Combined with the 7 interactive web puzzles in PUZZLE_REGISTRY, this establishes
+ * the full 36-formal-mission architecture (9 formal missions per round R1–R4)
+ * plus the T000 end-to-end test mission.
  */
 export const PHYSICAL_PUZZLES: PhysicalPuzzleDef[] = [
   {
@@ -67,6 +100,8 @@ export const PHYSICAL_PUZZLES: PhysicalPuzzleDef[] = [
     durationSec: 300,
     hint: '將白鬚上下兩組火焰紋拆開再疊看，留意「炎公」二字。',
   },
+  makePlaceholderSlot({ slug: 'shi-r1-2', code: '史 R1.2', lookupCode: 'S102', stage: 'R1', category: '失落村史' }),
+  makePlaceholderSlot({ slug: 'shi-r1-3', code: '史 R1.3', lookupCode: 'S103', stage: 'R1', category: '失落村史' }),
   {
     slug: 'shi-r2-1',
     code: '史 R2.1',
@@ -80,6 +115,8 @@ export const PHYSICAL_PUZZLES: PhysicalPuzzleDef[] = [
     durationSec: 300,
     hint: '將碑文左右殘缺羅馬數字依月份與日子順序合併。',
   },
+  makePlaceholderSlot({ slug: 'shi-r2-2', code: '史 R2.2', lookupCode: 'S202', stage: 'R2', category: '失落村史' }),
+  makePlaceholderSlot({ slug: 'shi-r2-3', code: '史 R2.3', lookupCode: 'S203', stage: 'R2', category: '失落村史' }),
   {
     slug: 'shi-r3-1',
     code: '史 R3.1',
@@ -93,6 +130,7 @@ export const PHYSICAL_PUZZLES: PhysicalPuzzleDef[] = [
     durationSec: 300,
     hint: '對照山村地圖上崇基湖畔商號的房間編號（3 位數字）。',
   },
+  makePlaceholderSlot({ slug: 'shi-r3-2', code: '史 R3.2', lookupCode: 'S302', stage: 'R3', category: '失落村史' }),
   {
     slug: 'shi-r4-1',
     code: '史 R4.1',
@@ -106,6 +144,7 @@ export const PHYSICAL_PUZZLES: PhysicalPuzzleDef[] = [
     durationSec: 300,
     hint: '留意大學站旁反省室所在的建築與房間編號。',
   },
+  makePlaceholderSlot({ slug: 'shi-r4-2', code: '史 R4.2', lookupCode: 'S402', stage: 'R4', category: '失落村史' }),
   {
     slug: 'yi-r1-2',
     code: '憶 R1.2',
@@ -119,6 +158,7 @@ export const PHYSICAL_PUZZLES: PhysicalPuzzleDef[] = [
     durationSec: 300,
     hint: '留意舊報紙內文中反覆提及的紅毛飛鳥盜賊名字。',
   },
+  makePlaceholderSlot({ slug: 'yi-r1-3', code: '憶 R1.3', lookupCode: 'Y103', stage: 'R1', category: '憶念迴響' }),
   {
     slug: 'yi-r2-1',
     code: '憶 R2.1',
@@ -132,6 +172,12 @@ export const PHYSICAL_PUZZLES: PhysicalPuzzleDef[] = [
     durationSec: 300,
     hint: '數算每段節拍中大鐘響起的次數，依序由左至右排列。',
   },
+  makePlaceholderSlot({ slug: 'yi-r2-2', code: '憶 R2.2', lookupCode: 'Y202', stage: 'R2', category: '憶念迴響' }),
+  makePlaceholderSlot({ slug: 'yi-r2-3', code: '憶 R2.3', lookupCode: 'Y203', stage: 'R2', category: '憶念迴響' }),
+  makePlaceholderSlot({ slug: 'yi-r3-1', code: '憶 R3.1', lookupCode: 'Y301', stage: 'R3', category: '憶念迴響' }),
+  makePlaceholderSlot({ slug: 'yi-r3-2', code: '憶 R3.2', lookupCode: 'Y302', stage: 'R3', category: '憶念迴響' }),
+  makePlaceholderSlot({ slug: 'yi-r4-1', code: '憶 R4.1', lookupCode: 'Y401', stage: 'R4', category: '憶念迴響' }),
+  makePlaceholderSlot({ slug: 'tao-r1-3', code: '逃 R1.3', lookupCode: 'T103', stage: 'R1', category: '遁逃構想' }),
   {
     slug: 'tao-r2-1',
     code: '逃 R2.1',
@@ -145,6 +191,8 @@ export const PHYSICAL_PUZZLES: PhysicalPuzzleDef[] = [
     durationSec: 300,
     hint: '相鄰咬合齒輪轉向相反，由主動輪依齒數比順推至末輪。',
   },
+  makePlaceholderSlot({ slug: 'tao-r2-2', code: '逃 R2.2', lookupCode: 'T202', stage: 'R2', category: '遁逃構想' }),
+  makePlaceholderSlot({ slug: 'tao-r2-3', code: '逃 R2.3', lookupCode: 'T203', stage: 'R2', category: '遁逃構想' }),
   {
     slug: 'tao-r3-1',
     code: '逃 R3.1',
@@ -158,6 +206,8 @@ export const PHYSICAL_PUZZLES: PhysicalPuzzleDef[] = [
     durationSec: 300,
     hint: '抵銷側風偏角後，確認羅盤指針最終鎖定的方位。',
   },
+  makePlaceholderSlot({ slug: 'tao-r3-2', code: '逃 R3.2', lookupCode: 'T302', stage: 'R3', category: '遁逃構想' }),
+  makePlaceholderSlot({ slug: 'tao-r4-1', code: '逃 R4.1', lookupCode: 'T401', stage: 'R4', category: '遁逃構想' }),
   {
     slug: 'yuan-r4-2',
     code: '願 R4.2',
@@ -184,7 +234,12 @@ export const PHYSICAL_PUZZLES: PhysicalPuzzleDef[] = [
     durationSec: 300,
     hint: '將每小節休止符前後的音符時值相加，得出四組數字。',
   },
+  makePlaceholderSlot({ slug: 'yuan-r4-4', code: '願 R4.4', lookupCode: 'W404', stage: 'R4', category: '願力匯聚' }),
+  makePlaceholderSlot({ slug: 'yuan-r4-5', code: '願 R4.5', lookupCode: 'W405', stage: 'R4', category: '願力匯聚' }),
 ];
+
+export const FORMAL_MISSION_COUNT =
+  PUZZLE_REGISTRY.length + PHYSICAL_PUZZLES.filter((p) => !p.directComplete).length;
 
 function toHalfWidth(str: string): string {
   return str
@@ -192,8 +247,14 @@ function toHalfWidth(str: string): string {
     .replace(/[\uFF01-\uFF5E]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) - 0xfee0));
 }
 
-function normalizeAnswer(raw: string): string {
+export function normalizePhysicalAnswer(raw: string): string {
   return toHalfWidth(raw).replace(/\s+/g, '').toUpperCase();
+}
+
+export function hashPhysicalAnswer(raw: string): string {
+  const norm = normalizePhysicalAnswer(raw);
+  if (!norm) return '';
+  return fnv1aHash(`PV_PHYS_ANS:${norm}`);
 }
 
 export function extractTaskCodeFromScan(raw: string): string {
@@ -252,6 +313,18 @@ export function isPostTwistPuzzleSlug(slug: string): boolean {
   return /^yuan-r[34]-/i.test(slug.trim());
 }
 
+export function isPostTwistPuzzle(
+  slug: string,
+  puzzleOverrides?: Record<string, PuzzleRouteOverrideLike>,
+): boolean {
+  const clean = slug.trim().toLowerCase();
+  const ov = puzzleOverrides?.[clean];
+  if (typeof ov?.requiresTwist === 'boolean') {
+    return ov.requiresTwist;
+  }
+  return isPostTwistPuzzleSlug(clean);
+}
+
 export function getPhysicalPuzzle(slug: string): PhysicalPuzzleDef | undefined {
   const clean = slug.trim().toLowerCase();
   return PHYSICAL_PUZZLES.find(
@@ -260,51 +333,71 @@ export function getPhysicalPuzzle(slug: string): PhysicalPuzzleDef | undefined {
 }
 
 export function verifyPhysicalAnswer(puzzle: PhysicalPuzzleDef, input: string): boolean {
-  const norm = normalizeAnswer(input);
+  const norm = normalizePhysicalAnswer(input);
   if (!norm) return false;
-  return puzzle.acceptedAnswers.some((ans) => normalizeAnswer(ans) === norm);
+  return puzzle.acceptedAnswers.some((ans) => normalizePhysicalAnswer(ans) === norm);
 }
 
-export function findPuzzleRouteByCode(rawInput: string): { route: string; label: string } | null {
+export function verifyPhysicalAnswerWithHashes(
+  puzzle: PhysicalPuzzleDef,
+  input: string,
+  overrideAnswerHashes?: string[],
+): boolean {
+  const norm = normalizePhysicalAnswer(input);
+  if (!norm) return false;
+  if (overrideAnswerHashes && overrideAnswerHashes.length > 0) {
+    const h = hashPhysicalAnswer(norm);
+    return overrideAnswerHashes.includes(h);
+  }
+  return puzzle.acceptedAnswers.some((ans) => normalizePhysicalAnswer(ans) === norm);
+}
+
+function codeMatchesCandidate(strict: string, loose: string, candidate?: string): boolean {
+  if (!candidate || !candidate.trim()) return false;
+  const cStrict = normalizeCodeStrict(candidate);
+  const cLoose = normalizeCodeLoose(candidate);
+  const cShortNoR = cLoose.replace(/R/g, '');
+  return (
+    strict === cStrict ||
+    loose === cLoose ||
+    (cShortNoR.length > 0 && loose === cShortNoR)
+  );
+}
+
+export function findPuzzleRouteByCode(
+  rawInput: string,
+  puzzleOverrides?: Record<string, PuzzleRouteOverrideLike>,
+): { route: string; label: string } | null {
   const strict = normalizeCodeStrict(rawInput);
   if (!strict) return null;
   const loose = normalizeCodeLoose(rawInput);
 
   for (const p of PUZZLE_REGISTRY) {
-    const slugStrict = normalizeCodeStrict(p.slug);
-    const codeStrict = normalizeCodeStrict(p.code);
-    const slugLoose = normalizeCodeLoose(p.slug);
-    const codeLoose = normalizeCodeLoose(p.code);
-    const shortNoR = codeLoose.replace(/R/g, '');
+    const ov = puzzleOverrides?.[p.slug];
     if (
-      strict === slugStrict ||
-      strict === codeStrict ||
-      loose === slugLoose ||
-      loose === codeLoose ||
-      loose === shortNoR
+      codeMatchesCandidate(strict, loose, p.slug) ||
+      codeMatchesCandidate(strict, loose, p.code) ||
+      codeMatchesCandidate(strict, loose, ov?.code) ||
+      codeMatchesCandidate(strict, loose, ov?.lookupCode)
     ) {
-      return { route: `#/p/${p.slug}`, label: `${p.code}・${p.title}` };
+      const displayCode = ov?.code || p.code;
+      const displayTitle = ov?.title || p.title;
+      return { route: `#/p/${p.slug}`, label: `${displayCode}・${displayTitle}` };
     }
   }
 
   for (const p of PHYSICAL_PUZZLES) {
-    const slugStrict = normalizeCodeStrict(p.slug);
-    const lookupStrict = normalizeCodeStrict(p.lookupCode);
-    const codeStrict = normalizeCodeStrict(p.code);
-    const slugLoose = normalizeCodeLoose(p.slug);
-    const lookupLoose = normalizeCodeLoose(p.lookupCode);
-    const codeLoose = normalizeCodeLoose(p.code);
-    const shortNoR = codeLoose.replace(/R/g, '');
+    const ov = puzzleOverrides?.[p.slug];
     if (
-      strict === slugStrict ||
-      strict === lookupStrict ||
-      strict === codeStrict ||
-      loose === slugLoose ||
-      loose === lookupLoose ||
-      loose === codeLoose ||
-      loose === shortNoR
+      codeMatchesCandidate(strict, loose, p.slug) ||
+      codeMatchesCandidate(strict, loose, p.lookupCode) ||
+      codeMatchesCandidate(strict, loose, p.code) ||
+      codeMatchesCandidate(strict, loose, ov?.lookupCode) ||
+      codeMatchesCandidate(strict, loose, ov?.code)
     ) {
-      return { route: `#/q/${p.slug}`, label: `${p.code}・${p.title}` };
+      const displayCode = ov?.code || p.code;
+      const displayTitle = ov?.title || p.title;
+      return { route: `#/q/${p.slug}`, label: `${displayCode}・${displayTitle}` };
     }
   }
 

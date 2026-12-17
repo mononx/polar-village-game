@@ -33,6 +33,7 @@ export type AppRoute =
   | { view: 'snitch'; claimCard?: string; claimToken?: string }
   | { view: 'area' }
   | { view: 'announcements' }
+  | { view: 'editor' }
   | { view: 'gm'; tab?: string; sub?: string; redeemKey?: string; redeemToken?: string };
 
 interface NavBarProps {

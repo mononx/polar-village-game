@@ -34,6 +34,7 @@ import {
   savePlayerIdentity,
   type PlayerIdentity,
 } from '../lib/playerIdentity';
+import { OFFICIAL_CARD_RANGE_LABEL } from '../lib/playerConfig';
 import {
   ensureTestingItemsInitializedInCloud,
   evaluatePublicItemAvailability,
@@ -61,6 +62,7 @@ import { ChristmasGarlandDivider } from '../components/ChristmasAtmosphere';
 import { QrScannerModal } from '../components/QrScannerModal';
 import { BottomSheetModal } from '../components/ui/BottomSheetModal';
 import { GmItemManagerPanel } from '../components/gm/GmItemManagerPanel';
+import { EditableText } from '../components/EditableText';
 
 export interface ItemsPageProps {
   initialMode?: 'status' | 'use' | 'settle';
@@ -490,7 +492,7 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
     const cleanName = draftName.trim().slice(0, 32);
     if (!isValidCardSerialFormat(normSerial) || !isValidOfficialCardSerial(normSerial)) {
       audioFX.playError();
-      setIdentityError('請輸入有效村民證編號（PV-01 至 PV-30）。');
+      setIdentityError(`請輸入有效村民證編號（${OFFICIAL_CARD_RANGE_LABEL}）。`);
       return;
     }
     if (!cleanName) {
@@ -723,7 +725,7 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
     if (useTargetMode === 'player') {
       if (!isValidCardSerialFormat(normTarget) || !isValidOfficialCardSerial(normTarget)) {
         audioFX.playError();
-        setUseConfirmError('請輸入有效的目標玩家編號（PV-01 至 PV-30），或切換為「對自己／場地」。');
+        setUseConfirmError(`請輸入有效的目標玩家編號（${OFFICIAL_CARD_RANGE_LABEL}），或切換為「對自己／場地」。`);
         return;
       }
     }
@@ -1532,7 +1534,7 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
               <div className={`rounded-xl ${wellClass} border border-gold-500/35 p-3 space-y-2.5`}>
                 <div>
                   <label htmlFor="item-use-target" className="block text-[11px] font-bold text-gold-300 mb-1">
-                    目標玩家編號（PV-01 至 PV-30）
+                    目標玩家編號（{OFFICIAL_CARD_RANGE_LABEL}）
                   </label>
                   <input
                     id="item-use-target"

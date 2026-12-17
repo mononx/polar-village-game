@@ -28,6 +28,7 @@ import {
 import { audioFX } from '../lib/audio';
 import { ChristmasGarlandDivider } from '../components/ChristmasAtmosphere';
 import { SecretScriptsPlayerSection } from '../components/SecretScriptsPlayerSection';
+import { EditableText } from '../components/EditableText';
 import {
   ArrowLeft,
   ChevronDown,
@@ -360,14 +361,20 @@ export const CluesPage: React.FC<CluesPageProps> = ({
           <span>個人劇情檔案・專屬線索紀錄</span>
         </div>
 
-        <h1 className="font-serif text-2xl font-extrabold text-gold-200 tracking-wide">
-          📖 我的個人線索簿
-        </h1>
+        <EditableText
+          as="h1"
+          copyKey="page__clues__title"
+          fallback="📖 我的個人線索簿"
+          className="font-serif text-2xl font-extrabold text-gold-200 tracking-wide"
+        />
 
         <ChristmasGarlandDivider />
 
         <p className={`text-xs leading-relaxed ${subTextClass}`}>
-          完成現場指定任務並取得驗證碼後，在此核對身分與輸入驗證碼即可收藏你的專屬線索卡片。
+          <EditableText
+            copyKey="page__clues__intro"
+            fallback="完成現場指定任務並取得驗證碼後，在此核對身分與輸入驗證碼即可收藏你的專屬線索卡片。"
+          />
         </p>
 
         <div className="flex flex-wrap items-center justify-center gap-1.5 pt-0.5 text-[11px] font-bold">

@@ -12,6 +12,7 @@ import {
   type StaffCloudRole,
 } from './liveSync';
 import { ensurePlayerCloudAuth, isValidCardSerialFormat, normalizeCardSerial } from './playerIdentity';
+import { getAllOfficialCardSerials } from './playerConfig';
 
 export const GAME_LEDGER_ROOT = 'gameLedger';
 
@@ -195,11 +196,7 @@ const VALID_STATION_IDS = new Set<LedgerStationId>([
 ]);
 
 export function getOfficialPlayerSerials(): string[] {
-  const list: string[] = [];
-  for (let n = 1; n <= 30; n += 1) {
-    list.push(`PV-${String(n).padStart(2, '0')}`);
-  }
-  return list;
+  return getAllOfficialCardSerials();
 }
 
 export function getStationLabel(stationId: LedgerStationId): string {

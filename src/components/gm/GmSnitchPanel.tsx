@@ -34,6 +34,7 @@ import {
   type GmFactionEntry,
 } from '../../lib/snitchSystemGm';
 import { QrScannerModal } from '../QrScannerModal';
+import { OFFICIAL_PLAYER_COUNT } from '../../lib/playerConfig';
 
 export interface GmSnitchPanelProps {
   syncConfigured?: boolean;
@@ -301,7 +302,7 @@ export const GmSnitchPanel: React.FC<GmSnitchPanelProps> = ({
         </div>
         <div className="rounded-xl pv-twist-well px-1.5 py-2">
           <div className="text-[10px] font-bold text-gold-300">保密庫</div>
-          <div className="font-mono text-base font-extrabold text-gold-200">{factions.length}/30</div>
+          <div className="font-mono text-base font-extrabold text-gold-200">{factions.length}/{OFFICIAL_PLAYER_COUNT}</div>
         </div>
       </div>
 
@@ -354,7 +355,7 @@ export const GmSnitchPanel: React.FC<GmSnitchPanelProps> = ({
           >
             <Sparkles className="w-4 h-4 shrink-0" aria-hidden="true" />
             <span>
-              {busyKey === 'sync' ? '寫入保密庫中…' : '✨ 同步官方 30 位村民陣營至保密庫'}
+              {busyKey === 'sync' ? '寫入保密庫中…' : `✨ 同步官方 ${OFFICIAL_PLAYER_COUNT} 位村民陣營至保密庫`}
             </span>
           </button>
 
@@ -368,7 +369,7 @@ export const GmSnitchPanel: React.FC<GmSnitchPanelProps> = ({
                 }}
                 className="w-full flex items-center justify-between text-[11px] font-extrabold text-gold-200"
               >
-                <span>🔒 檢視／微調 30 位玩家真實陣營（僅 GM 可讀）</span>
+                <span>🔒 檢視／微調 {OFFICIAL_PLAYER_COUNT} 位玩家真實陣營（僅 GM 可讀）</span>
                 {factionsExpanded ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
               </button>
               {factionsExpanded && (

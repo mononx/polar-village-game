@@ -1,7 +1,9 @@
-import React, { Suspense, lazy } from 'react';
+import React, { Suspense, lazy, useMemo } from 'react';
 import { Snowflake } from 'lucide-react';
 import { getPuzzleMeta } from '../puzzles/registry';
-import { isPostTwistPuzzleSlug } from '../data/physicalPuzzles';
+import { isPostTwistPuzzle } from '../data/physicalPuzzles';
+import { useSiteCopy } from '../context/SiteCopyContext';
+import { resolveWebPuzzleMeta } from '../lib/siteCopy';
 import { PuzzleShell } from '../components/PuzzleShell';
 import type { KlotskiSavedState } from '../puzzles/tao-r1-1/KlotskiPuzzle';
 import type { FrostPumpSavedState } from '../puzzles/tao-r1-2/FrostPumpPuzzle';
@@ -62,7 +64,12 @@ export const PuzzlePage: React.FC<PuzzlePageProps> = ({
   isGmMode = false,
   serverTimeOffsetMs = 0,
 }) => {
-  const meta = getPuzzleMeta(slug);
+  const { publicState, staffState } = useSiteCopy();
+  const rawMeta = useMemo(() => getPuzzleMeta(slug), [slug]);
+  const meta = useMemo(
+    () => (rawMeta ? resolveWebPuzzleMeta(rawMeta, publicState, staffState) : undefined),
+    [rawMeta, publicState, staffState],
+  );
   if (!meta) {
     return (
       <div className="min-h-[100dvh] pt-[env(safe-area-inset-top)] pv-bg-grid flex flex-col items-center justify-center p-5 text-center">
@@ -88,7 +95,7 @@ export const PuzzlePage: React.FC<PuzzlePageProps> = ({
     );
   }
 
-  if (!twistUnlocked && !isGmMode && isPostTwistPuzzleSlug(meta.slug)) {
+  if (!twistUnlocked && !isGmMode && isPostTwistPuzzle(meta.slug, publicState.puzzles)) {
     return (
       <div className="min-h-[100dvh] pt-[env(safe-area-inset-top)] pv-bg-grid flex flex-col items-center justify-center p-5 text-center">
         <div className="w-full max-w-[380px] rounded-2xl pv-gold-card pv-hero-plaque p-6 space-y-4">

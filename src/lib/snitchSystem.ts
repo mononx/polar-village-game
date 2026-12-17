@@ -7,6 +7,7 @@ import {
   runTransactionWithLiveSeed,
   subscribeAuthedRtdbValue,
 } from './liveSync';
+import { getAllOfficialCardSerials } from './playerConfig';
 import { ensurePlayerCloudAuth, isValidCardSerialFormat, normalizeCardSerial } from './playerIdentity';
 
 export const SNITCH_SYSTEM_ROOT = 'snitchSystem';
@@ -85,12 +86,10 @@ export function parseSnitchConfig(raw: unknown): SnitchConfig {
 }
 
 export function buildDefaultSnitchRoster(): SnitchRosterEntry[] {
-  const list: SnitchRosterEntry[] = [];
-  for (let n = 1; n <= 30; n += 1) {
-    const cardSerial = `PV-${String(n).padStart(2, '0')}`;
-    list.push({ cardSerial, playerName: `村民 ${cardSerial}` });
-  }
-  return list;
+  return getAllOfficialCardSerials().map((cardSerial) => ({
+    cardSerial,
+    playerName: `村民 ${cardSerial}`,
+  }));
 }
 
 export function parseSnitchRoster(raw: unknown): SnitchRosterEntry[] {

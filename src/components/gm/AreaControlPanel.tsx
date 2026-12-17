@@ -34,6 +34,8 @@ import {
 import { GmEventConfirmPanel } from './GmEventConfirmPanel';
 import { BottomSheetModal } from '../ui/BottomSheetModal';
 import { AlertTriangle, ChevronRight, ClipboardCheck, Cloud, Copy, Lock, RotateCcw, Undo2 } from 'lucide-react';
+import { useSiteCopy } from '../../context/SiteCopyContext';
+import { resolveCheckpoints } from '../../lib/siteCopy';
 
 const GM_CP_STORAGE = 'polar_gm_checkpoints_v1';
 const GM_LOG_STORAGE = 'polar_gm_area_log_v1';
@@ -350,6 +352,15 @@ export const AreaControlPanel: React.FC<AreaControlPanelProps> = ({
     return () => window.clearTimeout(id);
   }, [clampNotice]);
 
+  const { publicState } = useSiteCopy();
+  const checkpointCopyMap = useMemo(() => {
+    const map = new Map<number, { name: string; location: string }>();
+    for (const cp of resolveCheckpoints(publicState)) {
+      map.set(cp.id, { name: cp.name, location: cp.location });
+    }
+    return map;
+  }, [publicState]);
+
   const mapEval = useMemo(
     () => evaluateMapControl(checkpoints, decreeFlipId, decreeTargetTeam),
     [checkpoints, decreeFlipId, decreeTargetTeam],
@@ -358,20 +369,26 @@ export const AreaControlPanel: React.FC<AreaControlPanelProps> = ({
   const resolveDecreeOwner = (barrier: number): 'blue' | 'red' =>
     barrier < 0 ? 'blue' : barrier > 0 ? 'red' : decreeTargetTeam;
 
-  const selectedDecreeCp = useMemo(
-    () => (decreeFlipId !== null ? checkpoints.find((c) => c.id === decreeFlipId) ?? null : null),
-    [checkpoints, decreeFlipId],
-  );
+  const selectedDecreeCp = useMemo(() => {
+    if (decreeFlipId === null) return null;
+    const raw = checkpoints.find((c) => c.id === decreeFlipId);
+    if (!raw) return null;
+    const copy = checkpointCopyMap.get(raw.id);
+    return copy ? { ...raw, name: copy.name, location: copy.location } : raw;
+  }, [checkpoints, decreeFlipId, checkpointCopyMap]);
 
   const meetingPreview = useMemo(
     () => calculateGroupAreaControl({ declaredPlayers, coins: groupCoins, hasAnyBlue }),
     [declaredPlayers, groupCoins, hasAnyBlue],
   );
 
-  const visibleCheckpoints = useMemo(
-    () => (cpFilter === 'all' ? checkpoints : checkpoints.filter((cp) => cp.id === cpFilter)),
-    [checkpoints, cpFilter],
-  );
+  const visibleCheckpoints = useMemo(() => {
+    const base = cpFilter === 'all' ? checkpoints : checkpoints.filter((cp) => cp.id === cpFilter);
+    return base.map((cp) => {
+      const copy = checkpointCopyMap.get(cp.id);
+      return copy ? { ...cp, name: copy.name, location: copy.location } : cp;
+    });
+  }, [checkpoints, cpFilter, checkpointCopyMap]);
 
   const buildLocalCloudSnapshot = (): CloudAreaControlState => {
     const barriers = createDefaultAreaControlState().barriers;

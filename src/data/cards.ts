@@ -1,4 +1,5 @@
 import { fnv1aHash } from '../lib/prng';
+import { OFFICIAL_PLAYER_COUNT } from '../lib/playerConfig';
 
 /**
  * Hashed ID Card & Anti-Counterfeit Registry for 《聖誕極地山村》.
@@ -6,7 +7,7 @@ import { fnv1aHash } from '../lib/prng';
  *   1. Card Authenticity Check (驗出假卡) — detects forged card serials.
  *   2. Skill-Gated Identity Inspection (查驗陣營) — requires valid skill auth key.
  *
- * All 30 official villager card serials (20 Red + 10 Blue, non-sequentially shuffled)
+ * Official villager card serials (40 total: 27 Red + 13 Blue, non-sequentially shuffled)
  * and skill authorization keys are stored strictly as precomputed salted FNV-1a hex hashes.
  */
 
@@ -19,14 +20,20 @@ export interface HashedCardEntry {
   factionHash: string;
 }
 
-// 20 shuffled Red official villager card hashes (precomputed salted FNV-1a, sorted lexicographically)
+// 27 shuffled Red official villager card hashes (precomputed salted FNV-1a, sorted lexicographically)
 const RED_CARD_HASHES = new Set<string>([
   '26f8ac2c',
   '2bf8b40b',
   '2cf8b59e',
+  '2cfaf435',
+  '2dfaf5c8',
   '2ef8b8c4',
+  '2ffaf8ee',
   '30f8bbea',
+  '30fafa81',
   '31f8bd7d',
+  '32fafda7',
+  '33faff3a',
   '34fb00cd',
   '98fddcd0',
   '9bfde189',
@@ -39,16 +46,20 @@ const RED_CARD_HASHES = new Set<string>([
   'a000266c',
   'a10027ff',
   'a2002992',
+  'a2f35f32',
   'a2fdec8e',
   'a8003304',
 ]);
 
-// 10 shuffled Blue official villager card hashes (precomputed salted FNV-1a, sorted lexicographically)
+// 13 shuffled Blue official villager card hashes (precomputed salted FNV-1a, sorted lexicographically)
 const BLUE_CARD_HASHES = new Set<string>([
   '27f8adbf',
   '2af8b278',
+  '2bfaf2a2',
   '2df8b731',
+  '2efaf75b',
   '2ff8ba57',
+  '31fafc14',
   '99fdde63',
   '9cfde31c',
   '9d0021b3',
@@ -131,7 +142,7 @@ export function isValidOfficialCardSerial(rawSerial: string): boolean {
 export function getOfficialVillagerSerialsByFaction(faction: 'red' | 'blue'): string[] {
   const targetHashes = faction === 'red' ? RED_CARD_HASHES : BLUE_CARD_HASHES;
   const serials: string[] = [];
-  for (let n = 1; n <= 30; n += 1) {
+  for (let n = 1; n <= OFFICIAL_PLAYER_COUNT; n += 1) {
     const serial = `PV-${String(n).padStart(2, '0')}`;
     const cardHash = fnv1aHash(`${CARD_SALT}${serial}`);
     if (targetHashes.has(cardHash)) {

@@ -14,6 +14,7 @@ import {
   isValidCardSerialFormat,
   normalizeCardSerial,
 } from './playerIdentity';
+import { OFFICIAL_CARD_RANGE_LABEL } from './playerConfig';
 
 export const ITEM_SYSTEM_ROOT = 'itemSystem';
 export const UNCLAIMED_OWNER_ID = 'UNCLAIMED';
@@ -1309,7 +1310,7 @@ export async function useGameItemInCloud(params: {
       return {
         ok: false,
         reason: 'invalid_target',
-        error: '請選擇或輸入有效的目標玩家編號（PV-01 至 PV-30）。',
+        error: `請選擇或輸入有效的目標玩家編號（${OFFICIAL_CARD_RANGE_LABEL}）。`,
       };
     }
   }

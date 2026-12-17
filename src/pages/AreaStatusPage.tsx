@@ -1,6 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, Shield } from 'lucide-react';
-import { INITIAL_CHECKPOINTS } from '../data/lore';
 import {
   subscribePublicAreaControl,
   type CheckpointId,
@@ -15,6 +14,9 @@ import {
   type CheckpointState,
 } from '../lib/scoring';
 import { audioFX } from '../lib/audio';
+import { useSiteCopy } from '../context/SiteCopyContext';
+import { resolveCheckpoints } from '../lib/siteCopy';
+import { EditableText } from '../components/EditableText';
 
 const GM_CP_STORAGE = 'polar_gm_checkpoints_v1';
 const GM_AREA_DECREE_STORAGE = 'polar_gm_area_decree_v1';
@@ -73,6 +75,7 @@ export const AreaStatusPage: React.FC<AreaStatusPageProps> = ({
   onBack,
 }) => {
   const syncConfigured = useMemo(() => isLiveSyncConfigured(), []);
+  const { publicState } = useSiteCopy();
   const [cloudPublic, setCloudPublic] = useState<PublicAreaControlState | null>(() =>
     syncConfigured ? null : readLocalFallbackPublicArea(),
   );
@@ -98,12 +101,12 @@ export const AreaStatusPage: React.FC<AreaStatusPageProps> = ({
 
   const checkpoints = useMemo(
     () =>
-      INITIAL_CHECKPOINTS.map((cp) => {
+      resolveCheckpoints(publicState).map((cp) => {
         const id = cp.id as CheckpointId;
         const barrier = cloudPublic ? clampBarrier(cloudPublic.barriers[id] ?? cp.barrier) : cp.barrier;
         return { ...cp, barrier };
       }),
-    [cloudPublic],
+    [cloudPublic, publicState],
   );
 
   const decreeFlipId = cloudPublic?.decreeFlipId ?? null;
@@ -126,9 +129,12 @@ export const AreaStatusPage: React.FC<AreaStatusPageProps> = ({
           <span>{isGmMode ? '返回 GM 控場台' : '返回'}</span>
         </button>
 
-        <h1 className="font-serif text-lg font-extrabold text-gold-200 tracking-wide truncate">
-          據點現況
-        </h1>
+        <EditableText
+          as="h1"
+          copyKey="page__area__title"
+          fallback="據點現況"
+          className="font-serif text-lg font-extrabold text-gold-200 tracking-wide truncate"
+        />
 
         <span
           className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[10.5px] font-bold shrink-0 ${

@@ -1,6 +1,6 @@
 {
   "baseUrl": "https://mononx.github.io/polar-village-game/",
-  "generatedAt": "2026-12-10T08:48:07.782Z",
+  "generatedAt": "2026-12-17T17:50:08.806Z",
   "items": [
     {
       "slug": "home",
@@ -120,6 +120,32 @@
       "printSizeMm": 38
     },
     {
+      "slug": "shi-r1-2",
+      "code": "史 R1.2",
+      "category": "失落村史",
+      "title": "待填任務 S102",
+      "subtitle": "實體題紙・題碼 S102・5 分鐘核銷",
+      "hash": "#/q/shi-r1-2",
+      "staffOnly": false,
+      "url": "https://mononx.github.io/polar-village-game/#/q/shi-r1-2",
+      "svg": "shi-r1-2.svg",
+      "png": "shi-r1-2-38mm-300dpi.png",
+      "printSizeMm": 38
+    },
+    {
+      "slug": "shi-r1-3",
+      "code": "史 R1.3",
+      "category": "失落村史",
+      "title": "待填任務 S103",
+      "subtitle": "實體題紙・題碼 S103・5 分鐘核銷",
+      "hash": "#/q/shi-r1-3",
+      "staffOnly": false,
+      "url": "https://mononx.github.io/polar-village-game/#/q/shi-r1-3",
+      "svg": "shi-r1-3.svg",
+      "png": "shi-r1-3-38mm-300dpi.png",
+      "printSizeMm": 38
+    },
+    {
       "slug": "shi-r2-1",
       "code": "史 R2.1",
       "category": "失落村史",
@@ -130,6 +156,32 @@
       "url": "https://mononx.github.io/polar-village-game/#/q/shi-r2-1",
       "svg": "shi-r2-1.svg",
       "png": "shi-r2-1-38mm-300dpi.png",
+      "printSizeMm": 38
+    },
+    {
+      "slug": "shi-r2-2",
+      "code": "史 R2.2",
+      "category": "失落村史",
+      "title": "待填任務 S202",
+      "subtitle": "實體題紙・題碼 S202・5 分鐘核銷",
+      "hash": "#/q/shi-r2-2",
+      "staffOnly": false,
+      "url": "https://mononx.github.io/polar-village-game/#/q/shi-r2-2",
+      "svg": "shi-r2-2.svg",
+      "png": "shi-r2-2-38mm-300dpi.png",
+      "printSizeMm": 38
+    },
+    {
+      "slug": "shi-r2-3",
+      "code": "史 R2.3",
+      "category": "失落村史",
+      "title": "待填任務 S203",
+      "subtitle": "實體題紙・題碼 S203・5 分鐘核銷",
+      "hash": "#/q/shi-r2-3",
+      "staffOnly": false,
+      "url": "https://mononx.github.io/polar-village-game/#/q/shi-r2-3",
+      "svg": "shi-r2-3.svg",
+      "png": "shi-r2-3-38mm-300dpi.png",
       "printSizeMm": 38
     },
     {
@@ -146,6 +198,19 @@
       "printSizeMm": 38
     },
     {
+      "slug": "shi-r3-2",
+      "code": "史 R3.2",
+      "category": "失落村史",
+      "title": "待填任務 S302",
+      "subtitle": "實體題紙・題碼 S302・5 分鐘核銷",
+      "hash": "#/q/shi-r3-2",
+      "staffOnly": false,
+      "url": "https://mononx.github.io/polar-village-game/#/q/shi-r3-2",
+      "svg": "shi-r3-2.svg",
+      "png": "shi-r3-2-38mm-300dpi.png",
+      "printSizeMm": 38
+    },
+    {
       "slug": "shi-r4-1",
       "code": "史 R4.1",
       "category": "失落村史",
@@ -156,6 +221,19 @@
       "url": "https://mononx.github.io/polar-village-game/#/q/shi-r4-1",
       "svg": "shi-r4-1.svg",
       "png": "shi-r4-1-38mm-300dpi.png",
+      "printSizeMm": 38
+    },
+    {
+      "slug": "shi-r4-2",
+      "code": "史 R4.2",
+      "category": "失落村史",
+      "title": "待填任務 S402",
+      "subtitle": "實體題紙・題碼 S402・5 分鐘核銷",
+      "hash": "#/q/shi-r4-2",
+      "staffOnly": false,
+      "url": "https://mononx.github.io/polar-village-game/#/q/shi-r4-2",
+      "svg": "shi-r4-2.svg",
+      "png": "shi-r4-2-38mm-300dpi.png",
       "printSizeMm": 38
     },
     {
@@ -172,6 +250,19 @@
       "printSizeMm": 38
     },
     {
+      "slug": "yi-r1-3",
+      "code": "憶 R1.3",
+      "category": "憶念迴響",
+      "title": "待填任務 Y103",
+      "subtitle": "實體題紙・題碼 Y103・5 分鐘核銷",
+      "hash": "#/q/yi-r1-3",
+      "staffOnly": false,
+      "url": "https://mononx.github.io/polar-village-game/#/q/yi-r1-3",
+      "svg": "yi-r1-3.svg",
+      "png": "yi-r1-3-38mm-300dpi.png",
+      "printSizeMm": 38
+    },
+    {
       "slug": "yi-r2-1",
       "code": "憶 R2.1",
       "category": "憶念迴響",
@@ -182,6 +273,84 @@
       "url": "https://mononx.github.io/polar-village-game/#/q/yi-r2-1",
       "svg": "yi-r2-1.svg",
       "png": "yi-r2-1-38mm-300dpi.png",
+      "printSizeMm": 38
+    },
+    {
+      "slug": "yi-r2-2",
+      "code": "憶 R2.2",
+      "category": "憶念迴響",
+      "title": "待填任務 Y202",
+      "subtitle": "實體題紙・題碼 Y202・5 分鐘核銷",
+      "hash": "#/q/yi-r2-2",
+      "staffOnly": false,
+      "url": "https://mononx.github.io/polar-village-game/#/q/yi-r2-2",
+      "svg": "yi-r2-2.svg",
+      "png": "yi-r2-2-38mm-300dpi.png",
+      "printSizeMm": 38
+    },
+    {
+      "slug": "yi-r2-3",
+      "code": "憶 R2.3",
+      "category": "憶念迴響",
+      "title": "待填任務 Y203",
+      "subtitle": "實體題紙・題碼 Y203・5 分鐘核銷",
+      "hash": "#/q/yi-r2-3",
+      "staffOnly": false,
+      "url": "https://mononx.github.io/polar-village-game/#/q/yi-r2-3",
+      "svg": "yi-r2-3.svg",
+      "png": "yi-r2-3-38mm-300dpi.png",
+      "printSizeMm": 38
+    },
+    {
+      "slug": "yi-r3-1",
+      "code": "憶 R3.1",
+      "category": "憶念迴響",
+      "title": "待填任務 Y301",
+      "subtitle": "實體題紙・題碼 Y301・5 分鐘核銷",
+      "hash": "#/q/yi-r3-1",
+      "staffOnly": false,
+      "url": "https://mononx.github.io/polar-village-game/#/q/yi-r3-1",
+      "svg": "yi-r3-1.svg",
+      "png": "yi-r3-1-38mm-300dpi.png",
+      "printSizeMm": 38
+    },
+    {
+      "slug": "yi-r3-2",
+      "code": "憶 R3.2",
+      "category": "憶念迴響",
+      "title": "待填任務 Y302",
+      "subtitle": "實體題紙・題碼 Y302・5 分鐘核銷",
+      "hash": "#/q/yi-r3-2",
+      "staffOnly": false,
+      "url": "https://mononx.github.io/polar-village-game/#/q/yi-r3-2",
+      "svg": "yi-r3-2.svg",
+      "png": "yi-r3-2-38mm-300dpi.png",
+      "printSizeMm": 38
+    },
+    {
+      "slug": "yi-r4-1",
+      "code": "憶 R4.1",
+      "category": "憶念迴響",
+      "title": "待填任務 Y401",
+      "subtitle": "實體題紙・題碼 Y401・5 分鐘核銷",
+      "hash": "#/q/yi-r4-1",
+      "staffOnly": false,
+      "url": "https://mononx.github.io/polar-village-game/#/q/yi-r4-1",
+      "svg": "yi-r4-1.svg",
+      "png": "yi-r4-1-38mm-300dpi.png",
+      "printSizeMm": 38
+    },
+    {
+      "slug": "tao-r1-3",
+      "code": "逃 R1.3",
+      "category": "遁逃構想",
+      "title": "待填任務 T103",
+      "subtitle": "實體題紙・題碼 T103・5 分鐘核銷",
+      "hash": "#/q/tao-r1-3",
+      "staffOnly": false,
+      "url": "https://mononx.github.io/polar-village-game/#/q/tao-r1-3",
+      "svg": "tao-r1-3.svg",
+      "png": "tao-r1-3-38mm-300dpi.png",
       "printSizeMm": 38
     },
     {
@@ -198,6 +367,32 @@
       "printSizeMm": 38
     },
     {
+      "slug": "tao-r2-2",
+      "code": "逃 R2.2",
+      "category": "遁逃構想",
+      "title": "待填任務 T202",
+      "subtitle": "實體題紙・題碼 T202・5 分鐘核銷",
+      "hash": "#/q/tao-r2-2",
+      "staffOnly": false,
+      "url": "https://mononx.github.io/polar-village-game/#/q/tao-r2-2",
+      "svg": "tao-r2-2.svg",
+      "png": "tao-r2-2-38mm-300dpi.png",
+      "printSizeMm": 38
+    },
+    {
+      "slug": "tao-r2-3",
+      "code": "逃 R2.3",
+      "category": "遁逃構想",
+      "title": "待填任務 T203",
+      "subtitle": "實體題紙・題碼 T203・5 分鐘核銷",
+      "hash": "#/q/tao-r2-3",
+      "staffOnly": false,
+      "url": "https://mononx.github.io/polar-village-game/#/q/tao-r2-3",
+      "svg": "tao-r2-3.svg",
+      "png": "tao-r2-3-38mm-300dpi.png",
+      "printSizeMm": 38
+    },
+    {
       "slug": "tao-r3-1",
       "code": "逃 R3.1",
       "category": "遁逃構想",
@@ -208,6 +403,32 @@
       "url": "https://mononx.github.io/polar-village-game/#/q/tao-r3-1",
       "svg": "tao-r3-1.svg",
       "png": "tao-r3-1-38mm-300dpi.png",
+      "printSizeMm": 38
+    },
+    {
+      "slug": "tao-r3-2",
+      "code": "逃 R3.2",
+      "category": "遁逃構想",
+      "title": "待填任務 T302",
+      "subtitle": "實體題紙・題碼 T302・5 分鐘核銷",
+      "hash": "#/q/tao-r3-2",
+      "staffOnly": false,
+      "url": "https://mononx.github.io/polar-village-game/#/q/tao-r3-2",
+      "svg": "tao-r3-2.svg",
+      "png": "tao-r3-2-38mm-300dpi.png",
+      "printSizeMm": 38
+    },
+    {
+      "slug": "tao-r4-1",
+      "code": "逃 R4.1",
+      "category": "遁逃構想",
+      "title": "待填任務 T401",
+      "subtitle": "實體題紙・題碼 T401・5 分鐘核銷",
+      "hash": "#/q/tao-r4-1",
+      "staffOnly": false,
+      "url": "https://mononx.github.io/polar-village-game/#/q/tao-r4-1",
+      "svg": "tao-r4-1.svg",
+      "png": "tao-r4-1-38mm-300dpi.png",
       "printSizeMm": 38
     },
     {
@@ -234,6 +455,32 @@
       "url": "https://mononx.github.io/polar-village-game/#/q/yuan-r4-3",
       "svg": "yuan-r4-3.svg",
       "png": "yuan-r4-3-38mm-300dpi.png",
+      "printSizeMm": 38
+    },
+    {
+      "slug": "yuan-r4-4",
+      "code": "願 R4.4",
+      "category": "願力匯聚",
+      "title": "待填任務 W404",
+      "subtitle": "實體題紙・題碼 W404・高額題 5 分鐘核銷",
+      "hash": "#/q/yuan-r4-4",
+      "staffOnly": false,
+      "url": "https://mononx.github.io/polar-village-game/#/q/yuan-r4-4",
+      "svg": "yuan-r4-4.svg",
+      "png": "yuan-r4-4-38mm-300dpi.png",
+      "printSizeMm": 38
+    },
+    {
+      "slug": "yuan-r4-5",
+      "code": "願 R4.5",
+      "category": "願力匯聚",
+      "title": "待填任務 W405",
+      "subtitle": "實體題紙・題碼 W405・高額題 5 分鐘核銷",
+      "hash": "#/q/yuan-r4-5",
+      "staffOnly": false,
+      "url": "https://mononx.github.io/polar-village-game/#/q/yuan-r4-5",
+      "svg": "yuan-r4-5.svg",
+      "png": "yuan-r4-5-38mm-300dpi.png",
       "printSizeMm": 38
     }
   ]

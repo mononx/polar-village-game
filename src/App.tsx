@@ -36,6 +36,12 @@ import {
   subscribePlayerItemEffectInbox,
   type ItemEffectEventRecord,
 } from './lib/itemSystem';
+import { SiteCopyProvider } from './context/SiteCopyContext';
+import {
+  SiteCopyFloatingBar,
+  SiteCopyQuickEditModal,
+  SiteCopyStudioModal,
+} from './components/SiteCopyStudioModal';
 
 const PuzzlesHubPage = lazy(() =>
   import('./pages/PuzzlesHubPage').then((m) => ({ default: m.PuzzlesHubPage })),
@@ -63,6 +69,9 @@ const AreaStatusPage = lazy(() =>
 );
 const AnnouncementsPage = lazy(() =>
   import('./pages/AnnouncementsPage').then((m) => ({ default: m.AnnouncementsPage })),
+);
+const EditorPortalPage = lazy(() =>
+  import('./pages/EditorPortalPage').then((m) => ({ default: m.EditorPortalPage })),
 );
 const GmDashboardPage = lazy(() =>
   import('./pages/GmDashboardPage').then((m) => ({ default: m.GmDashboardPage })),
@@ -237,6 +246,7 @@ function parseHash(rawHash: string): AppRoute {
   if (clean === 'verify') return { view: 'verify' };
   if (clean === 'area') return { view: 'area' };
   if (clean === 'announcements') return { view: 'announcements' };
+  if (clean === 'editor') return { view: 'editor' };
   if (clean === 'clues') {
     const scriptParam = query?.get('script')?.trim() || undefined;
     return scriptParam ? { view: 'clues', scriptCode: scriptParam } : { view: 'clues' };
@@ -594,6 +604,7 @@ export const App: React.FC = () => {
       />
     ) : null;
 
+  const appBody = (() => {
   // Fullscreen distraction-free 100dvh console when playing a web or physical puzzle
   if (route.view === 'puzzle') {
     return (
@@ -773,6 +784,13 @@ export const App: React.FC = () => {
                 onGmLogout={() => setIsGmMode(false)}
               />
             )}
+            {effectiveView === 'editor' && (
+              <EditorPortalPage
+                twistUnlocked={twistUnlocked}
+                onNavigate={navigate}
+                onBack={backToHomeOrGm}
+              />
+            )}
           </Suspense>
         </RouteErrorBoundary>
       </div>
@@ -786,5 +804,15 @@ export const App: React.FC = () => {
         onNavigate={navigate}
       />
     </div>
+  );
+  })();
+
+  return (
+    <SiteCopyProvider>
+      {appBody}
+      <SiteCopyFloatingBar />
+      <SiteCopyQuickEditModal />
+      <SiteCopyStudioModal onNavigate={navigate} />
+    </SiteCopyProvider>
   );
 };

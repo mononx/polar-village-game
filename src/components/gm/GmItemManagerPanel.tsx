@@ -36,6 +36,7 @@ import {
   subscribeAllGameItemsGm,
 } from '../../lib/itemSystemGm';
 import { BottomSheetModal } from '../ui/BottomSheetModal';
+import { OFFICIAL_CARD_RANGE_SHORT } from '../../lib/playerConfig';
 
 export interface GmItemManagerPanelProps {
   syncConfigured?: boolean;
@@ -533,7 +534,7 @@ export const GmItemManagerPanel: React.FC<GmItemManagerPanelProps> = ({
 
             <div className="space-y-1">
               <label htmlFor="gm-item-owner" className="block text-[11px] font-bold text-gold-300">
-                初始持有者 (PV-01..PV-30，留空預設 UNCLAIMED)
+                初始持有者 ({OFFICIAL_CARD_RANGE_SHORT}，留空預設 UNCLAIMED)
               </label>
               <input
                 id="gm-item-owner"

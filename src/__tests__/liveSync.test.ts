@@ -695,7 +695,7 @@ describe('Personal Plot & Clue Vault (Zero-Spoiler Crypto, Parsers & RTDB Rules)
       targetScope: 'red',
       requiresTwist: false,
     });
-    expect(Object.keys(redVault)).toHaveLength(20);
+    expect(Object.keys(redVault)).toHaveLength(27);
     expect(Object.values(redVault).every((e) => e.requiresTwist)).toBe(true);
 
     const blueVault = buildMissionVaultEntries({
@@ -703,7 +703,7 @@ describe('Personal Plot & Clue Vault (Zero-Spoiler Crypto, Parsers & RTDB Rules)
       targetScope: 'blue',
       requiresTwist: false,
     });
-    expect(Object.keys(blueVault)).toHaveLength(10);
+    expect(Object.keys(blueVault)).toHaveLength(13);
     expect(Object.values(blueVault).every((e) => e.requiresTwist)).toBe(true);
 
     const inactiveVault = buildMissionVaultEntries({
@@ -829,7 +829,11 @@ describe('Personal Plot & Clue Vault (Zero-Spoiler Crypto, Parsers & RTDB Rules)
     const md = fs.readFileSync(path.resolve(__dirname, '../..', 'FIREBASE_SETUP.md'), 'utf8');
     const jsonMatch = md.match(/```json\s*([\s\S]*?)```/);
     expect(jsonMatch).not.toBeNull();
-    const parsed = JSON.parse(jsonMatch![1]) as {
+    const jsonText = jsonMatch![1];
+    expect(jsonText).toContain('/^PV-(0[1-9]|[1-3][0-9]|40)$/');
+    expect(jsonText).not.toContain('/^PV-(0[1-9]|[12][0-9]|30)$/');
+
+    const parsed = JSON.parse(jsonText) as {
       rules: {
         personalPlot: {
           config: Record<string, unknown>;
@@ -847,6 +851,10 @@ describe('Personal Plot & Clue Vault (Zero-Spoiler Crypto, Parsers & RTDB Rules)
               };
             };
           };
+        };
+        siteCopy?: {
+          public?: Record<string, unknown>;
+          staff?: Record<string, unknown>;
         };
       };
     };
@@ -886,6 +894,18 @@ describe('Personal Plot & Clue Vault (Zero-Spoiler Crypto, Parsers & RTDB Rules)
       expect(missionClueRule).toHaveProperty(childKey);
     }
     expect(missionClueRule.$other).toEqual({ '.validate': false });
+
+    const sc = parsed.rules.siteCopy;
+    expect(sc).toBeDefined();
+    expect(sc!.public).toBeDefined();
+    expect(sc!.public!['.read']).toBe(true);
+    expect(String(sc!.public!['.write'])).toContain('gm@polar-village.hk');
+    expect(String(sc!.public!['.write'])).toContain('editor@polar-village.hk');
+    expect(sc!.staff).toBeDefined();
+    expect(sc!.staff!['.read']).not.toBe(true);
+    expect(String(sc!.staff!['.read'])).toContain('gm@polar-village.hk');
+    expect(String(sc!.staff!['.read'])).toContain('staff@polar-village.hk');
+    expect(String(sc!.staff!['.read'])).toContain('editor@polar-village.hk');
   });
 
   it('CluesPage.tsx and personalPlot.ts stay zero-spoiler and isolate GM secrets & firebase static imports', () => {

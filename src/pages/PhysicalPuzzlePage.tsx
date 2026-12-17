@@ -1,14 +1,16 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   getPhysicalPuzzle,
-  isPostTwistPuzzleSlug,
+  isPostTwistPuzzle,
   verifyPhysicalAnswer,
-  type PhysicalPuzzleDef,
+  verifyPhysicalAnswerWithHashes,
 } from '../data/physicalPuzzles';
 import { PuzzleShell, type PuzzleRenderContext, type PuzzleShellMeta } from '../components/PuzzleShell';
 import { audioFX } from '../lib/audio';
 import { ensureTestTaskT000InCloud } from '../lib/personalPlot';
-import { AlertCircle, CheckCircle2, FileText, Snowflake, X } from 'lucide-react';
+import { useSiteCopy } from '../context/SiteCopyContext';
+import { resolvePhysicalPuzzle, type ResolvedPhysicalPuzzle } from '../lib/siteCopy';
+import { AlertCircle, CheckCircle2, FileText, Pencil, Snowflake, X } from 'lucide-react';
 
 interface PhysicalPuzzlePageProps {
   slug: string;
@@ -25,7 +27,7 @@ interface PhysicalSavedState {
 
 const WRONG_ANSWER_COOLDOWN_MS = 8000;
 
-function toShellMeta(def: PhysicalPuzzleDef): PuzzleShellMeta {
+function toShellMeta(def: ResolvedPhysicalPuzzle): PuzzleShellMeta {
   const isHighReward = def.category === '願力匯聚';
   return {
     slug: def.slug,
@@ -34,15 +36,15 @@ function toShellMeta(def: PhysicalPuzzleDef): PuzzleShellMeta {
     category: def.category,
     stage: def.stage,
     title: def.title,
-    subtitle: def.directComplete
-      ? `全流程測試任務・編號 ${def.lookupCode}`
-      : `實體題紙作答・編號 ${def.lookupCode}`,
+    subtitle: def.subtitle,
     durationSec: def.durationSec,
     resetLabel: '清空輸入',
     seeded: false,
     directComplete: def.directComplete,
     autoClue: def.autoClue,
-    rewardText: def.directComplete
+    rewardText: def.customRewardText
+      ? def.customRewardText
+      : def.directComplete
       ? '測試獎勵：自動寫入 T000 測試線索並進入任務完成兌獎畫面'
       : isHighReward
       ? '高額題獎賞：1–2 人每人 6 幣｜3–5 人全隊共 32 幣＋普通技能卡'
@@ -56,7 +58,7 @@ function toShellMeta(def: PhysicalPuzzleDef): PuzzleShellMeta {
           '系統會即時將測試線索寫入 Firebase 線索庫，並自動跳轉至「任務完成兌獎畫面」。',
         ]
       : [
-          '按下「開始挑戰」後即啟動 5 分鐘倒數，請與隊友一起看實體題紙解謎。',
+          '按下「開始挑戰」後即啟動倒數，請與隊友一起看實體題紙解謎。',
           '解出答案後在手機輸入並按「提交答案」（大小寫、全半形與空格均不影響）。',
           '若答錯須稍等 8 秒後再試；答對後請保留畫面，直接找關主確認領獎。',
         ],
@@ -67,9 +69,10 @@ function toShellMeta(def: PhysicalPuzzleDef): PuzzleShellMeta {
 }
 
 const PhysicalPuzzleBody: React.FC<{
-  def: PhysicalPuzzleDef;
+  def: ResolvedPhysicalPuzzle;
   ctx: PuzzleRenderContext<PhysicalSavedState>;
 }> = ({ def, ctx }) => {
+  const { canEdit, editMode, openStudio } = useSiteCopy();
   const [answerInput, setAnswerInput] = useState('');
   const [errorText, setErrorText] = useState<string | null>(null);
 
@@ -98,7 +101,12 @@ const PhysicalPuzzleBody: React.FC<{
     const nextAttempts = attempts + 1;
     ctx.updatePuzzleState({ attempts: nextAttempts });
 
-    if (verifyPhysicalAnswer(def, trimmed)) {
+    const isCorrect =
+      def.answerHashes && def.answerHashes.length > 0
+        ? verifyPhysicalAnswerWithHashes(def, trimmed, def.answerHashes)
+        : verifyPhysicalAnswer(def, trimmed);
+
+    if (isCorrect) {
       setErrorText(null);
       ctx.markSolved(`已提交答案：${trimmed}`);
       return;
@@ -127,15 +135,27 @@ const PhysicalPuzzleBody: React.FC<{
                 {def.category}
               </span>
             </div>
-            <span className="text-[11px] font-mono tabular-nums text-[#9bb8ab] shrink-0">
-              已嘗試 <strong className="text-gold-200">{attempts}</strong> 次
-            </span>
+            <div className="flex items-center gap-1.5 shrink-0">
+              {canEdit && editMode && (
+                <button
+                  type="button"
+                  onClick={() => openStudio('missions', def.slug)}
+                  className="px-2 py-1 rounded-lg bg-amber-400 text-pine-950 text-[10.5px] font-extrabold flex items-center gap-1 shadow"
+                >
+                  <Pencil className="w-3 h-3" aria-hidden="true" />
+                  <span>編輯本題</span>
+                </button>
+              )}
+              <span className="text-[11px] font-mono tabular-nums text-[#9bb8ab] shrink-0">
+                已嘗試 <strong className="text-gold-200">{attempts}</strong> 次
+              </span>
+            </div>
           </div>
 
           <h2 className="font-serif text-lg font-extrabold text-gold-200 tracking-wide leading-snug">
             {def.title}
           </h2>
-          <p className="text-xs leading-relaxed text-[#d7e6df]">{def.prompt}</p>
+          <p className="text-xs leading-relaxed text-[#d7e6df] whitespace-pre-wrap">{def.prompt}</p>
         </div>
 
         <form onSubmit={handleSubmit} className="rounded-2xl pv-gold-card p-3.5 space-y-3">
@@ -235,7 +255,12 @@ export const PhysicalPuzzlePage: React.FC<PhysicalPuzzlePageProps> = ({
   isGmMode = false,
   serverTimeOffsetMs = 0,
 }) => {
-  const def = useMemo(() => getPhysicalPuzzle(slug), [slug]);
+  const { publicState, staffState } = useSiteCopy();
+  const rawDef = useMemo(() => getPhysicalPuzzle(slug), [slug]);
+  const def = useMemo(
+    () => (rawDef ? resolvePhysicalPuzzle(rawDef, publicState, staffState) : undefined),
+    [rawDef, publicState, staffState],
+  );
   const meta = useMemo(() => (def ? toShellMeta(def) : null), [def]);
 
   useEffect(() => {
@@ -267,7 +292,7 @@ export const PhysicalPuzzlePage: React.FC<PhysicalPuzzlePageProps> = ({
     );
   }
 
-  if (!twistUnlocked && !isGmMode && isPostTwistPuzzleSlug(def.slug)) {
+  if (!twistUnlocked && !isGmMode && isPostTwistPuzzle(def.slug, publicState.puzzles)) {
     return (
       <div className="min-h-[100dvh] pv-bg-grid flex flex-col items-center justify-center p-5 text-center">
         <div className="w-full max-w-[380px] rounded-2xl pv-gold-card pv-hero-plaque p-6 space-y-4">

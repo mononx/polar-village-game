@@ -14,6 +14,7 @@ import {
   subscribeAuthedRtdbValue,
 } from './liveSync';
 import { bindPlayerCardInCloud, ensurePlayerCloudAuth } from './playerIdentity';
+import { CARD_SERIAL_RE } from './playerConfig';
 
 export const PERSONAL_PLOT_ROOT = 'personalPlot';
 export const TEST_TASK_T000_ID = 't000';
@@ -234,7 +235,6 @@ export function normalizeCardSerial(raw: string): string {
   return toHalfWidthAscii(raw).trim().toUpperCase();
 }
 
-const CARD_SERIAL_RE = /^PV-(0[1-9]|[12][0-9]|30)$/;
 const MISSION_ID_RE = /^[a-z][a-z0-9_-]{2,31}$/;
 
 export function isValidCardSerialFormat(serial: string): boolean {

@@ -7,11 +7,10 @@ import {
   getFirebaseDatabaseLazy,
   isFirebasePermissionDeniedError,
 } from './liveSync';
+import { CARD_SERIAL_RE } from './playerConfig';
 
 export const PLAYER_IDENTITY_STORAGE_KEY = 'polar_player_clue_identity_v1';
 export const PLAYER_BINDINGS_ROOT = 'playerBindings';
-
-const CARD_SERIAL_RE = /^PV-(0[1-9]|[12][0-9]|30)$/;
 
 export interface PlayerIdentity {
   cardSerial: string;

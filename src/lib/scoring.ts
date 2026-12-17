@@ -1,5 +1,5 @@
 /**
- * Official 《聖誕極地山村》 (30-player edition) scoring, 5-checkpoint barrier
+ * Official 《聖誕極地山村》 (40-player edition) scoring, 5-checkpoint barrier
  * control (CHECKPOINT_MIN_BARRIER to CHECKPOINT_MAX_BARRIER), Santa's Decree reversal,
  * and Round 4 Sled Seat calculator.
  */

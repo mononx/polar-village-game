@@ -1,9 +1,11 @@
 import React, { useRef, useState } from 'react';
 import { QrCode, ArrowLeft, ArrowRight, Camera, ScanLine, AlertCircle, Keyboard, Shield } from 'lucide-react';
-import { extractTaskCodeFromScan, findPuzzleRouteByCode } from '../data/physicalPuzzles';
+import { extractTaskCodeFromScan, findPuzzleRouteByCode, isPostTwistPuzzle } from '../data/physicalPuzzles';
 import { verifyTwistCode } from '../lib/prng';
 import { audioFX } from '../lib/audio';
 import { QrScannerModal } from '../components/QrScannerModal';
+import { useSiteCopy } from '../context/SiteCopyContext';
+import { EditableText } from '../components/EditableText';
 
 interface PuzzlesHubPageProps {
   onNavigate: (hash: string) => void;
@@ -12,14 +14,13 @@ interface PuzzlesHubPageProps {
   onBack?: () => void;
 }
 
-const POST_TWIST_YUAN_ROUTE_RE = /^#\/(?:p|q)\/yuan-r[34]-/i;
-
 export const PuzzlesHubPage: React.FC<PuzzlesHubPageProps> = ({
   onNavigate,
   twistUnlocked = false,
   isGmMode = false,
   onBack,
 }) => {
+  const { publicState } = useSiteCopy();
   const [codeInput, setCodeInput] = useState('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [scannerOpen, setScannerOpen] = useState(false);
@@ -36,9 +37,10 @@ export const PuzzlesHubPage: React.FC<PuzzlesHubPageProps> = ({
       return;
     }
 
-    const match = findPuzzleRouteByCode(trimmed);
+    const match = findPuzzleRouteByCode(trimmed, publicState.puzzles);
     if (match) {
-      if (!twistUnlocked && !isGmMode && POST_TWIST_YUAN_ROUTE_RE.test(match.route)) {
+      const matchedSlug = match.route.replace(/^#\/(?:p|q)\//i, '');
+      if (!twistUnlocked && !isGmMode && isPostTwistPuzzle(matchedSlug, publicState.puzzles)) {
         setScannerOpen(false);
         setErrorMsg('⏳ 此題目尚未開放，請核對目前回合的題紙編號！');
         audioFX.playError();
@@ -102,12 +104,18 @@ export const PuzzlesHubPage: React.FC<PuzzlesHubPageProps> = ({
         {/* Refined Almanac Header */}
         <header className="flex items-center justify-between gap-3 px-0.5">
           <div className="space-y-0.5">
-            <div className="text-[11px] font-bold tracking-[0.18em] text-gold-300/90">
-              聖誕極地山村・據點解謎入口
-            </div>
-            <h1 className="font-serif text-[23px] font-extrabold text-gold-200 tracking-wide leading-tight">
-              掃碼或輸入題目編號
-            </h1>
+            <EditableText
+              as="div"
+              copyKey="page__puzzles__eyebrow"
+              fallback="聖誕極地山村・據點解謎入口"
+              className="text-[11px] font-bold tracking-[0.18em] text-gold-300/90"
+            />
+            <EditableText
+              as="h1"
+              copyKey="page__puzzles__title"
+              fallback="掃碼或輸入題目編號"
+              className="font-serif text-[23px] font-extrabold text-gold-200 tracking-wide leading-tight"
+            />
           </div>
           <div
             aria-hidden="true"
@@ -134,9 +142,12 @@ export const PuzzlesHubPage: React.FC<PuzzlesHubPageProps> = ({
               <h2 className="text-sm font-extrabold text-[#f5f3ea] leading-snug">
                 直接開啟相機掃描任務 QR Code
               </h2>
-              <p className="text-xs leading-relaxed text-[#b4cec2]">
-                對準題紙角落的 QR Code 掃描即可自動解析題號並進入限時作答畫面；通關後會顯示一次性兌獎 QR 畫面（測試任務 T000 亦會自動寫入線索）。
-              </p>
+              <EditableText
+                as="p"
+                copyKey="page__puzzles__scan_desc"
+                fallback="對準題紙角落的 QR Code 掃描即可自動解析題號並進入限時作答畫面；通關後會顯示一次性兌獎 QR 畫面（測試任務 T000 亦會自動寫入線索）。"
+                className="text-xs leading-relaxed text-[#b4cec2]"
+              />
             </div>
           </div>
 

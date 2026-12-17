@@ -6,6 +6,7 @@ import {
   isFirebasePermissionDeniedError as isPermissionDeniedErr,
   subscribeAuthedRtdbValue,
 } from './liveSync';
+import { PRIZE_RECORD_KEY_RE } from './playerConfig';
 import {
   bindPlayerCardInCloud,
   ensurePlayerCloudAuth,
@@ -19,7 +20,7 @@ export const REDEEM_TOKEN_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 export const REDEEM_TOKEN_RE = /^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{8}$/;
 
 const SAFE_SLUG_RE = /^[a-z0-9][a-z0-9_-]{1,63}$/;
-const RECORD_KEY_RE = /^PV-(0[1-9]|[12][0-9]|30)__[a-z0-9][a-z0-9_-]{1,63}$/;
+const RECORD_KEY_RE = PRIZE_RECORD_KEY_RE;
 
 export type PrizeRedemptionStatus = 'pending' | 'redeemed';
 
