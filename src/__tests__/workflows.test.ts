@@ -62,12 +62,17 @@ import {
   unlockTaskAutoClueInCloud,
 } from '../lib/personalPlot';
 import {
+  buildAutoClueFromPostSolve,
   extractTaskCodeFromScan,
   findPuzzleRouteByCode,
   getPhysicalPuzzle,
   hashPhysicalAnswer,
   isPostTwistPuzzle,
   isPostTwistPuzzleSlug,
+  parseContentBlock,
+  parseIntroBlock,
+  resolvePuzzleSlugFromNo,
+  stageToRoundNumber,
   verifyPhysicalAnswerWithHashes,
 } from '../data/physicalPuzzles';
 import {
@@ -83,6 +88,7 @@ import {
   EMPTY_SITE_COPY_STAFF,
   canUserEditSiteCopy,
   previewCsvImport,
+  resolvePhysicalPuzzle,
 } from '../lib/siteCopy';
 import type { FirebaseWebConfig } from '../lib/firebaseConfig';
 import { deletePrizeRedemptionInCloud } from '../lib/prizeRedemptionGm';
@@ -1693,5 +1699,111 @@ describe('Workflow 10: 40-Player Capacity, 36-Mission Architecture & SiteCopy CM
     expect(canUserEditSiteCopy(null, cfg)).toBe(false);
   });
 });
+
+describe('Workflow 11: 7-Column Puzzle Content Framework (Intro / Content / Post-Solve Clue / Code)', () => {
+  it('parses Intro, Content, Post-Solve Clue blocks, resolves spreadsheet No. tags, and computes stage round numbers', () => {
+    const intro = parseIntroBlock('【暴雪封鎖】\n夜雪壓斷木橋。\n請先準備就緒。', '【任務導入】');
+    expect(intro.heading).toBe('【暴雪封鎖】');
+    expect(intro.body).toBe('夜雪壓斷木橋。\n請先準備就緒。');
+
+    const content = parseContentBlock(
+      '【華容道操作備忘】\n• 點擊相鄰空位的木塊。\n• 將「逃」推到下方出口。',
+      '作答規則',
+    );
+    expect(content.heading).toContain('華容道操作備忘');
+    expect(content.bullets).toEqual(['點擊相鄰空位的木塊。', '將「逃」推到下方出口。']);
+
+    const autoClue = buildAutoClueFromPostSolve({
+      slug: 'shi-r2-1',
+      code: '史2-1',
+      title: '舊碑拓片',
+      category: '失落村史',
+      postSolveClue: '村史線索｜碑文殘頁\n寒潭底下藏有舊鐘。\n背面另有一道刻痕。',
+    });
+    expect(autoClue?.missionId).toBe('shi-r2-1');
+    expect(autoClue?.clueTitle).toBe('村史線索｜碑文殘頁');
+    expect(autoClue?.clueBody).toContain('寒潭底下藏有舊鐘。');
+    expect(autoClue?.clueBody).toContain('背面另有一道刻痕。');
+
+    expect(resolvePuzzleSlugFromNo('逃1-1')).toBe('tao-r1-1');
+    expect(resolvePuzzleSlugFromNo('史1-2')).toBe('shi-r1-2');
+    expect(resolvePuzzleSlugFromNo('願R4.5')).toBe('yuan-r4-5');
+
+    expect(stageToRoundNumber('1', 'tao-r1-1')).toBe(1);
+    expect(stageToRoundNumber('R3', 'yuan-r3-1')).toBe(3);
+    expect(stageToRoundNumber('', 'yuan-r4-2')).toBe(4);
+  });
+
+  it('imports 7-column Excel TSV by No. tag, preserves omitted fields, and keeps READY/PLAYING physical content isolated', () => {
+    const existingPublic = {
+      ...EMPTY_SITE_COPY_PUBLIC,
+      puzzles: {
+        'shi-r1-2': {
+          durationSec: 420,
+          answerHashes: [hashPhysicalAnswer('OLDANS')],
+          updatedAtMs: 1_000,
+        },
+      },
+    };
+    const existingStaff = {
+      ...EMPTY_SITE_COPY_STAFF,
+      puzzles: {
+        'shi-r1-2': {
+          acceptedAnswers: ['OLDANS'],
+          hint: '原本關主提示',
+          updatedAtMs: 1_000,
+        },
+      },
+    };
+
+    const tsv7 = [
+      'No.\t階段\t名稱\t導入\t內容\t解謎後線索\tCode',
+      '史1-2\t2\t雪鐘密碼\t"【前導事件】\n大雪夜鐘聲忽響。"\t"請查看題紙背面三個符號。"\t"村史線索｜雪鐘\n鐘舌刻有「甲子」二字。"\t6abc12',
+    ].join('\n');
+
+    const preview = previewCsvImport(tsv7, existingPublic, existingStaff);
+    expect(preview.ok).toBe(true);
+    expect(preview.kind).toBe('missions');
+    expect(preview.puzzleChanges).toHaveLength(1);
+
+    const change = preview.puzzleChanges[0];
+    expect(change.slug).toBe('shi-r1-2');
+    expect(change.override?.lookupCode).toBe('6ABC12');
+    expect(change.override?.stage).toBe('R2');
+    expect(change.override?.title).toBe('雪鐘密碼');
+    expect(change.override?.introText).toContain('大雪夜鐘聲忽響。');
+    expect(change.override?.contentText).toContain('請查看題紙背面三個符號。');
+    expect(change.override?.postSolveClue).toContain('鐘舌刻有「甲子」二字。');
+    // Omitted fields preserved from existing cloud overrides
+    expect(change.override?.durationSec).toBe(420);
+    expect(change.override?.acceptedAnswers).toEqual(['OLDANS']);
+    expect(change.override?.hint).toBe('原本關主提示');
+
+    const updatedPublic = {
+      ...existingPublic,
+      puzzles: {
+        ...existingPublic.puzzles,
+        'shi-r1-2': {
+          ...existingPublic.puzzles['shi-r1-2'],
+          lookupCode: change.override!.lookupCode,
+          stage: change.override!.stage,
+          title: change.override!.title,
+          introText: change.override!.introText,
+          contentText: change.override!.contentText,
+          postSolveClue: change.override!.postSolveClue,
+          updatedAtMs: 2_000,
+        },
+      },
+    };
+    const resolved = resolvePhysicalPuzzle(getPhysicalPuzzle('shi-r1-2')!, updatedPublic, existingStaff);
+    expect(resolved.introHeading).toBe('【前導事件】');
+    expect(resolved.introText).toContain('大雪夜鐘聲忽響。');
+    expect(resolved.introText).not.toContain('三個符號');
+    expect(resolved.contentBody).toContain('請查看題紙背面三個符號。');
+    expect(resolved.resolvedAutoClue?.clueTitle).toBe('村史線索｜雪鐘');
+    expect(resolved.resolvedAutoClue?.clueBody).toContain('鐘舌刻有「甲子」二字。');
+  });
+});
+
 
 

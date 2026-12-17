@@ -881,6 +881,11 @@ describe('Personal Plot & Clue Vault (Zero-Spoiler Crypto, Parsers & RTDB Rules)
     expect(unlockWriteRule).toContain('!data.exists()');
     expect(unlockWriteRule).toContain('/^[a-f0-9]{32}$/');
     expect(unlockWriteRule).toContain("root.child('personalPlot/vault/'");
+    expect(unlockWriteRule).toContain(
+      "root.child('prizeRedemptions/' + $cardSerial + '__' + $missionId + '/ownerUid').val() == auth.uid",
+    );
+    expect(unlockWriteRule).not.toContain('===');
+    expect(unlockWriteRule).not.toContain('!==');
     for (const childKey of [
       'missionId',
       'missionTitle',

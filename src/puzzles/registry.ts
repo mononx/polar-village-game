@@ -1,6 +1,7 @@
 export interface PuzzleMeta {
   slug: string;
   code: string;
+  lookupCode?: string;
   category: '遁逃構想' | '願力匯聚' | '憶念迴響';
   stage: string;
   title: string;
@@ -11,7 +12,9 @@ export interface PuzzleMeta {
   rewardText: string;
   introHeading: string;
   introText: string;
+  rulesHeading?: string;
   rulesBullets: string[];
+  postSolveClue?: string;
   gmQuickAnswer: string;
   gmHints: { stuck: string; tip: string }[];
   featured: boolean;
@@ -21,6 +24,7 @@ export const PUZZLE_REGISTRY: PuzzleMeta[] = [
   {
     slug: 'tao-r1-1',
     code: '逃 R1.1',
+    lookupCode: '4RHF46',
     category: '遁逃構想',
     stage: '階段一',
     title: '塵封倉庫',
@@ -31,12 +35,16 @@ export const PUZZLE_REGISTRY: PuzzleMeta[] = [
     rewardText: '1–2人每人 3 幣｜3–5人整隊 20 幣（據點1、2每人+1）＋線索卡＋普通技能卡',
     introHeading: '【被暴風雪封鎖的山村……】',
     introText:
-      '你們醒過來後，組隊探查過極地山村周遭，發現整座山村都被暴風雪籠罩，根本無法離開。你們在殘舊倉庫深處找到一個木製「雪橇艙體」，必須挪開四周雜物木箱，將艙體平穩推出底部出口……',
+      '你們醒過來後，組隊探查過極地山村周遭，發現關口被溫迪哥部隊封鎖，即使想翻山，整座山村都被暴風雪籠罩，根本無法離開。「除非……有能夠破開風雪、甩開追捕的交通工具……？」想到此處，你們前往驛站尋找趁手的交通工具。一番擾攘後，你們終於打開了驛站旁的車廠倉庫門……',
+    rulesHeading: '【華容道操作備忘】',
     rulesBullets: [
-      '於手機螢幕直接拖曳木箱，移至相鄰空白格（不可旋轉、重疊或跨越）。',
-      '將最大的「雪橇艙體（2×2）」滑到底部出口即算通關。',
-      '「重置盤面」不會重設 5 分鐘倒數；嚴禁 F5 重整網頁。',
+      '滑動方式：於手機螢幕直接拖曳方塊，移至相鄰的空白格內。',
+      '物理限制：所有木箱與方塊不可旋轉、不可重疊，亦不可跨越其他障礙物。',
+      '過關目標：挪開阻擋通道的雜物，將最大的目標方塊平穩推出底部出口。',
+      '重置機制：若中途卡死，可點擊網頁「重置盤面」重來（倒數計時不會重置）。',
     ],
+    postSolveClue:
+      '遁逃構想・線索卡｜編號：逃 R1.1《塵封倉庫》\n你們艱辛地挪開旁邊雜物，把艙體推拉出來，藏在附近的灌木叢之中。但只有艙體又有何用呢？【線索：逃生需要更多部件】',
     gmQuickAnswer: '固定盤面（BFS 驗證最優 49 單位步）：先合併底部 (0,4) 與 (3,4) 兩格空位，再將長條橫木箱拉離中央通道。',
     gmHints: [
       { stuck: '兩格空位分散、大塊推唔郁', tip: '「試下將兩格空位湊埋一齊，先挪得郁大件雜物。」' },

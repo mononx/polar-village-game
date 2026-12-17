@@ -70,7 +70,11 @@ export const PuzzlePage: React.FC<PuzzlePageProps> = ({
     () => (rawMeta ? resolveWebPuzzleMeta(rawMeta, publicState, staffState) : undefined),
     [rawMeta, publicState, staffState],
   );
-  if (!meta) {
+  const shellMeta = useMemo(
+    () => (meta ? { ...meta, showContentDrawerInPlaying: true } : undefined),
+    [meta],
+  );
+  if (!meta || !shellMeta) {
     return (
       <div className="min-h-[100dvh] pt-[env(safe-area-inset-top)] pv-bg-grid flex flex-col items-center justify-center p-5 text-center">
         <div className="w-full max-w-[380px] rounded-2xl pv-gold-card pv-hero-plaque p-6 space-y-4">
@@ -124,7 +128,7 @@ export const PuzzlePage: React.FC<PuzzlePageProps> = ({
     case 'tao-r1-1':
       return (
         <PuzzleShell<KlotskiSavedState>
-          meta={meta}
+          meta={shellMeta}
           onBackHome={onBackHome}
           onNavigate={onNavigate}
           serverTimeOffsetMs={serverTimeOffsetMs}
@@ -139,7 +143,7 @@ export const PuzzlePage: React.FC<PuzzlePageProps> = ({
     case 'tao-r1-2':
       return (
         <PuzzleShell<FrostPumpSavedState>
-          meta={meta}
+          meta={shellMeta}
           onBackHome={onBackHome}
           onNavigate={onNavigate}
           serverTimeOffsetMs={serverTimeOffsetMs}
@@ -154,7 +158,7 @@ export const PuzzlePage: React.FC<PuzzlePageProps> = ({
     case 'yuan-r3-1':
       return (
         <PuzzleShell<TuringSavedState>
-          meta={meta}
+          meta={shellMeta}
           onBackHome={onBackHome}
           onNavigate={onNavigate}
           serverTimeOffsetMs={serverTimeOffsetMs}
@@ -169,7 +173,7 @@ export const PuzzlePage: React.FC<PuzzlePageProps> = ({
     case 'yuan-r3-2':
       return (
         <PuzzleShell<TorusSavedState>
-          meta={meta}
+          meta={shellMeta}
           onBackHome={onBackHome}
           onNavigate={onNavigate}
           serverTimeOffsetMs={serverTimeOffsetMs}
@@ -184,7 +188,7 @@ export const PuzzlePage: React.FC<PuzzlePageProps> = ({
     case 'yuan-r3-3':
       return (
         <PuzzleShell<SagradaSavedState>
-          meta={meta}
+          meta={shellMeta}
           onBackHome={onBackHome}
           onNavigate={onNavigate}
           serverTimeOffsetMs={serverTimeOffsetMs}
@@ -199,7 +203,7 @@ export const PuzzlePage: React.FC<PuzzlePageProps> = ({
     case 'yuan-r4-1':
       return (
         <PuzzleShell<SolitaireChessSavedState>
-          meta={meta}
+          meta={shellMeta}
           onBackHome={onBackHome}
           onNavigate={onNavigate}
           serverTimeOffsetMs={serverTimeOffsetMs}
@@ -214,7 +218,7 @@ export const PuzzlePage: React.FC<PuzzlePageProps> = ({
     case 'yi-r1-1':
       return (
         <PuzzleShell<XiangqiSavedState>
-          meta={meta}
+          meta={shellMeta}
           onBackHome={onBackHome}
           onNavigate={onNavigate}
           serverTimeOffsetMs={serverTimeOffsetMs}

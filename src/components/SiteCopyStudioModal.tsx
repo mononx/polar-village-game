@@ -313,7 +313,9 @@ export const SiteCopyStudioModal: React.FC<SiteCopyStudioModalProps> = ({ onNavi
   const [mDuration, setMDuration] = useState(300);
   const [mTitle, setMTitle] = useState('');
   const [mSubtitle, setMSubtitle] = useState('');
-  const [mPrompt, setMPrompt] = useState('');
+  const [mIntroText, setMIntroText] = useState('');
+  const [mContentText, setMContentText] = useState('');
+  const [mPostSolveClue, setMPostSolveClue] = useState('');
   const [mPlaceholder, setMPlaceholder] = useState('');
   const [mRewardText, setMRewardText] = useState('');
   const [mAnswersCsv, setMAnswersCsv] = useState('');
@@ -413,7 +415,9 @@ export const SiteCopyStudioModal: React.FC<SiteCopyStudioModalProps> = ({ onNavi
       setMDuration(r.durationSec);
       setMTitle(r.title);
       setMSubtitle(r.subtitle);
-      setMPrompt(r.introText);
+      setMIntroText(r.rawIntro);
+      setMContentText(r.rawContent);
+      setMPostSolveClue(r.postSolveClue);
       setMPlaceholder('');
       setMRewardText(r.rewardText);
       setMAnswersCsv('');
@@ -421,15 +425,18 @@ export const SiteCopyStudioModal: React.FC<SiteCopyStudioModalProps> = ({ onNavi
       setMGmQuick(r.gmQuickAnswer);
     } else {
       const r = selectedMission.resolved;
+      const normStage = /^[1-4]$/.test(r.stage.trim()) ? `R${r.stage.trim()}` : r.stage;
       setMCode(r.code);
       setMLookup(r.lookupCode);
-      setMStage(r.stage);
+      setMStage(normStage);
       setMCategory(r.category);
       setMRequiresTwist(r.requiresTwist);
       setMDuration(r.durationSec);
       setMTitle(r.title);
       setMSubtitle(r.subtitle);
-      setMPrompt(r.prompt);
+      setMIntroText(r.rawIntro);
+      setMContentText(r.rawContent);
+      setMPostSolveClue(r.postSolveClue);
       setMPlaceholder(r.answerPlaceholder);
       setMRewardText(r.customRewardText ?? '');
       setMAnswersCsv(r.acceptedAnswers.join('|'));
@@ -485,7 +492,10 @@ export const SiteCopyStudioModal: React.FC<SiteCopyStudioModalProps> = ({ onNavi
       durationSec: Math.max(60, Math.min(3600, Number(mDuration) || 300)),
       title: mTitle.trim(),
       subtitle: mSubtitle.trim(),
-      prompt: mPrompt.trim(),
+      introText: mIntroText.trim(),
+      contentText: mContentText.trim(),
+      prompt: mContentText.trim(),
+      postSolveClue: mPostSolveClue.trim(),
       rewardText: mRewardText.trim() || undefined,
     };
 
@@ -872,7 +882,9 @@ export const SiteCopyStudioModal: React.FC<SiteCopyStudioModalProps> = ({ onNavi
 
                 <div className="grid grid-cols-2 gap-2">
                   <div>
-                    <label className="block text-[10.5px] font-bold text-gold-300 mb-1">題號標籤</label>
+                    <label className="block text-[10.5px] font-bold text-gold-300 mb-1">
+                      No.（題號，例：逃1-1）
+                    </label>
                     <input
                       type="text"
                       value={mCode}
@@ -881,7 +893,9 @@ export const SiteCopyStudioModal: React.FC<SiteCopyStudioModalProps> = ({ onNavi
                     />
                   </div>
                   <div>
-                    <label className="block text-[10.5px] font-bold text-gold-300 mb-1">掃碼／輸碼短碼</label>
+                    <label className="block text-[10.5px] font-bold text-gold-300 mb-1">
+                      Code（任務識別碼，例：4RHF46）
+                    </label>
                     <input
                       type="text"
                       value={mLookup}
@@ -893,17 +907,17 @@ export const SiteCopyStudioModal: React.FC<SiteCopyStudioModalProps> = ({ onNavi
 
                 <div className="grid grid-cols-3 gap-2">
                   <div>
-                    <label className="block text-[10.5px] font-bold text-gold-300 mb-1">回合</label>
+                    <label className="block text-[10.5px] font-bold text-gold-300 mb-1">階段（回合）</label>
                     {selectedMission.kind === 'physical' ? (
                       <select
                         value={mStage}
                         onChange={(e) => setMStage(e.target.value)}
                         className="w-full min-h-[40px] px-2 py-1.5 rounded-xl pv-well border border-gold-500/35 text-xs font-bold text-white"
                       >
-                        <option value="R1">R1</option>
-                        <option value="R2">R2</option>
-                        <option value="R3">R3</option>
-                        <option value="R4">R4</option>
+                        <option value="R1">1（R1）</option>
+                        <option value="R2">2（R2）</option>
+                        <option value="R3">3（R3）</option>
+                        <option value="R4">4（R4）</option>
                       </select>
                     ) : (
                       <input
@@ -953,7 +967,9 @@ export const SiteCopyStudioModal: React.FC<SiteCopyStudioModalProps> = ({ onNavi
                 </label>
 
                 <div>
-                  <label className="block text-[10.5px] font-bold text-gold-300 mb-1">任務標題</label>
+                  <label className="block text-[10.5px] font-bold text-gold-300 mb-1">
+                    名稱（任務標題）
+                  </label>
                   <input
                     type="text"
                     value={mTitle}
@@ -963,7 +979,7 @@ export const SiteCopyStudioModal: React.FC<SiteCopyStudioModalProps> = ({ onNavi
                 </div>
 
                 <div>
-                  <label className="block text-[10.5px] font-bold text-gold-300 mb-1">副標題</label>
+                  <label className="block text-[10.5px] font-bold text-gold-300 mb-1">副標題（選填）</label>
                   <input
                     type="text"
                     value={mSubtitle}
@@ -973,11 +989,40 @@ export const SiteCopyStudioModal: React.FC<SiteCopyStudioModalProps> = ({ onNavi
                 </div>
 
                 <div>
-                  <label className="block text-[10.5px] font-bold text-gold-300 mb-1">題幹故事／作答說明</label>
+                  <label className="block text-[10.5px] font-bold text-gold-300 mb-1">
+                    ① 導入（按下「開始挑戰」前顯示於任務準備畫面）
+                  </label>
                   <textarea
                     rows={3}
-                    value={mPrompt}
-                    onChange={(e) => setMPrompt(e.target.value)}
+                    value={mIntroText}
+                    onChange={(e) => setMIntroText(e.target.value)}
+                    placeholder="可貼上試算表「導入」整格內容（第一行若為【小標題】會自動分出標題）…"
+                    className="w-full px-3 py-2 rounded-xl pv-well border border-gold-500/35 text-xs text-white leading-relaxed"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[10.5px] font-bold text-gold-300 mb-1">
+                    ② 內容（實體題按「開始挑戰」後公開；網頁題顯示於備忘與上方抽屜）
+                  </label>
+                  <textarea
+                    rows={4}
+                    value={mContentText}
+                    onChange={(e) => setMContentText(e.target.value)}
+                    placeholder="可貼上試算表「內容」整格（實體題於開始挑戰後才顯示；網頁題第一行為【備忘標題】，以下每條 • 自動拆列）…"
+                    className="w-full px-3 py-2 rounded-xl pv-well border border-gold-500/35 text-xs text-white leading-relaxed"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[10.5px] font-bold text-gold-300 mb-1">
+                    ③ 解謎後線索（過關畫面直接顯示，並自動收藏至玩家「線索冊」）
+                  </label>
+                  <textarea
+                    rows={4}
+                    value={mPostSolveClue}
+                    onChange={(e) => setMPostSolveClue(e.target.value)}
+                    placeholder="可貼上試算表「解謎後線索」整格（第一行作線索標題，以下作線索正文）…"
                     className="w-full px-3 py-2 rounded-xl pv-well border border-gold-500/35 text-xs text-white leading-relaxed"
                   />
                 </div>
@@ -1100,7 +1145,7 @@ export const SiteCopyStudioModal: React.FC<SiteCopyStudioModalProps> = ({ onNavi
                 <span>① 下載表格給組員用 Excel／試算表編輯</span>
               </div>
               <p className="text-[11px] text-[#bfd7cd] leading-relaxed">
-                CSV 已自動加入 UTF-8 BOM，用 Excel 打開唔會亂碼。只需改動右側欄位，保留「地址 ID」或「slug」即可匯回。
+                CSV 已自動加入 UTF-8 BOM，用 Excel 打開唔會亂碼。36 題任務表預設以「<code className="text-gold-200">No.｜階段｜名稱｜導入｜內容｜解謎後線索｜Code</code>」排於最左 7 欄，亦可直接從 Google Sheets／Excel 複製整張 7 欄試算表（保留第一行欄位標題）貼入匯入，未包含的欄位（例如答案或限時）會自動保留原設定。
               </p>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 <button
@@ -1177,14 +1222,14 @@ export const SiteCopyStudioModal: React.FC<SiteCopyStudioModalProps> = ({ onNavi
 
               <div>
                 <label htmlFor="csv-paste-box" className="block text-[11px] font-bold text-[#bfd7cd] mb-1">
-                  或者直接由 Excel 全選複製（含第一行標題列）貼到下方：
+                  或者直接由 Excel / Google Sheets 全選複製 7 欄題庫（<code className="text-gold-200">No.｜階段｜名稱｜導入｜內容｜解謎後線索｜Code</code>，含第一行標題列）貼到下方：
                 </label>
                 <textarea
                   id="csv-paste-box"
                   rows={4}
                   value={csvRawText}
                   onChange={(e) => handleRunPreview(e.target.value)}
-                  placeholder="貼上 CSV 或由 Excel 複製的多行表格內容…"
+                  placeholder="貼上 CSV 或由 Excel / Google Sheets 複製的 7 欄試算表內容…"
                   className="w-full px-3 py-2 rounded-xl pv-well border border-gold-500/35 font-mono text-[11px] text-white"
                 />
               </div>

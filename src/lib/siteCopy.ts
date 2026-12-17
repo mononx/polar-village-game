@@ -8,8 +8,13 @@ import {
 } from './liveSync';
 import {
   PHYSICAL_PUZZLES,
+  buildAutoClueFromPostSolve,
   hashPhysicalAnswer,
   isPostTwistPuzzleSlug,
+  parseContentBlock,
+  parseIntroBlock,
+  resolvePuzzleSlugFromNo,
+  type AutoClueReward,
   type PhysicalPuzzleDef,
 } from '../data/physicalPuzzles';
 import { PUZZLE_REGISTRY, type PuzzleMeta } from '../puzzles/registry';
@@ -42,10 +47,13 @@ export interface PublicPuzzleOverride {
   category?: string;
   title?: string;
   subtitle?: string;
+  introText?: string;
+  contentText?: string;
   prompt?: string;
   answerPlaceholder?: string;
   durationSec?: number;
   rewardText?: string;
+  postSolveClue?: string;
   requiresTwist?: boolean;
   answerHashes?: string[];
   updatedAtMs: number;
@@ -143,12 +151,17 @@ function parsePublicPuzzleOverride(raw: unknown): PublicPuzzleOverride | null {
     ...(cleanStr(obj.category, 40) ? { category: cleanStr(obj.category, 40) } : {}),
     ...(cleanStr(obj.title, 120) ? { title: cleanStr(obj.title, 120) } : {}),
     ...(cleanStr(obj.subtitle, 160) ? { subtitle: cleanStr(obj.subtitle, 160) } : {}),
+    ...(cleanStr(obj.introText, 4000) ? { introText: cleanStr(obj.introText, 4000) } : {}),
+    ...(cleanStr(obj.contentText, 4000) ? { contentText: cleanStr(obj.contentText, 4000) } : {}),
     ...(cleanStr(obj.prompt, 4000) ? { prompt: cleanStr(obj.prompt, 4000) } : {}),
     ...(cleanStr(obj.answerPlaceholder, 120)
       ? { answerPlaceholder: cleanStr(obj.answerPlaceholder, 120) }
       : {}),
     ...(durationSec !== undefined ? { durationSec } : {}),
     ...(cleanStr(obj.rewardText, 400) ? { rewardText: cleanStr(obj.rewardText, 400) } : {}),
+    ...(cleanStr(obj.postSolveClue, 2000)
+      ? { postSolveClue: cleanStr(obj.postSolveClue, 2000) }
+      : {}),
     ...(typeof obj.requiresTwist === 'boolean' ? { requiresTwist: obj.requiresTwist } : {}),
     ...(answerHashes && answerHashes.length > 0 ? { answerHashes } : {}),
     ...(cleanStr(obj.updatedBy, 64) ? { updatedBy: cleanStr(obj.updatedBy, 64) } : {}),
@@ -473,12 +486,25 @@ export interface ResolvedPhysicalPuzzle extends PhysicalPuzzleDef {
   answerHashes?: string[];
   requiresTwist: boolean;
   isOverridden: boolean;
+  rawIntro: string;
+  introHeading: string;
+  introText: string;
+  rawContent: string;
+  contentHeading: string;
+  contentBody: string;
+  postSolveClue: string;
+  resolvedAutoClue?: AutoClueReward;
 }
 
 export interface ResolvedWebPuzzle extends PuzzleMeta {
   lookupCode: string;
   requiresTwist: boolean;
   isOverridden: boolean;
+  rawIntro: string;
+  rawContent: string;
+  rulesHeading: string;
+  postSolveClue: string;
+  autoClue?: AutoClueReward;
 }
 
 export function resolvePhysicalPuzzle(
@@ -497,10 +523,39 @@ export function resolvePhysicalPuzzle(
     pub?.category && VALID_CATEGORIES.has(pub.category as PhysicalPuzzleDef['category'])
       ? (pub.category as PhysicalPuzzleDef['category'])
       : def.category;
+  const code = pub?.code || def.code;
+  const title = pub?.title || def.title;
   const lookupCode = pub?.lookupCode || def.lookupCode;
   const defaultSubtitle = def.directComplete
     ? `全流程測試任務・編號 ${lookupCode}`
     : `實體題紙作答・編號 ${lookupCode}`;
+
+  const rawIntro = pub?.introText ?? def.introText ?? '';
+  const rawContent = pub?.contentText ?? pub?.prompt ?? def.prompt;
+  const postSolveClue = pub?.postSolveClue ?? def.postSolveClue ?? '';
+
+  const introBlock = def.directComplete
+    ? {
+        heading: '【全流程測試任務・直接完成】',
+        body: rawIntro || rawContent,
+      }
+    : rawIntro.trim()
+    ? parseIntroBlock(rawIntro, '【任務導入】')
+    : {
+        heading: '【請領取現場實體題紙準備作答】',
+        body: '請先向現場關主領取實體題紙並與隊友準備就緒；按下「開始挑戰」後將開啟本題內容並啟動倒數計時。',
+      };
+
+  const contentBlock = parseContentBlock(rawContent, '');
+  const resolvedAutoClue = postSolveClue.trim()
+    ? buildAutoClueFromPostSolve({
+        slug: def.slug,
+        code,
+        title,
+        category,
+        postSolveClue,
+      })
+    : def.autoClue;
 
   const acceptedAnswers =
     stf?.acceptedAnswers && stf.acceptedAnswers.length > 0
@@ -514,13 +569,21 @@ export function resolvePhysicalPuzzle(
 
   return {
     ...def,
-    code: pub?.code || def.code,
+    code,
     lookupCode,
     stage,
     category,
-    title: pub?.title || def.title,
+    title,
     subtitle: pub?.subtitle || defaultSubtitle,
-    prompt: pub?.prompt || def.prompt,
+    prompt: rawContent,
+    rawIntro,
+    introHeading: introBlock.heading,
+    introText: introBlock.body,
+    rawContent,
+    contentHeading: contentBlock.heading,
+    contentBody: contentBlock.rawBody,
+    postSolveClue,
+    resolvedAutoClue,
     answerPlaceholder: pub?.answerPlaceholder || def.answerPlaceholder,
     durationSec: pub?.durationSec ?? def.durationSec,
     customRewardText: pub?.rewardText,
@@ -544,20 +607,56 @@ export function resolveWebPuzzleMeta(
       ? pub.requiresTwist
       : isPostTwistPuzzleSlug(meta.slug);
 
+  const code = pub?.code || meta.code;
+  const title = pub?.title || meta.title;
+  const category =
+    pub?.category && ['遁逃構想', '願力匯聚', '憶念迴響'].includes(pub.category)
+      ? (pub.category as PuzzleMeta['category'])
+      : meta.category;
+
+  const defaultRawIntro = meta.introHeading
+    ? `${meta.introHeading}\n${meta.introText}`
+    : meta.introText;
+  const rawIntro = pub?.introText ?? pub?.prompt ?? defaultRawIntro;
+  const introBlock = parseIntroBlock(rawIntro, meta.introHeading);
+
+  const defaultRawContent = `${meta.rulesHeading || '【作答規則】'}\n${meta.rulesBullets
+    .map((b) => `• ${b}`)
+    .join('\n')}`;
+  const rawContent = pub?.contentText ?? defaultRawContent;
+  const parsedContent = pub?.contentText
+    ? parseContentBlock(pub.contentText, meta.rulesHeading || '作答規則')
+    : null;
+  const rulesHeading = parsedContent ? parsedContent.heading : meta.rulesHeading || '作答規則';
+  const rulesBullets = parsedContent ? parsedContent.bullets : meta.rulesBullets;
+
+  const postSolveClue = pub?.postSolveClue ?? meta.postSolveClue ?? '';
+  const autoClue = buildAutoClueFromPostSolve({
+    slug: meta.slug,
+    code,
+    title,
+    category,
+    postSolveClue,
+  });
+
   return {
     ...meta,
-    code: pub?.code || meta.code,
-    lookupCode: pub?.lookupCode || meta.slug.toUpperCase(),
+    code,
+    lookupCode: pub?.lookupCode || meta.lookupCode || meta.slug.toUpperCase(),
     stage: pub?.stage || meta.stage,
-    category:
-      pub?.category && ['遁逃構想', '願力匯聚', '憶念迴響'].includes(pub.category)
-        ? (pub.category as PuzzleMeta['category'])
-        : meta.category,
-    title: pub?.title || meta.title,
+    category,
+    title,
     subtitle: pub?.subtitle || meta.subtitle,
     durationSec: pub?.durationSec ?? meta.durationSec,
     rewardText: pub?.rewardText || meta.rewardText,
-    introText: pub?.prompt || meta.introText,
+    introHeading: introBlock.heading,
+    introText: introBlock.body,
+    rawIntro,
+    rawContent,
+    rulesHeading,
+    rulesBullets,
+    postSolveClue,
+    autoClue,
     gmQuickAnswer: stf?.gmQuickAnswer || meta.gmQuickAnswer,
     requiresTwist,
     isOverridden: Boolean(pub || stf),
@@ -573,10 +672,13 @@ export interface PuzzleOverrideInput {
   category?: string;
   title?: string;
   subtitle?: string;
+  introText?: string;
+  contentText?: string;
   prompt?: string;
   answerPlaceholder?: string;
   durationSec?: number;
   rewardText?: string;
+  postSolveClue?: string;
   requiresTwist?: boolean;
   acceptedAnswers?: string[];
   hint?: string;
@@ -596,6 +698,8 @@ function splitCleanPuzzleOverride(
   if (cleanStr(input.category, 40)) pub.category = cleanStr(input.category, 40);
   if (cleanStr(input.title, 120)) pub.title = cleanStr(input.title, 120);
   if (cleanStr(input.subtitle, 160)) pub.subtitle = cleanStr(input.subtitle, 160);
+  if (cleanStr(input.introText, 4000)) pub.introText = cleanStr(input.introText, 4000);
+  if (cleanStr(input.contentText, 4000)) pub.contentText = cleanStr(input.contentText, 4000);
   if (cleanStr(input.prompt, 4000)) pub.prompt = cleanStr(input.prompt, 4000);
   if (cleanStr(input.answerPlaceholder, 120)) {
     pub.answerPlaceholder = cleanStr(input.answerPlaceholder, 120);
@@ -609,6 +713,9 @@ function splitCleanPuzzleOverride(
     pub.durationSec = Math.floor(input.durationSec);
   }
   if (cleanStr(input.rewardText, 400)) pub.rewardText = cleanStr(input.rewardText, 400);
+  if (cleanStr(input.postSolveClue, 2000)) {
+    pub.postSolveClue = cleanStr(input.postSolveClue, 2000);
+  }
   if (typeof input.requiresTwist === 'boolean') pub.requiresTwist = input.requiresTwist;
 
   const cleanAnswers = (input.acceptedAnswers ?? [])
@@ -913,17 +1020,19 @@ const TEXTS_CSV_HEADERS = [
 ];
 
 const MISSIONS_CSV_HEADERS = [
+  'No.',
+  '階段',
+  '名稱',
+  '導入',
+  '內容',
+  '解謎後線索',
+  'Code',
   '內部代碼(slug)',
   '類型',
-  '題號(code)',
-  '掃碼短碼(lookupCode)',
-  '回合(stage)',
   '分類(category)',
   '下半場限定(Y/N)',
   '限時秒數',
-  '任務標題',
   '副標題',
-  '題幹故事',
   '輸入提示',
   '通關獎勵文字',
   '可接受答案(以|分隔)',
@@ -959,17 +1068,19 @@ export function exportMissionsToCsv(
   for (const w of PUZZLE_REGISTRY) {
     const r = resolveWebPuzzleMeta(w, publicState, staffState);
     rows.push([
+      r.code,
+      r.stage,
+      r.title,
+      r.rawIntro,
+      r.rawContent,
+      r.postSolveClue,
+      r.lookupCode,
       r.slug,
       '網頁互動題',
-      r.code,
-      r.lookupCode,
-      r.stage,
       r.category,
       r.requiresTwist ? 'Y' : 'N',
       r.durationSec,
-      r.title,
       r.subtitle,
-      r.introText,
       '',
       r.rewardText,
       '',
@@ -981,17 +1092,19 @@ export function exportMissionsToCsv(
   for (const p of PHYSICAL_PUZZLES) {
     const r = resolvePhysicalPuzzle(p, publicState, staffState);
     rows.push([
+      r.code,
+      r.stage,
+      r.title,
+      r.rawIntro,
+      r.rawContent,
+      r.postSolveClue,
+      r.lookupCode,
       r.slug,
       p.directComplete ? '測試任務' : '實體題',
-      r.code,
-      r.lookupCode,
-      r.stage,
       r.category,
       r.requiresTwist ? 'Y' : 'N',
       r.durationSec,
-      r.title,
       r.subtitle,
-      r.prompt,
       r.answerPlaceholder,
       r.customRewardText ?? '',
       r.acceptedAnswers.join('|'),
@@ -1033,6 +1146,24 @@ function parseBooleanFlag(raw: string): boolean | undefined {
   if (v === 'Y' || v === 'YES' || v === 'TRUE' || v === '1' || v === '是') return true;
   if (v === 'N' || v === 'NO' || v === 'FALSE' || v === '0' || v === '否') return false;
   return undefined;
+}
+
+function normalizeImportStageForPhysical(raw: string): string {
+  const clean = raw.trim().toUpperCase();
+  if (clean === '1' || clean === '階段一') return 'R1';
+  if (clean === '2' || clean === '階段二') return 'R2';
+  if (clean === '3' || clean === '階段三') return 'R3';
+  if (clean === '4' || clean === '階段四') return 'R4';
+  return clean;
+}
+
+function normalizeImportStageForWeb(raw: string): string {
+  const clean = raw.trim().toUpperCase();
+  if (clean === '1' || clean === 'R1') return '階段一';
+  if (clean === '2' || clean === 'R2') return '階段二';
+  if (clean === '3' || clean === 'R3') return '階段三（R3–4）';
+  if (clean === '4' || clean === 'R4') return '階段四（R4 決戰）';
+  return raw.trim();
 }
 
 export function previewCsvImport(
@@ -1124,16 +1255,18 @@ export function previewCsvImport(
   }
 
   const slugIdx = findColumnIndex(headers, ['內部代碼(slug)', 'slug']);
-  const titleIdx = findColumnIndex(headers, ['任務標題', 'title']);
-  if (slugIdx >= 0 && titleIdx >= 0) {
-    const codeIdx = findColumnIndex(headers, ['題號(code)', 'code']);
-    const lookupIdx = findColumnIndex(headers, ['掃碼短碼(lookupCode)', 'lookupCode']);
-    const stageIdx = findColumnIndex(headers, ['回合(stage)', 'stage']);
+  const codeIdx = findColumnIndex(headers, ['No.', 'No', '題號(code)', '題號', 'code']);
+  const titleIdx = findColumnIndex(headers, ['名稱', '任務標題', 'title']);
+  if (titleIdx >= 0 && (slugIdx >= 0 || codeIdx >= 0)) {
+    const lookupIdx = findColumnIndex(headers, ['Code', '入場碼', '掃碼短碼(lookupCode)', 'lookupCode']);
+    const stageIdx = findColumnIndex(headers, ['階段', '回合(stage)', 'stage']);
     const catIdx = findColumnIndex(headers, ['分類(category)', 'category']);
     const twistIdx = findColumnIndex(headers, ['下半場限定(Y/N)', 'requiresTwist']);
     const durIdx = findColumnIndex(headers, ['限時秒數', 'durationSec']);
     const subIdx = findColumnIndex(headers, ['副標題', 'subtitle']);
-    const promptIdx = findColumnIndex(headers, ['題幹故事', 'prompt']);
+    const introIdx = findColumnIndex(headers, ['導入', '導入故事', 'intro', 'introText']);
+    const contentIdx = findColumnIndex(headers, ['內容', '操作備忘', '題幹故事', 'content', 'prompt']);
+    const clueIdx = findColumnIndex(headers, ['解謎後線索', '通關線索', '線索', 'postSolveClue']);
     const placeholderIdx = findColumnIndex(headers, ['輸入提示', 'answerPlaceholder']);
     const rewardIdx = findColumnIndex(headers, ['通關獎勵文字', 'rewardText']);
     const answersIdx = findColumnIndex(headers, ['可接受答案(以|分隔)', 'acceptedAnswers']);
@@ -1146,15 +1279,22 @@ export function previewCsvImport(
 
     for (let i = 1; i < rows.length; i += 1) {
       const r = rows[i];
-      const slug = (r[slugIdx] ?? '').trim().toLowerCase();
-      if (!slug) continue;
+      const rawSlug = slugIdx >= 0 ? (r[slugIdx] ?? '').trim().toLowerCase() : '';
+      const rawNo = codeIdx >= 0 ? (r[codeIdx] ?? '').trim() : '';
+      if (!rawSlug && !rawNo) continue;
 
-      const webBase = PUZZLE_REGISTRY.find((p) => p.slug === slug);
-      const physBase = PHYSICAL_PUZZLES.find((p) => p.slug === slug);
+      const slug = rawSlug || resolvePuzzleSlugFromNo(rawNo) || '';
+      const webBase = slug ? PUZZLE_REGISTRY.find((p) => p.slug === slug) : undefined;
+      const physBase = slug ? PHYSICAL_PUZZLES.find((p) => p.slug === slug) : undefined;
       if (!webBase && !physBase) {
-        errors.push(`第 ${i + 1} 行：找不到任務 slug「${slug}」。`);
+        errors.push(
+          `第 ${i + 1} 行：找不到任務「${rawSlug || rawNo}」（請檢查 No. 或 slug 是否正確）。`,
+        );
         continue;
       }
+
+      const existingPub = publicState.puzzles[slug];
+      const existingStaff = staffState.puzzles[slug];
 
       const durRaw = durIdx >= 0 ? (r[durIdx] ?? '').trim() : '';
       let durationSec: number | undefined;
@@ -1176,9 +1316,10 @@ export function previewCsvImport(
             .filter(Boolean)
         : undefined;
 
-      const stageVal = stageIdx >= 0 ? (r[stageIdx] ?? '').trim() : '';
+      const rawStage = stageIdx >= 0 ? (r[stageIdx] ?? '').trim() : '';
+      const stageVal = physBase && rawStage ? normalizeImportStageForPhysical(rawStage) : rawStage;
       if (physBase && stageVal && !VALID_STAGES.has(stageVal as PhysicalPuzzleDef['stage'])) {
-        errors.push(`第 ${i + 1} 行（${slug}）：實體題回合須為 R1 / R2 / R3 / R4。`);
+        errors.push(`第 ${i + 1} 行（${slug}）：實體題階段須為 1–4 或 R1–R4。`);
         continue;
       }
       const catVal = catIdx >= 0 ? (r[catIdx] ?? '').trim() : '';
@@ -1194,72 +1335,140 @@ export function previewCsvImport(
         const ov: PuzzleOverrideInput = {};
         const changedFields: string[] = [];
 
-        const nextCode = codeIdx >= 0 ? (r[codeIdx] ?? '').trim() : cur.code;
-        if (nextCode && nextCode !== physBase.code) ov.code = nextCode;
-        if (nextCode && nextCode !== cur.code) changedFields.push('題號');
+        if (codeIdx >= 0) {
+          const nextCode = (r[codeIdx] ?? '').trim();
+          if (nextCode && nextCode !== physBase.code) ov.code = nextCode;
+          if (nextCode && nextCode !== cur.code) changedFields.push('No.');
+        } else if (existingPub?.code) {
+          ov.code = existingPub.code;
+        }
 
-        const nextLookup = lookupIdx >= 0 ? (r[lookupIdx] ?? '').trim().toUpperCase() : cur.lookupCode;
-        if (nextLookup && nextLookup !== physBase.lookupCode) ov.lookupCode = nextLookup;
-        if (nextLookup && nextLookup !== cur.lookupCode) changedFields.push('短碼');
+        if (lookupIdx >= 0) {
+          const nextLookup = (r[lookupIdx] ?? '').trim().toUpperCase();
+          if (nextLookup && nextLookup !== physBase.lookupCode) ov.lookupCode = nextLookup;
+          if (nextLookup && nextLookup !== cur.lookupCode) changedFields.push('Code');
+        } else if (existingPub?.lookupCode) {
+          ov.lookupCode = existingPub.lookupCode;
+        }
 
-        if (stageVal && stageVal !== physBase.stage) ov.stage = stageVal;
-        if (stageVal && stageVal !== cur.stage) changedFields.push('回合');
+        if (stageIdx >= 0) {
+          if (stageVal && stageVal !== physBase.stage) ov.stage = stageVal;
+          if (stageVal && stageVal !== cur.stage) changedFields.push('階段');
+        } else if (existingPub?.stage) {
+          ov.stage = existingPub.stage;
+        }
 
-        if (catVal && catVal !== physBase.category) ov.category = catVal;
-        if (catVal && catVal !== cur.category) changedFields.push('分類');
+        if (catIdx >= 0) {
+          if (catVal && catVal !== physBase.category) ov.category = catVal;
+          if (catVal && catVal !== cur.category) changedFields.push('分類');
+        } else if (existingPub?.category) {
+          ov.category = existingPub.category;
+        }
 
         const nextTitle = (r[titleIdx] ?? '').trim();
         if (nextTitle && nextTitle !== physBase.title) ov.title = nextTitle;
-        if (nextTitle && nextTitle !== cur.title) changedFields.push('標題');
+        if (nextTitle && nextTitle !== cur.title) changedFields.push('名稱');
 
-        const nextSub = subIdx >= 0 ? (r[subIdx] ?? '').trim() : '';
-        const defaultSub = physBase.directComplete
-          ? `全流程測試任務・編號 ${nextLookup || physBase.lookupCode}`
-          : `實體題紙作答・編號 ${nextLookup || physBase.lookupCode}`;
-        if (nextSub && nextSub !== defaultSub) ov.subtitle = nextSub;
-        if (nextSub && nextSub !== cur.subtitle) changedFields.push('副標題');
-
-        const nextPrompt = promptIdx >= 0 ? (r[promptIdx] ?? '').trim() : '';
-        if (nextPrompt && nextPrompt !== physBase.prompt) ov.prompt = nextPrompt;
-        if (nextPrompt && nextPrompt !== cur.prompt) changedFields.push('題幹');
-
-        const nextPlaceholder = placeholderIdx >= 0 ? (r[placeholderIdx] ?? '').trim() : '';
-        if (nextPlaceholder && nextPlaceholder !== physBase.answerPlaceholder) {
-          ov.answerPlaceholder = nextPlaceholder;
-        }
-        if (nextPlaceholder && nextPlaceholder !== cur.answerPlaceholder) {
-          changedFields.push('輸入提示');
+        if (subIdx >= 0) {
+          const nextSub = (r[subIdx] ?? '').trim();
+          const nextLookupEff = ov.lookupCode || physBase.lookupCode;
+          const defaultSub = physBase.directComplete
+            ? `全流程測試任務・編號 ${nextLookupEff}`
+            : `實體題紙作答・編號 ${nextLookupEff}`;
+          if (nextSub && nextSub !== defaultSub) ov.subtitle = nextSub;
+          if (nextSub && nextSub !== cur.subtitle) changedFields.push('副標題');
+        } else if (existingPub?.subtitle) {
+          ov.subtitle = existingPub.subtitle;
         }
 
-        const nextReward = rewardIdx >= 0 ? (r[rewardIdx] ?? '').trim() : '';
-        if (nextReward) ov.rewardText = nextReward;
-        if (nextReward !== (cur.customRewardText ?? '')) changedFields.push('獎勵');
-
-        if (durationSec !== undefined && durationSec !== physBase.durationSec) {
-          ov.durationSec = durationSec;
-        }
-        if (durationSec !== undefined && durationSec !== cur.durationSec) changedFields.push('秒數');
-
-        const defaultTwist = isPostTwistPuzzleSlug(physBase.slug);
-        if (twistFlag !== undefined && twistFlag !== defaultTwist) {
-          ov.requiresTwist = twistFlag;
-        }
-        if (twistFlag !== undefined && twistFlag !== cur.requiresTwist) {
-          changedFields.push('下半場限制');
+        if (introIdx >= 0) {
+          const nextIntro = (r[introIdx] ?? '').trim();
+          const defaultIntro = (physBase.introText ?? '').trim();
+          if (nextIntro && nextIntro !== defaultIntro) ov.introText = nextIntro;
+          if (nextIntro !== cur.rawIntro.trim()) changedFields.push('導入');
+        } else if (existingPub?.introText) {
+          ov.introText = existingPub.introText;
         }
 
-        if (acceptedAnswers && acceptedAnswers.length > 0) {
-          const sameDefault =
-            acceptedAnswers.join('|') === physBase.acceptedAnswers.join('|');
-          if (!sameDefault) ov.acceptedAnswers = acceptedAnswers;
-          if (acceptedAnswers.join('|') !== cur.acceptedAnswers.join('|')) {
-            changedFields.push('答案');
+        if (contentIdx >= 0) {
+          const nextContent = (r[contentIdx] ?? '').trim();
+          if (nextContent && nextContent !== physBase.prompt.trim()) ov.contentText = nextContent;
+          if (nextContent && nextContent !== cur.rawContent.trim()) changedFields.push('內容');
+        } else {
+          if (existingPub?.contentText) ov.contentText = existingPub.contentText;
+          else if (existingPub?.prompt) ov.prompt = existingPub.prompt;
+        }
+
+        if (clueIdx >= 0) {
+          const nextClue = (r[clueIdx] ?? '').trim();
+          const defaultClue = (physBase.postSolveClue ?? '').trim();
+          if (nextClue && nextClue !== defaultClue) ov.postSolveClue = nextClue;
+          if (nextClue !== cur.postSolveClue.trim()) changedFields.push('解謎後線索');
+        } else if (existingPub?.postSolveClue) {
+          ov.postSolveClue = existingPub.postSolveClue;
+        }
+
+        if (placeholderIdx >= 0) {
+          const nextPlaceholder = (r[placeholderIdx] ?? '').trim();
+          if (nextPlaceholder && nextPlaceholder !== physBase.answerPlaceholder) {
+            ov.answerPlaceholder = nextPlaceholder;
           }
+          if (nextPlaceholder && nextPlaceholder !== cur.answerPlaceholder) {
+            changedFields.push('輸入提示');
+          }
+        } else if (existingPub?.answerPlaceholder) {
+          ov.answerPlaceholder = existingPub.answerPlaceholder;
         }
 
-        const nextHint = hintIdx >= 0 ? (r[hintIdx] ?? '').trim() : '';
-        if (nextHint && nextHint !== physBase.hint) ov.hint = nextHint;
-        if (nextHint && nextHint !== cur.hint) changedFields.push('GM提示');
+        if (rewardIdx >= 0) {
+          const nextReward = (r[rewardIdx] ?? '').trim();
+          if (nextReward) ov.rewardText = nextReward;
+          if (nextReward !== (cur.customRewardText ?? '')) changedFields.push('獎勵');
+        } else if (existingPub?.rewardText) {
+          ov.rewardText = existingPub.rewardText;
+        }
+
+        if (durIdx >= 0) {
+          if (durationSec !== undefined && durationSec !== physBase.durationSec) {
+            ov.durationSec = durationSec;
+          }
+          if (durationSec !== undefined && durationSec !== cur.durationSec) changedFields.push('秒數');
+        } else if (existingPub?.durationSec !== undefined) {
+          ov.durationSec = existingPub.durationSec;
+        }
+
+        if (twistIdx >= 0) {
+          const defaultTwist = isPostTwistPuzzleSlug(physBase.slug);
+          if (twistFlag !== undefined && twistFlag !== defaultTwist) {
+            ov.requiresTwist = twistFlag;
+          }
+          if (twistFlag !== undefined && twistFlag !== cur.requiresTwist) {
+            changedFields.push('下半場限制');
+          }
+        } else if (typeof existingPub?.requiresTwist === 'boolean') {
+          ov.requiresTwist = existingPub.requiresTwist;
+        }
+
+        if (answersIdx >= 0) {
+          if (acceptedAnswers && acceptedAnswers.length > 0) {
+            const sameDefault =
+              acceptedAnswers.join('|') === physBase.acceptedAnswers.join('|');
+            if (!sameDefault) ov.acceptedAnswers = acceptedAnswers;
+            if (acceptedAnswers.join('|') !== cur.acceptedAnswers.join('|')) {
+              changedFields.push('答案');
+            }
+          }
+        } else if (existingStaff?.acceptedAnswers && existingStaff.acceptedAnswers.length > 0) {
+          ov.acceptedAnswers = existingStaff.acceptedAnswers;
+        }
+
+        if (hintIdx >= 0) {
+          const nextHint = (r[hintIdx] ?? '').trim();
+          if (nextHint && nextHint !== physBase.hint) ov.hint = nextHint;
+          if (nextHint && nextHint !== cur.hint) changedFields.push('GM提示');
+        } else if (existingStaff?.hint) {
+          ov.hint = existingStaff.hint;
+        }
 
         if (changedFields.length === 0) {
           unchangedCount += 1;
@@ -1269,7 +1478,7 @@ export function previewCsvImport(
         const hasOv = Object.keys(ov).length > 0;
         puzzleChanges.push({
           slug,
-          label: `${nextCode || cur.code}・${nextTitle || cur.title}`,
+          label: `${ov.code || cur.code}・${nextTitle || cur.title}`,
           summary: hasOv ? `更新：${changedFields.join('、')}` : '還原預設內容',
           override: hasOv ? ov : null,
         });
@@ -1278,54 +1487,119 @@ export function previewCsvImport(
         const ov: PuzzleOverrideInput = {};
         const changedFields: string[] = [];
 
-        const nextCode = codeIdx >= 0 ? (r[codeIdx] ?? '').trim() : cur.code;
-        if (nextCode && nextCode !== webBase.code) ov.code = nextCode;
-        if (nextCode && nextCode !== cur.code) changedFields.push('題號');
+        if (codeIdx >= 0) {
+          const nextCode = (r[codeIdx] ?? '').trim();
+          if (nextCode && nextCode !== webBase.code) ov.code = nextCode;
+          if (nextCode && nextCode !== cur.code) changedFields.push('No.');
+        } else if (existingPub?.code) {
+          ov.code = existingPub.code;
+        }
 
-        const nextLookup = lookupIdx >= 0 ? (r[lookupIdx] ?? '').trim().toUpperCase() : cur.lookupCode;
-        if (nextLookup && nextLookup !== webBase.slug.toUpperCase()) ov.lookupCode = nextLookup;
-        if (nextLookup && nextLookup !== cur.lookupCode) changedFields.push('短碼');
+        const defaultLookup = (webBase.lookupCode || webBase.slug).toUpperCase();
+        if (lookupIdx >= 0) {
+          const nextLookup = (r[lookupIdx] ?? '').trim().toUpperCase();
+          if (nextLookup && nextLookup !== defaultLookup) ov.lookupCode = nextLookup;
+          if (nextLookup && nextLookup !== cur.lookupCode) changedFields.push('Code');
+        } else if (existingPub?.lookupCode) {
+          ov.lookupCode = existingPub.lookupCode;
+        }
 
-        if (stageVal && stageVal !== webBase.stage) ov.stage = stageVal;
-        if (stageVal && stageVal !== cur.stage) changedFields.push('階段');
+        if (stageIdx >= 0) {
+          const webStageVal = rawStage ? normalizeImportStageForWeb(rawStage) : '';
+          if (webStageVal && webStageVal !== webBase.stage) ov.stage = webStageVal;
+          if (webStageVal && webStageVal !== cur.stage) changedFields.push('階段');
+        } else if (existingPub?.stage) {
+          ov.stage = existingPub.stage;
+        }
 
-        if (catVal && ['遁逃構想', '願力匯聚', '憶念迴響'].includes(catVal)) {
-          if (catVal !== webBase.category) ov.category = catVal;
-          if (catVal !== cur.category) changedFields.push('分類');
+        if (catIdx >= 0) {
+          if (catVal && ['遁逃構想', '願力匯聚', '憶念迴響'].includes(catVal)) {
+            if (catVal !== webBase.category) ov.category = catVal;
+            if (catVal !== cur.category) changedFields.push('分類');
+          }
+        } else if (existingPub?.category) {
+          ov.category = existingPub.category;
         }
 
         const nextTitle = (r[titleIdx] ?? '').trim();
         if (nextTitle && nextTitle !== webBase.title) ov.title = nextTitle;
-        if (nextTitle && nextTitle !== cur.title) changedFields.push('標題');
+        if (nextTitle && nextTitle !== cur.title) changedFields.push('名稱');
 
-        const nextSub = subIdx >= 0 ? (r[subIdx] ?? '').trim() : '';
-        if (nextSub && nextSub !== webBase.subtitle) ov.subtitle = nextSub;
-        if (nextSub && nextSub !== cur.subtitle) changedFields.push('副標題');
-
-        const nextPrompt = promptIdx >= 0 ? (r[promptIdx] ?? '').trim() : '';
-        if (nextPrompt && nextPrompt !== webBase.introText) ov.prompt = nextPrompt;
-        if (nextPrompt && nextPrompt !== cur.introText) changedFields.push('題幹');
-
-        const nextReward = rewardIdx >= 0 ? (r[rewardIdx] ?? '').trim() : '';
-        if (nextReward && nextReward !== webBase.rewardText) ov.rewardText = nextReward;
-        if (nextReward && nextReward !== cur.rewardText) changedFields.push('獎勵');
-
-        if (durationSec !== undefined && durationSec !== webBase.durationSec) {
-          ov.durationSec = durationSec;
-        }
-        if (durationSec !== undefined && durationSec !== cur.durationSec) changedFields.push('秒數');
-
-        const defaultTwist = isPostTwistPuzzleSlug(webBase.slug);
-        if (twistFlag !== undefined && twistFlag !== defaultTwist) {
-          ov.requiresTwist = twistFlag;
-        }
-        if (twistFlag !== undefined && twistFlag !== cur.requiresTwist) {
-          changedFields.push('下半場限制');
+        if (subIdx >= 0) {
+          const nextSub = (r[subIdx] ?? '').trim();
+          if (nextSub && nextSub !== webBase.subtitle) ov.subtitle = nextSub;
+          if (nextSub && nextSub !== cur.subtitle) changedFields.push('副標題');
+        } else if (existingPub?.subtitle) {
+          ov.subtitle = existingPub.subtitle;
         }
 
-        const nextGmNote = gmNoteIdx >= 0 ? (r[gmNoteIdx] ?? '').trim() : '';
-        if (nextGmNote && nextGmNote !== webBase.gmQuickAnswer) ov.gmQuickAnswer = nextGmNote;
-        if (nextGmNote && nextGmNote !== cur.gmQuickAnswer) changedFields.push('GM速查');
+        const defaultRawIntro = (
+          webBase.introHeading ? `${webBase.introHeading}\n${webBase.introText}` : webBase.introText
+        ).trim();
+        if (introIdx >= 0) {
+          const nextIntro = (r[introIdx] ?? '').trim();
+          if (nextIntro && nextIntro !== defaultRawIntro) ov.introText = nextIntro;
+          if (nextIntro && nextIntro !== cur.rawIntro.trim()) changedFields.push('導入');
+        } else if (existingPub?.introText) {
+          ov.introText = existingPub.introText;
+        }
+
+        const defaultRawContent = `${webBase.rulesHeading || '【作答規則】'}\n${webBase.rulesBullets
+          .map((b) => `• ${b}`)
+          .join('\n')}`.trim();
+        if (contentIdx >= 0) {
+          const nextContent = (r[contentIdx] ?? '').trim();
+          if (nextContent && nextContent !== defaultRawContent) ov.contentText = nextContent;
+          if (nextContent && nextContent !== cur.rawContent.trim()) changedFields.push('內容');
+        } else if (existingPub?.contentText) {
+          ov.contentText = existingPub.contentText;
+        }
+
+        if (clueIdx >= 0) {
+          const nextClue = (r[clueIdx] ?? '').trim();
+          const defaultClue = (webBase.postSolveClue ?? '').trim();
+          if (nextClue && nextClue !== defaultClue) ov.postSolveClue = nextClue;
+          if (nextClue !== cur.postSolveClue.trim()) changedFields.push('解謎後線索');
+        } else if (existingPub?.postSolveClue) {
+          ov.postSolveClue = existingPub.postSolveClue;
+        }
+
+        if (rewardIdx >= 0) {
+          const nextReward = (r[rewardIdx] ?? '').trim();
+          if (nextReward && nextReward !== webBase.rewardText) ov.rewardText = nextReward;
+          if (nextReward && nextReward !== cur.rewardText) changedFields.push('獎勵');
+        } else if (existingPub?.rewardText) {
+          ov.rewardText = existingPub.rewardText;
+        }
+
+        if (durIdx >= 0) {
+          if (durationSec !== undefined && durationSec !== webBase.durationSec) {
+            ov.durationSec = durationSec;
+          }
+          if (durationSec !== undefined && durationSec !== cur.durationSec) changedFields.push('秒數');
+        } else if (existingPub?.durationSec !== undefined) {
+          ov.durationSec = existingPub.durationSec;
+        }
+
+        if (twistIdx >= 0) {
+          const defaultTwist = isPostTwistPuzzleSlug(webBase.slug);
+          if (twistFlag !== undefined && twistFlag !== defaultTwist) {
+            ov.requiresTwist = twistFlag;
+          }
+          if (twistFlag !== undefined && twistFlag !== cur.requiresTwist) {
+            changedFields.push('下半場限制');
+          }
+        } else if (typeof existingPub?.requiresTwist === 'boolean') {
+          ov.requiresTwist = existingPub.requiresTwist;
+        }
+
+        if (gmNoteIdx >= 0) {
+          const nextGmNote = (r[gmNoteIdx] ?? '').trim();
+          if (nextGmNote && nextGmNote !== webBase.gmQuickAnswer) ov.gmQuickAnswer = nextGmNote;
+          if (nextGmNote && nextGmNote !== cur.gmQuickAnswer) changedFields.push('GM速查');
+        } else if (existingStaff?.gmQuickAnswer) {
+          ov.gmQuickAnswer = existingStaff.gmQuickAnswer;
+        }
 
         if (changedFields.length === 0) {
           unchangedCount += 1;
@@ -1335,7 +1609,7 @@ export function previewCsvImport(
         const hasOv = Object.keys(ov).length > 0;
         puzzleChanges.push({
           slug,
-          label: `${nextCode || cur.code}・${nextTitle || cur.title}`,
+          label: `${ov.code || cur.code}・${nextTitle || cur.title}`,
           summary: hasOv ? `更新：${changedFields.join('、')}` : '還原預設內容',
           override: hasOv ? ov : null,
         });
@@ -1361,7 +1635,7 @@ export function previewCsvImport(
     puzzleChanges: [],
     unchangedCount: 0,
     errors: [
-      '無法辨識欄位格式，請使用本系統匯出的「全站文案表」或「36 題任務表」CSV 範本，保留第一行標題列。',
+      '無法辨識欄位格式，請直接貼上包含「No. / 階段 / 名稱 / 導入 / 內容 / 解謎後線索 / Code」的 Excel 表格，或使用系統匯出的 CSV 範本（保留第一行標題列）。',
     ],
   };
 }

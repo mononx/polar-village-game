@@ -959,7 +959,7 @@ export async function unlockTaskAutoClueInCloud(params: {
         return {
           ok: false,
           reason: 'not_open',
-          message: 'Firebase 尚未發佈最新版個人線索規則（personalPlot/unlocks/.../clues/t000），請總控先到 Firebase Console Publish 更新規則。',
+          message: 'Firebase 尚未發佈最新版個人線索規則（personalPlot/unlocks/.../clues/...），請總控先到 Firebase Console Publish 更新規則。',
         };
       }
       return {

@@ -32,7 +32,7 @@ export const PuzzlesHubPage: React.FC<PuzzlesHubPageProps> = ({
   const resolveAndOpenCode = (raw: string, fromScanner: boolean) => {
     const trimmed = raw.trim();
     if (!trimmed) {
-      setErrorMsg('請先輸入題紙上的題目編號（例：T000、S101、逃R1.1）。');
+      setErrorMsg('請先輸入任務識別碼或題目編號（例：4rhf46、逃1-1、T000）。');
       audioFX.playTick();
       return;
     }
@@ -67,7 +67,7 @@ export const PuzzlesHubPage: React.FC<PuzzlesHubPageProps> = ({
     if (fromScanner) {
       setCodeInput(extracted || trimmed);
     }
-    setErrorMsg('找不到這道題目，請核對題紙上的編號（例：T000、S101、逃R1.1）並改以手動輸入。');
+    setErrorMsg('找不到這個任務，請核對識別碼或題目編號（例：4rhf46、逃1-1、T000）並改以手動輸入。');
     audioFX.playError();
     navigator.vibrate?.(35);
   };
@@ -174,7 +174,7 @@ export const PuzzlesHubPage: React.FC<PuzzlesHubPageProps> = ({
               className="inline-flex items-center gap-1.5 text-sm font-extrabold text-gold-200"
             >
               <Keyboard className="w-4 h-4 text-gold-300 shrink-0" />
-              <span>無法掃碼？手動輸入題目編號</span>
+              <span>無法掃碼？手動輸入識別碼／編號</span>
             </label>
             <span className="text-[11px] font-medium text-[#9fbdb0]">大小寫、空格皆可</span>
           </div>
@@ -190,7 +190,7 @@ export const PuzzlesHubPage: React.FC<PuzzlesHubPageProps> = ({
                   setCodeInput(e.target.value);
                   if (errorMsg) setErrorMsg(null);
                 }}
-                placeholder="例：T000、S101、逃R1.1"
+                placeholder="例：4rhf46、逃1-1、T000"
                 autoComplete="off"
                 autoCorrect="off"
                 autoCapitalize="characters"
@@ -259,7 +259,7 @@ export const PuzzlesHubPage: React.FC<PuzzlesHubPageProps> = ({
         open={scannerOpen}
         title="📷 掃描任務 QR Code"
         subtitle="對準實體題紙上的 QR Code，辨識成功後會自動關閉相機並直接進入該題任務。"
-        manualPlaceholder="或手動貼上任務連結／題目編號（例：T000、S101）…"
+        manualPlaceholder="或手動貼上任務連結／識別碼（例：4rhf46、逃1-1、T000）…"
         fallbackHintLabel="改用手動輸入題目編號"
         onClose={() => setScannerOpen(false)}
         onSwitchToManual={() => {

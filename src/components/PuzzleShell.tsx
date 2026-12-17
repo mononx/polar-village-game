@@ -1,6 +1,6 @@
 import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { PuzzleMeta } from '../puzzles/registry';
-import type { AutoClueReward } from '../data/physicalPuzzles';
+import { stageToRoundNumber, type AutoClueReward } from '../data/physicalPuzzles';
 import { isValidOfficialCardSerial } from '../data/cards';
 import { isLiveSyncConfigured } from '../lib/firebaseConfig';
 import { readLocalCachedClues, unlockTaskAutoClueInCloud } from '../lib/personalPlot';
@@ -57,6 +57,8 @@ const GmPinModal = lazy(() =>
 export type PuzzleShellMeta = Omit<PuzzleMeta, 'category'> & {
   category: PuzzleMeta['category'] | '失落村史';
   lookupCode?: string;
+  rulesHeading?: string;
+  showContentDrawerInPlaying?: boolean;
   directComplete?: boolean;
   autoClue?: AutoClueReward;
 };
@@ -148,6 +150,7 @@ export function PuzzleShell<TState>({
   const [f5Alert, setF5Alert] = useState(false);
   const [isClaimHolding, setIsClaimHolding] = useState(false);
   const [rulesExpanded, setRulesExpanded] = useState<boolean>(() => !hasSeenPuzzleRules());
+  const [playingMemoOpen, setPlayingMemoOpen] = useState<boolean>(false);
   const [solvedStatsExpanded, setSolvedStatsExpanded] = useState<boolean>(false);
 
   const [playerIdentity, setPlayerIdentity] = useState<PlayerIdentity | null>(initialIdentity);
@@ -221,6 +224,7 @@ export function PuzzleShell<TState>({
     const latestId = loadPlayerIdentity();
     setSession(loaded);
     setRulesExpanded(!hasSeenPuzzleRules());
+    setPlayingMemoOpen(false);
     setSolvedStatsExpanded(false);
     setPlayerIdentity(latestId);
     setDraftSerial(latestId?.cardSerial ?? '');
@@ -422,12 +426,12 @@ export function PuzzleShell<TState>({
       clueTitle: meta.autoClue.clueTitle,
       clueBody: meta.autoClue.clueBody,
       clueTag: meta.autoClue.clueTag,
-      unlockedRound: 1,
+      unlockedRound: stageToRoundNumber(meta.stage, meta.slug),
       nowMs: now,
     });
     setAutoClueStatus(clueRes.ok ? 'saved' : 'error');
     setAutoClueError(clueRes.ok ? '' : clueRes.message);
-  }, [meta.autoClue, playerIdentity, getServerNow]);
+  }, [meta.autoClue, meta.stage, meta.slug, playerIdentity, getServerNow]);
 
   useEffect(() => {
     if (session.status !== 'solved' || !meta.autoClue || !playerIdentity || autoClueStatus !== 'idle') {
@@ -440,8 +444,28 @@ export function PuzzleShell<TState>({
       setAutoClueStatus('saved');
       return;
     }
+    const expectedPrizeKey = buildPrizeRecordKey(playerIdentity.cardSerial, meta.slug);
+    if (
+      syncConfigured &&
+      !useOfflineFallback &&
+      !meta.directComplete &&
+      prizeRecord?.recordKey !== expectedPrizeKey
+    ) {
+      return;
+    }
     void handleRetryAutoClue();
-  }, [session.status, meta.autoClue, playerIdentity, autoClueStatus, handleRetryAutoClue]);
+  }, [
+    session.status,
+    meta.autoClue,
+    meta.directComplete,
+    meta.slug,
+    playerIdentity,
+    autoClueStatus,
+    syncConfigured,
+    useOfflineFallback,
+    prizeRecord,
+    handleRetryAutoClue,
+  ]);
 
   const handleDirectCompleteSubmit = async (e?: React.FormEvent) => {
     e?.preventDefault();
@@ -502,7 +526,7 @@ export function PuzzleShell<TState>({
         clueTitle: meta.autoClue.clueTitle,
         clueBody: meta.autoClue.clueBody,
         clueTag: meta.autoClue.clueTag,
-        unlockedRound: 1,
+        unlockedRound: stageToRoundNumber(meta.stage, meta.slug),
         nowMs: now,
       });
       setAutoClueStatus(clueRes.ok ? 'saved' : 'error');
@@ -1012,7 +1036,7 @@ export function PuzzleShell<TState>({
                   <ChristmasGarlandDivider />
                   <div className="rounded-xl pv-well border-l-2 border-l-gold-400 px-3.5 py-2.5 space-y-1">
                     <div className="text-xs font-extrabold text-gold-300">{meta.introHeading}</div>
-                    <p className="text-xs leading-relaxed text-[#e2efe9]">{meta.introText}</p>
+                    <p className="text-xs leading-relaxed text-[#e2efe9] whitespace-pre-wrap">{meta.introText}</p>
                   </div>
                 </div>
 
@@ -1027,7 +1051,11 @@ export function PuzzleShell<TState>({
                     }}
                     className="w-full min-h-[44px] rounded-xl pv-well border border-gold-500/30 px-3.5 py-2 text-xs font-bold text-gold-200 flex items-center justify-center gap-1.5 active:scale-[0.98]"
                   >
-                    <span>ℹ️ 作答規則（點擊展開）▾</span>
+                    <span>
+                      {meta.rulesHeading
+                        ? `ℹ️ ${meta.rulesHeading}（點擊展開）▾`
+                        : 'ℹ️ 作答規則（點擊展開）▾'}
+                    </span>
                   </button>
                 ) : (
                   <div className="rounded-2xl pv-well border border-gold-500/30 overflow-hidden">
@@ -1041,7 +1069,7 @@ export function PuzzleShell<TState>({
                       }}
                       className="w-full min-h-[44px] px-3.5 py-2 border-b border-gold-500/20 text-xs font-extrabold text-gold-200 flex items-center justify-between gap-2 active:bg-white/5"
                     >
-                      <span>ℹ️ 作答規則</span>
+                      <span>{meta.rulesHeading ? `ℹ️ ${meta.rulesHeading}` : 'ℹ️ 作答規則'}</span>
                       <span className="text-[11px] text-[#9ab8ab]">收合 ▴</span>
                     </button>
                     <div className="p-3.5 space-y-2 text-xs text-[#c7ddd3] leading-relaxed">
@@ -1181,6 +1209,37 @@ export function PuzzleShell<TState>({
           {/* STATE 2: PLAYING */}
           {session.status === 'playing' && (
             <section className="flex-1 flex flex-col min-h-0">
+              {meta.showContentDrawerInPlaying && meta.rulesBullets.length > 0 && (
+                <div className="px-3.5 pt-2.5 pb-1 shrink-0">
+                  <div className="rounded-xl pv-well border border-gold-500/35 overflow-hidden">
+                    <button
+                      type="button"
+                      aria-expanded={playingMemoOpen}
+                      onClick={() => {
+                        audioFX.unlock();
+                        audioFX.playTick();
+                        setPlayingMemoOpen((v) => !v);
+                      }}
+                      className="w-full min-h-[38px] px-3 py-1.5 text-xs font-extrabold text-gold-200 flex items-center justify-between gap-2 active:bg-white/5"
+                    >
+                      <span>📋 {meta.rulesHeading || '操作備忘／任務內容'}</span>
+                      <span className="text-[11px] text-[#9ab8ab]">
+                        {playingMemoOpen ? '收合 ▴' : '點擊展開 ▾'}
+                      </span>
+                    </button>
+                    {playingMemoOpen && (
+                      <div className="px-3 py-2.5 border-t border-gold-500/20 space-y-1.5 text-xs text-[#d6e7df] leading-relaxed max-h-40 overflow-y-auto">
+                        {meta.rulesBullets.map((b, i) => (
+                          <div key={i} className="flex items-start gap-2">
+                            <span className="font-mono text-gold-300 font-bold shrink-0">•</span>
+                            <span className="whitespace-pre-wrap">{b}</span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
               {children({
                 session,
                 updatePuzzleState,
@@ -1313,24 +1372,28 @@ export function PuzzleShell<TState>({
                 </div>
               </div>
 
-              {/* Dedicated Task Completion & Auto-Clue Redemption Card (e.g. T000) */}
+              {/* Dedicated Task Completion & Auto-Clue Redemption Card (Formal 36 Missions + T000) */}
               {meta.autoClue && (
                 <div className="rounded-2xl pv-gold-card border-emerald-400/60 p-3.5 space-y-2.5 text-xs">
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-serif text-sm font-extrabold text-gold-200 flex items-center gap-1.5">
                       <ScrollText className="w-4 h-4 text-emerald-300 shrink-0" aria-hidden="true" />
-                      <span>任務完成兌獎畫面</span>
+                      <span>{meta.directComplete ? '任務完成兌獎畫面' : '📜 解謎後線索'}</span>
                     </span>
                     <span
                       className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold border shrink-0 ${
-                        autoClueStatus === 'saved'
+                        !playerIdentity
+                          ? 'bg-amber-950/85 border-amber-400/55 text-amber-200'
+                          : autoClueStatus === 'saved'
                           ? 'bg-emerald-950/90 border-emerald-400/65 text-emerald-200'
                           : autoClueStatus === 'error'
                           ? 'bg-crimson-900/90 border-rose-400/65 text-rose-100'
                           : 'bg-amber-950/85 border-amber-400/55 text-amber-200'
                       }`}
                     >
-                      {autoClueStatus === 'saved'
+                      {!playerIdentity
+                        ? '📌 綁定村民證後自動收藏'
+                        : autoClueStatus === 'saved'
                         ? '✓ 已寫入線索庫'
                         : autoClueStatus === 'error'
                         ? '⚠ 寫入待重試'
@@ -1338,21 +1401,31 @@ export function PuzzleShell<TState>({
                     </span>
                   </div>
 
-                  <div className="rounded-xl pv-well p-3 space-y-1.5">
+                  <div className="rounded-xl pv-well p-3 space-y-2">
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-[#9cb8ab]">任務編號：</span>
-                      <strong className="font-mono text-gold-200">{meta.lookupCode || meta.code}</strong>
+                      <strong className="font-mono text-gold-200">
+                        {meta.code}
+                        {meta.lookupCode && meta.lookupCode !== meta.code
+                          ? `（${meta.lookupCode}）`
+                          : ''}
+                      </strong>
                     </div>
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-[#9cb8ab] shrink-0">獲得線索：</span>
                       <strong className="text-emerald-200 text-right">{meta.autoClue.clueTitle}</strong>
                     </div>
+                    {meta.autoClue.clueBody && (
+                      <div className="rounded-lg bg-emerald-950/45 border border-emerald-400/35 px-3 py-2 text-xs leading-relaxed text-[#e3f2ec] whitespace-pre-wrap">
+                        {meta.autoClue.clueBody}
+                      </div>
+                    )}
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-[#9cb8ab] shrink-0">參加者名稱：</span>
                       <strong className="text-white text-right">
                         {playerIdentity
                           ? `${playerIdentity.playerName}（${playerIdentity.cardSerial}）`
-                          : '尚未綁定村民證'}
+                          : '尚未綁定村民證（於上方綁定即自動收藏）'}
                       </strong>
                     </div>
                     <div className="flex items-center justify-between gap-2">

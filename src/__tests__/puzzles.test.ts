@@ -1012,6 +1012,9 @@ describe('Physical Puzzles, Answer Normalization & Unified Code Routing', () => 
     }
     expect(findPuzzleRouteByCode('TAO-R1-1')?.route).toBe('#/p/tao-r1-1');
     expect(findPuzzleRouteByCode('  逃 R1.2  ')?.route).toBe('#/p/tao-r1-2');
+    expect(findPuzzleRouteByCode('4rhf46')?.route).toBe('#/p/tao-r1-1');
+    expect(findPuzzleRouteByCode('逃1-1')?.route).toBe('#/p/tao-r1-1');
+    expect(PUZZLE_REGISTRY.find((p) => p.slug === 'tao-r1-1')?.postSolveClue).toContain('逃 R1.1');
     expect(findPuzzleRouteByCode('願3.1')?.route).toBe('#/p/yuan-r3-1');
     expect(findPuzzleRouteByCode('#/p/yi-r1-1')?.route).toBe('#/p/yi-r1-1');
     expect(findPuzzleRouteByCode('　ＴＡＯ－Ｒ１－１　')?.route).toBe('#/p/tao-r1-1');

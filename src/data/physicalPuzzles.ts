@@ -16,11 +16,13 @@ export interface PhysicalPuzzleDef {
   stage: 'R1' | 'R2' | 'R3' | 'R4';
   category: '失落村史' | '憶念迴響' | '遁逃構想' | '願力匯聚';
   title: string;
+  introText?: string;
   prompt: string;
   answerPlaceholder: string;
   acceptedAnswers: string[];
   durationSec: number;
   hint: string;
+  postSolveClue?: string;
   directComplete?: boolean;
   isPlaceholder?: boolean;
   autoClue?: AutoClueReward;
@@ -47,12 +49,14 @@ function makePlaceholderSlot(params: {
     stage: params.stage,
     category: params.category,
     title: `待填任務・${params.lookupCode}（${params.code}）`,
+    introText: '【任務導入待填】此任務槽位已建立，請於「文案與 36 題編輯器」或貼上 Excel 填入【導入】故事。',
     prompt:
       '【待填題目內容】此任務槽位已建立，請由團隊於「文案與 36 題編輯器」或匯入 Excel 填入正式題幹、答案與提示。',
     answerPlaceholder: '輸入本題答案',
     acceptedAnswers: [params.lookupCode],
     durationSec: 300,
     hint: `【待填提示】目前預設測試答案為題碼 ${params.lookupCode}，請於「文案與 36 題編輯器」補上正式答案與提示。`,
+    postSolveClue: '',
     isPlaceholder: true,
   };
 }
@@ -352,6 +356,98 @@ export function verifyPhysicalAnswerWithHashes(
   return puzzle.acceptedAnswers.some((ans) => normalizePhysicalAnswer(ans) === norm);
 }
 
+export function parseIntroBlock(
+  rawIntro: string,
+  fallbackHeading: string,
+): { heading: string; body: string } {
+  const trimmed = (rawIntro || '').trim();
+  if (!trimmed) {
+    return { heading: fallbackHeading, body: '' };
+  }
+  const lines = trimmed
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+  if (lines.length >= 2 && /^【[^】]+】$/.test(lines[0])) {
+    return {
+      heading: lines[0],
+      body: lines.slice(1).join('\n').trim(),
+    };
+  }
+  return { heading: fallbackHeading, body: trimmed };
+}
+
+export function parseContentBlock(
+  rawContent: string,
+  fallbackHeading: string,
+): { heading: string; bullets: string[]; rawBody: string } {
+  const trimmed = (rawContent || '').trim();
+  if (!trimmed) {
+    return { heading: fallbackHeading, bullets: [], rawBody: '' };
+  }
+  const lines = trimmed
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+  if (lines.length >= 2 && /^【[^】]+】$/.test(lines[0])) {
+    const rest = lines.slice(1);
+    return {
+      heading: lines[0],
+      bullets: rest.map((l) => l.replace(/^[•·・\-*]\s*/, '').trim()).filter(Boolean),
+      rawBody: rest.join('\n').trim(),
+    };
+  }
+  return {
+    heading: fallbackHeading,
+    bullets: lines.map((l) => l.replace(/^[•·・\-*]\s*/, '').trim()).filter(Boolean),
+    rawBody: trimmed,
+  };
+}
+
+export function buildAutoClueFromPostSolve(params: {
+  slug: string;
+  code: string;
+  title: string;
+  category: string;
+  postSolveClue?: string;
+}): AutoClueReward | undefined {
+  const trimmed = (params.postSolveClue || '').trim();
+  if (!trimmed) return undefined;
+  const lines = trimmed
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+  let clueTitle: string;
+  let clueBody: string;
+  if (lines.length >= 2 && lines[0].length <= 80) {
+    clueTitle = lines[0].slice(0, 80);
+    clueBody = lines.slice(1).join('\n').trim().slice(0, 2000);
+  } else {
+    clueTitle = `${params.code}《${params.title}》・解謎線索`.slice(0, 80);
+    clueBody = trimmed.slice(0, 2000);
+  }
+  return {
+    missionId: params.slug,
+    missionTitle: `${params.code}・${params.title}`.slice(0, 80),
+    clueTitle,
+    clueBody,
+    clueTag: params.category.slice(0, 24) || '任務線索',
+  };
+}
+
+export function stageToRoundNumber(stage: string, slug: string): 1 | 2 | 3 | 4 {
+  const s = toHalfWidth(stage || '').trim().toUpperCase();
+  if (/4|R4|四/.test(s)) return 4;
+  if (/3|R3|三/.test(s)) return 3;
+  if (/2|R2|二/.test(s)) return 2;
+  if (/1|R1|一/.test(s)) return 1;
+  const cleanSlug = (slug || '').trim().toLowerCase();
+  if (cleanSlug.includes('-r4-')) return 4;
+  if (cleanSlug.includes('-r3-')) return 3;
+  if (cleanSlug.includes('-r2-')) return 2;
+  return 1;
+}
+
 function codeMatchesCandidate(strict: string, loose: string, candidate?: string): boolean {
   if (!candidate || !candidate.trim()) return false;
   const cStrict = normalizeCodeStrict(candidate);
@@ -362,6 +458,56 @@ function codeMatchesCandidate(strict: string, loose: string, candidate?: string)
     loose === cLoose ||
     (cShortNoR.length > 0 && loose === cShortNoR)
   );
+}
+
+const NO_PREFIX_MAP: Record<string, string> = {
+  逃: 'tao',
+  史: 'shi',
+  憶: 'yi',
+  願: 'yuan',
+};
+
+export function resolvePuzzleSlugFromNo(rawNo: string): string | null {
+  const clean = toHalfWidth(rawNo || '').trim();
+  if (!clean) return null;
+  const cleanLower = clean.toLowerCase();
+
+  const allSlugs = new Set<string>([
+    ...PUZZLE_REGISTRY.map((p) => p.slug),
+    ...PHYSICAL_PUZZLES.map((p) => p.slug),
+  ]);
+  if (allSlugs.has(cleanLower)) return cleanLower;
+
+  const zhMatch = clean.match(/^(逃|史|憶|願)\s*R?([1-4])\s*[-._·・]?\s*([1-9])$/i);
+  if (zhMatch) {
+    const prefix = NO_PREFIX_MAP[zhMatch[1]];
+    if (prefix) {
+      const candidate = `${prefix}-r${zhMatch[2]}-${zhMatch[3]}`;
+      if (allSlugs.has(candidate)) return candidate;
+    }
+  }
+
+  const strict = normalizeCodeStrict(clean);
+  const loose = normalizeCodeLoose(clean);
+  if (!strict) return null;
+
+  for (const p of PUZZLE_REGISTRY) {
+    if (
+      codeMatchesCandidate(strict, loose, p.code) ||
+      codeMatchesCandidate(strict, loose, p.lookupCode)
+    ) {
+      return p.slug;
+    }
+  }
+  for (const p of PHYSICAL_PUZZLES) {
+    if (
+      codeMatchesCandidate(strict, loose, p.code) ||
+      codeMatchesCandidate(strict, loose, p.lookupCode)
+    ) {
+      return p.slug;
+    }
+  }
+  return null;
 }
 
 export function findPuzzleRouteByCode(
@@ -377,6 +523,7 @@ export function findPuzzleRouteByCode(
     if (
       codeMatchesCandidate(strict, loose, p.slug) ||
       codeMatchesCandidate(strict, loose, p.code) ||
+      codeMatchesCandidate(strict, loose, p.lookupCode) ||
       codeMatchesCandidate(strict, loose, ov?.code) ||
       codeMatchesCandidate(strict, loose, ov?.lookupCode)
     ) {

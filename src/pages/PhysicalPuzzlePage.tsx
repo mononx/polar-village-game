@@ -41,7 +41,8 @@ function toShellMeta(def: ResolvedPhysicalPuzzle): PuzzleShellMeta {
     resetLabel: '清空輸入',
     seeded: false,
     directComplete: def.directComplete,
-    autoClue: def.autoClue,
+    autoClue: def.resolvedAutoClue,
+    showContentDrawerInPlaying: false,
     rewardText: def.customRewardText
       ? def.customRewardText
       : def.directComplete
@@ -49,8 +50,8 @@ function toShellMeta(def: ResolvedPhysicalPuzzle): PuzzleShellMeta {
       : isHighReward
       ? '高額題獎賞：1–2 人每人 6 幣｜3–5 人全隊共 32 幣＋普通技能卡'
       : '一般題獎賞：1–2 人每人 3 幣｜3–5 人全隊共 20 幣（本部上層 1–2 每人 +1 幣）＋線索卡＋普通技能卡',
-    introHeading: def.directComplete ? '【全流程測試任務・直接完成】' : '【請對照現場實體題紙作答】',
-    introText: def.prompt,
+    introHeading: def.introHeading,
+    introText: def.introText,
     rulesBullets: def.directComplete
       ? [
           '此為系統全流程驗證任務 T000，不須現場實體題紙或解謎操作。',
@@ -58,11 +59,11 @@ function toShellMeta(def: ResolvedPhysicalPuzzle): PuzzleShellMeta {
           '系統會即時將測試線索寫入 Firebase 線索庫，並自動跳轉至「任務完成兌獎畫面」。',
         ]
       : [
-          '按下「開始挑戰」後即啟動倒數，請與隊友一起看實體題紙解謎。',
+          '按下「開始挑戰」後即顯示本題內容並啟動倒數，請與隊友一同對照現場線索解謎。',
           '解出答案後在手機輸入並按「提交答案」（大小寫、全半形與空格均不影響）。',
-          '若答錯須稍等 8 秒後再試；答對後請保留畫面，直接找關主確認領獎。',
+          '若答錯須稍等 8 秒後再試；答對後畫面會顯示「解謎後線索」並自動收藏至線索冊，請找關主核銷領獎。',
         ],
-    gmQuickAnswer: `正確答案：${def.acceptedAnswers.join(' / ')}（題紙編號：${def.lookupCode}）`,
+    gmQuickAnswer: `正確答案：${def.acceptedAnswers.join(' / ')}（編號：${def.code}／識別碼：${def.lookupCode}）`,
     gmHints: [{ stuck: '現場提示', tip: def.hint }],
     featured: false,
   };
@@ -75,6 +76,7 @@ const PhysicalPuzzleBody: React.FC<{
   const { canEdit, editMode, openStudio } = useSiteCopy();
   const [answerInput, setAnswerInput] = useState('');
   const [errorText, setErrorText] = useState<string | null>(null);
+  const [showIntroDrawer, setShowIntroDrawer] = useState(false);
 
   const attempts = ctx.session.puzzleState?.attempts ?? 0;
   const inCooldown = ctx.cooldownRemainingMs > 0;
@@ -84,6 +86,7 @@ const PhysicalPuzzleBody: React.FC<{
   useEffect(() => {
     setAnswerInput('');
     setErrorText(null);
+    setShowIntroDrawer(false);
   }, [ctx.resetSignal]);
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -118,6 +121,8 @@ const PhysicalPuzzleBody: React.FC<{
     navigator.vibrate?.([35, 30, 45]);
     ctx.triggerCooldown(WRONG_ANSWER_COOLDOWN_MS);
   };
+
+  const hasIntroDrawer = !def.directComplete && Boolean(def.rawIntro.trim());
 
   return (
     <div className="flex-1 flex flex-col justify-between px-3.5 py-3 gap-3 overflow-y-auto">
@@ -155,7 +160,38 @@ const PhysicalPuzzleBody: React.FC<{
           <h2 className="font-serif text-lg font-extrabold text-gold-200 tracking-wide leading-snug">
             {def.title}
           </h2>
-          <p className="text-xs leading-relaxed text-[#d7e6df] whitespace-pre-wrap">{def.prompt}</p>
+          {def.contentHeading && (
+            <div className="text-xs font-extrabold text-gold-300">{def.contentHeading}</div>
+          )}
+          <p className="text-xs leading-relaxed text-[#d7e6df] whitespace-pre-wrap">
+            {def.contentBody || def.prompt}
+          </p>
+
+          {hasIntroDrawer && (
+            <div className="pt-1">
+              <button
+                type="button"
+                aria-expanded={showIntroDrawer}
+                onClick={() => {
+                  audioFX.unlock();
+                  audioFX.playTick();
+                  setShowIntroDrawer((v) => !v);
+                }}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg pv-well border border-gold-500/30 text-[11px] font-bold text-gold-200 active:scale-[0.98]"
+              >
+                <span>📖 查看導入故事</span>
+                <span className="text-[#9ab8ab]">{showIntroDrawer ? '收合 ▴' : '展開 ▾'}</span>
+              </button>
+              {showIntroDrawer && (
+                <div className="mt-2 rounded-xl pv-well border border-gold-500/25 px-3 py-2 space-y-1 text-xs">
+                  <div className="font-extrabold text-gold-300">{def.introHeading}</div>
+                  <p className="leading-relaxed text-[#d2e4dc] whitespace-pre-wrap">
+                    {def.introText}
+                  </p>
+                </div>
+              )}
+            </div>
+          )}
         </div>
 
         <form onSubmit={handleSubmit} className="rounded-2xl pv-gold-card p-3.5 space-y-3">
