@@ -232,6 +232,34 @@ export async function confirmPrizeRedemptionInCloud(
   }
 }
 
+export async function deletePrizeRedemptionInCloud(
+  recordKey: string,
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  if (!isLiveSyncConfigured()) {
+    return { ok: false, error: '尚未設定 Firebase 雲端資料庫' };
+  }
+  const canonicalKey = normalizePrizeRecordKey(recordKey);
+  if (!isValidPrizeRecordKey(canonicalKey)) {
+    return { ok: false, error: '兌獎編號格式無效' };
+  }
+
+  try {
+    const staffAuth = await ensureStaffAuthReady();
+    if (!staffAuth.ok) {
+      return { ok: false, error: '請先登入總控雲端帳號後再刪除此筆兌獎紀錄' };
+    }
+    const [db, { ref, remove }] = await Promise.all([
+      getFirebaseDatabaseLazy(),
+      import('firebase/database'),
+    ]);
+
+    await remove(ref(db, `${PRIZE_REDEMPTIONS_ROOT}/${canonicalKey}`));
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: formatLiveSyncErrorZh(err) };
+  }
+}
+
 export async function clearAllPrizeRedemptionsInCloud(): Promise<
   { ok: true } | { ok: false; error: string }
 > {

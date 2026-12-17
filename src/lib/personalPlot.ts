@@ -871,13 +871,12 @@ export async function unlockTaskAutoClueInCloud(params: {
     vaultKey,
   };
 
-  const existingLocal = readLocalCachedClues(normSerial);
-  const alreadyLocal = existingLocal.find((c) => c.missionId === missionId);
-  if (!alreadyLocal) {
-    saveLocalCachedClues(normSerial, [newClue, ...existingLocal]);
-  }
-
   if (!isLiveSyncConfigured()) {
+    const existingLocal = readLocalCachedClues(normSerial);
+    const alreadyLocal = existingLocal.find((c) => c.missionId === missionId);
+    if (!alreadyLocal) {
+      saveLocalCachedClues(normSerial, [newClue, ...existingLocal]);
+    }
     return {
       ok: true,
       status: alreadyLocal ? 'already_unlocked' : 'unlocked',
@@ -935,6 +934,8 @@ export async function unlockTaskAutoClueInCloud(params: {
         ...newClue,
         unlockedAtMs: serverTimestamp(),
       });
+      const merged = [newClue, ...readLocalCachedClues(normSerial).filter((c) => c.missionId !== missionId)];
+      saveLocalCachedClues(normSerial, merged);
       return {
         ok: true,
         status: 'unlocked',

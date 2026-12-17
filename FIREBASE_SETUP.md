@@ -188,6 +188,14 @@
             },
             "$missionId": {
               ".write": "$cardSerial.matches(/^PV-(0[1-9]|[12][0-9]|30)$/) && auth != null && (!root.child('playerBindings/' + $cardSerial).exists() || root.child('playerBindings/' + $cardSerial + '/ownerUid').val() == auth.uid) && !data.exists() && newData.exists() && newData.hasChildren(['missionId', 'missionTitle', 'clueTitle', 'clueBody', 'clueTag', 'unlockedAtMs', 'unlockedRound', 'vaultKey']) && newData.child('missionId').val() == $missionId && newData.child('missionTitle').isString() && newData.child('missionTitle').val().length <= 80 && newData.child('clueTitle').isString() && newData.child('clueTitle').val().length <= 80 && newData.child('clueBody').isString() && newData.child('clueBody').val().length <= 2000 && newData.child('clueTag').isString() && newData.child('clueTag').val().length <= 24 && newData.child('unlockedAtMs').isNumber() && newData.child('unlockedRound').isNumber() && newData.child('vaultKey').isString() && newData.child('vaultKey').val().matches(/^[a-f0-9]{32}$/) && root.child('personalPlot/vault/' + $missionId + '/' + newData.child('vaultKey').val()).exists() && (!root.child('personalPlot/vault/' + $missionId + '/' + newData.child('vaultKey').val() + '/cardScope').exists() || root.child('personalPlot/vault/' + $missionId + '/' + newData.child('vaultKey').val() + '/cardScope').val() == 'ALL' || root.child('personalPlot/vault/' + $missionId + '/' + newData.child('vaultKey').val() + '/cardScope').val() == $cardSerial) && newData.child('clueTitle').val() == root.child('personalPlot/vault/' + $missionId + '/' + newData.child('vaultKey').val() + '/clueTitle').val() && newData.child('clueBody').val() == root.child('personalPlot/vault/' + $missionId + '/' + newData.child('vaultKey').val() + '/clueBody').val()",
+              "missionId": { ".validate": "newData.val() == $missionId" },
+              "missionTitle": { ".validate": "newData.isString() && newData.val().length <= 80" },
+              "clueTitle": { ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 80" },
+              "clueBody": { ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 2000" },
+              "clueTag": { ".validate": "newData.isString() && newData.val().length <= 24" },
+              "unlockedAtMs": { ".validate": "newData.isNumber()" },
+              "unlockedRound": { ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 4" },
+              "vaultKey": { ".validate": "newData.isString() && newData.val().matches(/^[a-f0-9]{32}$/)" },
               "$other": { ".validate": false }
             }
           }

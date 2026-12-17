@@ -157,10 +157,14 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
         }
 
         const win = window as unknown as { BarcodeDetector?: NativeBarcodeDetectorCtor };
-        const nativeDetector =
-          typeof win.BarcodeDetector === 'function'
-            ? new win.BarcodeDetector({ formats: ['qr_code'] })
-            : null;
+        let nativeDetector: InstanceType<NativeBarcodeDetectorCtor> | null = null;
+        if (typeof win.BarcodeDetector === 'function') {
+          try {
+            nativeDetector = new win.BarcodeDetector({ formats: ['qr_code'] });
+          } catch {
+            nativeDetector = null;
+          }
+        }
 
         if (!nativeDetector) {
           try {

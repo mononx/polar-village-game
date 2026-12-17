@@ -843,7 +843,7 @@ describe('Personal Plot & Clue Vault (Zero-Spoiler Crypto, Parsers & RTDB Rules)
           unlocks: {
             $cardSerial: {
               clues: {
-                $missionId: { '.write': string };
+                $missionId: Record<string, unknown>;
               };
             };
           };
@@ -868,10 +868,24 @@ describe('Personal Plot & Clue Vault (Zero-Spoiler Crypto, Parsers & RTDB Rules)
     expect(vaultReadRule).not.toContain('===');
     expect(vaultReadRule).not.toContain('!==');
 
-    const unlockWriteRule = pp.unlocks.$cardSerial.clues.$missionId['.write'];
+    const missionClueRule = pp.unlocks.$cardSerial.clues.$missionId as Record<string, unknown>;
+    const unlockWriteRule = String(missionClueRule['.write']);
     expect(unlockWriteRule).toContain('!data.exists()');
     expect(unlockWriteRule).toContain('/^[a-f0-9]{32}$/');
     expect(unlockWriteRule).toContain("root.child('personalPlot/vault/'");
+    for (const childKey of [
+      'missionId',
+      'missionTitle',
+      'clueTitle',
+      'clueBody',
+      'clueTag',
+      'unlockedAtMs',
+      'unlockedRound',
+      'vaultKey',
+    ]) {
+      expect(missionClueRule).toHaveProperty(childKey);
+    }
+    expect(missionClueRule.$other).toEqual({ '.validate': false });
   });
 
   it('CluesPage.tsx and personalPlot.ts stay zero-spoiler and isolate GM secrets & firebase static imports', () => {

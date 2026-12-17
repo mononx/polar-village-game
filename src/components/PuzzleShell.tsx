@@ -3,7 +3,7 @@ import type { PuzzleMeta } from '../puzzles/registry';
 import type { AutoClueReward } from '../data/physicalPuzzles';
 import { isValidOfficialCardSerial } from '../data/cards';
 import { isLiveSyncConfigured } from '../lib/firebaseConfig';
-import { unlockTaskAutoClueInCloud } from '../lib/personalPlot';
+import { readLocalCachedClues, unlockTaskAutoClueInCloud } from '../lib/personalPlot';
 import {
   bindPlayerCardInCloud,
   isValidCardSerialFormat,
@@ -76,6 +76,7 @@ interface PuzzleShellProps<TState> {
   onBackHome: () => void;
   onNavigate?: (hash: string) => void;
   hideBackButton?: boolean;
+  serverTimeOffsetMs?: number;
   children: (ctx: PuzzleRenderContext<TState>) => React.ReactNode;
 }
 
@@ -126,6 +127,7 @@ export function PuzzleShell<TState>({
   onBackHome,
   onNavigate,
   hideBackButton = false,
+  serverTimeOffsetMs = 0,
   children,
 }: PuzzleShellProps<TState>) {
   const syncConfigured = useMemo(() => isLiveSyncConfigured(), []);
@@ -139,7 +141,7 @@ export function PuzzleShell<TState>({
       true,
     ),
   );
-  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  const [nowMs, setNowMs] = useState<number>(() => Date.now() + serverTimeOffsetMs);
   const [muted, setMuted] = useState<boolean>(() => audioFX.isMuted());
   const [gmOpen, setGmOpen] = useState(false);
   const [resetSignal, setResetSignal] = useState(0);
@@ -179,6 +181,26 @@ export function PuzzleShell<TState>({
   const ensuredKeyRef = useRef('');
   const prevPrizeStatusRef = useRef<string | null>(null);
   const serialInputRef = useRef<HTMLInputElement | null>(null);
+  const serverTimeOffsetRef = useRef<number>(serverTimeOffsetMs);
+  serverTimeOffsetRef.current = serverTimeOffsetMs;
+  const sessionStatusRef = useRef(session.status);
+  sessionStatusRef.current = session.status;
+
+  const getServerNow = useCallback(() => Date.now() + serverTimeOffsetRef.current, []);
+
+  useEffect(() => {
+    setNowMs(Date.now() + serverTimeOffsetMs);
+  }, [serverTimeOffsetMs]);
+
+  const isHighReward = meta.category === '願力匯聚';
+  const gmRewardSummary = isHighReward
+    ? '👥 1–2人：每人 🍪6 幣｜3–5人：全隊共 🍪32 幣 ＋ 🃏普通技能卡'
+    : '👥 1–2人：每人 🍪3 幣｜3–5人：全隊共 🍪20 幣（本部上層 1–2 每人 +1 幣）＋ 📜線索卡 ＋ 🃏普通技能卡';
+  const effectiveRewardText = meta.directComplete
+    ? meta.autoClue
+      ? `${meta.autoClue.clueTitle}（測試任務獎勵，免派實體幣）`
+      : meta.rewardText
+    : gmRewardSummary;
 
   const cancelClaimHold = useCallback(() => {
     if (claimHoldRafRef.current) cancelAnimationFrame(claimHoldRafRef.current);
@@ -280,7 +302,7 @@ export function PuzzleShell<TState>({
   // Wall-clock 100ms HUD ticker
   useEffect(() => {
     const id = window.setInterval(() => {
-      const now = Date.now();
+      const now = getServerNow();
       setNowMs(now);
       setSession((prev) => {
         if (prev.status !== 'playing') return prev;
@@ -300,7 +322,7 @@ export function PuzzleShell<TState>({
       });
     }, 100);
     return () => window.clearInterval(id);
-  }, []);
+  }, [getServerNow]);
 
   const startChallenge = () => {
     audioFX.unlock();
@@ -310,11 +332,12 @@ export function PuzzleShell<TState>({
     } catch {
       // ignore storage quota / private mode
     }
+    const startNow = getServerNow();
     setSession((prev) => {
       const next: PuzzleSession<TState> = {
         ...prev,
         status: 'playing',
-        startedAtMs: Date.now(),
+        startedAtMs: startNow,
         solvedAtMs: null,
         cooldownUntilMs: null,
         seedNum: meta.seeded ? prev.seedNum ?? randomSeed4() : null,
@@ -336,43 +359,59 @@ export function PuzzleShell<TState>({
     });
   }, []);
 
-  const triggerCooldown = useCallback((durationMs: number) => {
-    setSession((prev) => {
-      const next: PuzzleSession<TState> = {
-        ...prev,
-        cooldownUntilMs: Date.now() + durationMs,
-      };
-      savePuzzleSession(next);
-      return next;
-    });
-  }, []);
+  const triggerCooldown = useCallback(
+    (durationMs: number) => {
+      const until = getServerNow() + durationMs;
+      setSession((prev) => {
+        const next: PuzzleSession<TState> = {
+          ...prev,
+          cooldownUntilMs: until,
+        };
+        savePuzzleSession(next);
+        return next;
+      });
+    },
+    [getServerNow],
+  );
 
-  const markSolved = useCallback((summaryNote?: string) => {
-    const now = Date.now();
-    audioFX.playVictory();
-    navigator.vibrate?.([25, 35, 70]);
-    const latestId = loadPlayerIdentity();
-    setPlayerIdentity(latestId);
-    if (latestId) {
-      setDraftSerial(latestId.cardSerial);
-      setDraftName(latestId.playerName);
-    }
-    setSession((prev) => {
-      const next: PuzzleSession<TState> = {
-        ...prev,
-        status: 'solved',
-        startedAtMs: prev.startedAtMs ?? now,
-        solvedAtMs: now,
-        summaryNote: summaryNote ?? prev.summaryNote,
-      };
-      savePuzzleSession(next);
-      return next;
-    });
-  }, []);
+  const markSolved = useCallback(
+    (summaryNote?: string) => {
+      if (sessionStatusRef.current === 'solved' || sessionStatusRef.current === 'timeout') {
+        return;
+      }
+      const now = getServerNow();
+      let transitioned = false;
+      setSession((prev) => {
+        if (prev.status === 'solved' || prev.status === 'timeout') {
+          return prev;
+        }
+        transitioned = true;
+        const next: PuzzleSession<TState> = {
+          ...prev,
+          status: 'solved',
+          startedAtMs: prev.startedAtMs ?? now,
+          solvedAtMs: now,
+          summaryNote: summaryNote ?? prev.summaryNote,
+        };
+        savePuzzleSession(next);
+        return next;
+      });
+      if (!transitioned) return;
+      audioFX.playVictory();
+      navigator.vibrate?.([25, 35, 70]);
+      const latestId = loadPlayerIdentity();
+      setPlayerIdentity(latestId);
+      if (latestId) {
+        setDraftSerial(latestId.cardSerial);
+        setDraftName(latestId.playerName);
+      }
+    },
+    [getServerNow],
+  );
 
   const handleRetryAutoClue = useCallback(async () => {
     if (!meta.autoClue || !playerIdentity) return;
-    const now = Date.now();
+    const now = getServerNow();
     setAutoClueStatus('writing');
     setAutoClueError('');
     const clueRes = await unlockTaskAutoClueInCloud({
@@ -388,10 +427,17 @@ export function PuzzleShell<TState>({
     });
     setAutoClueStatus(clueRes.ok ? 'saved' : 'error');
     setAutoClueError(clueRes.ok ? '' : clueRes.message);
-  }, [meta.autoClue, playerIdentity]);
+  }, [meta.autoClue, playerIdentity, getServerNow]);
 
   useEffect(() => {
     if (session.status !== 'solved' || !meta.autoClue || !playerIdentity || autoClueStatus !== 'idle') {
+      return;
+    }
+    const alreadyCached = readLocalCachedClues(playerIdentity.cardSerial).some(
+      (c) => c.missionId === meta.autoClue!.missionId,
+    );
+    if (alreadyCached) {
+      setAutoClueStatus('saved');
       return;
     }
     void handleRetryAutoClue();
@@ -423,7 +469,7 @@ export function PuzzleShell<TState>({
     setDirectCompleteBusy(true);
     setDirectCompleteError('');
 
-    const now = Date.now();
+    const now = getServerNow();
     if (syncConfigured) {
       const bindRes = await bindPlayerCardInCloud({
         cardSerial: normSerial,
@@ -464,16 +510,12 @@ export function PuzzleShell<TState>({
     }
 
     if (syncConfigured) {
-      const isHigh = meta.category === '願力匯聚';
-      const rewardTxt = isHigh
-        ? '👥 1–2人：每人 🍪6 幣｜3–5人：全隊共 🍪32 幣 ＋ 🃏普通技能卡'
-        : '👥 1–2人：每人 🍪3 幣｜3–5人：全隊共 🍪20 幣（本部上層 1–2 每人 +1 幣）＋ 📜線索卡 ＋ 🃏普通技能卡';
       const prizeRes = await ensurePrizeRedemptionRecordInCloud({
         cardSerial: normSerial,
         playerName: cleanName,
         puzzleSlug: meta.slug,
         puzzleTitle: `${meta.code}・${meta.title}`,
-        rewardText: meta.autoClue ? `${meta.autoClue.clueTitle}（測試任務獎勵）` : rewardTxt,
+        rewardText: effectiveRewardText,
         elapsedSec: 0,
         reloadCount: session.reloadCount || 0,
         nowMs: now,
@@ -485,6 +527,9 @@ export function PuzzleShell<TState>({
         saveCachedPrizeRecord(prizeRes.record);
         setPrizeError('');
         setPrizeErrorReason('');
+      } else {
+        setPrizeError(prizeRes.error);
+        setPrizeErrorReason(prizeRes.reason);
       }
     }
 
@@ -523,7 +568,7 @@ export function PuzzleShell<TState>({
       }
       if (pct >= 1) {
         cancelClaimHold();
-        const stampNow = Date.now();
+        const stampNow = getServerNow();
         audioFX.playPunch(true);
         navigator.vibrate?.([20, 30, 50]);
         setSession((prev) => {
@@ -620,11 +665,6 @@ export function PuzzleShell<TState>({
       ? 'text-amber-300'
       : 'text-[#f5f3ea]';
 
-  const isHighReward = meta.category === '願力匯聚';
-  const gmRewardSummary = isHighReward
-    ? '👥 1–2人：每人 🍪6 幣｜3–5人：全隊共 🍪32 幣 ＋ 🃏普通技能卡'
-    : '👥 1–2人：每人 🍪3 幣｜3–5人：全隊共 🍪20 幣（本部上層 1–2 每人 +1 幣）＋ 📜線索卡 ＋ 🃏普通技能卡';
-
   // Ensure single cloud prize record and subscribe for real-time redemption status ONLY when solved
   useEffect(() => {
     if (
@@ -655,7 +695,7 @@ export function PuzzleShell<TState>({
       setPrizeError('');
       setPrizeErrorReason('');
 
-      const solvedAt = session.solvedAtMs ?? Date.now();
+      const solvedAt = session.solvedAtMs ?? getServerNow();
       const elapsedAtSolve = Math.max(
         0,
         Math.floor((solvedAt - (session.startedAtMs ?? solvedAt)) / 1000),
@@ -666,7 +706,7 @@ export function PuzzleShell<TState>({
         playerName: playerIdentity.playerName,
         puzzleSlug: meta.slug,
         puzzleTitle: `${meta.code}・${meta.title}`,
-        rewardText: gmRewardSummary,
+        rewardText: effectiveRewardText,
         elapsedSec: elapsedAtSolve,
         reloadCount: session.reloadCount || 0,
         nowMs: solvedAt,
@@ -707,6 +747,8 @@ export function PuzzleShell<TState>({
           prevPrizeStatusRef.current = null;
           setPrizeRecord(null);
           clearCachedPrizeRecord(recordKey);
+          setPrizeError('雲端兌獎紀錄已被總控重設，點擊下方按鈕即可重新產生兌獎 QR。');
+          setPrizeErrorReason('');
         }
       },
       onError: (err) => {
@@ -731,8 +773,9 @@ export function PuzzleShell<TState>({
     meta.slug,
     meta.code,
     meta.title,
-    gmRewardSummary,
+    effectiveRewardText,
     prizeRetryNonce,
+    getServerNow,
   ]);
 
   // Render QR code only while prize record is pending; clear immediately once redeemed
@@ -786,7 +829,7 @@ export function PuzzleShell<TState>({
     setBindBusy(true);
     setBindError('');
 
-    const solvedAt = session.solvedAtMs ?? Date.now();
+    const solvedAt = session.solvedAtMs ?? getServerNow();
     const elapsedAtSolve = Math.max(
       0,
       Math.floor((solvedAt - (session.startedAtMs ?? solvedAt)) / 1000),
@@ -797,7 +840,7 @@ export function PuzzleShell<TState>({
       playerName: cleanName,
       puzzleSlug: meta.slug,
       puzzleTitle: `${meta.code}・${meta.title}`,
-      rewardText: gmRewardSummary,
+      rewardText: effectiveRewardText,
       elapsedSec: elapsedAtSolve,
       reloadCount: session.reloadCount || 0,
       nowMs: solvedAt,
@@ -1357,17 +1400,23 @@ export function PuzzleShell<TState>({
                   </div>
                   <span
                     className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold border shrink-0 ${
-                      isHighReward
+                      meta.directComplete
+                        ? 'bg-emerald-950/90 border-emerald-400/60 text-emerald-200'
+                        : isHighReward
                         ? 'bg-amber-950/90 border-amber-400/60 text-amber-200'
                         : 'pv-well border-gold-500/40 text-gold-300'
                     }`}
                   >
-                    {isHighReward ? '高額題（願力匯聚）' : '一般線索題'}
+                    {meta.directComplete
+                      ? '測試任務（免派實體幣）'
+                      : isHighReward
+                      ? '高額題（願力匯聚）'
+                      : '一般線索題'}
                   </span>
                 </div>
 
                 <div className="rounded-xl pv-well px-3 py-2.5 text-xs font-bold leading-relaxed text-[#f5f3ea]">
-                  {gmRewardSummary}
+                  {effectiveRewardText}
                 </div>
               </div>
 

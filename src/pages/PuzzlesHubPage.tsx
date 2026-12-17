@@ -38,7 +38,7 @@ export const PuzzlesHubPage: React.FC<PuzzlesHubPageProps> = ({
 
     const match = findPuzzleRouteByCode(trimmed);
     if (match) {
-      if (!twistUnlocked && POST_TWIST_YUAN_ROUTE_RE.test(match.route)) {
+      if (!twistUnlocked && !isGmMode && POST_TWIST_YUAN_ROUTE_RE.test(match.route)) {
         setScannerOpen(false);
         setErrorMsg('⏳ 此題目尚未開放，請核對目前回合的題紙編號！');
         audioFX.playError();
@@ -135,7 +135,7 @@ export const PuzzlesHubPage: React.FC<PuzzlesHubPageProps> = ({
                 直接開啟相機掃描任務 QR Code
               </h2>
               <p className="text-xs leading-relaxed text-[#b4cec2]">
-                對準題紙角落的 QR Code 掃描即可自動解析題號並進入限時作答畫面；通關後會自動寫入線索並跳轉兌獎畫面。
+                對準題紙角落的 QR Code 掃描即可自動解析題號並進入限時作答畫面；通關後會顯示一次性兌獎 QR 畫面（測試任務 T000 亦會自動寫入線索）。
               </p>
             </div>
           </div>

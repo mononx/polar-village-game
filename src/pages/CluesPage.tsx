@@ -19,7 +19,12 @@ import {
   type PlotConfig,
   type PublicPlotMission,
 } from '../lib/personalPlot';
-import { PLAYER_IDENTITY_EVENT } from '../lib/playerIdentity';
+import {
+  PLAYER_IDENTITY_EVENT,
+  loadPlayerIdentity,
+  savePlayerIdentity,
+  type PlayerIdentity,
+} from '../lib/playerIdentity';
 import { audioFX } from '../lib/audio';
 import { ChristmasGarlandDivider } from '../components/ChristmasAtmosphere';
 import { SecretScriptsPlayerSection } from '../components/SecretScriptsPlayerSection';
@@ -37,13 +42,6 @@ import {
   X,
 } from 'lucide-react';
 
-const CLUE_IDENTITY_STORAGE_KEY = 'polar_player_clue_identity_v1';
-
-interface CluePlayerIdentity {
-  cardSerial: string;
-  playerName: string;
-}
-
 export interface CluesPageProps {
   twistUnlocked: boolean;
   liveClock: LiveClockState | null;
@@ -53,22 +51,6 @@ export interface CluesPageProps {
   initialScriptCode?: string;
   isGmMode?: boolean;
   onBack?: () => void;
-}
-
-function loadSavedIdentity(): CluePlayerIdentity | null {
-  try {
-    const raw = localStorage.getItem(CLUE_IDENTITY_STORAGE_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as Partial<CluePlayerIdentity>;
-    const serial = typeof parsed.cardSerial === 'string' ? normalizeCardSerial(parsed.cardSerial) : '';
-    const name = typeof parsed.playerName === 'string' ? parsed.playerName.trim().slice(0, 32) : '';
-    if (!isValidCardSerialFormat(serial) || !isValidOfficialCardSerial(serial) || !name) {
-      return null;
-    }
-    return { cardSerial: serial, playerName: name };
-  } catch {
-    return null;
-  }
 }
 
 function formatClockHM(ms: number): string {
@@ -87,16 +69,17 @@ export const CluesPage: React.FC<CluesPageProps> = ({
   onBack,
 }) => {
   const syncConfigured = useMemo(() => isLiveSyncConfigured(), []);
-  const initialIdentity = useMemo(() => loadSavedIdentity(), []);
+  const initialIdentity = useMemo(() => loadPlayerIdentity(), []);
 
   const [clueTab, setClueTab] = useState<'missions' | 'scripts'>(() =>
     initialScriptCode ? 'scripts' : 'missions',
   );
-  const [identity, setIdentity] = useState<CluePlayerIdentity | null>(initialIdentity);
+  const [identity, setIdentity] = useState<PlayerIdentity | null>(initialIdentity);
   const [editingIdentity, setEditingIdentity] = useState<boolean>(() => !initialIdentity);
   const [draftSerial, setDraftSerial] = useState<string>(initialIdentity?.cardSerial ?? '');
   const [draftName, setDraftName] = useState<string>(initialIdentity?.playerName ?? '');
   const [identityError, setIdentityError] = useState<string>('');
+  const [bindBusy, setBindBusy] = useState<boolean>(false);
 
   const [config, setConfig] = useState<PlotConfig>({ ...DEFAULT_PLOT_CONFIG });
   const [missions, setMissions] = useState<PublicPlotMission[]>([]);
@@ -135,7 +118,7 @@ export const CluesPage: React.FC<CluesPageProps> = ({
   // Keep player identity reactive when updated in T000 or other views
   useEffect(() => {
     const syncIdentity = () => {
-      const latest = loadSavedIdentity();
+      const latest = loadPlayerIdentity();
       setIdentity((prev) => {
         if (!latest && !prev) return prev;
         if (latest && prev && latest.cardSerial === prev.cardSerial && latest.playerName === prev.playerName) {
@@ -231,6 +214,7 @@ export const CluesPage: React.FC<CluesPageProps> = ({
 
   const handleBindIdentity = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (bindBusy) return;
     audioFX.unlock();
     const normSerial = normalizeCardSerial(draftSerial);
     const cleanName = draftName.trim().slice(0, 32);
@@ -247,38 +231,39 @@ export const CluesPage: React.FC<CluesPageProps> = ({
       return;
     }
 
-    const nextIdentity: CluePlayerIdentity = {
+    const nextIdentity: PlayerIdentity = {
       cardSerial: normSerial,
       playerName: cleanName,
     };
 
     if (syncConfigured) {
-      const cloudRes = await savePlayerClueProfileInCloud({
-        cardSerial: normSerial,
-        playerName: cleanName,
-        updatedAtMs: Date.now() + serverTimeOffsetRef.current,
-      });
-      if (!cloudRes.ok && cloudRes.reason === 'bound_other_device') {
-        audioFX.playError();
-        setIdentityError(cloudRes.error);
-        return;
+      setBindBusy(true);
+      setIdentityError('');
+      try {
+        const cloudRes = await savePlayerClueProfileInCloud({
+          cardSerial: normSerial,
+          playerName: cleanName,
+          updatedAtMs: Date.now() + serverTimeOffsetRef.current,
+        });
+        if (!cloudRes.ok) {
+          audioFX.playError();
+          setIdentityError(cloudRes.error);
+          return;
+        }
+      } finally {
+        setBindBusy(false);
       }
     }
 
     setIdentityError('');
     setUnlockSyncError('');
+    savePlayerIdentity(nextIdentity);
     setIdentity(nextIdentity);
     setDraftSerial(normSerial);
     setDraftName(cleanName);
     setEditingIdentity(false);
     setRedeemFeedback(null);
     audioFX.playTick();
-
-    try {
-      localStorage.setItem(CLUE_IDENTITY_STORAGE_KEY, JSON.stringify(nextIdentity));
-    } catch {
-      // ignore storage errors
-    }
   };
 
   const handleRedeemSubmit = async (e: React.FormEvent) => {
@@ -540,10 +525,11 @@ export const CluesPage: React.FC<CluesPageProps> = ({
               )}
               <button
                 type="submit"
-                className="flex-1 min-h-[48px] px-4 py-2.5 rounded-xl pv-btn-brass text-sm font-extrabold flex items-center justify-center gap-1.5"
+                disabled={bindBusy}
+                className="flex-1 min-h-[48px] px-4 py-2.5 rounded-xl pv-btn-brass text-sm font-extrabold flex items-center justify-center gap-1.5 disabled:opacity-55"
               >
                 <IdCard className="w-4 h-4 shrink-0" aria-hidden="true" />
-                <span>確認綁定身份</span>
+                <span>{bindBusy ? '綁定驗證中…' : '確認綁定身份'}</span>
               </button>
             </div>
           </form>

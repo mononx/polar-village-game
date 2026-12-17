@@ -65,7 +65,10 @@ import {
   extractTaskCodeFromScan,
   findPuzzleRouteByCode,
   getPhysicalPuzzle,
+  isPostTwistPuzzleSlug,
 } from '../data/physicalPuzzles';
+import { deletePrizeRedemptionInCloud } from '../lib/prizeRedemptionGm';
+import { computeRemainingMs } from '../lib/storage';
 import {
   CHECKPOINT_MAX_BARRIER,
   CHECKPOINT_MIN_BARRIER,
@@ -1513,3 +1516,67 @@ describe('Workflow 8: Item system hardening, edit preservation, transfer confirm
     expect(inboxRule.$eventId['.validate'].length).toBeLessThanOrEqual(950);
   });
 });
+
+describe('Workflow 9: Task End-to-End Hardening (Twist Guard, Clock Bounds, Bind Sync & Single-Record Delete)', () => {
+  it('blocks post-twist puzzles on direct route access before twistUnlocked and forwards serverTimeOffsetMs + onNavigate', () => {
+    expect(isPostTwistPuzzleSlug('yuan-r3-1')).toBe(true);
+    expect(isPostTwistPuzzleSlug('yuan-r4-2')).toBe(true);
+    expect(isPostTwistPuzzleSlug('tao-r1-1')).toBe(false);
+    expect(isPostTwistPuzzleSlug('t000')).toBe(false);
+
+    const puzzlePage = fs.readFileSync(path.resolve(__dirname, '../pages/PuzzlePage.tsx'), 'utf8');
+    expect(puzzlePage).toContain('isPostTwistPuzzleSlug');
+    expect(puzzlePage).toContain('onNavigate={onNavigate}');
+    expect(puzzlePage).toContain('serverTimeOffsetMs={serverTimeOffsetMs}');
+
+    const physicalPage = fs.readFileSync(path.resolve(__dirname, '../pages/PhysicalPuzzlePage.tsx'), 'utf8');
+    expect(physicalPage).toContain('isPostTwistPuzzleSlug');
+    expect(physicalPage).toContain('serverTimeOffsetMs={serverTimeOffsetMs}');
+
+    const appSrc = fs.readFileSync(path.resolve(__dirname, '../App.tsx'), 'utf8');
+    expect(appSrc).toContain('clearInitialRedeemParams');
+  });
+
+  it('clamps computeRemainingMs upper bound to durationMs and syncs CluesPage identity & PuzzleShell T000 rewards', () => {
+    expect(
+      computeRemainingMs(
+        {
+          puzzleId: 'tao-r1-1',
+          status: 'playing',
+          startedAtMs: 1_000_000,
+          durationMs: 300_000,
+          solvedAtMs: null,
+          cooldownUntilMs: null,
+          reloadCount: 0,
+          resetCount: 0,
+          seedNum: null,
+        },
+        900_000,
+      ),
+    ).toBe(300_000);
+
+    const cluesPage = fs.readFileSync(path.resolve(__dirname, '../pages/CluesPage.tsx'), 'utf8');
+    expect(cluesPage).toContain('savePlayerIdentity(nextIdentity)');
+    expect(cluesPage).toContain('if (!cloudRes.ok)');
+
+    const shellSrc = fs.readFileSync(path.resolve(__dirname, '../components/PuzzleShell.tsx'), 'utf8');
+    expect(shellSrc).toContain('getServerNow');
+    expect(shellSrc).toContain('effectiveRewardText');
+    expect(shellSrc).toContain("if (prev.status === 'solved' || prev.status === 'timeout')");
+
+    const prizeGmSrc = fs.readFileSync(path.resolve(__dirname, '../lib/prizeRedemptionGm.ts'), 'utf8');
+    expect(prizeGmSrc).toContain('export async function deletePrizeRedemptionInCloud');
+    expect(typeof deletePrizeRedemptionInCloud).toBe('function');
+
+    const redeemPanelSrc = fs.readFileSync(
+      path.resolve(__dirname, '../components/gm/GmPrizeRedeemPanel.tsx'),
+      'utf8',
+    );
+    expect(redeemPanelSrc).toContain('handleDeleteRecordTap');
+
+    const scannerSrc = fs.readFileSync(path.resolve(__dirname, '../components/QrScannerModal.tsx'), 'utf8');
+    expect(scannerSrc).toContain('try {');
+    expect(scannerSrc).toContain('new win.BarcodeDetector');
+  });
+});
+

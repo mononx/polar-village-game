@@ -530,6 +530,22 @@ export const App: React.FC = () => {
     navigate(isGmModeRef.current ? '#/gm' : '#/');
   }, [navigate]);
 
+  const clearInitialRedeemParams = useCallback(() => {
+    const raw = window.location.hash || '#/gm';
+    const noHash = raw.startsWith('#') ? raw.slice(1) : raw;
+    const [pathPart = '/gm', queryPart = ''] = noHash.split('?');
+    const params = new URLSearchParams(queryPart);
+    if (!params.has('redeem') && !params.has('t')) return;
+    params.delete('redeem');
+    params.delete('t');
+    const qs = params.toString();
+    const normPath = pathPart.startsWith('/') ? pathPart : `/${pathPart}`;
+    const nextHash = qs ? `#${normPath}?${qs}` : `#${normPath}`;
+    const cleanUrl = `${window.location.pathname}${window.location.search}${nextHash}`;
+    window.history.replaceState(null, '', cleanUrl);
+    setRoute(parseHash(nextHash));
+  }, []);
+
   const routeKey =
     route.view === 'puzzle' || route.view === 'physical'
       ? `${route.view}:${route.slug}`
@@ -594,6 +610,10 @@ export const App: React.FC = () => {
             <PuzzlePage
               slug={route.slug}
               onBackHome={() => navigate(isGmMode ? '#/gm?tab=tools' : '#/puzzles')}
+              onNavigate={navigate}
+              twistUnlocked={twistUnlocked}
+              isGmMode={isGmMode}
+              serverTimeOffsetMs={serverTimeOffsetMs}
             />
           </Suspense>
         </RouteErrorBoundary>
@@ -616,6 +636,9 @@ export const App: React.FC = () => {
               slug={route.slug}
               onBackHome={() => navigate(isGmMode ? '#/gm?tab=tools' : '#/puzzles')}
               onNavigate={navigate}
+              twistUnlocked={twistUnlocked}
+              isGmMode={isGmMode}
+              serverTimeOffsetMs={serverTimeOffsetMs}
             />
           </Suspense>
         </RouteErrorBoundary>
@@ -745,7 +768,7 @@ export const App: React.FC = () => {
                 routeNavTick={gmRouteNavTick}
                 initialRedeemKey={route.view === 'gm' ? route.redeemKey : undefined}
                 initialRedeemToken={route.view === 'gm' ? route.redeemToken : undefined}
-                onClearInitialRedeem={() => navigate('#/gm')}
+                onClearInitialRedeem={clearInitialRedeemParams}
                 onActiveTabChange={setGmActiveTab}
                 onGmLogout={() => setIsGmMode(false)}
               />

@@ -248,6 +248,10 @@ function normalizeCodeLoose(raw: string): string {
   return normalizeCodeStrict(raw).replace(/[-._·・/#]/g, '');
 }
 
+export function isPostTwistPuzzleSlug(slug: string): boolean {
+  return /^yuan-r[34]-/i.test(slug.trim());
+}
+
 export function getPhysicalPuzzle(slug: string): PhysicalPuzzleDef | undefined {
   const clean = slug.trim().toLowerCase();
   return PHYSICAL_PUZZLES.find(

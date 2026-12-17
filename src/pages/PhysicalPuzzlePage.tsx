@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   getPhysicalPuzzle,
+  isPostTwistPuzzleSlug,
   verifyPhysicalAnswer,
   type PhysicalPuzzleDef,
 } from '../data/physicalPuzzles';
@@ -13,6 +14,9 @@ interface PhysicalPuzzlePageProps {
   slug: string;
   onBackHome: () => void;
   onNavigate?: (hash: string) => void;
+  twistUnlocked?: boolean;
+  isGmMode?: boolean;
+  serverTimeOffsetMs?: number;
 }
 
 interface PhysicalSavedState {
@@ -223,7 +227,14 @@ const PhysicalPuzzleBody: React.FC<{
   );
 };
 
-export const PhysicalPuzzlePage: React.FC<PhysicalPuzzlePageProps> = ({ slug, onBackHome, onNavigate }) => {
+export const PhysicalPuzzlePage: React.FC<PhysicalPuzzlePageProps> = ({
+  slug,
+  onBackHome,
+  onNavigate,
+  twistUnlocked = false,
+  isGmMode = false,
+  serverTimeOffsetMs = 0,
+}) => {
   const def = useMemo(() => getPhysicalPuzzle(slug), [slug]);
   const meta = useMemo(() => (def ? toShellMeta(def) : null), [def]);
 
@@ -256,8 +267,36 @@ export const PhysicalPuzzlePage: React.FC<PhysicalPuzzlePageProps> = ({ slug, on
     );
   }
 
+  if (!twistUnlocked && !isGmMode && isPostTwistPuzzleSlug(def.slug)) {
+    return (
+      <div className="min-h-[100dvh] pv-bg-grid flex flex-col items-center justify-center p-5 text-center">
+        <div className="w-full max-w-[380px] rounded-2xl pv-gold-card pv-hero-plaque p-6 space-y-4">
+          <div className="w-12 h-12 mx-auto rounded-2xl pv-well border border-gold-400/40 flex items-center justify-center text-gold-300">
+            <Snowflake className="w-6 h-6" />
+          </div>
+          <h1 className="font-serif text-xl font-extrabold text-gold-200 tracking-wide">⏳ 此題目尚未開放</h1>
+          <p className="text-xs leading-relaxed text-[#b4cdc2]">
+            此題目尚未開放，請核對目前回合的題紙編號！
+          </p>
+          <button
+            type="button"
+            onClick={onBackHome}
+            className="w-full min-h-[48px] px-5 py-3 rounded-xl pv-btn-brass font-extrabold text-sm"
+          >
+            返回掃碼或輸入編號
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   return (
-    <PuzzleShell<PhysicalSavedState> meta={meta} onBackHome={onBackHome} onNavigate={onNavigate}>
+    <PuzzleShell<PhysicalSavedState>
+      meta={meta}
+      onBackHome={onBackHome}
+      onNavigate={onNavigate}
+      serverTimeOffsetMs={serverTimeOffsetMs}
+    >
       {(ctx) => <PhysicalPuzzleBody def={def} ctx={ctx} />}
     </PuzzleShell>
   );

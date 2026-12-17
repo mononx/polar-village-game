@@ -290,7 +290,7 @@ export function loadPuzzleSession<TState>(
 export function computeRemainingMs(session: PuzzleSession, now = Date.now()): number {
   if (!session.startedAtMs) return session.durationMs;
   const ref = session.status === 'solved' && session.solvedAtMs ? session.solvedAtMs : now;
-  return Math.max(0, session.durationMs - (ref - session.startedAtMs));
+  return Math.min(session.durationMs, Math.max(0, session.durationMs - (ref - session.startedAtMs)));
 }
 
 export function formatMMSS(ms: number): string {

@@ -1,6 +1,7 @@
 import React, { Suspense, lazy } from 'react';
 import { Snowflake } from 'lucide-react';
 import { getPuzzleMeta } from '../puzzles/registry';
+import { isPostTwistPuzzleSlug } from '../data/physicalPuzzles';
 import { PuzzleShell } from '../components/PuzzleShell';
 import type { KlotskiSavedState } from '../puzzles/tao-r1-1/KlotskiPuzzle';
 import type { FrostPumpSavedState } from '../puzzles/tao-r1-2/FrostPumpPuzzle';
@@ -47,9 +48,20 @@ const PuzzleBodyFallback: React.FC = () => (
 interface PuzzlePageProps {
   slug: string;
   onBackHome: () => void;
+  onNavigate?: (hash: string) => void;
+  twistUnlocked?: boolean;
+  isGmMode?: boolean;
+  serverTimeOffsetMs?: number;
 }
 
-export const PuzzlePage: React.FC<PuzzlePageProps> = ({ slug, onBackHome }) => {
+export const PuzzlePage: React.FC<PuzzlePageProps> = ({
+  slug,
+  onBackHome,
+  onNavigate,
+  twistUnlocked = false,
+  isGmMode = false,
+  serverTimeOffsetMs = 0,
+}) => {
   const meta = getPuzzleMeta(slug);
   if (!meta) {
     return (
@@ -76,10 +88,40 @@ export const PuzzlePage: React.FC<PuzzlePageProps> = ({ slug, onBackHome }) => {
     );
   }
 
+  if (!twistUnlocked && !isGmMode && isPostTwistPuzzleSlug(meta.slug)) {
+    return (
+      <div className="min-h-[100dvh] pt-[env(safe-area-inset-top)] pv-bg-grid flex flex-col items-center justify-center p-5 text-center">
+        <div className="w-full max-w-[380px] rounded-2xl pv-gold-card pv-hero-plaque p-6 space-y-4">
+          <div className="w-12 h-12 mx-auto rounded-2xl pv-well border border-gold-400/40 flex items-center justify-center text-gold-300">
+            <Snowflake className="w-6 h-6" />
+          </div>
+          <h1 className="font-serif text-xl font-extrabold text-gold-200 tracking-wide">
+            ⏳ 此題目尚未開放
+          </h1>
+          <p className="text-xs leading-relaxed text-[#b4cdc2]">
+            此題目尚未開放，請核對目前回合的題紙編號！
+          </p>
+          <button
+            type="button"
+            onClick={onBackHome}
+            className="w-full min-h-[48px] px-5 py-3 rounded-xl pv-btn-brass font-extrabold text-sm"
+          >
+            返回掃碼／輸碼頁
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   switch (meta.slug) {
     case 'tao-r1-1':
       return (
-        <PuzzleShell<KlotskiSavedState> meta={meta} onBackHome={onBackHome}>
+        <PuzzleShell<KlotskiSavedState>
+          meta={meta}
+          onBackHome={onBackHome}
+          onNavigate={onNavigate}
+          serverTimeOffsetMs={serverTimeOffsetMs}
+        >
           {(ctx) => (
             <Suspense fallback={<PuzzleBodyFallback />}>
               <KlotskiPuzzle ctx={ctx} />
@@ -89,7 +131,12 @@ export const PuzzlePage: React.FC<PuzzlePageProps> = ({ slug, onBackHome }) => {
       );
     case 'tao-r1-2':
       return (
-        <PuzzleShell<FrostPumpSavedState> meta={meta} onBackHome={onBackHome}>
+        <PuzzleShell<FrostPumpSavedState>
+          meta={meta}
+          onBackHome={onBackHome}
+          onNavigate={onNavigate}
+          serverTimeOffsetMs={serverTimeOffsetMs}
+        >
           {(ctx) => (
             <Suspense fallback={<PuzzleBodyFallback />}>
               <FrostPumpPuzzle ctx={ctx} />
@@ -99,7 +146,12 @@ export const PuzzlePage: React.FC<PuzzlePageProps> = ({ slug, onBackHome }) => {
       );
     case 'yuan-r3-1':
       return (
-        <PuzzleShell<TuringSavedState> meta={meta} onBackHome={onBackHome}>
+        <PuzzleShell<TuringSavedState>
+          meta={meta}
+          onBackHome={onBackHome}
+          onNavigate={onNavigate}
+          serverTimeOffsetMs={serverTimeOffsetMs}
+        >
           {(ctx) => (
             <Suspense fallback={<PuzzleBodyFallback />}>
               <TuringPuzzle ctx={ctx} />
@@ -109,7 +161,12 @@ export const PuzzlePage: React.FC<PuzzlePageProps> = ({ slug, onBackHome }) => {
       );
     case 'yuan-r3-2':
       return (
-        <PuzzleShell<TorusSavedState> meta={meta} onBackHome={onBackHome}>
+        <PuzzleShell<TorusSavedState>
+          meta={meta}
+          onBackHome={onBackHome}
+          onNavigate={onNavigate}
+          serverTimeOffsetMs={serverTimeOffsetMs}
+        >
           {(ctx) => (
             <Suspense fallback={<PuzzleBodyFallback />}>
               <TorusDualPuzzle ctx={ctx} />
@@ -119,7 +176,12 @@ export const PuzzlePage: React.FC<PuzzlePageProps> = ({ slug, onBackHome }) => {
       );
     case 'yuan-r3-3':
       return (
-        <PuzzleShell<SagradaSavedState> meta={meta} onBackHome={onBackHome}>
+        <PuzzleShell<SagradaSavedState>
+          meta={meta}
+          onBackHome={onBackHome}
+          onNavigate={onNavigate}
+          serverTimeOffsetMs={serverTimeOffsetMs}
+        >
           {(ctx) => (
             <Suspense fallback={<PuzzleBodyFallback />}>
               <SagradaPuzzle ctx={ctx} />
@@ -129,7 +191,12 @@ export const PuzzlePage: React.FC<PuzzlePageProps> = ({ slug, onBackHome }) => {
       );
     case 'yuan-r4-1':
       return (
-        <PuzzleShell<SolitaireChessSavedState> meta={meta} onBackHome={onBackHome}>
+        <PuzzleShell<SolitaireChessSavedState>
+          meta={meta}
+          onBackHome={onBackHome}
+          onNavigate={onNavigate}
+          serverTimeOffsetMs={serverTimeOffsetMs}
+        >
           {(ctx) => (
             <Suspense fallback={<PuzzleBodyFallback />}>
               <SolitaireChessPuzzle ctx={ctx} />
@@ -139,7 +206,12 @@ export const PuzzlePage: React.FC<PuzzlePageProps> = ({ slug, onBackHome }) => {
       );
     case 'yi-r1-1':
       return (
-        <PuzzleShell<XiangqiSavedState> meta={meta} onBackHome={onBackHome}>
+        <PuzzleShell<XiangqiSavedState>
+          meta={meta}
+          onBackHome={onBackHome}
+          onNavigate={onNavigate}
+          serverTimeOffsetMs={serverTimeOffsetMs}
+        >
           {(ctx) => (
             <Suspense fallback={<PuzzleBodyFallback />}>
               <XiangqiPuzzle ctx={ctx} />

@@ -343,6 +343,9 @@ export const GmPinModal: React.FC<GmPinModalProps> = ({
                   ? '⚠️ 再點一次確認重設本關'
                   : '🔄 重設此題（清除倒數與作答紀錄）'}
               </button>
+              <p className="text-[11px] text-[#9bb8ab] leading-relaxed text-center">
+                重設僅清除此手機本機倒數與作答；若已雲端核銷領獎，需由總控於「兌獎核銷」刪除該筆紀錄方可重新領取。
+              </p>
             </div>
           </div>
         )}

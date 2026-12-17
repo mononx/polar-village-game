@@ -11,6 +11,7 @@ import {
 import {
   clearAllPrizeRedemptionsInCloud,
   confirmPrizeRedemptionInCloud,
+  deletePrizeRedemptionInCloud,
   subscribeAllPrizeRedemptions,
 } from '../../lib/prizeRedemptionGm';
 import { formatMMSS } from '../../lib/storage';
@@ -83,6 +84,8 @@ export const GmPrizeRedeemPanel: React.FC<GmPrizeRedeemPanelProps> = ({
 
   const [confirmClearAll, setConfirmClearAll] = useState<boolean>(false);
   const [clearBusy, setClearBusy] = useState<boolean>(false);
+  const [confirmDeleteRecordKey, setConfirmDeleteRecordKey] = useState<string>('');
+  const [deleteRecordBusy, setDeleteRecordBusy] = useState<boolean>(false);
 
   const serverTimeOffsetRef = useRef(serverTimeOffsetMs);
   serverTimeOffsetRef.current = serverTimeOffsetMs;
@@ -133,6 +136,17 @@ export const GmPrizeRedeemPanel: React.FC<GmPrizeRedeemPanelProps> = ({
     const id = window.setTimeout(() => setConfirmClearAll(false), 4000);
     return () => window.clearTimeout(id);
   }, [confirmClearAll]);
+
+  // Auto-cancel 2-tap single-record delete confirmation after 4 seconds
+  useEffect(() => {
+    if (!confirmDeleteRecordKey) return;
+    const id = window.setTimeout(() => setConfirmDeleteRecordKey(''), 4000);
+    return () => window.clearTimeout(id);
+  }, [confirmDeleteRecordKey]);
+
+  useEffect(() => {
+    setConfirmDeleteRecordKey('');
+  }, [selectedKey]);
 
   const counts = useMemo(() => {
     let pending = 0;
@@ -212,17 +226,24 @@ export const GmPrizeRedeemPanel: React.FC<GmPrizeRedeemPanelProps> = ({
     setScannedToken('');
     setVerifyFeedback(null);
     setScanError('');
-    onClearInitialRedeem?.();
+    setConfirmDeleteRecordKey('');
+    if (initialRedeemKey) {
+      onClearInitialRedeem?.();
+    }
   };
 
   const handleQrScanResult = (rawValue: string) => {
     setScannerOpen(false);
     setScanError('');
     setVerifyFeedback(null);
+    setConfirmDeleteRecordKey('');
 
     const parsed = parseRedeemQrValue(rawValue);
     if (parsed) {
       audioFX.playTick();
+      if (initialRedeemKey) {
+        onClearInitialRedeem?.();
+      }
       setSelectedKey(parsed.recordKey);
       setScannedToken(parsed.redeemToken ?? '');
       setFilterStatus('all');
@@ -298,6 +319,29 @@ export const GmPrizeRedeemPanel: React.FC<GmPrizeRedeemPanelProps> = ({
       message: res.message,
     });
     onToastRef.current?.(res.message);
+  };
+
+  const handleDeleteRecordTap = async (recordKey: string) => {
+    if (!isCommand || deleteRecordBusy) return;
+    if (confirmDeleteRecordKey !== recordKey) {
+      audioFX.playWarningTick();
+      setConfirmDeleteRecordKey(recordKey);
+      return;
+    }
+    setConfirmDeleteRecordKey('');
+    setDeleteRecordBusy(true);
+    const res = await deletePrizeRedemptionInCloud(recordKey);
+    setDeleteRecordBusy(false);
+
+    if (res.ok) {
+      audioFX.playTick();
+      clearSelection();
+      onToastRef.current?.(`已刪除雲端兌獎紀錄 ${recordKey}（玩家現可重試）`);
+    } else {
+      audioFX.playError();
+      setScanError(res.error);
+      onToastRef.current?.(res.error);
+    }
   };
 
   const handleClearAllTap = async () => {
@@ -550,12 +594,34 @@ export const GmPrizeRedeemPanel: React.FC<GmPrizeRedeemPanelProps> = ({
               {selectedRecord.status === 'pending' && (
                 <button
                   type="button"
-                  disabled={confirmBusy}
+                  disabled={confirmBusy || deleteRecordBusy}
                   onClick={() => void handleConfirmRedeem()}
                   className="w-full min-h-[54px] px-4 py-3 rounded-xl font-extrabold text-sm tracking-wide text-pine-950 bg-gradient-to-b from-emerald-300 via-emerald-400 to-emerald-500 border border-emerald-100/70 shadow-[inset_0_1px_0_rgba(255,255,255,0.45),0_6px_18px_rgba(0,0,0,0.4)] flex items-center justify-center gap-2 active:scale-[0.985] disabled:opacity-55 transition-all"
                 >
                   <ShieldCheck className="w-5 h-5 shrink-0" aria-hidden="true" />
                   <span>{confirmBusy ? '雲端原子核銷中…' : '✅ 確認兌獎並核銷'}</span>
+                </button>
+              )}
+
+              {isCommand && (
+                <button
+                  type="button"
+                  disabled={deleteRecordBusy || confirmBusy}
+                  onClick={() => void handleDeleteRecordTap(selectedRecord.recordKey)}
+                  className={`w-full min-h-[44px] px-3 py-2 rounded-xl border text-xs font-extrabold flex items-center justify-center gap-1.5 transition-colors disabled:opacity-50 ${
+                    confirmDeleteRecordKey === selectedRecord.recordKey
+                      ? 'bg-crimson-700 border-amber-300 text-white shadow'
+                      : 'pv-btn-ghost border-rose-500/45 text-rose-200'
+                  }`}
+                >
+                  <Trash2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  <span>
+                    {deleteRecordBusy
+                      ? '刪除紀錄中…'
+                      : confirmDeleteRecordKey === selectedRecord.recordKey
+                      ? '⚠️ 再點一次確認刪除此筆紀錄（允許重挑）'
+                      : '🗑️ 刪除此筆雲端紀錄（允許重新挑戰／補發）'}
+                  </span>
                 </button>
               )}
             </div>

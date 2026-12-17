@@ -3,6 +3,7 @@ import { audioFX } from '../../lib/audio';
 import type { LiveClockState } from '../../lib/gameClock';
 import type { LiveConnectionStatus, StaffCloudRole } from '../../lib/liveSync';
 import {
+  TEST_TASK_T000_ID,
   generateMissionId,
   normalizeVerificationCode,
   parseAllowedCardsCsv,
@@ -1190,6 +1191,24 @@ export const GmCluesPanel: React.FC<GmCluesPanelProps> = ({
                   R{m.minRound}·{m.title.slice(0, 8)} ({missionUnlockCounts.get(m.id) ?? 0})
                 </button>
               ))}
+              {missionUnlockCounts.has(TEST_TASK_T000_ID) &&
+                !gmMissions.some((m) => m.id === TEST_TASK_T000_ID) && (
+                  <button
+                    type="button"
+                    aria-pressed={missionFilterId === TEST_TASK_T000_ID}
+                    onClick={() => {
+                      audioFX.playTick();
+                      setMissionFilterId(TEST_TASK_T000_ID);
+                    }}
+                    className={`min-h-[44px] px-3 py-1.5 rounded-xl text-[11px] font-extrabold border whitespace-nowrap ${
+                      missionFilterId === TEST_TASK_T000_ID
+                        ? 'pv-btn-brass'
+                        : 'pv-btn-ghost text-[#d3c1cf]'
+                    }`}
+                  >
+                    🧪 T000 測試任務 ({missionUnlockCounts.get(TEST_TASK_T000_ID) ?? 0})
+                  </button>
+                )}
             </div>
 
             <div className="space-y-1">
