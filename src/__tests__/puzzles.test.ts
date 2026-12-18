@@ -731,10 +731,15 @@ describe('Zero-Spoiler Participant Guarantees & Twist Auto-Unlock Validation', (
     const puzzleShell = readSrc('components/PuzzleShell.tsx');
     expect(puzzleShell).toContain('關主應發獎勵速查卡');
     expect(puzzleShell).toContain('CLAIM_HOLD_MS = 1500');
-    expect(puzzleShell).toContain('🎅 關主確認發獎（長按 1.5 秒）');
+    expect(puzzleShell).toContain('⛔ 玩家請勿點擊，交由現場關主操作');
+    expect(puzzleShell).toContain('關主確認發獎');
+    expect(puzzleShell).toContain('按住確認中...');
+    expect(puzzleShell).toContain('✅ 已領獎');
     expect(puzzleShell).toContain('關主已發獎');
     expect(puzzleShell).toContain('claimedAtMs');
     expect(puzzleShell).toContain('🏠 完成，返回主頁');
+    expect(puzzleShell).not.toContain('返回雲端即時兌獎模式');
+    expect(puzzleShell).not.toContain('useOfflineFallback');
 
     const gmPinModal = readSrc('components/GmPinModal.tsx');
     expect(gmPinModal).not.toContain('1225');

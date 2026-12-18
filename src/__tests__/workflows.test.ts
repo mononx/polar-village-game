@@ -183,7 +183,14 @@ describe('Workflow 1: Prize Redemption (redeem_prize.jpg)', () => {
     expect(shellSrc).not.toContain('renderQrDataUrl');
     expect(shellSrc).not.toContain('buildRedeemQrPayload');
     expect(shellSrc).not.toContain('qrUrl');
-    expect(shellSrc).toContain('待兌獎 — 任務完成憑證');
+    expect(shellSrc).not.toContain('useOfflineFallback');
+    expect(shellSrc).not.toContain('返回雲端即時兌獎模式');
+    expect(shellSrc).toContain('confirmPrizeRedemptionOnDeviceInCloud');
+    expect(shellSrc).toContain('⛔ 玩家請勿點擊，交由現場關主操作');
+    expect(shellSrc).toContain('關主確認發獎');
+    expect(shellSrc).toContain('按住確認中...');
+    expect(shellSrc).toContain('✅ 已領獎');
+    expect(shellSrc).toContain('aria-disabled="true"');
 
     const redeemPanelSrc = fs.readFileSync(
       path.resolve(__dirname, '../components/gm/GmPrizeRedeemPanel.tsx'),
@@ -715,6 +722,13 @@ describe('Security, Zero-Spoiler, Zero-Leak & RTDB Rules Contracts', () => {
     expect(r.snitchSystem).toBeDefined();
     expect(r.playerBindings).toBeDefined();
     expect(r.prizeRedemptions).toBeDefined();
+    const prizeRules = r.prizeRedemptions as {
+      $recordKey: { '.read': string; '.write': string; '.validate': string };
+    };
+    expect(prizeRules.$recordKey['.write']).toContain("data.child('ownerUid').val() == auth.uid");
+    expect(prizeRules.$recordKey['.write']).toContain('players/player_');
+    expect(prizeRules.$recordKey['.write']).toContain("newData.child('status').val() == 'redeemed'");
+    expect(prizeRules.$recordKey['.write'].length).toBeLessThanOrEqual(950);
     expect(r.secretScripts).toBeDefined();
     expect(r.gameLedger).toBeDefined();
     expect(r.areaControl).toBeDefined();

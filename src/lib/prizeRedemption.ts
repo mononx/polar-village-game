@@ -4,6 +4,7 @@ import {
   formatLiveSyncErrorZh,
   getFirebaseDatabaseLazy,
   isFirebasePermissionDeniedError as isPermissionDeniedErr,
+  runTransactionWithLiveSeed,
   subscribeAuthedRtdbValue,
 } from './liveSync';
 import { OFFICIAL_CARD_RANGE_LABEL, PRIZE_RECORD_KEY_RE } from './playerConfig';
@@ -387,6 +388,131 @@ export async function ensurePrizeRedemptionRecordInCloud(
         ok: false,
         reason: 'permission_denied',
         error: '雲端兌獎權限檢查未通過，請確認網路狀態或通知總控檢查安全規則',
+      };
+    }
+
+    return {
+      ok: false,
+      reason: 'network',
+      error: formatLiveSyncErrorZh(err),
+    };
+  }
+}
+
+export interface ConfirmPrizeOnDeviceParams extends EnsurePrizeRecordParams {
+  redeemedByRole?: string;
+}
+
+export type ConfirmPrizeOnDeviceResult =
+  | { ok: true; record: PrizeRedemptionRecord; alreadyRedeemed: boolean }
+  | {
+      ok: false;
+      reason:
+        | 'unconfigured'
+        | 'invalid_identity'
+        | 'invalid_puzzle'
+        | 'name_mismatch'
+        | 'bound_other_device'
+        | 'auth_disabled'
+        | 'permission_denied'
+        | 'network';
+      error: string;
+    };
+
+export async function confirmPrizeRedemptionOnDeviceInCloud(
+  params: ConfirmPrizeOnDeviceParams,
+): Promise<ConfirmPrizeOnDeviceResult> {
+  const ensureRes = await ensurePrizeRedemptionRecordInCloud(params);
+  if (!ensureRes.ok) {
+    return {
+      ok: false,
+      reason: ensureRes.reason,
+      error: ensureRes.error,
+    };
+  }
+
+  if (ensureRes.record.status === 'redeemed') {
+    return {
+      ok: true,
+      record: ensureRes.record,
+      alreadyRedeemed: true,
+    };
+  }
+
+  const recordKey = ensureRes.record.recordKey;
+  const cleanRole = (params.redeemedByRole || '現場關主').trim().slice(0, 32) || '現場關主';
+  const stampNow = Math.max(
+    0,
+    Math.floor(Number.isFinite(params.nowMs) ? (params.nowMs as number) : Date.now()),
+  );
+
+  try {
+    const [db, { get, ref }] = await Promise.all([
+      getFirebaseDatabaseLazy(),
+      import('firebase/database'),
+    ]);
+    const recordRef = ref(db, `${PRIZE_REDEMPTIONS_ROOT}/${recordKey}`);
+
+    const tx = await runTransactionWithLiveSeed(recordRef, (curr) => {
+      if (!curr || typeof curr !== 'object' || Array.isArray(curr)) {
+        return undefined;
+      }
+      const obj = curr as Record<string, unknown>;
+      if (obj.status !== 'pending') {
+        return undefined;
+      }
+      return {
+        ...obj,
+        status: 'redeemed',
+        redeemedAtMs: stampNow,
+        redeemedByRole: cleanRole,
+      };
+    });
+
+    if (tx.committed) {
+      const committed = parsePrizeRedemptionRecord(recordKey, tx.snapshot.val()) ?? {
+        ...ensureRes.record,
+        status: 'redeemed',
+        redeemedAtMs: stampNow,
+        redeemedByRole: cleanRole,
+      };
+      return {
+        ok: true,
+        record: committed,
+        alreadyRedeemed: false,
+      };
+    }
+
+    const fromTx = parsePrizeRedemptionRecord(recordKey, tx.snapshot.val());
+    if (fromTx?.status === 'redeemed') {
+      return {
+        ok: true,
+        record: fromTx,
+        alreadyRedeemed: true,
+      };
+    }
+
+    const latestSnap = await get(recordRef);
+    const latest = parsePrizeRedemptionRecord(recordKey, latestSnap.val());
+    if (latest?.status === 'redeemed') {
+      return {
+        ok: true,
+        record: latest,
+        alreadyRedeemed: true,
+      };
+    }
+
+    return {
+      ok: false,
+      reason: 'network',
+      error: '更新雲端發獎狀態失敗，請再長按重試',
+    };
+  } catch (err) {
+    if (isPermissionDeniedErr(err)) {
+      return {
+        ok: false,
+        reason: 'permission_denied',
+        error: '雲端發獎寫入被拒絕，請確認已在 Firebase 後台發布最新安全規則。',
       };
     }
 
