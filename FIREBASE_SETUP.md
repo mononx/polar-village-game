@@ -190,7 +190,7 @@
               ".write": "auth != null && $cardSerial.matches(/^PV-(0[1-9]|[1-3][0-9]|40)$/) && (!root.child('playerBindings/' + $cardSerial).exists() || root.child('playerBindings/' + $cardSerial + '/ownerUid').val() == auth.uid) && !data.exists() && newData.exists() && newData.hasChildren(['missionId', 'missionTitle', 'clueTitle', 'clueBody', 'clueTag', 'unlockedAtMs', 'unlockedRound', 'vaultKey']) && newData.child('missionId').val() == 't000' && newData.child('clueTitle').isString() && newData.child('clueBody').isString() && newData.child('unlockedAtMs').isNumber()"
             },
             "$missionId": {
-              ".write": "$cardSerial.matches(/^PV-(0[1-9]|[1-3][0-9]|40)$/) && auth != null && (!root.child('playerBindings/' + $cardSerial).exists() || root.child('playerBindings/' + $cardSerial + '/ownerUid').val() == auth.uid) && !data.exists() && newData.exists() && newData.hasChildren(['missionId', 'missionTitle', 'clueTitle', 'clueBody', 'clueTag', 'unlockedAtMs', 'unlockedRound', 'vaultKey']) && newData.child('missionId').val() == $missionId && newData.child('missionTitle').isString() && newData.child('missionTitle').val().length <= 80 && newData.child('clueTitle').isString() && newData.child('clueTitle').val().length <= 80 && newData.child('clueBody').isString() && newData.child('clueBody').val().length <= 2000 && newData.child('clueTag').isString() && newData.child('clueTag').val().length <= 24 && newData.child('unlockedAtMs').isNumber() && newData.child('unlockedRound').isNumber() && newData.child('vaultKey').isString() && newData.child('vaultKey').val().matches(/^[a-f0-9]{32}$/) && ((root.child('personalPlot/vault/' + $missionId + '/' + newData.child('vaultKey').val()).exists() && (!root.child('personalPlot/vault/' + $missionId + '/' + newData.child('vaultKey').val() + '/cardScope').exists() || root.child('personalPlot/vault/' + $missionId + '/' + newData.child('vaultKey').val() + '/cardScope').val() == 'ALL' || root.child('personalPlot/vault/' + $missionId + '/' + newData.child('vaultKey').val() + '/cardScope').val() == $cardSerial) && newData.child('clueTitle').val() == root.child('personalPlot/vault/' + $missionId + '/' + newData.child('vaultKey').val() + '/clueTitle').val() && newData.child('clueBody').val() == root.child('personalPlot/vault/' + $missionId + '/' + newData.child('vaultKey').val() + '/clueBody').val()) || ($missionId.matches(/^(tao|yi|shi|yuan)-r[1-4]-[1-9]$/) && root.child('prizeRedemptions/' + $cardSerial + '__' + $missionId + '/ownerUid').val() == auth.uid))",
+              ".write": "$cardSerial.matches(/^PV-(0[1-9]|[1-3][0-9]|40)$/) && auth != null && (!root.child('playerBindings/' + $cardSerial).exists() || root.child('playerBindings/' + $cardSerial + '/ownerUid').val() == auth.uid) && !data.exists() && newData.exists() && newData.hasChildren(['missionId', 'missionTitle', 'clueTitle', 'clueBody', 'clueTag', 'unlockedAtMs', 'unlockedRound', 'vaultKey']) && newData.child('vaultKey').val().matches(/^[a-f0-9]{32}$/) && ((root.child('personalPlot/vault/' + $missionId + '/' + newData.child('vaultKey').val()).exists() && (!root.child('personalPlot/vault/' + $missionId + '/' + newData.child('vaultKey').val() + '/cardScope').exists() || root.child('personalPlot/vault/' + $missionId + '/' + newData.child('vaultKey').val() + '/cardScope').val() == 'ALL' || root.child('personalPlot/vault/' + $missionId + '/' + newData.child('vaultKey').val() + '/cardScope').val() == $cardSerial) && newData.child('clueTitle').val() == root.child('personalPlot/vault/' + $missionId + '/' + newData.child('vaultKey').val() + '/clueTitle').val() && newData.child('clueBody').val() == root.child('personalPlot/vault/' + $missionId + '/' + newData.child('vaultKey').val() + '/clueBody').val()) || ($missionId.matches(/^(tao|yi|shi|yuan)-r[1-4]-[1-9]$/) && root.child('prizeRedemptions/' + $cardSerial + '__' + $missionId + '/ownerUid').val() == auth.uid) || ($missionId.beginsWith('riddle_') && root.child('secretRiddles/claims/' + $cardSerial + '/' + $missionId + '/ownerUid').val() == auth.uid))",
               "missionId": { ".validate": "newData.val() == $missionId" },
               "missionTitle": { ".validate": "newData.isString() && newData.val().length <= 80" },
               "clueTitle": { ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 80" },
@@ -450,13 +450,51 @@
           }
         }
       }
+    },
+    "secretRiddles": {
+      ".write": "auth != null && auth.token.email == 'gm@polar-village.hk'",
+      "gmList": {
+        ".read": "auth != null && (auth.token.email == 'gm@polar-village.hk' || auth.token.email == 'staff@polar-village.hk')",
+        ".write": "auth != null && auth.token.email == 'gm@polar-village.hk'"
+      },
+      "answers": {
+        ".read": false,
+        ".write": "auth != null && auth.token.email == 'gm@polar-village.hk'",
+        "$normalizedCode": {
+          ".read": "auth != null"
+        }
+      },
+      "claims": {
+        ".read": "auth != null && (auth.token.email == 'gm@polar-village.hk' || auth.token.email == 'staff@polar-village.hk')",
+        ".write": "auth != null && auth.token.email == 'gm@polar-village.hk'",
+        "$cardSerial": {
+          ".read": "auth != null && (($cardSerial.matches(/^PV-(0[1-9]|[1-3][0-9]|40)$/) && (!root.child('playerBindings/' + $cardSerial).exists() || root.child('playerBindings/' + $cardSerial + '/ownerUid').val() == auth.uid)) || auth.token.email == 'gm@polar-village.hk' || auth.token.email == 'staff@polar-village.hk')",
+          "$riddleId": {
+            ".write": "auth != null && (auth.token.email == 'gm@polar-village.hk' || ($cardSerial.matches(/^PV-(0[1-9]|[1-3][0-9]|40)$/) && $riddleId.matches(/^riddle_[a-z0-9_-]{3,32}$/) && !data.exists() && newData.exists() && (!root.child('playerBindings/' + $cardSerial).exists() || root.child('playerBindings/' + $cardSerial + '/ownerUid').val() == auth.uid) && newData.child('ownerUid').val() == auth.uid && newData.child('riddleId').val() == $riddleId && newData.child('cardSerial').val() == $cardSerial && newData.child('codeProof').isString() && root.child('secretRiddles/answers/' + newData.child('codeProof').val() + '/id').val() == $riddleId && newData.child('claimedAtMs').isNumber()))"
+          }
+        }
+      }
+    },
+    "gameSystem": {
+      ".write": "auth != null && auth.token.email == 'gm@polar-village.hk'",
+      "schedule": {
+        ".read": true,
+        ".write": "auth != null && auth.token.email == 'gm@polar-village.hk'",
+        ".validate": "!newData.exists() || (newData.hasChildren(['isPaused', 'updatedAtMs']) && newData.child('isPaused').isBoolean() && newData.child('updatedAtMs').isNumber() && (!newData.hasChild('pausedAt') || newData.child('pausedAt').isNumber()))",
+        "phases": {
+          "$idx": {
+            ".validate": "newData.hasChildren(['phaseId', 'phaseName', 'startTime', 'endTime']) && newData.child('phaseId').isString() && newData.child('phaseId').val().length <= 48 && newData.child('phaseName').isString() && newData.child('phaseName').val().length >= 1 && newData.child('phaseName').val().length <= 80 && newData.child('startTime').isNumber() && newData.child('endTime').isNumber() && newData.child('endTime').val() > newData.child('startTime').val()"
+          }
+        }
+      }
     }
   }
 }
 ```
 
 呢份規則確保：
-- 任何玩家手機都可以**即時免登入讀取** `/liveState`（自動反轉＋跟隨時鐘）、`/announcements`（即時公告欄）、`/areaControlPublic`（參加者唯讀「據點現況」4 項資訊）及 `/siteCopy/public`（線上直編／Excel 匯入的公開文案、活動設定與題目公開描述／答案雜湊；**絕對不含明文答案或提示**）。
+- 任何玩家手機都可以**即時免登入讀取** `/liveState`（自動反轉＋跟隨時鐘）、`/gameSystem/schedule`（伺服器絕對時間多回合倒數與統一暫停／順延時間表）、`/announcements`（即時公告欄）、`/areaControlPublic`（參加者於每 10 分鐘整點抓取「據點現況」4 項資訊）及 `/siteCopy/public`（線上直編／Excel 匯入的公開文案、活動設定與題目公開描述／答案雜湊；**絕對不含明文答案或提示**）。
+- `secretRiddles/answers` 父層設為 `.read: false`，任何玩家或前端都**無法列出或偷看所有暗號庫**，僅能對精確標準化後的單一節點 `$normalizedCode` 查詢；答對寫入 `secretRiddles/claims/$cardSerial/$riddleId` 並憑 `ownerUid` 權限自動寫入線索冊或綁定指定道具。
 - `/siteCopy/staff` 僅限總控、關主及文案編輯員（`editor@polar-village.hk`）讀取並由總控或編輯員寫入，用來安全存放 36 題題庫的明文參考答案與關主提示。
 - 透過 Firebase **Anonymous（匿名登入）** 把 `PV-01..PV-40` 一次性綁定到玩家本機 `auth.uid`：**任何人均無法切號碼偷看其他玩家嘅個人線索或修改他人資料**。
 - `personalPlot/vault` 及 `secretScripts/vault` 禁止列出清單：唯有符合資格／首名兌換者先可以讀取正文；《幕後劇本》被人領取後會回傳中性拒絕，**絕對唔會洩漏劇本內容或持有人身份**；另開放全流程測試任務 `personalPlot/missions/t000`、`t000` 測試線索，以及正式 36 題憑 `prizeRedemptions`（且 `ownerUid == auth.uid`）於解謎成功後自動將「解謎後線索」收藏至 `personalPlot/unlocks/$cardSerial/clues/$missionId`。

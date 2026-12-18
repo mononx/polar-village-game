@@ -6,6 +6,7 @@ import {
   BookOpen,
   ChevronRight,
   Compass,
+  KeyRound,
   Lock,
   MapPin,
   Megaphone,
@@ -31,6 +32,7 @@ export type AppRoute =
   | { view: 'clues'; scriptCode?: string }
   | { view: 'items'; mode?: 'status' | 'use' | 'settle'; itemId?: string; eventId?: string }
   | { view: 'snitch'; claimCard?: string; claimToken?: string }
+  | { view: 'riddle' }
   | { view: 'area' }
   | { view: 'announcements' }
   | { view: 'editor' }
@@ -105,6 +107,7 @@ export const NavBar: React.FC<NavBarProps> = ({
     activeView === 'physical' ||
     activeView === 'items' ||
     activeView === 'snitch' ||
+    activeView === 'riddle' ||
     (activeView === 'gm' && (activeGmTab === 'handbook' || activeGmTab === 'tools' || activeGmTab === 'ops'));
 
   const isAreaActive =
@@ -432,6 +435,29 @@ export const NavBar: React.FC<NavBarProps> = ({
                 </div>
               </div>
               {!snitchDisabled && <ChevronRight className="w-4 h-4 text-rose-300 shrink-0" aria-hidden="true" />}
+            </button>
+
+            <button
+              type="button"
+              onClick={() =>
+                navigateAndClose(isGmMode ? '#/gm?tab=ops&sub=riddles' : '#/riddle', !isGmMode)
+              }
+              className="w-full min-h-[58px] rounded-2xl pv-gold-card pv-tile px-4 py-3 flex items-center justify-between gap-3 text-left"
+            >
+              <div className="flex items-center gap-3 min-w-0">
+                <span className="w-10 h-10 rounded-xl bg-amber-400/15 border border-amber-400/40 flex items-center justify-center text-amber-200 shrink-0">
+                  <KeyRound className="w-5 h-5" aria-hidden="true" />
+                </span>
+                <div className="min-w-0">
+                  <div className="font-serif text-[15px] font-extrabold text-gold-200">
+                    4. 永久解題
+                  </div>
+                  <div className="text-[11px] text-[#bfd7cd] truncate">
+                    {isGmMode ? '新增與管理暗號題庫與發獎紀錄' : '輸入暗號或密碼進行驗證'}
+                  </div>
+                </div>
+              </div>
+              <ChevronRight className="w-4 h-4 text-amber-300 shrink-0" aria-hidden="true" />
             </button>
 
             {isGmMode && (

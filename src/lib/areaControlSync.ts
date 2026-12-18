@@ -300,6 +300,70 @@ export function subscribePublicAreaControl(callbacks: {
   };
 }
 
+export const AREA_REFRESH_INTERVAL_MS = 10 * 60 * 1000;
+
+export function getTenMinuteSlotIndex(serverNowMs: number): number {
+  const safe = Number.isFinite(serverNowMs) ? Math.max(0, Math.floor(serverNowMs)) : 0;
+  return Math.floor(safe / AREA_REFRESH_INTERVAL_MS);
+}
+
+export function getNextTenMinuteBoundaryMs(serverNowMs: number): number {
+  return (getTenMinuteSlotIndex(serverNowMs) + 1) * AREA_REFRESH_INTERVAL_MS;
+}
+
+export function formatClockHHMM(timestampMs: number): string {
+  if (!Number.isFinite(timestampMs) || timestampMs <= 0) return '--:--';
+  const d = new Date(timestampMs);
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+}
+
+export function formatCountdownMinSecZh(remainingMs: number): string {
+  const totalSec = Math.max(0, Math.ceil((Number.isFinite(remainingMs) ? remainingMs : 0) / 1000));
+  const mins = Math.floor(totalSec / 60);
+  const secs = totalSec % 60;
+  return `${mins} 分 ${secs} 秒`;
+}
+
+export async function fetchPublicAreaControlOnce(): Promise<
+  { ok: true; state: PublicAreaControlState | null } | { ok: false; error: string }
+> {
+  if (!isLiveSyncConfigured()) {
+    return { ok: true, state: null };
+  }
+  try {
+    const [db, { get, ref }] = await Promise.all([
+      getFirebaseDatabaseLazy(),
+      import('firebase/database'),
+    ]);
+    const snap = await get(ref(db, AREA_CONTROL_PUBLIC_ROOT));
+    return { ok: true, state: parsePublicAreaControl(snap.val()) };
+  } catch (err) {
+    return { ok: false, error: formatLiveSyncErrorZh(err) };
+  }
+}
+
+export async function fetchAreaControlOnceForGm(): Promise<
+  { ok: true; state: CloudAreaControlState | null } | { ok: false; error: string }
+> {
+  if (!isLiveSyncConfigured()) {
+    return { ok: true, state: null };
+  }
+  try {
+    const staffAuth = await ensureStaffAuthReady();
+    if (!staffAuth.ok) {
+      return { ok: false, error: '請先登入工作人員或總控雲端帳號後再刷新據點分數' };
+    }
+    const [db, { get, ref }] = await Promise.all([
+      getFirebaseDatabaseLazy(),
+      import('firebase/database'),
+    ]);
+    const snap = await get(ref(db, AREA_CONTROL_ROOT));
+    return { ok: true, state: parseCloudAreaControl(snap.val()) };
+  } catch (err) {
+    return { ok: false, error: formatLiveSyncErrorZh(err) };
+  }
+}
+
 async function writePublicAreaProjection(
   db: import('firebase/database').Database,
   setFn: typeof import('firebase/database').set,

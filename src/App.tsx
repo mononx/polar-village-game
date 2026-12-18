@@ -2,12 +2,14 @@ import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from 
 import { AlertTriangle, Home, RotateCw, X } from 'lucide-react';
 import { NavBar, type AppRoute } from './components/NavBar';
 import { ChristmasSnowOverlay } from './components/ChristmasAtmosphere';
+import { GlobalScheduleTimerBar } from './components/GlobalScheduleTimerBar';
 import { ItemEffectInboxModal } from './components/ItemEffectInboxModal';
 import { HomePage } from './pages/HomePage';
 import { verifyTwistCode } from './lib/prng';
 import { audioFX } from './lib/audio';
 import { isLiveSyncConfigured } from './lib/firebaseConfig';
 import { loadLiveClock, saveLiveClock, type LiveClockState } from './lib/gameClock';
+import { subscribeGameSchedule, type GameScheduleState } from './lib/gameSchedule';
 import {
   resolveTwistSyncDecision,
   subscribeLiveState,
@@ -63,6 +65,9 @@ const ItemsPage = lazy(() =>
 );
 const SnitchPage = lazy(() =>
   import('./pages/SnitchPage').then((m) => ({ default: m.SnitchPage })),
+);
+const PermanentRiddlePage = lazy(() =>
+  import('./pages/PermanentRiddlePage').then((m) => ({ default: m.PermanentRiddlePage })),
 );
 const AreaStatusPage = lazy(() =>
   import('./pages/AreaStatusPage').then((m) => ({ default: m.AreaStatusPage })),
@@ -293,6 +298,9 @@ function parseHash(rawHash: string): AppRoute {
     const claimToken = query?.get('t')?.trim() || undefined;
     return { view: 'snitch', claimCard, claimToken };
   }
+  if (clean === 'riddle') {
+    return { view: 'riddle' };
+  }
   if (clean === 'gm' || clean === 'staff') {
     const tab = query?.get('tab')?.trim() || undefined;
     const sub = query?.get('sub')?.trim() || undefined;
@@ -338,6 +346,7 @@ export const App: React.FC = () => {
   const [liveClock, setLiveClock] = useState<LiveClockState>(() => loadLiveClock());
   const [cloudClockReady, setCloudClockReady] = useState<boolean>(false);
   const [cloudTwistUpdatedAtMs, setCloudTwistUpdatedAtMs] = useState<number>(0);
+  const [gameSchedule, setGameSchedule] = useState<GameScheduleState | null>(null);
 
   const [gmActiveTab, setGmActiveTab] = useState<string>('handbook');
   const [gmRouteNavTick, setGmRouteNavTick] = useState<number>(0);
@@ -451,6 +460,13 @@ export const App: React.FC = () => {
   useEffect(() => {
     return subscribeAnnouncements({
       onList: setAnnouncementItems,
+    });
+  }, []);
+
+  // Subscribe globally to multi-round Server Time Schedule (gameSystem/schedule)
+  useEffect(() => {
+    return subscribeGameSchedule({
+      onData: setGameSchedule,
     });
   }, []);
 
@@ -611,6 +627,12 @@ export const App: React.FC = () => {
       <>
         {floatingAwakenBanner}
         {globalItemInbox}
+        <GlobalScheduleTimerBar
+          schedule={gameSchedule}
+          serverTimeOffsetMs={serverTimeOffsetMs}
+          twistUnlocked={twistUnlocked}
+          compactFloating
+        />
         <RouteErrorBoundary
           resetKey={routeKey}
           fullscreen
@@ -636,6 +658,12 @@ export const App: React.FC = () => {
       <>
         {floatingAwakenBanner}
         {globalItemInbox}
+        <GlobalScheduleTimerBar
+          schedule={gameSchedule}
+          serverTimeOffsetMs={serverTimeOffsetMs}
+          twistUnlocked={twistUnlocked}
+          compactFloating
+        />
         <RouteErrorBoundary
           resetKey={routeKey}
           fullscreen
@@ -671,6 +699,11 @@ export const App: React.FC = () => {
       {floatingAwakenBanner}
       {globalItemInbox}
       <ChristmasSnowOverlay twistUnlocked={twistUnlocked} />
+      <GlobalScheduleTimerBar
+        schedule={gameSchedule}
+        serverTimeOffsetMs={serverTimeOffsetMs}
+        twistUnlocked={twistUnlocked}
+      />
       <div className="flex-1 relative z-10">
         {effectiveView === 'home' && (
           <HomePage
@@ -742,11 +775,21 @@ export const App: React.FC = () => {
                 onGoToGmLogin={() => navigate('#/gm')}
               />
             )}
+            {effectiveView === 'riddle' && (
+              <PermanentRiddlePage
+                twistUnlocked={twistUnlocked}
+                isGmMode={isGmMode}
+                serverTimeOffsetMs={serverTimeOffsetMs}
+                onBack={backToHomeOrGm}
+                onNavigate={navigate}
+              />
+            )}
             {effectiveView === 'area' && (
               <AreaStatusPage
                 twistUnlocked={twistUnlocked}
                 liveStatus={liveStatus}
                 liveSyncError={liveSyncError}
+                serverTimeOffsetMs={serverTimeOffsetMs}
                 isGmMode={false}
                 onBack={backToHomeOrGm}
               />
@@ -774,6 +817,7 @@ export const App: React.FC = () => {
                 liveSyncError={liveSyncError}
                 serverTimeOffsetMs={serverTimeOffsetMs}
                 cloudTwistUpdatedAtMs={cloudTwistUpdatedAtMs}
+                gameSchedule={gameSchedule}
                 requestedTab={effectiveGmTab}
                 requestedOpsSub={effectiveGmSub}
                 routeNavTick={gmRouteNavTick}

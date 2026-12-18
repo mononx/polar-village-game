@@ -19,6 +19,7 @@ import {
 import {
   createDefaultAreaControlState,
   createDefaultStickers,
+  fetchAreaControlOnceForGm,
   generateAreaLogId,
   publishAreaBarrierActionInCloud,
   publishAreaSettingsInCloud,
@@ -33,7 +34,17 @@ import {
 } from '../../lib/areaControlSync';
 import { GmEventConfirmPanel } from './GmEventConfirmPanel';
 import { BottomSheetModal } from '../ui/BottomSheetModal';
-import { AlertTriangle, ChevronRight, ClipboardCheck, Cloud, Copy, Lock, RotateCcw, Undo2 } from 'lucide-react';
+import {
+  AlertTriangle,
+  ChevronRight,
+  ClipboardCheck,
+  Cloud,
+  Copy,
+  Lock,
+  RefreshCw,
+  RotateCcw,
+  Undo2,
+} from 'lucide-react';
 import { useSiteCopy } from '../../context/SiteCopyContext';
 import { resolveCheckpoints } from '../../lib/siteCopy';
 
@@ -223,6 +234,7 @@ export const AreaControlPanel: React.FC<AreaControlPanelProps> = ({
   const [settingsModalOpen, setSettingsModalOpen] = useState(false);
   const [logsExpanded, setLogsExpanded] = useState(false);
   const [ledgerExpanded, setLedgerExpanded] = useState(false);
+  const [manualRefreshBusy, setManualRefreshBusy] = useState(false);
 
   // Group mode Area Control calculator inputs
   const [meetingCpId, setMeetingCpId] = useState<number>(() => (cpFilter === 'all' ? 1 : cpFilter));
@@ -252,6 +264,24 @@ export const AreaControlPanel: React.FC<AreaControlPanelProps> = ({
       updatedAtMs: remote.updatedAtMs,
       updatedBy: remote.updatedBy,
     });
+  };
+
+  const handleManualRefresh = async () => {
+    if (!isCloudStaff || manualRefreshBusy) return;
+    audioFX.playTick();
+    setManualRefreshBusy(true);
+    const res = await fetchAreaControlOnceForGm();
+    setManualRefreshBusy(false);
+    if (!res.ok) {
+      audioFX.playError();
+      setCloudError(res.error);
+      return;
+    }
+    setCloudError('');
+    if (res.state) {
+      applyCloudState(res.state);
+    }
+    onToast?.('🔄 已即時手動刷新最新據點分數！');
   };
 
   useEffect(() => {
@@ -628,9 +658,23 @@ export const AreaControlPanel: React.FC<AreaControlPanelProps> = ({
                     : `多 GM 據點結界即時同步中（${cloudRole === 'command' ? '總控' : '關主'}）`}
                 </span>
               </div>
-              <span className="px-2 py-0.5 rounded-full bg-black/35 border border-emerald-400/40 font-mono tabular-nums font-extrabold text-emerald-100 shrink-0 whitespace-nowrap">
-                {cloudMeta.updatedBy ? `最新：${cloudMeta.updatedBy}` : `${roleShortTag} 已連線`}
-              </span>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  disabled={manualRefreshBusy}
+                  onClick={() => void handleManualRefresh()}
+                  className="min-h-[30px] px-2 py-1 rounded-lg bg-emerald-900/80 hover:bg-emerald-800/80 border border-emerald-400/50 text-[10.5px] font-extrabold text-emerald-100 flex items-center gap-1 shrink-0 whitespace-nowrap disabled:opacity-50 active:scale-95"
+                >
+                  <RefreshCw
+                    className={`w-3 h-3 ${manualRefreshBusy ? 'animate-spin' : ''}`}
+                    aria-hidden="true"
+                  />
+                  <span>立即手動刷新</span>
+                </button>
+                <span className="px-2 py-0.5 rounded-full bg-black/35 border border-emerald-400/40 font-mono tabular-nums font-extrabold text-emerald-100 shrink-0 whitespace-nowrap">
+                  {cloudMeta.updatedBy ? `最新：${cloudMeta.updatedBy}` : `${roleShortTag} 已連線`}
+                </span>
+              </div>
             </div>
           ) : (
             <div className="rounded-xl bg-sky-950/75 border border-sky-400/45 px-3 py-2 flex items-center justify-between gap-2 text-[11px]">

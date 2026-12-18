@@ -24,11 +24,33 @@ import {
   LEDGER_EVENT_PRESETS,
 } from '../lib/gmEventLedger';
 import {
+  AREA_REFRESH_INTERVAL_MS,
   createDefaultAreaControlState,
+  formatClockHHMM,
+  formatCountdownMinSecZh,
   generateAreaLogId,
+  getNextTenMinuteBoundaryMs,
+  getTenMinuteSlotIndex,
   parseCloudAreaControl,
   parsePublicAreaControl,
 } from '../lib/areaControlSync';
+import {
+  RIDDLE_COOLDOWN_MS,
+  generateRiddleId,
+  isValidRiddleKey,
+  normalizeRiddleCode,
+  saveGmSecretRiddleInCloud,
+  submitSecretRiddleAnswer,
+} from '../lib/secretRiddles';
+import {
+  buildDefaultScheduleFromTimeline,
+  evaluateScheduleAt,
+  formatScheduleCountdown,
+  parseGameSchedule,
+  pauseSchedule,
+  resumeSchedule,
+  shiftCurrentAndFuturePhases,
+} from '../lib/gameSchedule';
 import {
   countUnreadAnnouncements,
   parseAnnouncementsList,
@@ -646,6 +668,8 @@ describe('Security, Zero-Spoiler, Zero-Leak & RTDB Rules Contracts', () => {
       'secretScripts',
       'gameLedger',
       'areaControl',
+      'secretRiddles',
+      'gameSystem',
     ]) {
       walkStrings(r[subtree], `rules.${subtree}`);
     }
@@ -659,6 +683,8 @@ describe('Security, Zero-Spoiler, Zero-Leak & RTDB Rules Contracts', () => {
     expect(r.secretScripts).toBeDefined();
     expect(r.gameLedger).toBeDefined();
     expect(r.areaControl).toBeDefined();
+    expect(r.secretRiddles).toBeDefined();
+    expect(r.gameSystem).toBeDefined();
 
     const snitch = r.snitchSystem as {
       gmFactions: { '.read': unknown };
@@ -1804,6 +1830,240 @@ describe('Workflow 11: 7-Column Puzzle Content Framework (Intro / Content / Post
     expect(resolved.resolvedAutoClue?.clueBody).toContain('鐘舌刻有「甲子」二字。');
   });
 });
+
+describe('Workflow 12: Permanent Riddles, Server-Time Multi-Round Timer & 10-Minute Area Sync', () => {
+  it('enforces normalized riddle keys, 3s cooldown, silent misses, one-time rewards, and zero-bulk-read RTDB rules', async () => {
+    expect(RIDDLE_COOLDOWN_MS).toBe(3000);
+    expect(normalizeRiddleCode('  ａｂｃ－123　')).toBe('ABC-123');
+    expect(isValidRiddleKey('AURORA-KEY')).toBe(true);
+    expect(isValidRiddleKey('')).toBe(false);
+    expect(isValidRiddleKey('BAD.KEY')).toBe(false);
+    expect(isValidRiddleKey('BAD#KEY')).toBe(false);
+    expect(isValidRiddleKey('BAD$KEY')).toBe(false);
+    expect(isValidRiddleKey('BAD[0]')).toBe(false);
+    expect(isValidRiddleKey('BAD/SLASH')).toBe(false);
+    expect(generateRiddleId(1_700_000_000_000)).toMatch(/^riddle_[a-z0-9_-]{3,32}$/);
+
+    const store = new Map<string, string>();
+    vi.stubGlobal('localStorage', {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        store.set(k, v);
+      },
+      removeItem: (k: string) => {
+        store.delete(k);
+      },
+    });
+
+    try {
+      const saveRes = await saveGmSecretRiddleInCloud({
+        id: 'riddle_test_alpha',
+        code: '  polar-fox  ',
+        title: '極狐暗號',
+        rewardType: 'clue',
+        clueTitle: '秘密地窖座標',
+        clueBody: '地窖木門後方藏有第二把鑰匙。',
+        clueTag: '神秘暗號',
+        active: true,
+        nowMs: 1_765_600_000_000,
+      });
+      expect(saveRes.ok).toBe(true);
+
+      // Wrong answer returns silent miss with no leaked details
+      const missRes = await submitSecretRiddleAnswer({
+        rawAnswer: 'WRONG-GUESS',
+        cardSerial: 'PV-05',
+        playerName: '阿極',
+        nowMs: 1_765_600_001_000,
+      });
+      expect(missRes).toEqual({ status: 'miss' });
+
+      // Correct answer (case/whitespace/full-width tolerant) grants clue once
+      const winRes = await submitSecretRiddleAnswer({
+        rawAnswer: '　ＰＯＬＡＲ－ｆｏｘ ',
+        cardSerial: 'PV-05',
+        playerName: '阿極',
+        nowMs: 1_765_600_002_000,
+      });
+      expect(winRes.status).toBe('claimed');
+      if (winRes.status === 'claimed') {
+        expect(winRes.rewardType).toBe('clue');
+        expect(winRes.clueSaved).toBe(true);
+      }
+      expect(readLocalCachedClues('PV-05').some((c) => c.missionId === 'riddle_test_alpha')).toBe(
+        true,
+      );
+
+      // Repeat claim by same PV-05 returns already_claimed instead of re-issuing reward
+      const dupRes = await submitSecretRiddleAnswer({
+        rawAnswer: 'POLAR-FOX',
+        cardSerial: 'PV-05',
+        playerName: '阿極',
+        nowMs: 1_765_600_005_000,
+      });
+      expect(dupRes.status).toBe('already_claimed');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+
+    const riddlePageSrc = fs.readFileSync(
+      path.resolve(__dirname, '..', 'pages/PermanentRiddlePage.tsx'),
+      'utf8',
+    );
+    expect(riddlePageSrc).toContain('RIDDLE_COOLDOWN_MS');
+    expect(riddlePageSrc).toContain('submitSecretRiddleAnswer');
+
+    const riddleLibSrc = fs.readFileSync(
+      path.resolve(__dirname, '..', 'lib/secretRiddles.ts'),
+      'utf8',
+    );
+    expect(riddleLibSrc).toContain('`${SECRET_RIDDLES_ROOT}/answers/${normalized}`');
+    expect(riddleLibSrc).not.toContain('get(ref(db, `${SECRET_RIDDLES_ROOT}/answers`))');
+
+    const navBarSrc = fs.readFileSync(
+      path.resolve(__dirname, '..', 'components/NavBar.tsx'),
+      'utf8',
+    );
+    expect(navBarSrc).toContain('4. 永久解題');
+    expect(navBarSrc).toContain('#/riddle');
+
+    const setupMd = fs.readFileSync(path.resolve(__dirname, '../../FIREBASE_SETUP.md'), 'utf8');
+    const jsonMatch = setupMd.match(/```json\s*([\s\S]*?)```/);
+    const parsed = JSON.parse(jsonMatch![1]) as {
+      rules: {
+        secretRiddles: {
+          answers: { '.read': unknown; $normalizedCode: { '.read': string } };
+          claims: { $cardSerial: { $riddleId: { '.write': string } } };
+        };
+        personalPlot: {
+          unlocks: { $cardSerial: { clues: { $missionId: { '.write': string } } } };
+        };
+      };
+    };
+    expect(parsed.rules.secretRiddles.answers['.read']).toBe(false);
+    expect(parsed.rules.secretRiddles.answers.$normalizedCode['.read']).toBe('auth != null');
+    expect(parsed.rules.personalPlot.unlocks.$cardSerial.clues.$missionId['.write']).toContain(
+      'secretRiddles/claims/',
+    );
+  });
+
+  it('evaluates server-time multi-round schedule seamlessly and preserves gaps on extend/shorten/pause/resume', () => {
+    const startMs = 1_765_700_000_000;
+    const presetPhases = buildDefaultScheduleFromTimeline(startMs, false);
+    expect(presetPhases.length).toBeGreaterThanOrEqual(10);
+    for (let i = 0; i < presetPhases.length - 1; i += 1) {
+      expect(presetPhases[i].endTime).toBe(presetPhases[i + 1].startTime);
+      expect(presetPhases[i].phaseName).not.toContain('反轉');
+      expect(presetPhases[i].phaseName).not.toContain('感化村');
+      expect(presetPhases[i].phaseName).not.toContain('壞細路');
+    }
+
+    const baseSchedule = parseGameSchedule({
+      isPaused: false,
+      pausedAt: null,
+      updatedAtMs: startMs,
+      phases: [
+        { phaseId: 'p1', phaseName: '第一回合・日間', startTime: startMs, endTime: startMs + 600_000 },
+        { phaseId: 'p2', phaseName: '第一回合・黃昏', startTime: startMs + 600_000, endTime: startMs + 900_000 },
+        { phaseId: 'p3', phaseName: '第一回合・夜晚', startTime: startMs + 900_000, endTime: startMs + 1_500_000 },
+      ],
+    })!;
+    expect(baseSchedule.phases).toHaveLength(3);
+
+    // Before start
+    const pre = evaluateScheduleAt(baseSchedule, startMs - 30_000);
+    expect(pre.status).toBe('upcoming');
+    expect(pre.remainingMs).toBe(30_000);
+    expect(formatScheduleCountdown(pre.remainingMs)).toBe('00:30');
+
+    // Active round 1
+    const mid1 = evaluateScheduleAt(baseSchedule, startMs + 150_000);
+    expect(mid1.status).toBe('active');
+    expect(mid1.currentIndex).toBe(0);
+    expect(mid1.remainingMs).toBe(450_000);
+
+    // Exact transition boundary -> seamless auto-switch to round 2
+    const atSwitch = evaluateScheduleAt(baseSchedule, startMs + 600_000);
+    expect(atSwitch.status).toBe('active');
+    expect(atSwitch.currentIndex).toBe(1);
+    expect(atSwitch.currentPhase?.phaseName).toBe('第一回合・黃昏');
+    expect(atSwitch.remainingMs).toBe(300_000);
+
+    // Shift +5 minutes during round 1 -> round 1 end and rounds 2,3 all advance 5 min with 0 gap
+    const extended = shiftCurrentAndFuturePhases(baseSchedule, 5, startMs + 200_000);
+    expect(extended.phases[0].endTime).toBe(startMs + 900_000);
+    expect(extended.phases[1].startTime).toBe(startMs + 900_000);
+    expect(extended.phases[1].endTime).toBe(startMs + 1_200_000);
+    expect(extended.phases[2].startTime).toBe(startMs + 1_200_000);
+
+    // Shift -2 minutes during round 2 -> round 1 (past) untouched, rounds 2 & 3 stay contiguous
+    const shortened = shiftCurrentAndFuturePhases(baseSchedule, -2, startMs + 650_000);
+    expect(shortened.phases[0].endTime).toBe(startMs + 600_000);
+    expect(shortened.phases[1].endTime).toBe(startMs + 780_000);
+    expect(shortened.phases[2].startTime).toBe(startMs + 780_000);
+    expect(shortened.phases[2].endTime).toBe(startMs + 1_380_000);
+
+    // Pause & resume: freeze countdown, then add exact paused duration to active & future rounds
+    const paused = pauseSchedule(baseSchedule, startMs + 100_000);
+    expect(paused.isPaused).toBe(true);
+    expect(evaluateScheduleAt(paused, startMs + 400_000).remainingMs).toBe(500_000);
+
+    const resumed = resumeSchedule(paused, startMs + 280_000); // 180_000ms paused
+    expect(resumed.isPaused).toBe(false);
+    expect(resumed.pausedAt).toBeNull();
+    expect(resumed.phases[0].endTime).toBe(startMs + 780_000);
+    expect(resumed.phases[1].startTime).toBe(startMs + 780_000);
+    expect(resumed.phases[2].endTime).toBe(startMs + 1_680_000);
+
+    const setupMd = fs.readFileSync(path.resolve(__dirname, '../../FIREBASE_SETUP.md'), 'utf8');
+    const jsonMatch = setupMd.match(/```json\s*([\s\S]*?)```/);
+    const parsed = JSON.parse(jsonMatch![1]) as {
+      rules: { gameSystem: { schedule: { '.read': unknown } } };
+    };
+    expect(parsed.rules.gameSystem.schedule['.read']).toBe(true);
+
+    const timerSrc = fs.readFileSync(
+      path.resolve(__dirname, '..', 'components/GlobalScheduleTimerBar.tsx'),
+      'utf8',
+    );
+    expect(timerSrc).toContain('serverTimeOffsetRef');
+    expect(timerSrc).toContain('evaluateScheduleAt');
+  });
+
+  it('aligns AreaStatusPage to 10-minute server boundaries using one-shot get() while keeping GM live sync + manual refresh', () => {
+    expect(AREA_REFRESH_INTERVAL_MS).toBe(600_000);
+    // Construct local time 14:03:20 cleanly
+    const t = new Date(2026, 11, 18, 14, 3, 20, 0).getTime();
+    const nextB = getNextTenMinuteBoundaryMs(t);
+    expect(nextB - t).toBe(400_000); // 6m 40s until 14:10:00
+    expect(formatClockHHMM(t)).toBe('14:03');
+    expect(formatClockHHMM(nextB)).toBe('14:10');
+    expect(formatCountdownMinSecZh(nextB - t)).toBe('6 分 40 秒');
+
+    const beforeSlot = getTenMinuteSlotIndex(new Date(2026, 11, 18, 14, 9, 59, 0).getTime());
+    const atSlot = getTenMinuteSlotIndex(new Date(2026, 11, 18, 14, 10, 0, 0).getTime());
+    expect(atSlot).toBe(beforeSlot + 1);
+
+    const areaStatusSrc = fs.readFileSync(
+      path.resolve(__dirname, '..', 'pages/AreaStatusPage.tsx'),
+      'utf8',
+    );
+    expect(areaStatusSrc).toContain('fetchPublicAreaControlOnce');
+    expect(areaStatusSrc).not.toContain('subscribePublicAreaControl');
+    expect(areaStatusSrc).not.toContain('onValue');
+    expect(areaStatusSrc).toContain('上次更新時間：');
+    expect(areaStatusSrc).toContain('距離下次更新還有');
+
+    const areaPanelSrc = fs.readFileSync(
+      path.resolve(__dirname, '..', 'components/gm/AreaControlPanel.tsx'),
+      'utf8',
+    );
+    expect(areaPanelSrc).toContain('subscribeAreaControl');
+    expect(areaPanelSrc).toContain('fetchAreaControlOnceForGm');
+    expect(areaPanelSrc).toContain('立即手動刷新');
+  });
+});
+
 
 
 

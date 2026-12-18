@@ -1,7 +1,11 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, Shield } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ArrowLeft, Clock, Shield } from 'lucide-react';
 import {
-  subscribePublicAreaControl,
+  fetchPublicAreaControlOnce,
+  formatClockHHMM,
+  formatCountdownMinSecZh,
+  getNextTenMinuteBoundaryMs,
+  getTenMinuteSlotIndex,
   type CheckpointId,
   type PublicAreaControlState,
 } from '../lib/areaControlSync';
@@ -26,6 +30,7 @@ export interface AreaStatusPageProps {
   twistUnlocked: boolean;
   liveStatus?: LiveConnectionStatus;
   liveSyncError?: string;
+  serverTimeOffsetMs?: number;
   isGmMode?: boolean;
   onBack: () => void;
 }
@@ -71,30 +76,69 @@ export const AreaStatusPage: React.FC<AreaStatusPageProps> = ({
   twistUnlocked,
   liveStatus = 'unconfigured',
   liveSyncError = '',
+  serverTimeOffsetMs = 0,
   isGmMode = false,
   onBack,
 }) => {
   const syncConfigured = useMemo(() => isLiveSyncConfigured(), []);
   const { publicState } = useSiteCopy();
+
+  const serverTimeOffsetRef = useRef<number>(serverTimeOffsetMs);
+  serverTimeOffsetRef.current = serverTimeOffsetMs;
+  const lastSlotRef = useRef<number>(
+    getTenMinuteSlotIndex(Date.now() + serverTimeOffsetMs),
+  );
+
   const [cloudPublic, setCloudPublic] = useState<PublicAreaControlState | null>(() =>
     syncConfigured ? null : readLocalFallbackPublicArea(),
   );
   const [syncError, setSyncError] = useState<string>('');
+  const [tickNowMs, setTickNowMs] = useState<number>(() => Date.now() + serverTimeOffsetMs);
+  const [lastFetchedAtMs, setLastFetchedAtMs] = useState<number>(
+    () => Date.now() + serverTimeOffsetMs,
+  );
+  const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
+
+  const refreshSnapshot = useCallback(async () => {
+    const fetchNow = Date.now() + serverTimeOffsetRef.current;
+    if (!syncConfigured) {
+      setCloudPublic(readLocalFallbackPublicArea());
+      setLastFetchedAtMs(fetchNow);
+      return;
+    }
+    setIsRefreshing(true);
+    const res = await fetchPublicAreaControlOnce();
+    setIsRefreshing(false);
+    const doneNow = Date.now() + serverTimeOffsetRef.current;
+    setLastFetchedAtMs(doneNow);
+    if (!res.ok) {
+      setSyncError(res.error);
+      return;
+    }
+    setSyncError('');
+    setCloudPublic(res.state);
+  }, [syncConfigured]);
 
   useEffect(() => {
-    if (!syncConfigured) {
-      const onStorage = () => setCloudPublic(readLocalFallbackPublicArea());
-      window.addEventListener('storage', onStorage);
-      return () => window.removeEventListener('storage', onStorage);
-    }
-    return subscribePublicAreaControl({
-      onData: (state) => {
-        setSyncError('');
-        setCloudPublic(state);
-      },
-      onError: (err) => setSyncError(err),
-    });
-  }, [syncConfigured]);
+    const initNow = Date.now() + serverTimeOffsetRef.current;
+    lastSlotRef.current = getTenMinuteSlotIndex(initNow);
+    void refreshSnapshot();
+  }, [refreshSnapshot]);
+
+  useEffect(() => {
+    const checkBoundary = () => {
+      const now = Date.now() + serverTimeOffsetRef.current;
+      setTickNowMs(now);
+      const currentSlot = getTenMinuteSlotIndex(now);
+      if (currentSlot > lastSlotRef.current) {
+        lastSlotRef.current = currentSlot;
+        void refreshSnapshot();
+      }
+    };
+    checkBoundary();
+    const timer = window.setInterval(checkBoundary, 1000);
+    return () => window.clearInterval(timer);
+  }, [serverTimeOffsetMs, refreshSnapshot]);
 
   const cardClass = twistUnlocked ? 'pv-twist-card' : 'pv-gold-card';
   const wellClass = twistUnlocked ? 'pv-twist-well' : 'pv-well';
@@ -112,6 +156,8 @@ export const AreaStatusPage: React.FC<AreaStatusPageProps> = ({
   const decreeFlipId = cloudPublic?.decreeFlipId ?? null;
   const decreeTargetTeam = cloudPublic?.decreeTargetTeam ?? 'blue';
   const displayedError = syncError || liveSyncError;
+  const nextBoundaryMs = getNextTenMinuteBoundaryMs(tickNowMs);
+  const nextRefreshRemainingMs = Math.max(0, nextBoundaryMs - tickNowMs);
 
   return (
     <div className="max-w-lg mx-auto px-3.5 pt-4 pb-8 space-y-3.5">
@@ -152,21 +198,44 @@ export const AreaStatusPage: React.FC<AreaStatusPageProps> = ({
               !syncConfigured
                 ? 'bg-[#84a697]'
                 : liveStatus === 'connected'
-                ? 'bg-emerald-400 pv-live-dot'
+                ? 'bg-emerald-400'
                 : 'bg-amber-400'
             }`}
           />
           <span>
             {!syncConfigured
-              ? '本機檢視'
+              ? '每 10 分鐘更新'
               : liveStatus === 'connected'
-              ? '即時同步'
+              ? '每 10 分鐘同步'
               : liveStatus === 'offline'
               ? '已離線'
               : '連線中'}
           </span>
         </span>
       </header>
+
+      {/* Anti-confusion 10-minute refresh notice banner */}
+      <section
+        aria-label="據點分數更新排程"
+        className={`rounded-2xl ${cardClass} p-3.5 space-y-1.5 text-xs`}
+      >
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <div className="flex items-center gap-1.5 font-extrabold text-gold-200">
+            <Clock className="w-4 h-4 text-gold-300 shrink-0" aria-hidden="true" />
+            <span className="font-mono tabular-nums">
+              上次更新時間：{formatClockHHMM(lastFetchedAtMs)}
+            </span>
+          </div>
+          <span className="px-2.5 py-0.5 rounded-full pv-well border border-gold-400/40 font-mono tabular-nums text-[11px] font-bold text-emerald-200 shrink-0">
+            {isRefreshing
+              ? '同步最新數據中…'
+              : `距離下次更新還有 ${formatCountdownMinSecZh(nextRefreshRemainingMs)}`}
+          </span>
+        </div>
+        <p className="text-[11px] leading-relaxed text-[#b7cfc4]">
+          據點戰況每 10 分鐘整點（00、10、20、30、40、50 分）自動向伺服器更新最新分數，期間畫面維持靜止屬正常設計。
+        </p>
+      </section>
 
       {displayedError && (
         <div
