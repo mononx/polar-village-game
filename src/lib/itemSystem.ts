@@ -47,7 +47,7 @@ export const TESTING_GAME_ITEMS: readonly GameItemRecord[] = [
     id: 'TEST-ITEM-01',
     publicCode: 'TEST-ITEM-01',
     name: '測試用多次道具',
-    description: '系統測試專用（多次使用型）：最多可使用 5 次，輸入私碼激活後交目標玩家當面按下「已確定」才正式扣次。',
+    description: '系統測試專用（多次使用型）：最多可使用 5 次，輸入私碼進入持有者預覽後，點「確定使用（展示給目標）」開啟隱藏次數的全螢幕彈窗，由目標玩家／關主按「已確定」即正式扣次。',
     status: 'valid',
     usedCount: 0,
     maxUses: 5,
@@ -1136,7 +1136,7 @@ export async function useGameItemInCloud(params: {
             ...(normTargetCard ? { settledByCard: normTargetCard } : {}),
             settledByLabel: normTargetCard
               ? `${normTargetCard} 號（現場面對面已確定）`
-              : '現場面對面已確定',
+              : '現場確認已核銷',
           }
         : {}),
     };
@@ -1357,7 +1357,8 @@ export async function useGameItemInCloud(params: {
     const logActorName =
       targetMode === 'player' && normTargetCard
         ? `${params.actorName?.trim() || `${normActorCard} 號` || '玩家'} → ${normTargetCard} 號`
-        : params.actorName?.trim() || (params.isGmStaff ? '工作人員' : '村民');
+        : params.actorName?.trim() ||
+          (normActorCard ? `${normActorCard} 號` : params.isGmStaff ? '工作人員' : '村民');
     void set(ref(db, `${ITEM_SYSTEM_ROOT}/usageLogs/${logId}`), {
       itemId: updatedItem.id,
       itemName: updatedItem.name,

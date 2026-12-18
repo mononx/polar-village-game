@@ -393,13 +393,46 @@ describe('Workflow 3: Independent Anti-Cheat Item System (replaces removed secre
     expect(itemsPage).toContain('settleItemEffectEventInCloud');
     expect(itemsPage).toContain('handleFaceToFaceConfirmUse');
     expect(itemsPage).toContain('LiveServerClockBanner');
-    expect(itemsPage).toContain('道具已激活（待目標確認）');
-    expect(itemsPage).toContain('目標玩家請按此確認（已確定）');
+    expect(itemsPage).toContain('持有者私密預覽');
+    expect(itemsPage).toContain('確定使用（展示給目標）');
+    expect(itemsPage).toContain('目標玩家道具展示確認彈窗');
+    expect(itemsPage).toContain('fixed inset-0 z-[120]');
+    expect(itemsPage).toContain('bg-[#071511]');
+    expect(itemsPage).toContain('請目標玩家／關主確認效果後按下');
+    expect(itemsPage).toContain("'已確定'");
+    expect(itemsPage).toContain('取消返回');
+    expect(itemsPage).toContain('✅ 道具核銷完成');
     expect(itemsPage).toContain('取消激活並返回');
     expect(itemsPage).toContain('此道具已失效');
     expect(itemsPage).toContain('id="item-status-query"');
     expect(itemsPage).toContain('id="item-use-query"');
-    expect(itemsPage).toContain('id="item-face-target-card"');
+    expect(itemsPage).not.toContain('id="item-face-target-card"');
+    expect(itemsPage).not.toContain('targetConfirmCard');
+
+    // Stage 2 (Target full-screen overlay) MUST strictly hide all count & secret PIN info
+    const stage2Start = itemsPage.indexOf('/* STAGE 2:');
+    const stageAStart = itemsPage.indexOf('/* STAGE A:', stage2Start);
+    expect(stage2Start).toBeGreaterThan(-1);
+    expect(stageAStart).toBeGreaterThan(stage2Start);
+    const stage2Section = itemsPage.slice(stage2Start, stageAStart);
+    expect(stage2Section).not.toContain('usedCount');
+    expect(stage2Section).not.toContain('maxUses');
+    expect(stage2Section).not.toContain('useRemaining');
+    expect(stage2Section).not.toContain('剩餘');
+    expect(stage2Section).not.toContain('已用');
+    expect(stage2Section).not.toContain('useItemData.id');
+
+    // Stage 3 (Target-facing completed receipt) MUST strictly hide all count & secret PIN info
+    const stage3Start = itemsPage.indexOf('/* STAGE 3:');
+    const stage1Start = itemsPage.indexOf('/* STAGE 1:', stage3Start);
+    expect(stage3Start).toBeGreaterThan(-1);
+    expect(stage1Start).toBeGreaterThan(stage3Start);
+    const stage3Section = itemsPage.slice(stage3Start, stage1Start);
+    expect(stage3Section).not.toContain('usedCount');
+    expect(stage3Section).not.toContain('maxUses');
+    expect(stage3Section).not.toContain('剩餘');
+    expect(stage3Section).not.toContain('已用');
+    expect(stage3Section).not.toContain('completedReceipt.item.id');
 
     const statusUiStart = itemsPage.indexOf('id="item-status-query"');
     const statusUiEnd = itemsPage.indexOf('/* ==================== 2.2 使用道具', statusUiStart);
@@ -1307,7 +1340,9 @@ describe('Workflow 8: Item system hardening, edit preservation, transfer confirm
     expect(itemsPageSrc).not.toContain('確定轉讓過戶');
     expect(itemsPageSrc).not.toContain('ownerId');
     expect(itemsPageSrc).not.toContain('subscribePlayerBoundItems');
-    expect(itemsPageSrc).toContain('目標玩家請按此確認（已確定）');
+    expect(itemsPageSrc).toContain('請目標玩家／關主確認效果後按下');
+    expect(itemsPageSrc).toContain('確定使用（展示給目標）');
+    expect(itemsPageSrc).not.toContain('item-face-target-card');
     expect(itemsPageSrc).toContain('目標玩家確認結算');
     expect(itemsPageSrc).toContain('複製備用結算連結');
     expect(itemsPageSrc).toContain('needsGmCloudLogin');
@@ -2159,13 +2194,11 @@ describe('Workflow 13: Face-to-Face Item Confirmation, Urgent Timer Visuals, Num
         expect(anotherPlayer.item.usedCount).toBe(0);
       }
 
-      // Step 3: Target player 12 taps confirm face-to-face -> deducts 1 use & marks settled face_to_face
+      // Step 3: Tap confirm face-to-face -> deducts 1 use & marks settled face_to_face without targetCard
       const confirmed = await useGameItemInCloud({
         itemId: 'TEST-ITEM-01',
         actorCard: '4',
         actorName: '四號玩家',
-        targetMode: 'player',
-        targetCard: '12',
         faceToFaceConfirmed: true,
         nowMs: 1_765_800_010_000,
       });
@@ -2175,17 +2208,16 @@ describe('Workflow 13: Face-to-Face Item Confirmation, Urgent Timer Visuals, Num
         expect(confirmed.item.maxUses).toBe(5);
         expect(confirmed.effectEvent.status).toBe('settled');
         expect(confirmed.effectEvent.settledByMode).toBe('face_to_face');
-        expect(confirmed.effectEvent.targetCard).toBe('12');
+        expect(confirmed.effectEvent.targetCard).toBeUndefined();
       }
 
-      // usageLogs parser preserves targetCard
+      // usageLogs parser preserves actorCard and timestamp without requiring targetCard
       const logs = parseItemUsageLogs({
         log_1: {
           itemId: 'TEST-ITEM-01',
           itemName: '測試用多次道具',
           actorCard: '4',
-          actorName: '四號玩家 → 12 號',
-          targetCard: '12',
+          actorName: '四號玩家',
           action: 'use',
           usedCountAfter: 1,
           maxUses: 5,
@@ -2194,15 +2226,21 @@ describe('Workflow 13: Face-to-Face Item Confirmation, Urgent Timer Visuals, Num
       });
       expect(logs).toHaveLength(1);
       expect(logs[0].actorCard).toBe('4');
-      expect(logs[0].targetCard).toBe('12');
+      expect(logs[0].usedAtMs).toBe(1_765_800_010_000);
+      expect(logs[0].targetCard).toBeUndefined();
     } finally {
       vi.unstubAllGlobals();
     }
 
     const itemsPageSrc = fs.readFileSync(path.resolve(__dirname, '../pages/ItemsPage.tsx'), 'utf8');
     expect(itemsPageSrc).toContain('LiveServerClockBanner');
-    expect(itemsPageSrc).toContain('道具已激活（待目標確認）');
-    expect(itemsPageSrc).toContain('目標玩家請按此確認（已確定）');
+    expect(itemsPageSrc).toContain('持有者私密預覽');
+    expect(itemsPageSrc).toContain('確定使用（展示給目標）');
+    expect(itemsPageSrc).toContain('目標玩家道具展示確認彈窗');
+    expect(itemsPageSrc).toContain('請目標玩家／關主確認效果後按下');
+    expect(itemsPageSrc).toContain('✅ 道具核銷完成');
+    expect(itemsPageSrc).not.toContain('id="item-face-target-card"');
+    expect(itemsPageSrc).not.toContain('targetConfirmCard');
     expect(itemsPageSrc).toContain('取消激活並返回');
 
     const clockBannerSrc = fs.readFileSync(

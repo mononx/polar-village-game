@@ -658,6 +658,8 @@ export const GmItemManagerPanel: React.FC<GmItemManagerPanelProps> = ({
               const targetLabel =
                 ev.targetMode === 'player' && ev.targetCard
                   ? `目標 ${ev.targetCard}`
+                  : ev.settledByMode === 'face_to_face'
+                  ? '現場確認核銷'
                   : '自用／場地效果';
               const actorDisplay = ev.actorCard
                 ? ev.actorName
@@ -747,7 +749,12 @@ export const GmItemManagerPanel: React.FC<GmItemManagerPanelProps> = ({
                 >
                   <span className="truncate text-[#e6f0ec]">
                     <span className="font-mono text-gold-300 mr-1">{log.itemId}</span>
-                    {log.itemName} · {log.actorName}
+                    {log.itemName} ·{' '}
+                    {log.actorCard &&
+                    /^\d+$/.test(log.actorCard) &&
+                    !log.actorName.startsWith(`${log.actorCard} 號`)
+                      ? `${log.actorCard} 號 ${log.actorName}`
+                      : log.actorName}
                   </span>
                   <span className="font-mono tabular-nums text-emerald-300 shrink-0">
                     {log.usedCountAfter}/{log.maxUses} · {formatClockHMS(log.usedAtMs)}

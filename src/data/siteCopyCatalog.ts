@@ -451,7 +451,7 @@ const STATIC_CATALOG_ITEMS: SiteCopyCatalogItem[] = [
     category: 'pages',
     section: '獨立道具頁',
     label: '2.2 使用道具說明',
-    defaultValue: '無須綁定持有者，任何已登入玩家只要輸入卡片上的私密核銷碼並展示給目標玩家當面按下「已確定」，即完成核銷扣次與紀錄。',
+    defaultValue: '無須綁定持有者，任何已登入玩家輸入卡片私密核銷碼即可於「持有者私密預覽」檢視剩餘次數，再開啟隱藏次數的全螢幕彈窗展示給目標玩家／關主按下「已確定」完成扣次。',
     multiline: true,
   },
   {
