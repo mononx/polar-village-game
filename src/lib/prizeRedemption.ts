@@ -42,11 +42,6 @@ export interface PrizeRedemptionRecord {
   redeemedByRole?: string;
 }
 
-export interface ParsedRedeemQr {
-  recordKey: string;
-  redeemToken?: string;
-}
-
 export interface EnsurePrizeRecordParams {
   cardSerial: string;
   playerName: string;
@@ -135,75 +130,6 @@ export function generateRedeemToken(): string {
     token += REDEEM_TOKEN_ALPHABET[bytes[i] & 31];
   }
   return token;
-}
-
-export function buildRedeemQrPayload(recordKey: string, redeemToken: string): string {
-  const base =
-    typeof window !== 'undefined' && window.location
-      ? `${window.location.origin}${window.location.pathname}`
-      : '';
-  const cleanKey = normalizePrizeRecordKey(recordKey) || toHalfWidthAscii(recordKey).trim();
-  const cleanToken = normalizeRedeemToken(redeemToken);
-  return `${base}#/gm?redeem=${encodeURIComponent(cleanKey)}&t=${encodeURIComponent(cleanToken)}`;
-}
-
-export function parseRedeemQrValue(raw: string): ParsedRedeemQr | null {
-  const cleaned = toHalfWidthAscii(raw).trim();
-  if (!cleaned) return null;
-
-  // 1. URL, hash route (#/gm?redeem=...&t=...), or query-string payload
-  if (cleaned.includes('?') || cleaned.includes('#') || /(?:^|&)redeem=/i.test(cleaned)) {
-    const queryCandidates: string[] = [];
-    const hashIdx = cleaned.indexOf('#');
-    if (hashIdx >= 0) {
-      const afterHash = cleaned.slice(hashIdx + 1);
-      const hashQ = afterHash.indexOf('?');
-      if (hashQ >= 0) {
-        queryCandidates.push(afterHash.slice(hashQ + 1));
-      }
-      const beforeHash = cleaned.slice(0, hashIdx);
-      const searchQ = beforeHash.indexOf('?');
-      if (searchQ >= 0) {
-        queryCandidates.push(beforeHash.slice(searchQ + 1));
-      }
-    } else {
-      const qIdx = cleaned.indexOf('?');
-      if (qIdx >= 0) {
-        queryCandidates.push(cleaned.slice(qIdx + 1));
-      } else if (cleaned.startsWith('redeem=')) {
-        queryCandidates.push(cleaned);
-      }
-    }
-
-    for (const qs of queryCandidates) {
-      const params = new URLSearchParams(qs);
-      const rawRedeem = params.get('redeem');
-      if (!rawRedeem) continue;
-      const canonicalKey = normalizePrizeRecordKey(rawRedeem);
-      if (!isValidPrizeRecordKey(canonicalKey)) return null;
-      const rawToken = params.get('t');
-      const normToken = rawToken ? normalizeRedeemToken(rawToken) : '';
-      return normToken
-        ? { recordKey: canonicalKey, redeemToken: normToken }
-        : { recordKey: canonicalKey };
-    }
-    return null;
-  }
-
-  // 2. Compact recordKey:token, recordKey|token, recordKey token, or bare recordKey
-  const compactMatch = cleaned.match(
-    /^([A-Za-z0-9-]+__[A-Za-z0-9_-]+)(?:\s*[:|\s]\s*([A-Za-z0-9]+))?$/,
-  );
-  if (!compactMatch) return null;
-
-  const canonicalKey = normalizePrizeRecordKey(compactMatch[1]);
-  if (!isValidPrizeRecordKey(canonicalKey)) return null;
-
-  const rawToken = compactMatch[2];
-  const normToken = rawToken ? normalizeRedeemToken(rawToken) : '';
-  return normToken
-    ? { recordKey: canonicalKey, redeemToken: normToken }
-    : { recordKey: canonicalKey };
 }
 
 function clampNonNegInt(val: unknown, max: number): number {

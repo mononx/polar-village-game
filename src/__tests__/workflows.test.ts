@@ -3,13 +3,11 @@ import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import {
   buildPrizeRecordKey,
-  buildRedeemQrPayload,
   generateRedeemToken,
   isValidPrizeRecordKey,
   isValidRedeemToken,
   parseAllPrizeRedemptions,
   parsePrizeRedemptionRecord,
-  parseRedeemQrValue,
 } from '../lib/prizeRedemption';
 import {
   computeSecretScriptCodeHash,
@@ -175,18 +173,31 @@ describe('Workflow 1: Prize Redemption (redeem_prize.jpg)', () => {
     expect(token).toMatch(/^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{8}$/);
   });
 
-  it('builds and parses deep-link QR payloads as well as recordKey:token fallback', () => {
-    const payload = buildRedeemQrPayload('3__yuan-r1-1', 'ABCD2345');
-    expect(payload).toContain('#/gm?redeem=3__yuan-r1-1&t=ABCD2345');
+  it('removes one-time prize redemption QR generation and scanning while preserving entry task QR scanner', () => {
+    const prizeLibSrc = fs.readFileSync(path.resolve(__dirname, '../lib/prizeRedemption.ts'), 'utf8');
+    expect(prizeLibSrc).not.toContain('buildRedeemQrPayload');
+    expect(prizeLibSrc).not.toContain('parseRedeemQrValue');
+    expect(prizeLibSrc).not.toContain('ParsedRedeemQr');
 
-    expect(parseRedeemQrValue(payload)).toEqual({
-      recordKey: '3__yuan-r1-1',
-      redeemToken: 'ABCD2345',
-    });
-    expect(parseRedeemQrValue('7__tao-r2-1:WXYZ6789')).toEqual({
-      recordKey: '7__tao-r2-1',
-      redeemToken: 'WXYZ6789',
-    });
+    const shellSrc = fs.readFileSync(path.resolve(__dirname, '../components/PuzzleShell.tsx'), 'utf8');
+    expect(shellSrc).not.toContain('renderQrDataUrl');
+    expect(shellSrc).not.toContain('buildRedeemQrPayload');
+    expect(shellSrc).not.toContain('qrUrl');
+    expect(shellSrc).toContain('待兌獎 — 任務完成憑證');
+
+    const redeemPanelSrc = fs.readFileSync(
+      path.resolve(__dirname, '../components/gm/GmPrizeRedeemPanel.tsx'),
+      'utf8',
+    );
+    expect(redeemPanelSrc).not.toContain('QrScannerModal');
+    expect(redeemPanelSrc).not.toContain('parseRedeemQrValue');
+
+    const puzzlesHubSrc = fs.readFileSync(
+      path.resolve(__dirname, '../pages/PuzzlesHubPage.tsx'),
+      'utf8',
+    );
+    expect(puzzlesHubSrc).toContain('QrScannerModal');
+    expect(puzzlesHubSrc).toContain('開啟相機掃描 QR Code');
   });
 
   it('parses single and map prize redemption records cleanly', () => {
@@ -1623,7 +1634,8 @@ describe('Workflow 9: Task End-to-End Hardening (Twist Guard, Clock Bounds, Bind
     expect(physicalPage).toContain('serverTimeOffsetMs={serverTimeOffsetMs}');
 
     const appSrc = fs.readFileSync(path.resolve(__dirname, '../App.tsx'), 'utf8');
-    expect(appSrc).toContain('clearInitialRedeemParams');
+    expect(appSrc).not.toContain('clearInitialRedeemParams');
+    expect(appSrc).not.toContain('initialRedeemKey');
   });
 
   it('clamps computeRemainingMs upper bound to durationMs and syncs CluesPage identity & PuzzleShell T000 rewards', () => {

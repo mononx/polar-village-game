@@ -139,7 +139,7 @@ export async function confirmPrizeRedemptionInCloud(
         ok: false,
         reason: 'token_mismatch',
         record: currentRecord,
-        message: '⛔ 核銷碼與雲端紀錄不符！請重新掃描玩家手機上的最新 QR Code',
+        message: '⛔ 核銷碼與雲端紀錄不符，請重新核對玩家畫面！',
       };
     }
 

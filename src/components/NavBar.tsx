@@ -36,7 +36,7 @@ export type AppRoute =
   | { view: 'area' }
   | { view: 'announcements' }
   | { view: 'editor' }
-  | { view: 'gm'; tab?: string; sub?: string; redeemKey?: string; redeemToken?: string };
+  | { view: 'gm'; tab?: string; sub?: string };
 
 interface NavBarProps {
   activeView: AppRoute['view'];

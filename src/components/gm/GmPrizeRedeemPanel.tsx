@@ -1,13 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { audioFX } from '../../lib/audio';
 import type { StaffCloudRole } from '../../lib/liveSync';
-import { isValidCardSerialFormat, normalizeCardSerial } from '../../lib/playerIdentity';
-import {
-  normalizePrizeRecordKey,
-  normalizeRedeemToken,
-  parseRedeemQrValue,
-  type PrizeRedemptionRecord,
-} from '../../lib/prizeRedemption';
+import { type PrizeRedemptionRecord } from '../../lib/prizeRedemption';
 import {
   clearAllPrizeRedemptionsInCloud,
   confirmPrizeRedemptionInCloud,
@@ -15,14 +9,12 @@ import {
   subscribeAllPrizeRedemptions,
 } from '../../lib/prizeRedemptionGm';
 import { formatMMSS } from '../../lib/storage';
-import { QrScannerModal } from '../QrScannerModal';
 import {
   AlertTriangle,
   CheckCircle2,
   Clock,
   Cloud,
   Lock,
-  QrCode,
   Search,
   ShieldCheck,
   Trash2,
@@ -35,9 +27,6 @@ export interface GmPrizeRedeemPanelProps {
   roleShortTag: string;
   actorEmail: string;
   serverTimeOffsetMs: number;
-  initialRedeemKey?: string | null;
-  initialRedeemToken?: string | null;
-  onClearInitialRedeem?: () => void;
   onOpenCloudLogin: () => void;
   onToast?: (msg: string) => void;
 }
@@ -62,9 +51,6 @@ export const GmPrizeRedeemPanel: React.FC<GmPrizeRedeemPanelProps> = ({
   roleShortTag,
   actorEmail,
   serverTimeOffsetMs,
-  initialRedeemKey,
-  initialRedeemToken,
-  onClearInitialRedeem,
   onOpenCloudLogin,
   onToast,
 }) => {
@@ -75,12 +61,10 @@ export const GmPrizeRedeemPanel: React.FC<GmPrizeRedeemPanelProps> = ({
   const [filterStatus, setFilterStatus] = useState<FilterStatus>('all');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [selectedKey, setSelectedKey] = useState<string>('');
-  const [scannedToken, setScannedToken] = useState<string>('');
-  const [scannerOpen, setScannerOpen] = useState<boolean>(false);
 
   const [confirmBusy, setConfirmBusy] = useState<boolean>(false);
   const [verifyFeedback, setVerifyFeedback] = useState<VerifyFeedback | null>(null);
-  const [scanError, setScanError] = useState<string>('');
+  const [actionError, setActionError] = useState<string>('');
 
   const [confirmClearAll, setConfirmClearAll] = useState<boolean>(false);
   const [clearBusy, setClearBusy] = useState<boolean>(false);
@@ -118,18 +102,6 @@ export const GmPrizeRedeemPanel: React.FC<GmPrizeRedeemPanelProps> = ({
     });
   }, [isCloudStaff]);
 
-  // Apply deep-linked initialRedeemKey / initialRedeemToken from #/gm?redeem=...&t=...
-  useEffect(() => {
-    if (!initialRedeemKey) return;
-    const normKey = normalizePrizeRecordKey(initialRedeemKey) || initialRedeemKey.trim();
-    if (!normKey) return;
-    setSelectedKey(normKey);
-    setScannedToken(initialRedeemToken ? normalizeRedeemToken(initialRedeemToken) : '');
-    setFilterStatus('all');
-    setScanError('');
-    setVerifyFeedback(null);
-  }, [initialRedeemKey, initialRedeemToken]);
-
   // Auto-cancel 2-tap clear-all confirmation after 4 seconds
   useEffect(() => {
     if (!confirmClearAll) return;
@@ -158,8 +130,6 @@ export const GmPrizeRedeemPanel: React.FC<GmPrizeRedeemPanelProps> = ({
     return { total: records.length, pending, redeemed };
   }, [records]);
 
-  const parsedFromSearch = useMemo(() => parseRedeemQrValue(searchQuery), [searchQuery]);
-
   const filteredRecords = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return records.filter((r) => {
@@ -167,12 +137,11 @@ export const GmPrizeRedeemPanel: React.FC<GmPrizeRedeemPanelProps> = ({
       if (q) {
         const hay =
           `${r.recordKey} ${r.cardSerial} ${r.playerName} ${r.puzzleTitle} ${r.puzzleSlug} ${r.redeemToken}`.toLowerCase();
-        if (parsedFromSearch && r.recordKey === parsedFromSearch.recordKey) return true;
         if (!hay.includes(q)) return false;
       }
       return true;
     });
-  }, [records, filterStatus, searchQuery, parsedFromSearch]);
+  }, [records, filterStatus, searchQuery]);
 
   const selectedRecord = useMemo(
     () => (selectedKey ? records.find((r) => r.recordKey === selectedKey) ?? null : null),
@@ -186,7 +155,7 @@ export const GmPrizeRedeemPanel: React.FC<GmPrizeRedeemPanelProps> = ({
           尚未設定 Firebase 雲端資料庫
         </div>
         <p className="text-[#d3c1cf] leading-relaxed">
-          接駁 Firebase Realtime Database 後，玩家通關後會即時產生一次性兌獎 QR Code，各據點關主可在此掃描並跨裝置核銷，徹底避免重複領獎。目前未設定雲端時，請直接於玩家通關畫面長按 1.5 秒發獎。
+          接駁 Firebase Realtime Database 後，玩家通關後會即時建立唯一任務完成兌獎紀錄，各據點關主可在此查核並跨裝置核銷，徹底避免重複領獎。目前未設定雲端時，請直接於玩家通關畫面長按 1.5 秒發獎。
         </p>
       </div>
     );
@@ -203,7 +172,7 @@ export const GmPrizeRedeemPanel: React.FC<GmPrizeRedeemPanelProps> = ({
             須登入工作人員雲端帳號
           </div>
           <p className="text-[#d3c1cf] leading-relaxed">
-            為確保獎品核銷紀錄準確無誤，兌獎 QR Code 掃描與確認發獎功能僅開放予已登入的關主或總控帳號使用。
+            為確保獎品核銷紀錄準確無誤，兌獎紀錄核銷與確認發獎功能僅開放予已登入的關主或總控帳號使用。
           </p>
         </div>
         <button
@@ -223,45 +192,9 @@ export const GmPrizeRedeemPanel: React.FC<GmPrizeRedeemPanelProps> = ({
 
   const clearSelection = () => {
     setSelectedKey('');
-    setScannedToken('');
     setVerifyFeedback(null);
-    setScanError('');
+    setActionError('');
     setConfirmDeleteRecordKey('');
-    if (initialRedeemKey) {
-      onClearInitialRedeem?.();
-    }
-  };
-
-  const handleQrScanResult = (rawValue: string) => {
-    setScannerOpen(false);
-    setScanError('');
-    setVerifyFeedback(null);
-    setConfirmDeleteRecordKey('');
-
-    const parsed = parseRedeemQrValue(rawValue);
-    if (parsed) {
-      audioFX.playTick();
-      if (initialRedeemKey) {
-        onClearInitialRedeem?.();
-      }
-      setSelectedKey(parsed.recordKey);
-      setScannedToken(parsed.redeemToken ?? '');
-      setFilterStatus('all');
-      onToastRef.current?.(`已讀取兌獎代碼：${parsed.recordKey}`);
-      return;
-    }
-
-    const asSerial = normalizeCardSerial(rawValue);
-    if (isValidCardSerialFormat(asSerial)) {
-      audioFX.playTick();
-      setSearchQuery(asSerial);
-      setFilterStatus('all');
-      onToastRef.current?.(`已篩選村民證 ${asSerial} 的兌獎紀錄`);
-      return;
-    }
-
-    audioFX.playError();
-    setScanError('無法辨識掃描內容，請確認對準玩家通關畫面上的兌獎 QR Code 或輸入正確代碼（如 3__tao-r1-1:ABCD2345）。');
   };
 
   const handleConfirmRedeem = async () => {
@@ -269,11 +202,10 @@ export const GmPrizeRedeemPanel: React.FC<GmPrizeRedeemPanelProps> = ({
     audioFX.unlock();
     setConfirmBusy(true);
     setVerifyFeedback(null);
-    setScanError('');
+    setActionError('');
 
     const res = await confirmPrizeRedemptionInCloud({
       recordKey: selectedRecord.recordKey,
-      expectedToken: scannedToken || undefined,
       actorEmail,
       actorRoleTag: roleShortTag,
       nowMs: Date.now() + serverTimeOffsetRef.current,
@@ -339,7 +271,7 @@ export const GmPrizeRedeemPanel: React.FC<GmPrizeRedeemPanelProps> = ({
       onToastRef.current?.(`已刪除雲端兌獎紀錄 ${recordKey}（玩家現可重試）`);
     } else {
       audioFX.playError();
-      setScanError(res.error);
+      setActionError(res.error);
       onToastRef.current?.(res.error);
     }
   };
@@ -362,14 +294,10 @@ export const GmPrizeRedeemPanel: React.FC<GmPrizeRedeemPanelProps> = ({
       onToastRef.current?.('已清空雲端全部謎題兌獎紀錄');
     } else {
       audioFX.playError();
-      setScanError(res.error);
+      setActionError(res.error);
       onToastRef.current?.(res.error);
     }
   };
-
-  const tokenMismatch =
-    Boolean(selectedRecord && scannedToken) &&
-    normalizeRedeemToken(scannedToken) !== selectedRecord!.redeemToken;
 
   const isSuccessForSelected =
     Boolean(selectedRecord) &&
@@ -383,21 +311,6 @@ export const GmPrizeRedeemPanel: React.FC<GmPrizeRedeemPanelProps> = ({
 
   return (
     <div className="space-y-3 text-xs">
-      {/* Primary QR Scan CTA */}
-      <button
-        type="button"
-        onClick={() => {
-          audioFX.unlock();
-          audioFX.playTick();
-          setScanError('');
-          setScannerOpen(true);
-        }}
-        className="w-full min-h-[52px] px-4 py-3 rounded-2xl pv-btn-brass font-extrabold text-sm flex items-center justify-center gap-2 shadow-lg"
-      >
-        <QrCode className="w-5 h-5 shrink-0" aria-hidden="true" />
-        <span>📷 掃描玩家兌獎 QR Code</span>
-      </button>
-
       {/* KPI Summary */}
       <div className="grid grid-cols-3 gap-2">
         <div className="rounded-xl pv-twist-well border-amber-400/40 p-2 text-center">
@@ -420,13 +333,13 @@ export const GmPrizeRedeemPanel: React.FC<GmPrizeRedeemPanelProps> = ({
         </div>
       </div>
 
-      {(syncError || scanError) && (
+      {(syncError || actionError) && (
         <div
           role="alert"
           className="rounded-xl bg-crimson-900/85 border border-rose-400/60 px-3 py-2.5 text-xs font-bold text-rose-100 flex items-start gap-2"
         >
           <AlertTriangle className="w-4 h-4 text-rose-300 shrink-0 mt-0.5" aria-hidden="true" />
-          <span>{scanError || syncError}</span>
+          <span>{actionError || syncError}</span>
         </div>
       )}
 
@@ -530,19 +443,6 @@ export const GmPrizeRedeemPanel: React.FC<GmPrizeRedeemPanelProps> = ({
                   </div>
                 </div>
               </div>
-
-              {scannedToken && (
-                <div
-                  className={`rounded-xl px-3 py-2 text-[11px] font-bold flex items-center justify-between gap-2 border ${
-                    tokenMismatch
-                      ? 'bg-crimson-900/85 border-rose-400/70 text-rose-100'
-                      : 'bg-emerald-950/75 border-emerald-400/45 text-emerald-200'
-                  }`}
-                >
-                  <span>掃描核銷碼：{scannedToken}</span>
-                  <span>{tokenMismatch ? '⚠️ 與雲端不符' : '✓ 核銷碼吻合'}</span>
-                </div>
-              )}
 
               {/* Verification Action Result / Conflict Alert */}
               {verifyFeedback?.recordKey === selectedRecord.recordKey &&
@@ -658,7 +558,7 @@ export const GmPrizeRedeemPanel: React.FC<GmPrizeRedeemPanelProps> = ({
 
         <div className="space-y-1">
           <label htmlFor="gm-prize-search" className="block text-[11px] font-bold text-[#cbb8c6]">
-            搜尋村民證編號、玩家姓名、題目或手動輸入兌獎代碼
+            搜尋玩家編號、姓名、題目或兌獎驗證碼
           </label>
           <div className="relative flex items-center gap-1.5">
             <div className="relative flex-1 min-w-0">
@@ -675,7 +575,7 @@ export const GmPrizeRedeemPanel: React.FC<GmPrizeRedeemPanelProps> = ({
                 spellCheck={false}
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="輸入數字編號（如 3）、姓名、或 3__tao-r1-1:XXXX…"
+                placeholder="輸入數字編號（如 3）、姓名、或兌獎驗證碼…"
                 className="w-full min-h-[46px] pl-9 pr-3 py-2 rounded-xl pv-twist-well border border-white/15 text-base sm:text-xs font-bold text-[#f5f3ea] placeholder:font-normal placeholder:text-[#867682] focus:outline-none focus:border-gold-300"
               />
             </div>
@@ -691,25 +591,6 @@ export const GmPrizeRedeemPanel: React.FC<GmPrizeRedeemPanelProps> = ({
             )}
           </div>
         </div>
-
-        {parsedFromSearch && (
-          <button
-            type="button"
-            onClick={() => {
-              audioFX.playTick();
-              setSelectedKey(parsedFromSearch.recordKey);
-              setScannedToken(parsedFromSearch.redeemToken ?? '');
-              setVerifyFeedback(null);
-              setScanError('');
-            }}
-            className="w-full min-h-[44px] px-3 py-2 rounded-xl pv-btn-brass text-xs font-extrabold flex items-center justify-center gap-1.5"
-          >
-            <span>🎯 直接開啟兌獎紀錄：{parsedFromSearch.recordKey}</span>
-            {parsedFromSearch.redeemToken && (
-              <span className="font-mono">({parsedFromSearch.redeemToken})</span>
-            )}
-          </button>
-        )}
       </search>
 
       {/* Records List */}
@@ -719,7 +600,7 @@ export const GmPrizeRedeemPanel: React.FC<GmPrizeRedeemPanelProps> = ({
             {records.length === 0 ? '目前尚無玩家提交兌獎紀錄' : '找不到符合條件的兌獎紀錄'}
           </div>
           <div className="text-[11px] leading-relaxed">
-            玩家在手機完成謎題並綁定村民證編號後，系統會即時建立唯一兌獎紀錄並顯示於此清單。
+            玩家在手機完成謎題並綁定玩家編號後，系統會即時建立唯一兌獎紀錄並顯示於此清單。
           </div>
         </div>
       ) : (
@@ -733,9 +614,8 @@ export const GmPrizeRedeemPanel: React.FC<GmPrizeRedeemPanelProps> = ({
                 onClick={() => {
                   audioFX.playTick();
                   setSelectedKey(rec.recordKey);
-                  setScannedToken('');
                   setVerifyFeedback(null);
-                  setScanError('');
+                  setActionError('');
                 }}
                 className={`w-full min-h-[58px] p-3 rounded-2xl text-left flex items-center justify-between gap-2.5 border transition-colors ${
                   isSelected
@@ -812,15 +692,6 @@ export const GmPrizeRedeemPanel: React.FC<GmPrizeRedeemPanelProps> = ({
           </button>
         </div>
       )}
-
-      <QrScannerModal
-        open={scannerOpen}
-        title="📷 掃描玩家兌獎 QR Code"
-        subtitle="請將相機對準玩家通關成功畫面上的兌獎二維碼，或於下方貼上核銷代碼。"
-        manualPlaceholder="貼上 #/gm?redeem=... 連結或 3__tao-r1-1:XXXX"
-        onClose={() => setScannerOpen(false)}
-        onResult={handleQrScanResult}
-      />
     </div>
   );
 };

@@ -175,9 +175,6 @@ export interface GmDashboardPageProps {
   requestedTab?: string;
   requestedOpsSub?: string;
   routeNavTick?: number;
-  initialRedeemKey?: string;
-  initialRedeemToken?: string;
-  onClearInitialRedeem?: () => void;
   onActiveTabChange?: (tab: string) => void;
   onGmLogout?: () => void;
   onGmNavStateChange?: (state: {
@@ -335,9 +332,6 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
   requestedTab,
   requestedOpsSub,
   routeNavTick = 0,
-  initialRedeemKey,
-  initialRedeemToken,
-  onClearInitialRedeem,
   onActiveTabChange,
   onGmLogout,
   onGmNavStateChange,
@@ -349,14 +343,12 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
   const [loginCdUntil, setLoginCdUntil] = useState<number>(loadLoginCdUntil);
   const [loginNowMs, setLoginNowMs] = useState<number>(() => Date.now());
   const [tab, setTab] = useState<GmTab>(() => {
-    if (initialRedeemKey) return 'ops';
     if (requestedTab && VALID_GM_TABS.includes(requestedTab as GmTab)) {
       return requestedTab as GmTab;
     }
     return loadSavedGmTab();
   });
   const [opsSubTab, setOpsSubTab] = useState<GmOpsSubTab>(() => {
-    if (initialRedeemKey) return 'redeem';
     if (requestedOpsSub && VALID_OPS_SUBS.includes(requestedOpsSub as GmOpsSubTab)) {
       return requestedOpsSub as GmOpsSubTab;
     }
@@ -638,15 +630,6 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }
   }, [unlocked, requestedTab, requestedOpsSub, routeNavTick]);
-
-  // Open Prize Redeem scanner panel immediately when a player's one-time QR URL arrives
-  useEffect(() => {
-    if (!unlocked || !initialRedeemKey) return;
-    setActiveModal(null);
-    setOpsSubTab('redeem');
-    setTab('ops');
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-  }, [unlocked, initialRedeemKey]);
 
   // Report unlocked/active/count state and active tab to App bottom NavBar
   useEffect(() => {
@@ -2995,7 +2978,7 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
                 <div className="min-w-0">
                   <h2 className="font-serif font-extrabold text-gold-200 text-base tracking-wide truncate">
                     {opsSubTab === 'redeem'
-                      ? '🎁 謎題兌獎掃碼核銷'
+                      ? '🎁 謎題兌獎核銷'
                       : opsSubTab === 'events'
                       ? '🎭 現場道具・劇情確認同步'
                       : opsSubTab === 'items'
@@ -3006,7 +2989,7 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
                   </h2>
                   <p className="text-[11px] text-[#d5c3d1] truncate">
                     {opsSubTab === 'redeem'
-                      ? '掃描玩家一次性兌獎 QR Code・防重複派發鎖定'
+                      ? '查核玩家任務完成兌獎紀錄・防重複派發鎖定'
                       : opsSubTab === 'events'
                       ? '確認道具交回、劇情事件與關卡互動・自動防重計分'
                       : opsSubTab === 'items'
@@ -3029,9 +3012,6 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
                 roleShortTag={activeRoleShortTag}
                 actorEmail={cloudUser?.email || cloudEmail}
                 serverTimeOffsetMs={serverTimeOffsetMs}
-                initialRedeemKey={initialRedeemKey}
-                initialRedeemToken={initialRedeemToken}
-                onClearInitialRedeem={onClearInitialRedeem}
                 onOpenCloudLogin={() => openModal('settings')}
                 onToast={showToast}
               />

@@ -309,9 +309,7 @@ function parseHash(rawHash: string): AppRoute {
   if (clean === 'gm' || clean === 'staff') {
     const tab = query?.get('tab')?.trim() || undefined;
     const sub = query?.get('sub')?.trim() || undefined;
-    const redeemKey = query?.get('redeem')?.trim() || undefined;
-    const redeemToken = query?.get('t')?.trim() || undefined;
-    return { view: 'gm', tab, sub, redeemKey, redeemToken };
+    return { view: 'gm', tab, sub };
   }
   if (clean.startsWith('p/')) {
     return { view: 'puzzle', slug: clean.slice(2) };
@@ -586,22 +584,6 @@ export const App: React.FC = () => {
   const backToHomeOrGm = useCallback(() => {
     navigate(isGmModeRef.current ? '#/gm' : '#/');
   }, [navigate]);
-
-  const clearInitialRedeemParams = useCallback(() => {
-    const raw = window.location.hash || '#/gm';
-    const noHash = raw.startsWith('#') ? raw.slice(1) : raw;
-    const [pathPart = '/gm', queryPart = ''] = noHash.split('?');
-    const params = new URLSearchParams(queryPart);
-    if (!params.has('redeem') && !params.has('t')) return;
-    params.delete('redeem');
-    params.delete('t');
-    const qs = params.toString();
-    const normPath = pathPart.startsWith('/') ? pathPart : `/${pathPart}`;
-    const nextHash = qs ? `#${normPath}?${qs}` : `#${normPath}`;
-    const cleanUrl = `${window.location.pathname}${window.location.search}${nextHash}`;
-    window.history.replaceState(null, '', cleanUrl);
-    setRoute(parseHash(nextHash));
-  }, []);
 
   const routeKey =
     route.view === 'puzzle' || route.view === 'physical'
@@ -886,9 +868,6 @@ export const App: React.FC = () => {
                 requestedTab={effectiveGmTab}
                 requestedOpsSub={effectiveGmSub}
                 routeNavTick={gmRouteNavTick}
-                initialRedeemKey={route.view === 'gm' ? route.redeemKey : undefined}
-                initialRedeemToken={route.view === 'gm' ? route.redeemToken : undefined}
-                onClearInitialRedeem={clearInitialRedeemParams}
                 onActiveTabChange={setGmActiveTab}
                 onGmLogout={() => setIsGmMode(false)}
               />

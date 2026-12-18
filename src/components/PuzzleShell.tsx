@@ -9,14 +9,12 @@ import {
   isValidCardSerialFormat,
   loadPlayerIdentity,
   normalizeCardSerial,
-  renderQrDataUrl,
   savePlayerIdentity,
   type PlayerIdentity,
 } from '../lib/playerIdentity';
 import { OFFICIAL_CARD_RANGE_LABEL, formatPlayerLabel } from '../lib/playerConfig';
 import {
   buildPrizeRecordKey,
-  buildRedeemQrPayload,
   ensurePrizeRedemptionRecordInCloud,
   parsePrizeRedemptionRecord,
   subscribePrizeRedemption,
@@ -43,7 +41,6 @@ import {
   ChevronLeft,
   Clock,
   IdCard,
-  QrCode,
   RotateCcw,
   ScrollText,
   ShieldCheck,
@@ -171,7 +168,6 @@ export function PuzzleShell<TState>({
   const [prizeError, setPrizeError] = useState('');
   const [prizeErrorReason, setPrizeErrorReason] = useState('');
   const [prizeRetryNonce, setPrizeRetryNonce] = useState(0);
-  const [qrUrl, setQrUrl] = useState('');
   const [useOfflineFallback, setUseOfflineFallback] = useState(false);
 
   const { pivotRef, addTrauma } = useTraumaShake();
@@ -241,7 +237,6 @@ export function PuzzleShell<TState>({
     setPrizeLoading(false);
     setPrizeError('');
     setPrizeErrorReason('');
-    setQrUrl('');
     setUseOfflineFallback(false);
     ensuredKeyRef.current = '';
     prevPrizeStatusRef.current = null;
@@ -637,7 +632,6 @@ export function PuzzleShell<TState>({
     setPrizeLoading(false);
     setPrizeError('');
     setPrizeErrorReason('');
-    setQrUrl('');
     setUseOfflineFallback(false);
     ensuredKeyRef.current = '';
     prevPrizeStatusRef.current = null;
@@ -770,7 +764,7 @@ export function PuzzleShell<TState>({
           prevPrizeStatusRef.current = null;
           setPrizeRecord(null);
           clearCachedPrizeRecord(recordKey);
-          setPrizeError('雲端兌獎紀錄已被總控重設，點擊下方按鈕即可重新產生兌獎 QR。');
+          setPrizeError('雲端兌獎紀錄已被總控重設，點擊下方按鈕即可重新建立兌獎紀錄。');
           setPrizeErrorReason('');
         }
       },
@@ -801,33 +795,6 @@ export function PuzzleShell<TState>({
     getServerNow,
   ]);
 
-  // Render QR code only while prize record is pending; clear immediately once redeemed
-  useEffect(() => {
-    if (
-      !syncConfigured ||
-      useOfflineFallback ||
-      session.status !== 'solved' ||
-      !prizeRecord ||
-      prizeRecord.status !== 'pending'
-    ) {
-      setQrUrl('');
-      return;
-    }
-
-    let cancelled = false;
-    const payload = buildRedeemQrPayload(prizeRecord.recordKey, prizeRecord.redeemToken);
-    void renderQrDataUrl(payload, 220)
-      .then((url) => {
-        if (!cancelled) setQrUrl(url);
-      })
-      .catch(() => {
-        if (!cancelled) setQrUrl('');
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [syncConfigured, useOfflineFallback, session.status, prizeRecord]);
 
   const handleInlineBindSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1423,8 +1390,8 @@ export function PuzzleShell<TState>({
                       <span className="text-[#9cb8ab] shrink-0">參加者名稱：</span>
                       <strong className="text-white text-right">
                         {playerIdentity
-                          ? `${playerIdentity.playerName}（${playerIdentity.cardSerial}）`
-                          : '尚未綁定村民證（於上方綁定即自動收藏）'}
+                          ? `${playerIdentity.playerName}（${formatPlayerLabel(playerIdentity.cardSerial)}）`
+                          : '尚未綁定玩家編號（於上方綁定即自動收藏）'}
                       </strong>
                     </div>
                     <div className="flex items-center justify-between gap-2">
@@ -1492,7 +1459,7 @@ export function PuzzleShell<TState>({
                 </div>
               </div>
 
-              {/* Cloud One-Time QR Prize Redemption (when configured & active) */}
+              {/* Cloud Prize Redemption (when configured & active) */}
               {isCloudMode ? (
                 !playerIdentity ? (
                   <div className="rounded-2xl pv-gold-card border-amber-400/50 p-3.5 space-y-3">
@@ -1502,7 +1469,7 @@ export function PuzzleShell<TState>({
                         className="font-serif text-sm font-extrabold text-gold-200 flex items-center gap-1.5"
                       >
                         <IdCard className="w-4 h-4 text-gold-300 shrink-0" aria-hidden="true" />
-                        <span>綁定村民證・領取一次性兌獎 QR</span>
+                        <span>綁定玩家身分・登記任務兌獎紀錄</span>
                       </h3>
                       <p className="text-[11px] leading-relaxed text-[#b8d1c6]">
                         僅用於登記本關發獎與防重複領取紀錄，你的姓名與證號不會公開顯示給其他玩家。
@@ -1585,8 +1552,8 @@ export function PuzzleShell<TState>({
                         disabled={bindBusy}
                         className="w-full min-h-[48px] px-4 py-2.5 rounded-xl pv-btn-brass text-sm font-extrabold flex items-center justify-center gap-1.5 disabled:opacity-55"
                       >
-                        <QrCode className="w-4 h-4 shrink-0" aria-hidden="true" />
-                        <span>{bindBusy ? '正在產生兌獎 QR…' : '綁定並產生兌獎 QR Code'}</span>
+                        <CheckCircle2 className="w-4 h-4 shrink-0" aria-hidden="true" />
+                        <span>{bindBusy ? '正在登記兌獎紀錄…' : '綁定並登記兌獎紀錄'}</span>
                       </button>
                     </form>
 
@@ -1631,34 +1598,18 @@ export function PuzzleShell<TState>({
                           {prizeRecord.redeemedAtMs ? `（${formatClock(prizeRecord.redeemedAtMs)}）` : ''}
                         </div>
                         <div className="text-[11px] font-semibold text-emerald-200/90 leading-relaxed">
-                          此關卡獎品已完成發獎核銷（<span className="font-mono">{prizeRecord.recordKey}</span>），QR Code 已即時失效，不可重複領取。
+                          此關卡獎品已完成發獎核銷（<span className="font-mono">{prizeRecord.recordKey}</span>），憑證已即時更新並鎖定，不可重複領取。
                         </div>
                       </div>
                     ) : prizeRecord?.status === 'pending' ? (
                       <div className="rounded-2xl bg-amber-950/35 border-2 border-amber-300/75 p-4 text-center space-y-3 shadow-[0_10px_28px_rgba(0,0,0,0.45)] pv-pop-in">
                         <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-400/20 border border-amber-300/70 text-xs font-extrabold text-amber-200">
-                          <QrCode className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                          <span>待兌獎 — 一次性核銷 QR Code</span>
+                          <Clock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                          <span>待兌獎 — 任務完成憑證</span>
                         </div>
 
-                        {qrUrl ? (
-                          <div className="flex justify-center">
-                            <img
-                              src={qrUrl}
-                              alt={`兌獎核銷 QR Code ${prizeRecord.recordKey}`}
-                              width={220}
-                              height={220}
-                              className="w-48 h-48 rounded-2xl border-4 border-amber-200 bg-[#fff9eb] p-1 shadow-lg"
-                            />
-                          </div>
-                        ) : (
-                          <div className="w-48 h-48 mx-auto rounded-2xl pv-well border border-amber-300/40 flex items-center justify-center text-xs font-bold text-amber-200">
-                            正在產生二維碼…
-                          </div>
-                        )}
-
-                        <div className="rounded-xl pv-well border border-gold-500/35 px-3 py-2 space-y-1">
-                          <div className="text-[10px] font-bold text-[#9cb8ab]">兌獎簡碼（供關主手動核對）</div>
+                        <div className="rounded-xl pv-well border border-gold-500/35 px-3 py-2.5 space-y-1">
+                          <div className="text-[10px] font-bold text-[#9cb8ab]">兌獎驗證碼（供現場關主核對紀錄）</div>
                           <div className="font-mono text-xs font-bold text-gold-200 break-all">
                             {prizeRecord.recordKey}
                           </div>
@@ -1668,7 +1619,7 @@ export function PuzzleShell<TState>({
                         </div>
 
                         <p className="text-xs font-bold text-amber-100 leading-relaxed">
-                          請向現場關主出示此 QR Code 掃描領獎；核銷後會即時更新為已領獎
+                          請向現場關主出示此任務完成畫面與驗證碼領獎；關主核銷後會即時更新為已領獎
                         </p>
 
                         <button
@@ -1679,7 +1630,7 @@ export function PuzzleShell<TState>({
                           }}
                           className="w-full min-h-[44px] px-3 py-1.5 rounded-xl pv-btn-ghost text-[11px] font-bold text-[#b8d1c6]"
                         >
-                          現場無法掃碼？切換關主長按發獎（備用）
+                          切換關主長按發獎（備用）
                         </button>
                       </div>
                     ) : prizeLoading ? (
@@ -1687,7 +1638,7 @@ export function PuzzleShell<TState>({
                         role="status"
                         className="rounded-2xl pv-gold-card p-4 text-center space-y-2.5 text-xs text-gold-200"
                       >
-                        <div className="font-extrabold">⏳ 正在連線產生一次性兌獎 QR Code…</div>
+                        <div className="font-extrabold">⏳ 正在連線建立雲端兌獎紀錄…</div>
                         <button
                           type="button"
                           onClick={() => {
@@ -1731,7 +1682,7 @@ export function PuzzleShell<TState>({
                             }}
                             className="w-full min-h-[44px] px-3 py-2 rounded-xl pv-btn-brass text-xs font-extrabold"
                           >
-                            🔄 重新連線產生兌獎 QR
+                            🔄 重新連線載入兌獎紀錄
                           </button>
                           <button
                             type="button"
@@ -1808,7 +1759,7 @@ export function PuzzleShell<TState>({
                       }}
                       className="w-full min-h-[44px] px-3 py-1.5 rounded-xl pv-btn-ghost text-[11px] font-bold text-[#b8d1c6]"
                     >
-                      返回雲端 QR Code 兌獎模式
+                      返回雲端即時兌獎模式
                     </button>
                   )}
                 </div>

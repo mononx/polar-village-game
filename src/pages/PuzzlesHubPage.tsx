@@ -145,7 +145,7 @@ export const PuzzlesHubPage: React.FC<PuzzlesHubPageProps> = ({
               <EditableText
                 as="p"
                 copyKey="page__puzzles__scan_desc"
-                fallback="對準題紙角落的 QR Code 掃描即可自動解析題號並進入限時作答畫面；通關後會顯示一次性兌獎 QR 畫面（測試任務 T000 亦會自動寫入線索）。"
+                fallback="對準題紙角落的 QR Code 掃描即可自動解析題號並進入限時作答畫面；通關後會顯示任務完成兌獎畫面（測試任務 T000 亦會自動寫入線索）。"
                 className="text-xs leading-relaxed text-[#b4cec2]"
               />
             </div>
