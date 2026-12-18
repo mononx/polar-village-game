@@ -14,13 +14,12 @@ import {
 import { audioFX } from '../../lib/audio';
 import { isLiveSyncConfigured } from '../../lib/firebaseConfig';
 import type { LiveConnectionStatus, StaffCloudRole } from '../../lib/liveSync';
-import { normalizeCardSerial, renderQrDataUrl } from '../../lib/playerIdentity';
+import { renderQrDataUrl } from '../../lib/playerIdentity';
 import {
   ensureTestingItemsInitializedInCloud,
   normalizeItemId,
   resolveEffectiveItemStatus,
   settleItemEffectEventInCloud,
-  UNCLAIMED_OWNER_ID,
   type GameItemRecord,
   type ItemEffectEventRecord,
   type ItemUsageLogRecord,
@@ -28,7 +27,6 @@ import {
 import {
   deleteGameItemInCloud,
   generateItemId,
-  resetGameItemOwnerInCloud,
   resetGameItemUsesInCloud,
   saveGameItemInCloud,
   seedDemoGameItemsInCloud,
@@ -36,7 +34,6 @@ import {
   subscribeAllGameItemsGm,
 } from '../../lib/itemSystemGm';
 import { BottomSheetModal } from '../ui/BottomSheetModal';
-import { OFFICIAL_CARD_RANGE_SHORT } from '../../lib/playerConfig';
 
 export interface GmItemManagerPanelProps {
   syncConfigured?: boolean;
@@ -78,9 +75,7 @@ export const GmItemManagerPanel: React.FC<GmItemManagerPanelProps> = ({
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [maxUses, setMaxUses] = useState<number>(1);
-  const [ownerId, setOwnerId] = useState<string>('');
   const [editingItem, setEditingItem] = useState<GameItemRecord | null>(null);
-  const [editingInitialOwnerId, setEditingInitialOwnerId] = useState<string>(UNCLAIMED_OWNER_ID);
   const [nowClockMs, setNowClockMs] = useState<number>(() => Date.now() + serverTimeOffsetMs);
 
   const [busy, setBusy] = useState(false);
@@ -139,13 +134,11 @@ export const GmItemManagerPanel: React.FC<GmItemManagerPanelProps> = ({
 
   const resetFormFields = () => {
     setEditingItem(null);
-    setEditingInitialOwnerId(UNCLAIMED_OWNER_ID);
     setItemId(generateItemId('PIN'));
     setPublicCode(generateItemId('PUB'));
     setName('');
     setDescription('');
     setMaxUses(1);
-    setOwnerId('');
   };
 
   const handleStartEdit = (item: GameItemRecord) => {
@@ -153,13 +146,11 @@ export const GmItemManagerPanel: React.FC<GmItemManagerPanelProps> = ({
     audioFX.playTick();
     setFeedback(null);
     setEditingItem(item);
-    setEditingInitialOwnerId(item.ownerId);
     setItemId(item.id);
     setPublicCode(item.publicCode || item.id);
     setName(item.name);
     setDescription(item.description);
     setMaxUses(item.maxUses);
-    setOwnerId(item.ownerId === UNCLAIMED_OWNER_ID ? '' : item.ownerId);
     formRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   };
 
@@ -197,12 +188,6 @@ export const GmItemManagerPanel: React.FC<GmItemManagerPanelProps> = ({
           nowMs,
         )
       : 'valid';
-    const nextOwnerId = ownerId.trim() ? normalizeCardSerial(ownerId) : UNCLAIMED_OWNER_ID;
-    const ownerChanged = !liveExisting
-      ? true
-      : editingItem
-      ? nextOwnerId !== editingInitialOwnerId
-      : ownerId.trim() !== '' && nextOwnerId !== liveExisting.ownerId;
 
     const res = await saveGameItemInCloud({
       item: {
@@ -213,16 +198,13 @@ export const GmItemManagerPanel: React.FC<GmItemManagerPanelProps> = ({
         status: preservedStatus,
         usedCount: preservedUsed,
         maxUses: safeMaxUses,
-        ownerId: nextOwnerId,
         lastUsedAt: liveExisting?.lastUsedAt ?? null,
         ...(liveExisting?.lastUsedBy ? { lastUsedBy: liveExisting.lastUsedBy } : {}),
         ...(liveExisting?.expiresAt ? { expiresAt: liveExisting.expiresAt } : {}),
         updatedAtMs: nowMs,
       },
-      previousOwnerId: liveExisting?.ownerId,
       previousPublicCode: liveExisting?.publicCode,
       preserveLiveUsage: Boolean(liveExisting),
-      ownerChanged,
       nowMs,
     });
     setBusy(false);
@@ -256,7 +238,7 @@ export const GmItemManagerPanel: React.FC<GmItemManagerPanelProps> = ({
       ok: true,
       message:
         res.count === 0
-          ? '示範道具皆已存在（已保留現有持有者與使用次數，未覆蓋）。'
+          ? '示範道具皆已存在（已保留現有使用次數，未覆蓋）。'
           : `已補齊 ${res.count} 個示範道具（現有道具紀錄維持不變）！`,
     });
     onToast?.(res.count === 0 ? '示範道具皆已就緒' : `已新增 ${res.count} 個示範道具`);
@@ -288,18 +270,6 @@ export const GmItemManagerPanel: React.FC<GmItemManagerPanelProps> = ({
     }
   };
 
-  const handleResetOwner = async (item: GameItemRecord) => {
-    if (!isCommand) return;
-    audioFX.playTick();
-    const res = await resetGameItemOwnerInCloud(item.id, Date.now() + serverTimeOffsetRef.current);
-    if (!res.ok) {
-      audioFX.playError();
-      setFeedback({ ok: false, message: res.error });
-    } else {
-      onToast?.(`已重設道具 ${item.id} 為 UNCLAIMED（待認領）`);
-    }
-  };
-
   const handleToggleExpire = async (item: GameItemRecord) => {
     if (!canEdit) return;
     audioFX.playTick();
@@ -321,7 +291,7 @@ export const GmItemManagerPanel: React.FC<GmItemManagerPanelProps> = ({
       return;
     }
     setConfirmDeleteId(null);
-    const res = await deleteGameItemInCloud(item.id, item.ownerId, item.publicCode);
+    const res = await deleteGameItemInCloud(item.id, item.publicCode);
     if (!res.ok) {
       audioFX.playError();
       setFeedback({ ok: false, message: res.error });
@@ -434,7 +404,7 @@ export const GmItemManagerPanel: React.FC<GmItemManagerPanelProps> = ({
 
           {editingItem && (
             <div className="rounded-xl bg-amber-950/75 border border-amber-400/50 px-3 py-2 text-[11px] text-amber-100 font-bold">
-              正在編輯道具 {editingItem.id}（保留已使用 {editingItem.usedCount}/{editingItem.maxUses} 次；修改公開碼或持有者會自動清理舊索引）
+              正在編輯道具 {editingItem.id}（保留已使用 {editingItem.usedCount}/{editingItem.maxUses} 次；修改公開碼會自動清理舊索引）
             </div>
           )}
 
@@ -501,56 +471,39 @@ export const GmItemManagerPanel: React.FC<GmItemManagerPanelProps> = ({
             />
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-            <div className="space-y-1">
-              <div className="text-[11px] font-bold text-gold-300">最大可使用次數 (maxUses)</div>
-              <div className="flex items-center gap-1.5">
-                {[1, 3, 5].map((n) => (
-                  <button
-                    key={n}
-                    type="button"
-                    onClick={() => {
-                      audioFX.playTick();
-                      setMaxUses(n);
-                    }}
-                    className={`min-h-[38px] px-2.5 py-1 rounded-lg border font-mono text-xs font-extrabold ${
-                      maxUses === n ? 'pv-btn-brass' : 'pv-btn-ghost text-[#cfe3da]'
-                    }`}
-                  >
-                    {n} 次
-                  </button>
-                ))}
-                <input
-                  type="number"
-                  min={1}
-                  max={99}
-                  aria-label="自訂最大可使用次數"
-                  value={maxUses}
-                  onChange={(e) => setMaxUses(Math.max(1, Math.min(99, Number(e.target.value) || 1)))}
-                  className="w-16 min-h-[38px] px-2 rounded-lg pv-well border border-gold-500/35 text-center font-mono text-xs font-bold text-white"
-                />
-              </div>
-            </div>
-
-            <div className="space-y-1">
-              <label htmlFor="gm-item-owner" className="block text-[11px] font-bold text-gold-300">
-                初始持有者 ({OFFICIAL_CARD_RANGE_SHORT}，留空預設 UNCLAIMED)
-              </label>
+          <div className="space-y-1">
+            <div className="text-[11px] font-bold text-gold-300">最大可使用次數 (maxUses)</div>
+            <div className="flex items-center gap-1.5">
+              {[1, 3, 5].map((n) => (
+                <button
+                  key={n}
+                  type="button"
+                  onClick={() => {
+                    audioFX.playTick();
+                    setMaxUses(n);
+                  }}
+                  className={`min-h-[38px] px-2.5 py-1 rounded-lg border font-mono text-xs font-extrabold ${
+                    maxUses === n ? 'pv-btn-brass' : 'pv-btn-ghost text-[#cfe3da]'
+                  }`}
+                >
+                  {n} 次
+                </button>
+              ))}
               <input
-                id="gm-item-owner"
-                type="text"
-                maxLength={32}
-                value={ownerId}
-                onChange={(e) => setOwnerId(e.target.value.toUpperCase())}
-                placeholder="留空設為 UNCLAIMED（首名玩家認領）"
-                className="w-full min-h-[38px] px-3 py-1 rounded-lg pv-well border border-gold-500/35 font-mono text-xs font-bold text-white"
+                type="number"
+                min={1}
+                max={99}
+                aria-label="自訂最大可使用次數"
+                value={maxUses}
+                onChange={(e) => setMaxUses(Math.max(1, Math.min(99, Number(e.target.value) || 1)))}
+                className="w-16 min-h-[38px] px-2 rounded-lg pv-well border border-gold-500/35 text-center font-mono text-xs font-bold text-white"
               />
             </div>
           </div>
 
           <div className="flex items-center justify-between gap-2 pt-1">
             <span className="text-[10.5px] text-[#b8d3c7] font-semibold">
-              已啟用「實體卡私碼核銷 · UNCLAIMED 首次認領 · 即時結算追蹤」
+              已啟用「實體卡私碼核銷 · 雙人面對面確認 · 即時結算追蹤」
             </span>
 
             <button
@@ -581,7 +534,7 @@ export const GmItemManagerPanel: React.FC<GmItemManagerPanelProps> = ({
       <div className="space-y-2">
         {items.length === 0 ? (
           <div className="rounded-xl pv-twist-well p-4 text-center text-[#c7b3c3]">
-            暫未建立獨立道具。可按上方「載入示範道具」快速測試認領、實體卡交收與即時結算效果。
+            暫未建立獨立道具。可按上方「載入示範道具」快速測試雙碼查驗與即時結算效果。
           </div>
         ) : (
           items.map((item) => {
@@ -614,11 +567,7 @@ export const GmItemManagerPanel: React.FC<GmItemManagerPanelProps> = ({
                       <p className="text-[11px] text-[#cbb8c6] leading-snug mt-0.5">{item.description}</p>
                     )}
                     <div className="text-[10.5px] text-[#9bb8ab] mt-1 font-mono">
-                      持有者：
-                      <strong className={item.ownerId === UNCLAIMED_OWNER_ID ? 'text-amber-300' : 'text-gold-200'}>
-                        {item.ownerId === UNCLAIMED_OWNER_ID ? 'UNCLAIMED（待認領）' : `${item.ownerId} 號`}
-                      </strong>
-                      {' · '}最後使用：{formatClockHMS(item.lastUsedAt)}
+                      最後使用：{formatClockHMS(item.lastUsedAt)}
                       {item.lastUsedBy ? `（${item.lastUsedBy}）` : ''}
                     </div>
                   </div>
@@ -646,15 +595,6 @@ export const GmItemManagerPanel: React.FC<GmItemManagerPanelProps> = ({
                   >
                     {eff === 'expired' ? '恢復有效' : '設為過期'}
                   </button>
-                  {isCommand && item.ownerId !== UNCLAIMED_OWNER_ID && (
-                    <button
-                      type="button"
-                      onClick={() => void handleResetOwner(item)}
-                      className="min-h-[36px] px-2.5 py-1 rounded-lg pv-btn-ghost text-[11px] font-bold"
-                    >
-                      重設未認領
-                    </button>
-                  )}
                   {isCommand && (
                     <>
                       <button
@@ -810,7 +750,6 @@ export const GmItemManagerPanel: React.FC<GmItemManagerPanelProps> = ({
                     {log.itemName} · {log.actorName}
                   </span>
                   <span className="font-mono tabular-nums text-emerald-300 shrink-0">
-                    {log.action === 'claim' ? '認領 · ' : ''}
                     {log.usedCountAfter}/{log.maxUses} · {formatClockHMS(log.usedAtMs)}
                   </span>
                 </div>

@@ -58,13 +58,12 @@ import {
 } from '../lib/announcements';
 import {
   TESTING_GAME_ITEMS,
-  UNCLAIMED_OWNER_ID,
   ensureTestingItemsInitializedInCloud,
   evaluatePublicItemAvailability,
   extractItemIdFromScan,
   fetchPublicItemAvailabilityOnce,
   isValidItemId,
-  loadOrClaimSecretItemInCloud,
+  loadSecretItemForActivationInCloud,
   parseGameItemRecord,
   parseItemUsageLogs,
   readLocalFallbackEffectEventsMap,
@@ -280,11 +279,11 @@ describe('Workflow 3: Independent Anti-Cheat Item System (replaces removed secre
       status: 'valid',
       usedCount: 2,
       maxUses: 5,
-      ownerId: 'PV-03',
       lastUsedAt: 123456,
       updatedAtMs: 123456,
     });
     expect(parsed).not.toBeNull();
+    expect('ownerId' in parsed!).toBe(false);
     expect(resolveEffectiveItemStatus(parsed!, 200000)).toBe('valid');
 
     expect(
@@ -371,13 +370,17 @@ describe('Workflow 3: Independent Anti-Cheat Item System (replaces removed secre
     expect(evaluatePublicItemAvailability(expiredByStatus, nowMs)).toBe('invalid');
   });
 
-  it('strictly separates 2.1 binary public verification from 2.2 holder claim, face-to-face confirmation & live settlement in ItemsPage.tsx', () => {
+  it('strictly separates 2.1 binary public verification from 2.2 ownerless PIN activation, face-to-face confirmation & live settlement in ItemsPage.tsx', () => {
     const rootDir = path.resolve(__dirname, '..');
     const itemsPage = fs.readFileSync(path.join(rootDir, 'pages/ItemsPage.tsx'), 'utf8');
 
     expect(itemsPage).toContain('subscribePublicItemAvailability');
     expect(itemsPage).toContain('fetchPublicItemAvailabilityOnce');
-    expect(itemsPage).toContain('loadOrClaimSecretItemInCloud');
+    expect(itemsPage).toContain('loadSecretItemForActivationInCloud');
+    expect(itemsPage).not.toContain('loadOrClaimSecretItemInCloud');
+    expect(itemsPage).not.toContain('UNCLAIMED_OWNER_ID');
+    expect(itemsPage).not.toContain('subscribePlayerBoundItems');
+    expect(itemsPage).not.toContain('你持有的道具');
     expect(itemsPage).not.toContain('transferGameItemOwnershipInCloud');
     expect(itemsPage).not.toContain('轉讓道具給其他玩家');
     expect(itemsPage).toContain("tabMode === 'status'");
@@ -835,7 +838,7 @@ describe('Security, Zero-Spoiler, Zero-Leak & RTDB Rules Contracts', () => {
     expect(parsed.rules.personalPlot.unlocks.$cardSerial.clues.t000['.write'].length).toBeLessThanOrEqual(950);
   });
 
-  it('TEST-ITEM-01 & TEST-ITEM-02 support idempotent init, UNCLAIMED first-claim, bearer card consumption, live effect settlement, and hardened secretItems RTDB rules', async () => {
+  it('TEST-ITEM-01 & TEST-ITEM-02 support idempotent init, ownerless PIN activation, consumption, live effect settlement, and ownerless secretItems RTDB rules', async () => {
     expect(TESTING_GAME_ITEMS.map((i) => i.id)).toEqual(['TEST-ITEM-01', 'TEST-ITEM-02']);
     expect(TESTING_GAME_ITEMS[0]).toMatchObject({
       publicCode: 'TEST-ITEM-01',
@@ -843,7 +846,6 @@ describe('Security, Zero-Spoiler, Zero-Leak & RTDB Rules Contracts', () => {
       status: 'valid',
       usedCount: 0,
       maxUses: 5,
-      ownerId: UNCLAIMED_OWNER_ID,
     });
     expect(TESTING_GAME_ITEMS[1]).toMatchObject({
       publicCode: 'TEST-ITEM-02',
@@ -851,8 +853,9 @@ describe('Security, Zero-Spoiler, Zero-Leak & RTDB Rules Contracts', () => {
       status: 'valid',
       usedCount: 0,
       maxUses: 1,
-      ownerId: UNCLAIMED_OWNER_ID,
     });
+    expect('ownerId' in TESTING_GAME_ITEMS[0]).toBe(false);
+    expect('ownerId' in TESTING_GAME_ITEMS[1]).toBe(false);
 
     const store = new Map<string, string>();
     vi.stubGlobal('localStorage', {
@@ -868,8 +871,8 @@ describe('Security, Zero-Spoiler, Zero-Leak & RTDB Rules Contracts', () => {
       const init1 = await ensureTestingItemsInitializedInCloud(1_765_500_000_000);
       expect(init1).toEqual({ ok: true, createdIds: ['TEST-ITEM-01', 'TEST-ITEM-02'] });
 
-      // Missing identity cannot claim or inspect secret items
-      const noIdentity = await loadOrClaimSecretItemInCloud({
+      // Missing identity cannot inspect or activate secret items
+      const noIdentity = await loadSecretItemForActivationInCloud({
         secretPin: 'TEST-ITEM-01',
         nowMs: 1_765_500_002_000,
       });
@@ -878,42 +881,29 @@ describe('Security, Zero-Spoiler, Zero-Leak & RTDB Rules Contracts', () => {
         expect(noIdentity.reason).toBe('identity_required');
       }
 
-      // 1. First-time claim by numeric card '1' automatically binds ownerId
-      const claimMulti = await loadOrClaimSecretItemInCloud({
+      // 1. Any bound player (e.g. Player 1) can activate TEST-ITEM-01 via secret PIN
+      const activateMulti = await loadSecretItemForActivationInCloud({
         secretPin: 'TEST-ITEM-01',
         actorCard: '1',
         actorName: '測試員01',
         nowMs: 1_765_500_005_000,
       });
-      expect(claimMulti.ok).toBe(true);
-      if (claimMulti.ok) {
-        expect(claimMulti.justClaimed).toBe(true);
-        expect(claimMulti.item.ownerId).toBe('1');
-        expect(claimMulti.item.usedCount).toBe(0);
+      expect(activateMulti.ok).toBe(true);
+      if (activateMulti.ok) {
+        expect('ownerId' in activateMulti.item).toBe(false);
+        expect(activateMulti.item.usedCount).toBe(0);
       }
 
-      // 2. Strict holder lock: non-owner '5' is rejected, while holder '1' loads and uses it
-      const nonOwnerAttempt = await loadOrClaimSecretItemInCloud({
+      // 2. Ownerless design: another bound player (e.g. Player 5) can also load/activate the same card via secret PIN
+      const player5Load = await loadSecretItemForActivationInCloud({
         secretPin: 'TEST-ITEM-01',
         actorCard: '5',
         actorName: '測試員05',
         nowMs: 1_765_500_006_000,
       });
-      expect(nonOwnerAttempt.ok).toBe(false);
-      if (!nonOwnerAttempt.ok) {
-        expect(nonOwnerAttempt.reason).toBe('not_owner');
-      }
-
-      const ownerReload = await loadOrClaimSecretItemInCloud({
-        secretPin: 'TEST-ITEM-01',
-        actorCard: '1',
-        actorName: '測試員01',
-        nowMs: 1_765_500_007_000,
-      });
-      expect(ownerReload.ok).toBe(true);
-      if (ownerReload.ok) {
-        expect(ownerReload.justClaimed).toBe(false);
-        expect(ownerReload.item.usedCount).toBe(0);
+      expect(player5Load.ok).toBe(true);
+      if (player5Load.ok) {
+        expect(player5Load.item.usedCount).toBe(0);
       }
 
       const useMulti = await useGameItemInCloud({
@@ -930,7 +920,7 @@ describe('Security, Zero-Spoiler, Zero-Leak & RTDB Rules Contracts', () => {
         expect(useMulti.item.usedCount).toBe(1);
         expect(useMulti.item.maxUses).toBe(5);
         expect(useMulti.item.status).toBe('valid');
-        expect(useMulti.item.ownerId).toBe('1');
+        expect('ownerId' in useMulti.item).toBe(false);
         expect(useMulti.effectEvent.status).toBe('pending');
         expect(useMulti.effectEvent.targetMode).toBe('player');
         expect(useMulti.effectEvent.targetCard).toBe('2');
@@ -987,17 +977,14 @@ describe('Security, Zero-Spoiler, Zero-Leak & RTDB Rules Contracts', () => {
         expect(useAnon.effectEvent.itemId).toBeUndefined();
       }
 
-      // 4. Single-use item claim, use -> exhausted -> publicStatus invalid & cannot reuse
-      const claimSingle = await loadOrClaimSecretItemInCloud({
+      // 4. Single-use item activate, use -> exhausted -> publicStatus invalid & cannot reuse
+      const activateSingle = await loadSecretItemForActivationInCloud({
         secretPin: 'TEST-ITEM-02',
         actorCard: '5',
         actorName: '測試員05',
         nowMs: 1_765_500_015_000,
       });
-      expect(claimSingle.ok).toBe(true);
-      if (claimSingle.ok) {
-        expect(claimSingle.justClaimed).toBe(true);
-      }
+      expect(activateSingle.ok).toBe(true);
 
       const pubBefore = await fetchPublicItemAvailabilityOnce('TEST-ITEM-02', 1_765_500_016_000);
       expect(pubBefore).toEqual({ ok: true, availability: 'valid' });
@@ -1020,7 +1007,7 @@ describe('Security, Zero-Spoiler, Zero-Leak & RTDB Rules Contracts', () => {
       const pubAfter = await fetchPublicItemAvailabilityOnce('TEST-ITEM-02', 1_765_500_025_000);
       expect(pubAfter).toEqual({ ok: true, availability: 'invalid' });
 
-      // Calling init again must NOT overwrite ownerId/usedCount/status
+      // Calling init again must NOT overwrite usedCount/status
       const init2 = await ensureTestingItemsInitializedInCloud(1_765_500_030_000);
       expect(init2).toEqual({ ok: true, createdIds: [] });
 
@@ -1051,12 +1038,10 @@ describe('Security, Zero-Spoiler, Zero-Leak & RTDB Rules Contracts', () => {
               '.read': string;
               '.write': string;
               '.validate': string;
-              ownerId: { '.validate': string };
               usedCount: { '.validate': string };
               status: { '.validate': string };
             };
           };
-          playerItems: { $cardSerial: { '.read': string; $secretPin: { '.write': string } } };
           usageLogs: { $logId: { '.write': string } };
           effectEvents: { $eventId: { '.read': string; '.write': string; '.validate': string } };
           playerInbox: { $targetCard: { '.read': string; $eventId: { '.write': string; '.validate': string } } };
@@ -1072,19 +1057,16 @@ describe('Security, Zero-Spoiler, Zero-Leak & RTDB Rules Contracts', () => {
 
     const secPinRule = parsed.rules.itemSystem.secretItems.$secretPin;
     expect(secPinRule['.read']).toBe('auth != null');
-    expect(secPinRule['.write']).toContain('UNCLAIMED');
+    expect(secPinRule['.write']).not.toContain('UNCLAIMED');
     expect(secPinRule['.write']).toContain('TEST-ITEM-01');
     expect(secPinRule['.write']).toContain('TEST-ITEM-02');
     expect(secPinRule['.write']).toContain('(data.exists() && newData.exists())');
-    expect(secPinRule.ownerId['.validate']).toContain('UNCLAIMED');
-    expect(secPinRule.ownerId['.validate']).toContain('players/player_');
-    expect(secPinRule.usedCount['.validate']).toContain("newData.parent().child('ownerId').val()");
-    expect(secPinRule.usedCount['.validate']).toContain("data.parent().child('ownerId').val() != 'UNCLAIMED'");
-    expect(secPinRule.usedCount['.validate']).toContain(
-      "newData.parent().child('ownerId').val() == data.parent().child('ownerId').val()",
-    );
+    expect(secPinRule).not.toHaveProperty('ownerId');
+    expect(secPinRule.usedCount['.validate']).toContain("data.parent().child('status').val() == 'valid'");
+    expect(secPinRule.usedCount['.validate']).toContain('newData.val() == data.val() + 1');
+    expect(secPinRule.usedCount['.validate']).not.toContain('ownerId');
     expect(secPinRule.status['.validate']).toContain('exhausted');
-    expect(parsed.rules.itemSystem.playerItems.$cardSerial.$secretPin['.write']).toContain('players/player_');
+    expect(parsed.rules.itemSystem).not.toHaveProperty('playerItems');
 
     const usageLogWrite = parsed.rules.itemSystem.usageLogs.$logId['.write'];
     expect(usageLogWrite).toContain('players/player_');
@@ -1097,10 +1079,8 @@ describe('Security, Zero-Spoiler, Zero-Leak & RTDB Rules Contracts', () => {
       secPinRule['.read'],
       secPinRule['.write'],
       secPinRule['.validate'],
-      secPinRule.ownerId['.validate'],
       secPinRule.usedCount['.validate'],
       secPinRule.status['.validate'],
-      parsed.rules.itemSystem.playerItems.$cardSerial.$secretPin['.write'],
       usageLogWrite,
     ]) {
       expect(expr.length).toBeLessThanOrEqual(950);
@@ -1252,7 +1232,6 @@ describe('Workflow 8: Item system hardening, edit preservation, transfer confirm
           status: 'valid',
           usedCount: 0,
           maxUses: 2,
-          ownerId: 'PV-02',
           lastUsedAt: null,
           updatedAtMs: 1000,
         },
@@ -1262,19 +1241,19 @@ describe('Workflow 8: Item system hardening, edit preservation, transfer confirm
       const secretMiss = await fetchPublicItemAvailabilityOnce('SECRET-CARD-99', 2000);
       expect(secretMiss).toEqual({ ok: true, availability: 'invalid' });
 
-      // Non-destructive seeding preserves claimed/used TEST-ITEM-01
+      // Non-destructive seeding preserves used TEST-ITEM-01
       await ensureTestingItemsInitializedInCloud(3000);
-      await loadOrClaimSecretItemInCloud({ secretPin: 'TEST-ITEM-01', actorCard: 'PV-04', actorName: '四號', nowMs: 3100 });
+      await loadSecretItemForActivationInCloud({ secretPin: 'TEST-ITEM-01', actorCard: 'PV-04', actorName: '四號', nowMs: 3100 });
       await useGameItemInCloud({ itemId: 'TEST-ITEM-01', actorCard: 'PV-04', actorName: '四號', nowMs: 3200 });
       const seedRes = await seedDemoGameItemsInCloud(4000);
       expect(seedRes.ok).toBe(true);
       if (seedRes.ok) {
         expect(seedRes.count).toBe(3); // ONLY ITEM-ONCE-01, ITEM-MULTI-05, ITEM-USED-02
       }
-      const afterSeed = await loadOrClaimSecretItemInCloud({ secretPin: 'TEST-ITEM-01', actorCard: 'PV-04', nowMs: 4100 });
+      const afterSeed = await loadSecretItemForActivationInCloud({ secretPin: 'TEST-ITEM-01', actorCard: 'PV-04', nowMs: 4100 });
       expect(afterSeed.ok).toBe(true);
       if (afterSeed.ok) {
-        expect(afterSeed.item.ownerId).toBe('4');
+        expect('ownerId' in afterSeed.item).toBe(false);
         expect(afterSeed.item.usedCount).toBe(1);
       }
 
@@ -1288,7 +1267,6 @@ describe('Workflow 8: Item system hardening, edit preservation, transfer confirm
           status: 'valid',
           usedCount: 1,
           maxUses: 2,
-          ownerId: 'PV-04',
           lastUsedAt: 1000,
           expiresAt: 5000,
           updatedAtMs: 2000,
@@ -1307,7 +1285,6 @@ describe('Workflow 8: Item system hardening, edit preservation, transfer confirm
           status: 'expired',
           usedCount: 1,
           maxUses: 1,
-          ownerId: 'PV-04',
           lastUsedAt: 1000,
           expiresAt: 5000,
           updatedAtMs: 2000,
@@ -1322,10 +1299,14 @@ describe('Workflow 8: Item system hardening, edit preservation, transfer confirm
 
     const itemSysSrc = fs.readFileSync(path.resolve(__dirname, '../lib/itemSystem.ts'), 'utf8');
     expect(itemSysSrc).not.toContain('lockToOwner');
+    expect(itemSysSrc).not.toContain('UNCLAIMED_OWNER_ID');
+    expect(itemSysSrc).not.toContain('ownerId');
 
     const itemsPageSrc = fs.readFileSync(path.resolve(__dirname, '../pages/ItemsPage.tsx'), 'utf8');
     expect(itemsPageSrc).not.toContain('confirmTransferTarget');
     expect(itemsPageSrc).not.toContain('確定轉讓過戶');
+    expect(itemsPageSrc).not.toContain('ownerId');
+    expect(itemsPageSrc).not.toContain('subscribePlayerBoundItems');
     expect(itemsPageSrc).toContain('目標玩家請按此確認（已確定）');
     expect(itemsPageSrc).toContain('目標玩家確認結算');
     expect(itemsPageSrc).toContain('複製備用結算連結');
@@ -1334,10 +1315,14 @@ describe('Workflow 8: Item system hardening, edit preservation, transfer confirm
     const gmPanelSrc = fs.readFileSync(path.resolve(__dirname, '../components/gm/GmItemManagerPanel.tsx'), 'utf8');
     expect(gmPanelSrc).toContain('editingItem');
     expect(gmPanelSrc).toContain('previousPublicCode');
-    expect(gmPanelSrc).toContain('previousOwnerId');
+    expect(gmPanelSrc).not.toContain('ownerId');
+    expect(gmPanelSrc).not.toContain('UNCLAIMED_OWNER_ID');
+    expect(gmPanelSrc).not.toContain('resetGameItemOwnerInCloud');
+    expect(gmPanelSrc).not.toContain('重設未認領');
+    expect(gmPanelSrc).not.toContain('初始持有者');
   });
 
-  it('blocks claiming invalid UNCLAIMED items, prevents publicCode collision, preserves live usage on GM edit, expires 2.1 live, and locks RTDB/URL security', async () => {
+  it('rejects exhausted and expired items on use, prevents publicCode collision, preserves live usage on GM edit, expires 2.1 live, and locks RTDB/URL security', async () => {
     const store = new Map<string, string>();
     vi.stubGlobal('localStorage', {
       getItem: (k: string) => store.get(k) ?? null,
@@ -1367,7 +1352,6 @@ describe('Workflow 8: Item system hardening, edit preservation, transfer confirm
           status: 'valid',
           usedCount: 0,
           maxUses: 2,
-          ownerId: UNCLAIMED_OWNER_ID,
           lastUsedAt: null,
           expiresAt: 10_000,
           updatedAtMs: 5_000,
@@ -1375,73 +1359,87 @@ describe('Workflow 8: Item system hardening, edit preservation, transfer confirm
         9_000,
       );
       expect(futureAtServer?.status).toBe('valid');
+      expect('ownerId' in futureAtServer!).toBe(false);
 
-      // 2. Exhausted or expired UNCLAIMED items cannot be claimed
+      // 2. Exhausted or expired items can be inspected as disabled/invalid, and cannot be deducted on use
       await saveGameItemInCloud({
         item: {
           id: 'DEAD-EXHAUSTED-01',
           publicCode: 'PUB-DEAD-01',
-          name: '已耗盡待認領道具',
+          name: '已耗盡道具',
           description: '次數用盡。',
           status: 'exhausted',
           usedCount: 1,
           maxUses: 1,
-          ownerId: UNCLAIMED_OWNER_ID,
           lastUsedAt: 1000,
           updatedAtMs: 1000,
         },
         nowMs: 1000,
       });
-      const claimExhausted = await loadOrClaimSecretItemInCloud({
+      const readExhausted = await loadSecretItemForActivationInCloud({
         secretPin: 'DEAD-EXHAUSTED-01',
         actorCard: 'PV-02',
         actorName: '二號',
         nowMs: 2000,
       });
-      expect(claimExhausted).toEqual({
-        ok: false,
-        reason: 'item_invalid',
-        error: '此道具已失效，無法認領',
+      expect(readExhausted.ok).toBe(true);
+      if (readExhausted.ok) {
+        expect(resolveEffectiveItemStatus(readExhausted.item, 2000)).toBe('exhausted');
+      }
+      const useExhausted = await useGameItemInCloud({
+        itemId: 'DEAD-EXHAUSTED-01',
+        actorCard: 'PV-02',
+        actorName: '二號',
+        nowMs: 2000,
       });
+      expect(useExhausted.ok).toBe(false);
+      if (!useExhausted.ok) {
+        expect(useExhausted.reason).toBe('exhausted');
+      }
 
       await saveGameItemInCloud({
         item: {
           id: 'DEAD-EXPIRED-01',
           publicCode: 'PUB-DEAD-02',
-          name: '已過期待認領道具',
+          name: '已過期道具',
           description: '時間已過。',
           status: 'valid',
           usedCount: 0,
           maxUses: 2,
-          ownerId: UNCLAIMED_OWNER_ID,
           lastUsedAt: null,
           expiresAt: 1500,
           updatedAtMs: 1000,
         },
         nowMs: 1000,
       });
-      const claimExpired = await loadOrClaimSecretItemInCloud({
+      const readExpired = await loadSecretItemForActivationInCloud({
         secretPin: 'DEAD-EXPIRED-01',
         actorCard: 'PV-02',
         actorName: '二號',
         nowMs: 2000,
       });
-      expect(claimExpired).toEqual({
-        ok: false,
-        reason: 'item_invalid',
-        error: '此道具已失效，無法認領',
+      expect(readExpired.ok).toBe(true);
+      if (readExpired.ok) {
+        expect(resolveEffectiveItemStatus(readExpired.item, 2000)).toBe('expired');
+      }
+      const useExpired = await useGameItemInCloud({
+        itemId: 'DEAD-EXPIRED-01',
+        actorCard: 'PV-02',
+        actorName: '二號',
+        nowMs: 2000,
       });
+      expect(useExpired.ok).toBe(false);
+      if (!useExpired.ok) {
+        expect(useExpired.reason).toBe('expired');
+      }
 
-      // Owner remains UNCLAIMED even for GM inspection
-      const gmCheck = await loadOrClaimSecretItemInCloud({
+      // GM inspection reads cleanly without owner mutations
+      const gmCheck = await loadSecretItemForActivationInCloud({
         secretPin: 'DEAD-EXHAUSTED-01',
         isGmStaff: true,
         nowMs: 2100,
       });
       expect(gmCheck.ok).toBe(true);
-      if (gmCheck.ok) {
-        expect(gmCheck.item.ownerId).toBe(UNCLAIMED_OWNER_ID);
-      }
 
       // 3. PublicCode collision check & live usage preservation on GM edit
       await saveGameItemInCloud({
@@ -1453,7 +1451,6 @@ describe('Workflow 8: Item system hardening, edit preservation, transfer confirm
           status: 'valid',
           usedCount: 0,
           maxUses: 5,
-          ownerId: UNCLAIMED_OWNER_ID,
           lastUsedAt: null,
           updatedAtMs: 3000,
         },
@@ -1468,7 +1465,6 @@ describe('Workflow 8: Item system hardening, edit preservation, transfer confirm
           status: 'valid',
           usedCount: 0,
           maxUses: 1,
-          ownerId: UNCLAIMED_OWNER_ID,
           lastUsedAt: null,
           updatedAtMs: 3000,
         },
@@ -1484,7 +1480,6 @@ describe('Workflow 8: Item system hardening, edit preservation, transfer confirm
           status: 'valid',
           usedCount: 0,
           maxUses: 1,
-          ownerId: UNCLAIMED_OWNER_ID,
           lastUsedAt: null,
           updatedAtMs: 3100,
         },
@@ -1492,8 +1487,8 @@ describe('Workflow 8: Item system hardening, edit preservation, transfer confirm
       });
       expect(collideSave.ok).toBe(false);
 
-      // Simulate concurrent player claim & use while GM edit form was open
-      await loadOrClaimSecretItemInCloud({
+      // Simulate concurrent player activation & use while GM edit form was open
+      await loadSecretItemForActivationInCloud({
         secretPin: 'LIVE-ITEM-01',
         actorCard: 'PV-07',
         actorName: '七號',
@@ -1515,12 +1510,10 @@ describe('Workflow 8: Item system hardening, edit preservation, transfer confirm
           status: 'valid',
           usedCount: 0,
           maxUses: 6,
-          ownerId: UNCLAIMED_OWNER_ID,
           lastUsedAt: null,
           updatedAtMs: 3400,
         },
         preserveLiveUsage: true,
-        ownerChanged: false,
         nowMs: 3400,
       });
       expect(mergedEdit.ok).toBe(true);
@@ -1528,7 +1521,7 @@ describe('Workflow 8: Item system hardening, edit preservation, transfer confirm
         expect(mergedEdit.item.name).toBe('GM 修改後名稱');
         expect(mergedEdit.item.maxUses).toBe(6);
         expect(mergedEdit.item.usedCount).toBe(1);
-        expect(mergedEdit.item.ownerId).toBe('7');
+        expect('ownerId' in mergedEdit.item).toBe(false);
       }
 
       // 4. 2.1 subscribePublicItemAvailability auto-transitions to invalid upon expiry
@@ -1543,7 +1536,6 @@ describe('Workflow 8: Item system hardening, edit preservation, transfer confirm
           status: 'valid',
           usedCount: 0,
           maxUses: 1,
-          ownerId: 'PV-08',
           lastUsedAt: null,
           expiresAt: 11_000,
           updatedAtMs: 10_000,
@@ -1577,7 +1569,7 @@ describe('Workflow 8: Item system hardening, edit preservation, transfer confirm
     expect(itemsPageSrc).toContain('公開驗證碼（Public Code）');
     expect(itemsPageSrc).toContain('!syncConfigured || (isGmMode && cloudRole !==');
 
-    // 6. Tightened FIREBASE_SETUP.md itemSystem rules
+    // 6. Tightened ownerless FIREBASE_SETUP.md itemSystem rules
     const md = fs.readFileSync(path.resolve(__dirname, '../..', 'FIREBASE_SETUP.md'), 'utf8');
     const jsonMatch = md.match(/```json\s*([\s\S]*?)```/);
     const parsed = JSON.parse(jsonMatch![1]) as {
@@ -1585,11 +1577,9 @@ describe('Workflow 8: Item system hardening, edit preservation, transfer confirm
         itemSystem: {
           secretItems: {
             $secretPin: {
-              ownerId: { '.validate': string };
               usedCount: { '.validate': string };
             };
           };
-          playerItems: { $cardSerial: { $secretPin: { '.write': string } } };
           usageLogs: { $logId: { '.write': string; '.validate': string } };
           effectEvents: { $eventId: { '.read': string; '.write': string; '.validate': string } };
           playerInbox: { $targetCard: { '.read': string; $eventId: { '.write': string; '.validate': string } } };
@@ -1597,18 +1587,15 @@ describe('Workflow 8: Item system hardening, edit preservation, transfer confirm
       };
     };
 
-    const ownerValidate = parsed.rules.itemSystem.secretItems.$secretPin.ownerId['.validate'];
-    expect(ownerValidate).toContain('usedCount');
-    expect(ownerValidate).toContain('maxUses');
-    expect(ownerValidate).toContain('players/player_');
-    expect(ownerValidate.length).toBeLessThanOrEqual(950);
-
+    expect(parsed.rules.itemSystem.secretItems.$secretPin).not.toHaveProperty('ownerId');
     expect(parsed.rules.itemSystem.secretItems.$secretPin).not.toHaveProperty('lastTransferFrom');
+    expect(parsed.rules.itemSystem).not.toHaveProperty('playerItems');
 
-    const playerItemsWrite = parsed.rules.itemSystem.playerItems.$cardSerial.$secretPin['.write'];
-    expect(playerItemsWrite).toContain('players/player_');
-    expect(playerItemsWrite).not.toContain('lastTransferFrom');
-    expect(playerItemsWrite.length).toBeLessThanOrEqual(950);
+    const usedValidate = parsed.rules.itemSystem.secretItems.$secretPin.usedCount['.validate'];
+    expect(usedValidate).toContain("status').val() == 'valid'");
+    expect(usedValidate).toContain('newData.val() == data.val() + 1');
+    expect(usedValidate).not.toContain('ownerId');
+    expect(usedValidate.length).toBeLessThanOrEqual(950);
 
     const usageLogsWrite = parsed.rules.itemSystem.usageLogs.$logId['.write'];
     expect(usageLogsWrite).toContain('players/player_');
@@ -2132,7 +2119,7 @@ describe('Workflow 12: Permanent Riddles, Server-Time Multi-Round Timer & 10-Min
 });
 
 describe('Workflow 13: Face-to-Face Item Confirmation, Urgent Timer Visuals, Numeric Cross-Device Auth & Snitch Exposure Punishment', () => {
-  it('enforces 2.2 holder lock & face-to-face confirmation (claim -> display -> target confirm deducts once) with live clock banners', async () => {
+  it('supports ownerless 2.2 secret PIN activation & face-to-face confirmation (activate -> display -> target confirm deducts once) with live clock banners', async () => {
     const store = new Map<string, string>();
     vi.stubGlobal('localStorage', {
       getItem: (k: string) => store.get(k) ?? null,
@@ -2147,8 +2134,8 @@ describe('Workflow 13: Face-to-Face Item Confirmation, Urgent Timer Visuals, Num
     try {
       await ensureTestingItemsInitializedInCloud(1_765_800_000_000);
 
-      // Step 1: Holder 4 enters secret PIN to activate (claims ownerId without deducting usedCount)
-      const activated = await loadOrClaimSecretItemInCloud({
+      // Step 1: Any logged-in player (e.g. Player 4) enters secret PIN to activate without deducting usedCount
+      const activated = await loadSecretItemForActivationInCloud({
         secretPin: 'TEST-ITEM-01',
         actorCard: '4',
         actorName: '四號玩家',
@@ -2156,21 +2143,20 @@ describe('Workflow 13: Face-to-Face Item Confirmation, Urgent Timer Visuals, Num
       });
       expect(activated.ok).toBe(true);
       if (activated.ok) {
-        expect(activated.justClaimed).toBe(true);
-        expect(activated.item.ownerId).toBe('4');
+        expect('ownerId' in activated.item).toBe(false);
         expect(activated.item.usedCount).toBe(0);
       }
 
-      // Non-owner 9 cannot load or claim holder 4's item
-      const intruder = await loadOrClaimSecretItemInCloud({
+      // Another logged-in player (Player 9) can also activate using the physical card secret PIN
+      const anotherPlayer = await loadSecretItemForActivationInCloud({
         secretPin: 'TEST-ITEM-01',
         actorCard: '9',
         actorName: '九號玩家',
         nowMs: 1_765_800_002_000,
       });
-      expect(intruder.ok).toBe(false);
-      if (!intruder.ok) {
-        expect(intruder.reason).toBe('not_owner');
+      expect(anotherPlayer.ok).toBe(true);
+      if (anotherPlayer.ok) {
+        expect(anotherPlayer.item.usedCount).toBe(0);
       }
 
       // Step 3: Target player 12 taps confirm face-to-face -> deducts 1 use & marks settled face_to_face

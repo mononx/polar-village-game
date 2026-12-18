@@ -13,7 +13,7 @@ import {
 } from 'lucide-react';
 import { audioFX } from '../../lib/audio';
 import { isLiveSyncConfigured } from '../../lib/firebaseConfig';
-import { UNCLAIMED_OWNER_ID, type GameItemRecord } from '../../lib/itemSystem';
+import { type GameItemRecord } from '../../lib/itemSystem';
 import { subscribeAllGameItemsGm } from '../../lib/itemSystemGm';
 import type { LiveConnectionStatus, StaffCloudRole } from '../../lib/liveSync';
 import {
@@ -416,7 +416,7 @@ export const GmRiddlePanel: React.FC<GmRiddlePanelProps> = ({
           {editingDraft.rewardType === 'item' && (
             <div className="space-y-2 rounded-xl pv-well p-3 border border-sky-400/30">
               <label className="block text-[10.5px] font-bold text-sky-300 mb-1">
-                選擇或輸入欲自動發放的道具（須為 UNCLAIMED 有效道具）
+                選擇或輸入欲發放私碼的道具（須為有效道具）
               </label>
               {itemsList.length > 0 && (
                 <select
@@ -429,7 +429,7 @@ export const GmRiddlePanel: React.FC<GmRiddlePanelProps> = ({
                   <option value="">— 從現有道具清單挑選 —</option>
                   {itemsList.map((it) => (
                     <option key={it.id} value={it.id}>
-                      {it.id}｜{it.name}（{it.ownerId === UNCLAIMED_OWNER_ID ? '未認領' : `持有人 ${it.ownerId}`}・{it.status}）
+                      {it.id}｜{it.name}（剩餘 {Math.max(0, it.maxUses - it.usedCount)}/{it.maxUses}・{it.status}）
                     </option>
                   ))}
                 </select>

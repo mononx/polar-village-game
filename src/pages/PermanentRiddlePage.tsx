@@ -441,7 +441,7 @@ export const PermanentRiddlePage: React.FC<PermanentRiddlePageProps> = ({
                         {outcome.item.name}
                       </span>
                       <span className="px-2 py-0.5 rounded bg-sky-950/85 border border-sky-400/50 text-[10px] font-bold text-sky-200 shrink-0">
-                        ✓ 已綁定給 {outcome.item.ownerId}
+                        ✓ 已解鎖道具私碼
                       </span>
                     </div>
                     {outcome.item.description && (

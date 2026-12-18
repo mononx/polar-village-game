@@ -18,7 +18,6 @@ import {
 import { OFFICIAL_CARD_RANGE_LABEL, toPlayerProfileKey } from './playerConfig';
 
 export const ITEM_SYSTEM_ROOT = 'itemSystem';
-export const UNCLAIMED_OWNER_ID = 'UNCLAIMED';
 export const LOCAL_ITEMS_FALLBACK_KEY = 'polar_items_local_v2';
 export const LOCAL_ITEMS_EVENT = 'polar-local-items-change';
 export const LOCAL_ITEM_EFFECTS_FALLBACK_KEY = 'polar_item_effects_local_v1';
@@ -37,7 +36,6 @@ export interface GameItemRecord {
   status: ItemStatus;
   usedCount: number;
   maxUses: number;
-  ownerId: string;
   lastUsedAt: number | null;
   lastUsedBy?: string;
   expiresAt?: number | null;
@@ -49,11 +47,10 @@ export const TESTING_GAME_ITEMS: readonly GameItemRecord[] = [
     id: 'TEST-ITEM-01',
     publicCode: 'TEST-ITEM-01',
     name: '測試用多次道具',
-    description: '系統測試專用（多次使用型）：最多可使用 5 次，由持有者本人激活後交目標玩家當面按下「已確定」才正式扣次。',
+    description: '系統測試專用（多次使用型）：最多可使用 5 次，輸入私碼激活後交目標玩家當面按下「已確定」才正式扣次。',
     status: 'valid',
     usedCount: 0,
     maxUses: 5,
-    ownerId: UNCLAIMED_OWNER_ID,
     lastUsedAt: null,
     updatedAtMs: 1,
   },
@@ -65,13 +62,12 @@ export const TESTING_GAME_ITEMS: readonly GameItemRecord[] = [
     status: 'valid',
     usedCount: 0,
     maxUses: 1,
-    ownerId: UNCLAIMED_OWNER_ID,
     lastUsedAt: null,
     updatedAtMs: 1,
   },
 ];
 
-export type ItemUsageAction = 'use' | 'claim';
+export type ItemUsageAction = 'use';
 
 export interface ItemUsageLogRecord {
   id: string;
@@ -123,13 +119,6 @@ export function normalizeItemId(raw: string): string {
 
 export function isValidItemId(raw: string): boolean {
   return ITEM_ID_RE.test(normalizeItemId(raw));
-}
-
-export function normalizeItemOwnerId(raw: unknown): string {
-  if (typeof raw !== 'string') return UNCLAIMED_OWNER_ID;
-  const norm = normalizeCardSerial(raw);
-  if (!norm || norm === UNCLAIMED_OWNER_ID) return UNCLAIMED_OWNER_ID;
-  return isValidCardSerialFormat(norm) ? norm : UNCLAIMED_OWNER_ID;
 }
 
 export function extractItemIdFromScan(raw: string): string {
@@ -259,8 +248,6 @@ export function parseGameItemRecord(
   const usedRaw = typeof obj.usedCount === 'number' ? obj.usedCount : Number(obj.usedCount);
   const usedCount = Number.isFinite(usedRaw) && usedRaw >= 0 ? Math.min(maxUses, Math.floor(usedRaw)) : 0;
 
-  const ownerId = normalizeItemOwnerId(obj.ownerId);
-
   const lastUsedAt =
     typeof obj.lastUsedAt === 'number' && Number.isFinite(obj.lastUsedAt) && obj.lastUsedAt > 0
       ? Math.floor(obj.lastUsedAt)
@@ -300,7 +287,6 @@ export function parseGameItemRecord(
     status: effective === 'valid' ? 'valid' : rawStatus === 'expired' ? 'expired' : effective,
     usedCount,
     maxUses,
-    ownerId,
     lastUsedAt,
     ...(lastUsedBy ? { lastUsedBy } : {}),
     ...(expiresAt ? { expiresAt } : {}),
@@ -343,10 +329,7 @@ export function parseItemUsageLogs(raw: unknown): ItemUsageLogRecord[] {
       typeof obj.usedCountAfter === 'number' && Number.isFinite(obj.usedCountAfter)
         ? Math.max(0, Math.floor(obj.usedCountAfter))
         : 0;
-    const action: ItemUsageAction | undefined =
-      obj.action === 'claim' || obj.action === 'use'
-        ? obj.action
-        : undefined;
+    const action: ItemUsageAction | undefined = obj.action === 'use' ? 'use' : undefined;
     const rawTarget = typeof obj.targetCard === 'string' ? normalizeCardSerial(obj.targetCard) : '';
     const targetCard = rawTarget && isValidCardSerialFormat(rawTarget) ? rawTarget : undefined;
     list.push({
@@ -885,58 +868,6 @@ export function subscribePlayerItemEffectInbox(
   };
 }
 
-export function subscribePlayerBoundItems(
-  cardSerial: string,
-  callbacks: {
-    onIds: (itemIds: string[]) => void;
-    onError?: (err: string) => void;
-  },
-): () => void {
-  const normCard = normalizeCardSerial(cardSerial);
-  if (!isValidCardSerialFormat(normCard)) {
-    callbacks.onIds([]);
-    return () => {};
-  }
-
-  if (!isLiveSyncConfigured()) {
-    const emitLocal = () => {
-      const all = Object.values(readLocalFallbackItemsMap());
-      callbacks.onIds(all.filter((i) => i.ownerId === normCard).map((i) => i.id));
-    };
-    emitLocal();
-    if (typeof window === 'undefined') return () => {};
-    window.addEventListener(LOCAL_ITEMS_EVENT, emitLocal);
-    window.addEventListener('storage', emitLocal);
-    return () => {
-      window.removeEventListener(LOCAL_ITEMS_EVENT, emitLocal);
-      window.removeEventListener('storage', emitLocal);
-    };
-  }
-
-  return subscribeAuthedRtdbValue({
-    path: `${ITEM_SYSTEM_ROOT}/playerItems/${normCard}`,
-    ensureAuth: ensurePlayerCloudAuth,
-    onSnapshot: (snap) => {
-      const val = snap.val();
-      if (!val || typeof val !== 'object') {
-        callbacks.onIds([]);
-        return;
-      }
-      const ids = Object.entries(val as Record<string, unknown>)
-        .filter(([, flag]) => Boolean(flag))
-        .map(([k]) => normalizeItemId(k))
-        .filter((k) => ITEM_ID_RE.test(k));
-      callbacks.onIds(ids);
-    },
-    onAuthFailure: (res) => {
-      callbacks.onError?.(res.error);
-    },
-    onError: (err) => {
-      callbacks.onError?.(formatLiveSyncErrorZh(err));
-    },
-  });
-}
-
 async function ensurePlayerCardBoundForItems(
   cardSerial: string,
   playerName?: string,
@@ -1004,24 +935,17 @@ async function ensurePlayerCardBoundForItems(
   return { ok: true, uid: bindRes.uid, cardSerial: normCard };
 }
 
-export async function loadOrClaimSecretItemInCloud(params: {
+export async function loadSecretItemForActivationInCloud(params: {
   secretPin: string;
   actorCard?: string;
   actorName?: string;
   isGmStaff?: boolean;
   nowMs?: number;
 }): Promise<
-  | { ok: true; item: GameItemRecord; justClaimed: boolean }
+  | { ok: true; item: GameItemRecord }
   | {
       ok: false;
-      reason:
-        | 'invalid_id'
-        | 'identity_required'
-        | 'not_found'
-        | 'not_owner'
-        | 'item_invalid'
-        | 'auth_disabled'
-        | 'network';
+      reason: 'invalid_id' | 'identity_required' | 'not_found' | 'auth_disabled' | 'network';
       error: string;
     }
 > {
@@ -1045,7 +969,7 @@ export async function loadOrClaimSecretItemInCloud(params: {
       return {
         ok: false,
         reason: 'identity_required',
-        error: `請先輸入您的玩家數字編號（${OFFICIAL_CARD_RANGE_LABEL}，例如 1），才可認領或激活使用道具。`,
+        error: `請先輸入您的玩家數字編號（${OFFICIAL_CARD_RANGE_LABEL}，例如 1），才可激活使用道具。`,
       };
     }
   }
@@ -1060,37 +984,7 @@ export async function loadOrClaimSecretItemInCloud(params: {
         error: '找不到此道具序號，請確認道具編號是否正確。',
       };
     }
-    if (params.isGmStaff) {
-      return { ok: true, item: current, justClaimed: false };
-    }
-    if (current.ownerId === UNCLAIMED_OWNER_ID) {
-      if (
-        resolveEffectiveItemStatus(current, nowMs) !== 'valid' ||
-        current.usedCount >= current.maxUses
-      ) {
-        return {
-          ok: false,
-          reason: 'item_invalid',
-          error: '此道具已失效，無法認領',
-        };
-      }
-      const claimed: GameItemRecord = {
-        ...current,
-        ownerId: normCard,
-        updatedAtMs: nowMs,
-      };
-      map[normPin] = claimed;
-      writeLocalFallbackItemsMap(map);
-      return { ok: true, item: claimed, justClaimed: true };
-    }
-    if (current.ownerId !== normCard) {
-      return {
-        ok: false,
-        reason: 'not_owner',
-        error: `此道具目前持有者為 ${current.ownerId} 號玩家，僅限持有人本人激活使用。`,
-      };
-    }
-    return { ok: true, item: current, justClaimed: false };
+    return { ok: true, item: current };
   }
 
   try {
@@ -1109,7 +1003,11 @@ export async function loadOrClaimSecretItemInCloud(params: {
     } else {
       const boundRes = await ensurePlayerCardBoundForItems(normCard, params.actorName, nowMs);
       if (!boundRes.ok) {
-        return boundRes;
+        return {
+          ok: false,
+          reason: boundRes.reason === 'not_owner' ? 'identity_required' : boundRes.reason,
+          error: boundRes.error,
+        };
       }
     }
   } catch (err) {
@@ -1139,160 +1037,11 @@ export async function loadOrClaimSecretItemInCloud(params: {
       };
     }
 
-    if (params.isGmStaff) {
-      return { ok: true, item: parsed, justClaimed: false };
-    }
-
-    if (parsed.ownerId === UNCLAIMED_OWNER_ID) {
-      if (
-        resolveEffectiveItemStatus(parsed, nowMs) !== 'valid' ||
-        parsed.usedCount >= parsed.maxUses
-      ) {
-        if (parsed.status !== 'valid') {
-          void syncPublicStatusInvalidInCloud(db, set, ref, parsed, nowMs);
-        }
-        return {
-          ok: false,
-          reason: 'item_invalid',
-          error: '此道具已失效，無法認領',
-        };
-      }
-
-      let abortReason: 'not_found' | 'already_claimed' | 'item_invalid' | 'permission_denied' | null =
-        null;
-      let claimErrorDetail = '';
-      const tx = await runTransactionWithLiveSeed(itemRef, (currentRaw) => {
-        abortReason = null;
-        const cur = parseGameItemRecord(normPin, currentRaw, nowMs);
-        if (!cur) {
-          abortReason = 'not_found';
-          return undefined;
-        }
-        if (cur.ownerId !== UNCLAIMED_OWNER_ID) {
-          abortReason = 'already_claimed';
-          return undefined;
-        }
-        if (resolveEffectiveItemStatus(cur, nowMs) !== 'valid' || cur.usedCount >= cur.maxUses) {
-          abortReason = 'item_invalid';
-          return undefined;
-        }
-        const rawObj = (
-          currentRaw && typeof currentRaw === 'object' ? currentRaw : {}
-        ) as Record<string, unknown>;
-        return {
-          id: typeof rawObj.id === 'string' ? rawObj.id : cur.id,
-          publicCode: typeof rawObj.publicCode === 'string' ? rawObj.publicCode : cur.publicCode,
-          name: typeof rawObj.name === 'string' ? rawObj.name : cur.name,
-          ...(typeof rawObj.description === 'string' ? { description: rawObj.description } : {}),
-          status: 'valid',
-          usedCount: cur.usedCount,
-          maxUses: cur.maxUses,
-          ownerId: normCard,
-          lastUsedAt: cur.lastUsedAt ?? null,
-          ...(typeof rawObj.lastUsedBy === 'string' ? { lastUsedBy: rawObj.lastUsedBy } : {}),
-          ...(typeof rawObj.expiresAt === 'number' && Number.isFinite(rawObj.expiresAt)
-            ? { expiresAt: rawObj.expiresAt }
-            : {}),
-          updatedAtMs: nowMs,
-        };
-      }).catch((err) => {
-        if (isPermissionDeniedError(err)) {
-          abortReason = 'permission_denied';
-          claimErrorDetail = formatLiveSyncErrorZh(err);
-          return null;
-        }
-        throw err;
-      });
-
-      if (abortReason === 'already_claimed' && tx?.snapshot?.exists()) {
-        const latest = parseGameItemRecord(normPin, tx.snapshot.val(), nowMs);
-        if (latest) {
-          if (latest.ownerId !== normCard) {
-            return {
-              ok: false,
-              reason: 'not_owner',
-              error: `此道具已由 ${latest.ownerId} 號玩家認領持有，僅限持有人本人激活使用。`,
-            };
-          }
-          return { ok: true, item: latest, justClaimed: true };
-        }
-      }
-
-      if (!tx || !tx.committed) {
-        if (abortReason === 'item_invalid') {
-          return {
-            ok: false,
-            reason: 'item_invalid',
-            error: '此道具已失效，無法認領',
-          };
-        }
-        if (abortReason === 'not_found') {
-          return {
-            ok: false,
-            reason: 'not_found',
-            error: '找不到此道具序號，請確認道具編號是否正確。',
-          };
-        }
-        return {
-          ok: false,
-          reason: 'network',
-          error:
-            claimErrorDetail ||
-            '認領道具未能完成：請確認道具尚未過期且安全規則（FIREBASE_SETUP.md）已發布，再重試一次。',
-        };
-      }
-
-      const claimed = parseGameItemRecord(normPin, tx.snapshot.val(), nowMs) ?? {
-        ...parsed,
-        ownerId: normCard,
-        updatedAtMs: nowMs,
-      };
-
-      await set(ref(db, `${ITEM_SYSTEM_ROOT}/playerItems/${normCard}/${normPin}`), true).catch(() => {
-        // non-fatal playerItems index
-      });
-
-      const randSuffix = Math.floor(Math.random() * 0xffff)
-        .toString(36)
-        .padStart(4, '0');
-      const logId = `claim_${nowMs.toString(36)}_${randSuffix}`;
-      void set(ref(db, `${ITEM_SYSTEM_ROOT}/usageLogs/${logId}`), {
-        itemId: claimed.id,
-        itemName: claimed.name,
-        actorCard: normCard,
-        actorName: `${normCard} 號 ${params.actorName?.trim() || '村民'}（認領）`.slice(0, 32),
-        action: 'claim',
-        usedCountAfter: claimed.usedCount,
-        maxUses: claimed.maxUses,
-        usedAtMs: nowMs,
-      }).catch(() => {
-        // non-fatal audit log
-      });
-
-      if (resolveEffectiveItemStatus(claimed, nowMs) !== 'valid') {
-        void syncPublicStatusInvalidInCloud(db, set, ref, claimed, nowMs);
-      }
-
-      return { ok: true, item: claimed, justClaimed: true };
-    }
-
-    if (parsed.ownerId !== normCard) {
-      return {
-        ok: false,
-        reason: 'not_owner',
-        error: `此道具目前持有者為 ${parsed.ownerId} 號玩家，僅限持有人本人激活使用。`,
-      };
-    }
-
-    await set(ref(db, `${ITEM_SYSTEM_ROOT}/playerItems/${normCard}/${normPin}`), true).catch(() => {
-      // non-fatal playerItems sync
-    });
-
-    if (resolveEffectiveItemStatus(parsed, nowMs) !== 'valid') {
+    if (!params.isGmStaff && resolveEffectiveItemStatus(parsed, nowMs) !== 'valid') {
       void syncPublicStatusInvalidInCloud(db, set, ref, parsed, nowMs);
     }
 
-    return { ok: true, item: parsed, justClaimed: false };
+    return { ok: true, item: parsed };
   } catch (err) {
     return { ok: false, reason: 'network', error: formatLiveSyncErrorZh(err) };
   }
@@ -1316,7 +1065,7 @@ export async function useGameItemInCloud(params: {
         | 'not_found'
         | 'exhausted'
         | 'expired'
-        | 'owner_mismatch'
+        | 'identity_required'
         | 'invalid_target'
         | 'auth_disabled'
         | 'network';
@@ -1403,19 +1152,8 @@ export async function useGameItemInCloud(params: {
       if (!isValidCardSerialFormat(normActorCard) || !isValidOfficialCardSerial(normActorCard)) {
         return {
           ok: false,
-          reason: 'owner_mismatch',
+          reason: 'identity_required',
           error: '請先輸入您的玩家數字編號，才可使用道具。',
-        };
-      }
-      if (current.ownerId !== normActorCard) {
-        return {
-          ok: false,
-          reason: 'owner_mismatch',
-          error:
-            current.ownerId === UNCLAIMED_OWNER_ID
-              ? '此道具尚未認領，請先透過 2.2 輸入私碼激活認領。'
-              : `此道具目前持有人為 ${current.ownerId} 號玩家，僅限持有人本人使用。`,
-          latestItem: current,
         };
       }
     }
@@ -1442,7 +1180,6 @@ export async function useGameItemInCloud(params: {
       ...current,
       usedCount: nextUsed,
       status: nextStatus,
-      ownerId: current.ownerId,
       lastUsedAt: nowMs,
       lastUsedBy: actorLabel,
       updatedAtMs: nowMs,
@@ -1486,7 +1223,7 @@ export async function useGameItemInCloud(params: {
       if (!isValidCardSerialFormat(normActorCard) || !isValidOfficialCardSerial(normActorCard)) {
         return {
           ok: false,
-          reason: 'owner_mismatch',
+          reason: 'identity_required',
           error: '請先輸入您的玩家數字編號，才可使用道具。',
         };
       }
@@ -1496,7 +1233,7 @@ export async function useGameItemInCloud(params: {
           ok: false,
           reason:
             boundRes.reason === 'not_owner'
-              ? 'owner_mismatch'
+              ? 'identity_required'
               : boundRes.reason === 'auth_disabled'
               ? 'auth_disabled'
               : 'network',
@@ -1516,8 +1253,7 @@ export async function useGameItemInCloud(params: {
     ]);
 
     const itemRef = ref(db, `${ITEM_SYSTEM_ROOT}/secretItems/${normId}`);
-    let abortReason: 'not_found' | 'exhausted' | 'expired' | 'owner_mismatch' | 'permission_denied' | null =
-      null;
+    let abortReason: 'not_found' | 'exhausted' | 'expired' | 'permission_denied' | null = null;
     let permErrorMsg = '';
 
     const tx = await runTransactionWithLiveSeed(itemRef, (currentRaw) => {
@@ -1525,10 +1261,6 @@ export async function useGameItemInCloud(params: {
       const current = parseGameItemRecord(normId, currentRaw, nowMs);
       if (!current) {
         abortReason = 'not_found';
-        return undefined;
-      }
-      if (!params.isGmStaff && current.ownerId !== normActorCard) {
-        abortReason = 'owner_mismatch';
         return undefined;
       }
       const eff = resolveEffectiveItemStatus(current, nowMs);
@@ -1555,7 +1287,6 @@ export async function useGameItemInCloud(params: {
         status: nextStatus,
         usedCount: nextUsed,
         maxUses: current.maxUses,
-        ownerId: current.ownerId,
         lastUsedAt: nowMs,
         lastUsedBy: actorLabel.slice(0, 48),
         ...(typeof rawObj.expiresAt === 'number' && Number.isFinite(rawObj.expiresAt)
@@ -1586,17 +1317,6 @@ export async function useGameItemInCloud(params: {
         return { ok: false, reason: 'not_found', error: '找不到此道具序號，請確認道具編號是否正確。' };
       }
       const latestItem = tx?.snapshot ? parseGameItemRecord(normId, tx.snapshot.val(), nowMs) : null;
-      if (abortReason === 'owner_mismatch') {
-        return {
-          ok: false,
-          reason: 'owner_mismatch',
-          error:
-            latestItem && latestItem.ownerId !== UNCLAIMED_OWNER_ID
-              ? `此道具目前持有人為 ${latestItem.ownerId} 號玩家，僅限持有人本人使用。`
-              : '此道具尚未認領或持有人身分不符，無法使用。',
-          latestItem,
-        };
-      }
       if (abortReason === 'expired') {
         if (latestItem) void syncPublicStatusInvalidInCloud(db, set, ref, latestItem, nowMs);
         return { ok: false, reason: 'expired', error: '此道具已過期，無法使用。', latestItem };
@@ -1613,14 +1333,6 @@ export async function useGameItemInCloud(params: {
     const updatedItem = parseGameItemRecord(normId, tx.snapshot.val(), nowMs);
     if (!updatedItem) {
       return { ok: false, reason: 'network', error: '核銷狀態異常，請重試。' };
-    }
-
-    if (!params.isGmStaff && normActorCard) {
-      await set(ref(db, `${ITEM_SYSTEM_ROOT}/playerItems/${normActorCard}/${normId}`), true).catch(
-        () => {
-          // non-fatal playerItems index sync
-        },
-      );
     }
 
     if (updatedItem.status !== 'valid') {

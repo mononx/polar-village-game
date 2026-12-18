@@ -451,7 +451,7 @@ const STATIC_CATALOG_ITEMS: SiteCopyCatalogItem[] = [
     category: 'pages',
     section: '獨立道具頁',
     label: '2.2 使用道具說明',
-    defaultValue: '首次認領尚未發放（UNCLAIMED）道具時將自動登記；玩家之間請直接以實體卡交易道具，取得實體卡私碼後即可於此載入使用，並即時向目標玩家（面對面／遠端）出示結算畫面。',
+    defaultValue: '無須綁定持有者，任何已登入玩家只要輸入卡片上的私密核銷碼並展示給目標玩家當面按下「已確定」，即完成核銷扣次與紀錄。',
     multiline: true,
   },
   {

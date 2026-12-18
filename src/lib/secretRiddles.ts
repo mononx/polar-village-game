@@ -1,6 +1,10 @@
 import { isValidOfficialCardSerial } from '../data/cards';
 import { isLiveSyncConfigured } from './firebaseConfig';
-import { loadOrClaimSecretItemInCloud, type GameItemRecord } from './itemSystem';
+import {
+  loadSecretItemForActivationInCloud,
+  resolveEffectiveItemStatus,
+  type GameItemRecord,
+} from './itemSystem';
 import {
   ensureStaffAuthReady,
   formatLiveSyncErrorZh,
@@ -367,7 +371,7 @@ export async function submitSecretRiddleAnswer(params: {
     }
 
     if (matched.rewardType === 'item') {
-      const itemRes = await loadOrClaimSecretItemInCloud({
+      const itemRes = await loadSecretItemForActivationInCloud({
         secretPin: matched.itemSecretPin || '',
         actorCard: normCard,
         actorName: cleanName,
@@ -376,8 +380,11 @@ export async function submitSecretRiddleAnswer(params: {
       if (!itemRes.ok) {
         return { status: 'item_unavailable', answer, error: itemRes.error };
       }
-      if (itemRes.item.ownerId !== normCard) {
-        return { status: 'item_already_taken', answer, item: itemRes.item };
+      if (
+        resolveEffectiveItemStatus(itemRes.item, nowMs) !== 'valid' ||
+        itemRes.item.usedCount >= itemRes.item.maxUses
+      ) {
+        return { status: 'item_unavailable', answer, error: '此獎勵道具目前已失效或次數已用盡。' };
       }
       const claim: SecretRiddleClaimRecord = {
         riddleId: matched.id,
@@ -508,7 +515,7 @@ export async function submitSecretRiddleAnswer(params: {
     }
 
     if (answer.rewardType === 'item') {
-      const itemRes = await loadOrClaimSecretItemInCloud({
+      const itemRes = await loadSecretItemForActivationInCloud({
         secretPin: answer.itemSecretPin || '',
         actorCard: normCard,
         actorName: cleanName,
@@ -517,8 +524,11 @@ export async function submitSecretRiddleAnswer(params: {
       if (!itemRes.ok) {
         return { status: 'item_unavailable', answer, error: itemRes.error };
       }
-      if (itemRes.item.ownerId !== normCard) {
-        return { status: 'item_already_taken', answer, item: itemRes.item };
+      if (
+        resolveEffectiveItemStatus(itemRes.item, nowMs) !== 'valid' ||
+        itemRes.item.usedCount >= itemRes.item.maxUses
+      ) {
+        return { status: 'item_unavailable', answer, error: '此獎勵道具目前已失效或次數已用盡。' };
       }
 
       await set(claimRef, {
