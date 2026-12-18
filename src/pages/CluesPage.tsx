@@ -21,10 +21,12 @@ import {
 } from '../lib/personalPlot';
 import {
   PLAYER_IDENTITY_EVENT,
+  bindPlayerCardInCloud,
   loadPlayerIdentity,
   savePlayerIdentity,
   type PlayerIdentity,
 } from '../lib/playerIdentity';
+import { OFFICIAL_CARD_RANGE_LABEL, formatPlayerLabel } from '../lib/playerConfig';
 import { audioFX } from '../lib/audio';
 import { ChristmasGarlandDivider } from '../components/ChristmasAtmosphere';
 import { SecretScriptsPlayerSection } from '../components/SecretScriptsPlayerSection';
@@ -222,7 +224,7 @@ export const CluesPage: React.FC<CluesPageProps> = ({
 
     if (!isValidCardSerialFormat(normSerial) || !isValidOfficialCardSerial(normSerial)) {
       audioFX.playError();
-      setIdentityError('村民證編號格式或名冊核對不正確，請檢查實體臨時村民證右上角編號（例如 PV-03）。');
+      setIdentityError(`玩家編號格式或名冊核對不正確，請輸入玩家數字編號（${OFFICIAL_CARD_RANGE_LABEL}，例如 5）。`);
       serialInputRef.current?.focus();
       return;
     }
@@ -237,23 +239,35 @@ export const CluesPage: React.FC<CluesPageProps> = ({
       playerName: cleanName,
     };
 
-    if (syncConfigured) {
-      setBindBusy(true);
-      setIdentityError('');
-      try {
+    const nowMs = Date.now() + serverTimeOffsetRef.current;
+    setBindBusy(true);
+    setIdentityError('');
+    try {
+      if (syncConfigured) {
         const cloudRes = await savePlayerClueProfileInCloud({
           cardSerial: normSerial,
           playerName: cleanName,
-          updatedAtMs: Date.now() + serverTimeOffsetRef.current,
+          updatedAtMs: nowMs,
         });
         if (!cloudRes.ok) {
           audioFX.playError();
           setIdentityError(cloudRes.error);
           return;
         }
-      } finally {
-        setBindBusy(false);
+      } else {
+        const bindRes = await bindPlayerCardInCloud({
+          cardSerial: normSerial,
+          playerName: cleanName,
+          nowMs,
+        });
+        if (!bindRes.ok) {
+          audioFX.playError();
+          setIdentityError(bindRes.error);
+          return;
+        }
       }
+    } finally {
+      setBindBusy(false);
     }
 
     setIdentityError('');
@@ -446,7 +460,7 @@ export const CluesPage: React.FC<CluesPageProps> = ({
           <div className={`rounded-xl ${wellSurfaceClass} px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs`}>
             <div className="min-w-0 flex items-center gap-2">
               <span className="px-2 py-0.5 rounded-lg bg-gold-400/20 border border-gold-400/50 font-mono font-extrabold text-gold-200 shrink-0">
-                {identity.cardSerial}
+                {formatPlayerLabel(identity.cardSerial)}
               </span>
               <span className="font-extrabold text-[#f5f3ea] truncate">{identity.playerName}</span>
             </div>
@@ -458,16 +472,16 @@ export const CluesPage: React.FC<CluesPageProps> = ({
           <form onSubmit={(e) => void handleBindIdentity(e)} className="space-y-3">
             <div className="space-y-1.5">
               <label htmlFor="clue-card-serial" className="block text-xs font-extrabold text-gold-200">
-                村民證編號 <span aria-hidden="true" className="text-rose-300">*</span>
+                玩家數字編號（{OFFICIAL_CARD_RANGE_LABEL}） <span aria-hidden="true" className="text-rose-300">*</span>
               </label>
               <input
                 ref={serialInputRef}
                 id="clue-card-serial"
                 name="cardSerial"
                 type="text"
+                inputMode="numeric"
                 required
                 autoCorrect="off"
-                autoCapitalize="characters"
                 spellCheck={false}
                 enterKeyHint="next"
                 aria-invalid={identityError ? 'true' : undefined}
@@ -477,11 +491,11 @@ export const CluesPage: React.FC<CluesPageProps> = ({
                   setDraftSerial(e.target.value);
                   if (identityError) setIdentityError('');
                 }}
-                placeholder="例如 PV-03"
+                placeholder="輸入數字編號（1–40，例如 5）"
                 className={`w-full min-h-[48px] px-3.5 py-2.5 rounded-xl ${wellSurfaceClass} border font-mono text-base sm:text-sm font-bold text-[#f5f3ea] placeholder:font-sans placeholder:font-normal placeholder:text-[#7c9b8d] focus:outline-none focus:border-gold-300`}
               />
               <span id="clue-card-help" className={`block text-[11px] ${subTextClass}`}>
-                請輸入手上實體臨時村民證右上角之官方編號。
+                請輸入你的玩家數字編號（{OFFICIAL_CARD_RANGE_LABEL}）。換手機或清快取？輸入原本的「數字編號＋相同名字」即可無縫找回帳號。
               </span>
             </div>
 

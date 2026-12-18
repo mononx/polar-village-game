@@ -837,7 +837,7 @@ export const GmCluesPanel: React.FC<GmCluesPanelProps> = ({
                     onChange={(e) =>
                       setEditingDraft({ ...editingDraft, allowedCardsCsv: e.target.value })
                     }
-                    placeholder="例如：PV-03, PV-07"
+                    placeholder="例如：3, 7"
                     className="w-full min-h-[46px] px-3 py-2 rounded-xl bg-black/40 border border-gold-500/45 font-mono text-base sm:text-xs font-bold text-gold-200 focus:outline-none focus:border-gold-300"
                   />
                   <div className="text-[11px] text-emerald-300 font-bold">
@@ -1274,7 +1274,7 @@ export const GmCluesPanel: React.FC<GmCluesPanelProps> = ({
                     >
                       <div className="min-w-0 flex items-center gap-2">
                         <span className="px-2 py-0.5 rounded-md bg-gold-400/20 border border-gold-400/50 font-mono text-[11px] font-extrabold text-gold-200 shrink-0">
-                          {rec.cardSerial}
+                          {rec.cardSerial} 號
                         </span>
                         <span className="font-extrabold text-[13px] text-[#f5f3ea] truncate">
                           {rec.playerName}

@@ -14,11 +14,13 @@ import {
   clampSnitchTargetCount,
   claimSnitchRewardInCloud,
   parseSnitchConfig,
+  parseSnitchExposure,
   parseSnitchSubmission,
   readLocalSnitchStore,
   sanitizeSnitchFaction,
   writeLocalSnitchStore,
   type SnitchConfig,
+  type SnitchExposureRecord,
   type SnitchFaction,
   type SnitchSubmissionRecord,
 } from './snitchSystem';
@@ -43,10 +45,24 @@ export function buildOfficialDefaultFactionMap(
   }));
 }
 
+export function parseAllSnitchExposures(raw: unknown): Record<string, SnitchExposureRecord> {
+  if (!raw || typeof raw !== 'object') return {};
+  const map: Record<string, SnitchExposureRecord> = {};
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    if (v === null || v === undefined) continue;
+    const parsed = parseSnitchExposure(k, v);
+    if (parsed) {
+      map[parsed.cardSerial] = parsed;
+    }
+  }
+  return map;
+}
+
 export function subscribeGmSnitchOverview(callbacks: {
   onConfig: (config: SnitchConfig) => void;
   onFactions: (entries: GmFactionEntry[]) => void;
   onSubmissions: (subs: SnitchSubmissionRecord[]) => void;
+  onExposures?: (exposures: Record<string, SnitchExposureRecord>) => void;
   onError?: (err: string) => void;
 }): () => void {
   if (!isLiveSyncConfigured()) {
@@ -61,12 +77,13 @@ export function subscribeGmSnitchOverview(callbacks: {
           faction,
           updatedAtMs: store.config.updatedAtMs,
         }));
-      factionsList.sort((a, b) => a.cardSerial.localeCompare(b.cardSerial));
+      factionsList.sort((a, b) => a.cardSerial.localeCompare(b.cardSerial, undefined, { numeric: true }));
       callbacks.onFactions(factionsList);
 
       const subs = Object.values(store.submissions).filter(Boolean);
       subs.sort((a, b) => b.submittedAtMs - a.submittedAtMs);
       callbacks.onSubmissions(subs);
+      callbacks.onExposures?.(store.exposures ?? {});
     };
     emitLocal();
     if (typeof window === 'undefined') return () => {};
@@ -91,10 +108,11 @@ export function subscribeGmSnitchOverview(callbacks: {
         onSnapshot: (snap) => {
           const raw = snap.val();
           const list: GmFactionEntry[] = [];
-          if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+          if (raw && typeof raw === 'object') {
             for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+              if (v === null || v === undefined) continue;
               const serial = normalizeCardSerial(k);
-              if (!isValidCardSerialFormat(serial) || !v || typeof v !== 'object') continue;
+              if (!isValidCardSerialFormat(serial) || typeof v !== 'object' || Array.isArray(v)) continue;
               const obj = v as Record<string, unknown>;
               const faction = sanitizeSnitchFaction(obj.faction);
               if (!faction) continue;
@@ -109,7 +127,7 @@ export function subscribeGmSnitchOverview(callbacks: {
               list.push({ cardSerial: serial, playerName, faction, updatedAtMs });
             }
           }
-          list.sort((a, b) => a.cardSerial.localeCompare(b.cardSerial));
+          list.sort((a, b) => a.cardSerial.localeCompare(b.cardSerial, undefined, { numeric: true }));
           callbacks.onFactions(list);
         },
       },
@@ -118,8 +136,9 @@ export function subscribeGmSnitchOverview(callbacks: {
         onSnapshot: (snap) => {
           const raw = snap.val();
           const list: SnitchSubmissionRecord[] = [];
-          if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+          if (raw && typeof raw === 'object') {
             for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+              if (v === null || v === undefined) continue;
               const parsed = parseSnitchSubmission(k, v);
               if (parsed) list.push(parsed);
             }
@@ -134,6 +153,16 @@ export function subscribeGmSnitchOverview(callbacks: {
           callbacks.onSubmissions(list);
         },
       },
+      ...(callbacks.onExposures
+        ? [
+            {
+              path: `${SNITCH_SYSTEM_ROOT}/exposures`,
+              onSnapshot: (snap: import('firebase/database').DataSnapshot) => {
+                callbacks.onExposures?.(parseAllSnitchExposures(snap.val()));
+              },
+            },
+          ]
+        : []),
     ],
     callbacks.onError,
   );
@@ -322,6 +351,7 @@ export async function clearAllSnitchSubmissionsInCloud(): Promise<
   if (!isLiveSyncConfigured()) {
     const store = readLocalSnitchStore();
     store.submissions = {};
+    store.exposures = {};
     writeLocalSnitchStore(store);
     return { ok: true };
   }
@@ -338,6 +368,7 @@ export async function clearAllSnitchSubmissionsInCloud(): Promise<
     await update(ref(db, SNITCH_SYSTEM_ROOT), {
       attempts: null,
       submissions: null,
+      exposures: null,
     });
     return { ok: true };
   } catch (err) {

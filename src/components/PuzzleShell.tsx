@@ -13,6 +13,7 @@ import {
   savePlayerIdentity,
   type PlayerIdentity,
 } from '../lib/playerIdentity';
+import { OFFICIAL_CARD_RANGE_LABEL, formatPlayerLabel } from '../lib/playerConfig';
 import {
   buildPrizeRecordKey,
   buildRedeemQrPayload,
@@ -480,7 +481,7 @@ export function PuzzleShell<TState>({
 
     if (!isValidCardSerialFormat(normSerial) || !isValidOfficialCardSerial(normSerial)) {
       audioFX.playError();
-      setDirectCompleteError('請先輸入有效臨時村民證編號（例如 PV-03）。');
+      setDirectCompleteError(`請先輸入有效玩家數字編號（${OFFICIAL_CARD_RANGE_LABEL}，例如 5）。`);
       serialInputRef.current?.focus();
       return;
     }
@@ -494,18 +495,16 @@ export function PuzzleShell<TState>({
     setDirectCompleteError('');
 
     const now = getServerNow();
-    if (syncConfigured) {
-      const bindRes = await bindPlayerCardInCloud({
-        cardSerial: normSerial,
-        playerName: cleanName,
-        nowMs: now,
-      });
-      if (!bindRes.ok) {
-        setDirectCompleteBusy(false);
-        audioFX.playError();
-        setDirectCompleteError(bindRes.error);
-        return;
-      }
+    const bindRes = await bindPlayerCardInCloud({
+      cardSerial: normSerial,
+      playerName: cleanName,
+      nowMs: now,
+    });
+    if (!bindRes.ok) {
+      setDirectCompleteBusy(false);
+      audioFX.playError();
+      setDirectCompleteError(bindRes.error);
+      return;
     }
 
     const nextId: PlayerIdentity = { cardSerial: normSerial, playerName: cleanName };
@@ -840,7 +839,7 @@ export function PuzzleShell<TState>({
 
     if (!isValidCardSerialFormat(normSerial) || !isValidOfficialCardSerial(normSerial)) {
       audioFX.playError();
-      setBindError('村民證編號格式或名冊核對不正確，請輸入實體臨時村民證右上角編號（例如 PV-03）。');
+      setBindError(`玩家編號格式或名冊核對不正確，請輸入玩家數字編號（${OFFICIAL_CARD_RANGE_LABEL}，例如 5）。`);
       serialInputRef.current?.focus();
       return;
     }
@@ -1122,27 +1121,27 @@ export function PuzzleShell<TState>({
                     <div className="rounded-2xl pv-gold-card p-3.5 space-y-2.5 text-xs">
                       <div className="font-extrabold text-gold-200 flex items-center gap-1.5">
                         <IdCard className="w-4 h-4 text-gold-300 shrink-0" aria-hidden="true" />
-                        <span>填寫臨時村民證與名稱（寫入個人線索庫用）</span>
+                        <span>輸入玩家數字編號與名字（寫入個人線索庫用）</span>
                       </div>
                       <div className="grid grid-cols-2 gap-2">
                         <div className="space-y-1">
                           <label htmlFor="t000-serial" className="block text-[11px] font-bold text-[#c7ddd3]">
-                            村民證編號
+                            玩家數字編號（{OFFICIAL_CARD_RANGE_LABEL}）
                           </label>
                           <input
                             ref={serialInputRef}
                             id="t000-serial"
                             type="text"
+                            inputMode="numeric"
                             required
                             autoCorrect="off"
-                            autoCapitalize="characters"
                             spellCheck={false}
                             value={draftSerial}
                             onChange={(e) => {
                               setDraftSerial(e.target.value);
                               if (directCompleteError) setDirectCompleteError('');
                             }}
-                            placeholder="例如 PV-03"
+                            placeholder="例如 5（1–40）"
                             className="w-full min-h-[44px] px-3 py-2 rounded-xl pv-well border border-gold-500/45 font-mono text-sm font-bold text-white focus:outline-none focus:border-gold-300"
                           />
                         </div>
@@ -1527,9 +1526,9 @@ export function PuzzleShell<TState>({
                           id="puzzle-prize-serial"
                           name="cardSerial"
                           type="text"
+                          inputMode="numeric"
                           required
                           autoCorrect="off"
-                          autoCapitalize="characters"
                           spellCheck={false}
                           enterKeyHint="next"
                           aria-invalid={bindError ? 'true' : undefined}
@@ -1539,11 +1538,11 @@ export function PuzzleShell<TState>({
                             setDraftSerial(e.target.value);
                             if (bindError) setBindError('');
                           }}
-                          placeholder="例如 PV-03"
+                          placeholder="輸入數字編號（1–40，例如 5）"
                           className="w-full min-h-[48px] px-3 py-2 rounded-xl pv-well border border-gold-500/45 font-mono text-base sm:text-sm font-bold text-[#f5f3ea] placeholder:font-sans placeholder:font-normal placeholder:text-[#7c9b8d] focus:outline-none focus:border-gold-300 select-text"
                         />
                         <span id="puzzle-prize-serial-help" className="block text-[11px] text-[#9cb8ab]">
-                          請輸入手上實體臨時村民證右上角之編號（如 PV-03）
+                          請輸入你的玩家數字編號（{OFFICIAL_CARD_RANGE_LABEL}）；換手機時輸入相同數字＋名字即可無縫找回紀錄
                         </span>
                       </div>
 
@@ -1607,7 +1606,7 @@ export function PuzzleShell<TState>({
                     <div className="rounded-xl pv-well px-3.5 py-2 flex items-center justify-between gap-2 text-xs">
                       <div className="min-w-0 flex items-center gap-2">
                         <span className="px-2 py-0.5 rounded-md bg-gold-400/20 border border-gold-400/50 font-mono font-extrabold text-gold-200 shrink-0">
-                          {playerIdentity.cardSerial}
+                          {formatPlayerLabel(playerIdentity.cardSerial)}
                         </span>
                         <span className="font-extrabold text-[#f5f3ea] truncate">
                           {playerIdentity.playerName}
@@ -1707,6 +1706,7 @@ export function PuzzleShell<TState>({
                         </div>
                         <div className="flex flex-col gap-2">
                           {(prizeErrorReason === 'bound_other_device' ||
+                            prizeErrorReason === 'name_mismatch' ||
                             prizeErrorReason === 'invalid_identity') && (
                             <button
                               type="button"

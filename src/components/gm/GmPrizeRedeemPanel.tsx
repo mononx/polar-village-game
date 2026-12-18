@@ -261,7 +261,7 @@ export const GmPrizeRedeemPanel: React.FC<GmPrizeRedeemPanelProps> = ({
     }
 
     audioFX.playError();
-    setScanError('無法辨識掃描內容，請確認對準玩家通關畫面上的兌獎 QR Code 或輸入正確代碼（如 PV-03__tao-r1-1:ABCD2345）。');
+    setScanError('無法辨識掃描內容，請確認對準玩家通關畫面上的兌獎 QR Code 或輸入正確代碼（如 3__tao-r1-1:ABCD2345）。');
   };
 
   const handleConfirmRedeem = async () => {
@@ -464,7 +464,7 @@ export const GmPrizeRedeemPanel: React.FC<GmPrizeRedeemPanelProps> = ({
               </div>
               <p className="text-[11px] text-[#cbb8c6] leading-relaxed">
                 {hasLoaded
-                  ? '請確認玩家已完成通關並於手機上綁定正確村民證編號（PV-XX），或檢查編號是否輸入無誤。'
+                  ? '請確認玩家已完成通關並於手機上綁定正確玩家數字編號（1–40），或檢查編號是否輸入無誤。'
                   : '請稍候片刻。'}
               </p>
             </div>
@@ -675,7 +675,7 @@ export const GmPrizeRedeemPanel: React.FC<GmPrizeRedeemPanelProps> = ({
                 spellCheck={false}
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="輸入 PV-03、姓名、或 PV-03__tao-r1-1:XXXX…"
+                placeholder="輸入數字編號（如 3）、姓名、或 3__tao-r1-1:XXXX…"
                 className="w-full min-h-[46px] pl-9 pr-3 py-2 rounded-xl pv-twist-well border border-white/15 text-base sm:text-xs font-bold text-[#f5f3ea] placeholder:font-normal placeholder:text-[#867682] focus:outline-none focus:border-gold-300"
               />
             </div>
@@ -817,7 +817,7 @@ export const GmPrizeRedeemPanel: React.FC<GmPrizeRedeemPanelProps> = ({
         open={scannerOpen}
         title="📷 掃描玩家兌獎 QR Code"
         subtitle="請將相機對準玩家通關成功畫面上的兌獎二維碼，或於下方貼上核銷代碼。"
-        manualPlaceholder="貼上 #/gm?redeem=... 連結或 PV-03__tao-r1-1:XXXX"
+        manualPlaceholder="貼上 #/gm?redeem=... 連結或 3__tao-r1-1:XXXX"
         onClose={() => setScannerOpen(false)}
         onResult={handleQrScanResult}
       />

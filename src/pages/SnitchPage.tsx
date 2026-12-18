@@ -30,6 +30,7 @@ import {
   savePlayerIdentity,
   type PlayerIdentity,
 } from '../lib/playerIdentity';
+import { OFFICIAL_CARD_RANGE_LABEL, formatPlayerLabel } from '../lib/playerConfig';
 import { verifyGmPin } from '../lib/prng';
 import {
   DEFAULT_SNITCH_CONFIG,
@@ -201,7 +202,7 @@ export const SnitchPage: React.FC<SnitchPageProps> = ({
     const cleanName = draftName.trim().slice(0, 32);
     if (!isValidCardSerialFormat(normSerial) || !isValidOfficialCardSerial(normSerial)) {
       audioFX.playError();
-      setIdentityError('請輸入有效村民證編號。');
+      setIdentityError(`請輸入有效玩家數字編號（${OFFICIAL_CARD_RANGE_LABEL}）。`);
       return;
     }
     if (!cleanName) {
@@ -211,18 +212,16 @@ export const SnitchPage: React.FC<SnitchPageProps> = ({
     }
     setIdentityError('');
     setIdentityBusy(true);
-    if (syncConfigured) {
-      const bindRes = await bindPlayerCardInCloud({
-        cardSerial: normSerial,
-        playerName: cleanName,
-        nowMs: Date.now() + serverTimeOffsetRef.current,
-      });
-      if (!bindRes.ok) {
-        setIdentityBusy(false);
-        audioFX.playError();
-        setIdentityError(bindRes.error);
-        return;
-      }
+    const bindRes = await bindPlayerCardInCloud({
+      cardSerial: normSerial,
+      playerName: cleanName,
+      nowMs: Date.now() + serverTimeOffsetRef.current,
+    });
+    if (!bindRes.ok) {
+      setIdentityBusy(false);
+      audioFX.playError();
+      setIdentityError(bindRes.error);
+      return;
     }
     setIdentityBusy(false);
     const saved: PlayerIdentity = { cardSerial: normSerial, playerName: cleanName };
@@ -383,20 +382,21 @@ export const SnitchPage: React.FC<SnitchPageProps> = ({
         <section className={`rounded-2xl ${cardClass} p-4 space-y-3 text-xs`}>
           <div className="flex items-center gap-2 font-serif text-base font-extrabold text-gold-200">
             <IdCard className="w-5 h-5 text-gold-300" aria-hidden="true" />
-            <span>先綁定你的村民證以使用【篤灰】</span>
+            <span>輸入玩家數字編號與名字以使用【篤灰】</span>
           </div>
           <p className="text-[#b8d1c6] leading-relaxed">
             <EditableText
               copyKey="page__snitch__bind_desc"
-              fallback="篤灰機會與你的村民證綁定並受雲端鎖定，全場僅限使用一次。"
+              fallback="篤灰機會與你的玩家編號綁定並受雲端鎖定（全場限用 1 次）。換手機時輸入相同「數字編號＋名字」即可找回紀錄。"
             />
           </p>
           <form onSubmit={handleBindIdentity} className="space-y-2.5">
             <input
               type="text"
+              inputMode="numeric"
               value={draftSerial}
-              onChange={(e) => setDraftSerial(e.target.value.toUpperCase())}
-              placeholder="輸入村民證編號（例如 PV-03）"
+              onChange={(e) => setDraftSerial(e.target.value)}
+              placeholder={`輸入玩家數字編號（${OFFICIAL_CARD_RANGE_LABEL}，例如 5）`}
               className={`w-full min-h-[46px] px-3 py-2 rounded-xl ${wellClass} border border-gold-500/40 font-mono text-sm font-bold text-white`}
             />
             <input
@@ -412,7 +412,7 @@ export const SnitchPage: React.FC<SnitchPageProps> = ({
               disabled={identityBusy}
               className="w-full min-h-[48px] rounded-xl pv-btn-brass font-extrabold text-sm"
             >
-              {identityBusy ? '裝置綁定中…' : '確認綁定並進入'}
+              {identityBusy ? '驗證登入中…' : '確認登入並進入'}
             </button>
           </form>
         </section>
@@ -421,7 +421,7 @@ export const SnitchPage: React.FC<SnitchPageProps> = ({
           {/* Player Identity Pill */}
           <div className={`rounded-xl ${wellClass} px-3.5 py-2 flex items-center justify-between text-xs`}>
             <span className="font-mono font-extrabold text-gold-200">
-              {identity.cardSerial} · {identity.playerName}
+              {formatPlayerLabel(identity.cardSerial)} · {identity.playerName}
             </span>
             <span className="text-[11px] font-bold text-[#a5c1b5]">
               {effectiveStatus === 'unused'
@@ -483,7 +483,7 @@ export const SnitchPage: React.FC<SnitchPageProps> = ({
                               const alreadyPicked = excluded.has(p.cardSerial);
                               return (
                                 <option key={p.cardSerial} value={p.cardSerial} disabled={alreadyPicked}>
-                                  {p.cardSerial}（{p.playerName}）{alreadyPicked ? '〔已選〕' : ''}
+                                  {formatPlayerLabel(p.cardSerial)}（{p.playerName}）{alreadyPicked ? '〔已選〕' : ''}
                                 </option>
                               );
                             })}

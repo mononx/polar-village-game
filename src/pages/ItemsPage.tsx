@@ -9,7 +9,6 @@ import {
   FileCheck2,
   IdCard,
   Search,
-  Send,
   Shield,
   ShieldAlert,
   Sparkles,
@@ -34,12 +33,11 @@ import {
   savePlayerIdentity,
   type PlayerIdentity,
 } from '../lib/playerIdentity';
-import { OFFICIAL_CARD_RANGE_LABEL } from '../lib/playerConfig';
+import { OFFICIAL_CARD_RANGE_LABEL, formatPlayerLabel } from '../lib/playerConfig';
 import {
   ensureTestingItemsInitializedInCloud,
   evaluatePublicItemAvailability,
   extractItemIdFromScan,
-  fetchGameItemOnce,
   fetchItemEffectEventOnce,
   fetchPublicItemAvailabilityOnce,
   isValidItemId,
@@ -55,10 +53,10 @@ import {
   useGameItemInCloud,
   type GameItemRecord,
   type ItemEffectEventRecord,
-  type ItemEffectTargetMode,
   type PublicItemAvailability,
 } from '../lib/itemSystem';
 import { ChristmasGarlandDivider } from '../components/ChristmasAtmosphere';
+import { LiveServerClockBanner } from '../components/LiveServerClockBanner';
 import { QrScannerModal } from '../components/QrScannerModal';
 import { BottomSheetModal } from '../components/ui/BottomSheetModal';
 import { GmItemManagerPanel } from '../components/gm/GmItemManagerPanel';
@@ -75,6 +73,16 @@ export interface ItemsPageProps {
   liveSyncError?: string;
   onBack: () => void;
   onGoToGmLogin?: () => void;
+}
+
+type UseFlowStage = 'lookup' | 'activated' | 'completed';
+
+interface CompletedItemReceipt {
+  item: GameItemRecord;
+  actorLabel: string;
+  targetCard: string;
+  confirmedAtMs: number;
+  effectEvent: ItemEffectEventRecord;
 }
 
 function formatClockHMS(ms: number | null): string {
@@ -148,7 +156,7 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
   const [statusError, setStatusError] = useState<string>('');
   const [statusVerifiedAtMs, setStatusVerifiedAtMs] = useState<number>(() => Date.now());
 
-  // === 2.2 Independent Physical-Card Claim / Consumption / Live Settlement State ===
+  // === 2.2 Face-to-Face Activation -> Target Confirm -> Atomic Deduction State ===
   const [identity, setIdentity] = useState<PlayerIdentity | null>(initialIdentity);
   const [editingIdentity, setEditingIdentity] = useState<boolean>(false);
   const [draftSerial, setDraftSerial] = useState<string>(initialIdentity?.cardSerial ?? '');
@@ -165,15 +173,13 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
   const [useItemLoaded, setUseItemLoaded] = useState<boolean>(false);
   const [useItemError, setUseItemError] = useState<string>('');
   const [useVerifiedAtMs, setUseVerifiedAtMs] = useState<number>(() => Date.now());
-  const [confirmUseOpen, setConfirmUseOpen] = useState<boolean>(false);
-  const [usePreCheckBusy, setUsePreCheckBusy] = useState<boolean>(false);
+  const [useStage, setUseStage] = useState<UseFlowStage>('lookup');
   const [useBusy, setUseBusy] = useState<boolean>(false);
   const [useActionAlert, setUseActionAlert] = useState<{ ok: boolean; message: string } | null>(null);
 
-  const [useTargetMode, setUseTargetMode] = useState<ItemEffectTargetMode>('player');
-  const [useTargetCard, setUseTargetCard] = useState<string>('');
-  const [useAnonymousActor, setUseAnonymousActor] = useState<boolean>(false);
-  const [useConfirmError, setUseConfirmError] = useState<string>('');
+  const [targetConfirmCard, setTargetConfirmCard] = useState<string>('');
+  const [targetConfirmError, setTargetConfirmError] = useState<string>('');
+  const [completedReceipt, setCompletedReceipt] = useState<CompletedItemReceipt | null>(null);
 
   const [activeReceiptEventId, setActiveReceiptEventId] = useState<string>(() =>
     initialMode === 'settle' && initialEventId ? initialEventId.trim() : '',
@@ -186,7 +192,6 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
   );
   const [receiptEvent, setReceiptEvent] = useState<ItemEffectEventRecord | null>(null);
   const [receiptError, setReceiptError] = useState<string>('');
-  const [receiptClockMs, setReceiptClockMs] = useState<number>(() => Date.now() + serverTimeOffsetMs);
   const [receiptSettleBusy, setReceiptSettleBusy] = useState<boolean>(false);
   const [receiptSettleError, setReceiptSettleError] = useState<string>('');
   const [receiptCopied, setReceiptCopied] = useState<boolean>(false);
@@ -435,15 +440,6 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
     };
   }, [activeReceiptEventId]);
 
-  useEffect(() => {
-    if (!receiptOpen) return;
-    setReceiptClockMs(Date.now() + serverTimeOffsetRef.current);
-    const id = window.setInterval(() => {
-      setReceiptClockMs(Date.now() + serverTimeOffsetRef.current);
-    }, 1000);
-    return () => window.clearInterval(id);
-  }, [receiptOpen]);
-
   const cardClass = twistUnlocked ? 'pv-twist-card' : 'pv-gold-card';
   const wellClass = twistUnlocked ? 'pv-twist-well' : 'pv-well';
 
@@ -483,7 +479,7 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
     }
   };
 
-  // === 2.2 Identity Binding & Item Load/Claim / Pre-Check / Atomic Use / Ownership Transfer ===
+  // === 2.2 Identity Binding & Face-to-Face Activation / Target Confirmation ===
   const handleBindIdentity = async (e: React.FormEvent) => {
     e.preventDefault();
     if (identityBusy) return;
@@ -492,7 +488,7 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
     const cleanName = draftName.trim().slice(0, 32);
     if (!isValidCardSerialFormat(normSerial) || !isValidOfficialCardSerial(normSerial)) {
       audioFX.playError();
-      setIdentityError(`請輸入有效村民證編號（${OFFICIAL_CARD_RANGE_LABEL}）。`);
+      setIdentityError(`請輸入有效玩家數字編號（${OFFICIAL_CARD_RANGE_LABEL}，例如 5）。`);
       return;
     }
     if (!cleanName) {
@@ -502,27 +498,28 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
     }
     setIdentityError('');
     setIdentityBusy(true);
-    if (syncConfigured) {
-      const bindRes = await bindPlayerCardInCloud({
-        cardSerial: normSerial,
-        playerName: cleanName,
-        nowMs: Date.now() + serverTimeOffsetRef.current,
-      });
-      if (!bindRes.ok) {
-        setIdentityBusy(false);
-        audioFX.playError();
-        setIdentityError(bindRes.error);
-        return;
-      }
+    const bindRes = await bindPlayerCardInCloud({
+      cardSerial: normSerial,
+      playerName: cleanName,
+      nowMs: Date.now() + serverTimeOffsetRef.current,
+    });
+    if (!bindRes.ok) {
+      setIdentityBusy(false);
+      audioFX.playError();
+      setIdentityError(bindRes.error);
+      return;
     }
     setIdentityBusy(false);
     const saved: PlayerIdentity = { cardSerial: normSerial, playerName: cleanName };
     savePlayerIdentity(saved);
     setIdentity(saved);
+    setDraftSerial(normSerial);
+    setDraftName(cleanName);
     setEditingIdentity(false);
 
-    // Switching identity immediately clears any prior loaded item details to prevent cross-player leaks
+    // Switching identity immediately clears any prior loaded/activated item state to prevent cross-player leaks
     useLookupSeqRef.current += 1;
+    setUseStage('lookup');
     setUseActiveId('');
     setUseInput('');
     setUseItemData(null);
@@ -530,8 +527,9 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
     setUseItemError('');
     setPublicCodeHintId('');
     setUseActionAlert(null);
-    setConfirmUseOpen(false);
-    setUseConfirmError('');
+    setTargetConfirmCard('');
+    setTargetConfirmError('');
+    setCompletedReceipt(null);
     audioFX.playTick();
   };
 
@@ -545,11 +543,13 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
     const seq = ++useLookupSeqRef.current;
     const target = normalizeItemId(explicitId ?? extractItemIdFromScan(useInput));
 
+    setUseStage('lookup');
     setUseActionAlert(null);
     setUseItemError('');
     setPublicCodeHintId('');
-    setConfirmUseOpen(false);
-    setUseConfirmError('');
+    setTargetConfirmCard('');
+    setTargetConfirmError('');
+    setCompletedReceipt(null);
     setUseActiveId('');
     setUseItemData(null);
     setUseItemLoaded(false);
@@ -587,6 +587,7 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
 
     if (!claimRes.ok) {
       audioFX.playError();
+      setUseStage('lookup');
       setUseItemData(null);
       setUseActiveId('');
       setUseItemLoaded(false);
@@ -596,7 +597,7 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
       ) {
         setPublicCodeHintId(target);
         setUseItemError(
-          `「${target}」看起來是公開驗證碼（Public Code），請至「2.1 查詢道具狀態」驗證真偽；若要使用或認領，請改輸入私密核銷碼。`,
+          `「${target}」看起來是公開驗證碼（Public Code），請至「2.1 查詢道具狀態」驗證真偽；若要激活道具，請改輸入私密核銷碼。`,
         );
       } else {
         setUseItemError(claimRes.error);
@@ -607,10 +608,14 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
       return;
     }
 
+    const verifiedNow = Date.now() + serverTimeOffsetRef.current;
+    const effStatus = resolveEffectiveItemStatus(claimRes.item, verifiedNow);
+    const canActivate = effStatus === 'valid' && claimRes.item.usedCount < claimRes.item.maxUses;
+
     setUseActiveId(claimRes.item.id);
     setUseItemData(claimRes.item);
     setUseItemLoaded(true);
-    setUseVerifiedAtMs(Date.now() + serverTimeOffsetRef.current);
+    setUseVerifiedAtMs(verifiedNow);
 
     if (
       !isGmMode &&
@@ -622,14 +627,24 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
       setBoundItemsRefreshTick((n) => n + 1);
     }
 
-    if (claimRes.justClaimed) {
-      audioFX.playVictory();
-      setUseActionAlert({
-        ok: true,
-        message: `🎉 首次認領成功！此實體卡已登記為 ${claimRes.item.ownerId}（若交予其他玩家，對方亦可直接憑私碼載入使用）。`,
-      });
+    if (canActivate) {
+      // Enter Step 2: "道具已激活（待目標確認）" WITHOUT deducting usedCount yet!
+      setUseStage('activated');
+      setTargetConfirmCard('');
+      setTargetConfirmError('');
+      if (claimRes.justClaimed) {
+        audioFX.playVictory();
+        setUseActionAlert({
+          ok: true,
+          message: `🎉 首次認領成功！此道具已綁定於 ${formatPlayerLabel(claimRes.item.ownerId)}（尚未扣次）。`,
+        });
+      } else {
+        audioFX.playTick();
+      }
     } else {
-      audioFX.playTick();
+      // Expired / Exhausted: stay on lookup view showing disabled locked card
+      setUseStage('lookup');
+      audioFX.playError();
     }
   };
 
@@ -663,81 +678,73 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
     : null;
   const useRemaining = useItemData ? Math.max(0, useItemData.maxUses - useItemData.usedCount) : 0;
   const isVerifiedOwner = Boolean(
-    useItemData && ((isGmMode && !needsGmCloudLogin) || Boolean(effectivePlayerIdentity)),
+    useItemData &&
+      ((isGmMode && !needsGmCloudLogin) ||
+        (effectivePlayerIdentity &&
+          (useItemData.ownerId === UNCLAIMED_OWNER_ID ||
+            useItemData.ownerId === effectivePlayerIdentity.cardSerial))),
   );
-  const canConsumeNow = Boolean(
+  const canConfirmActivatedUse = Boolean(
     useItemData &&
       isVerifiedOwner &&
       useEffectiveStatus === 'valid' &&
       useRemaining > 0 &&
-      !useBusy &&
-      !usePreCheckBusy,
+      !useBusy,
   );
 
-  const handleAttemptUseClick = async () => {
+  const handleCancelActivation = () => {
+    if (useBusy) return;
+    audioFX.playTick();
+    useLookupSeqRef.current += 1;
+    setUseStage('lookup');
+    setTargetConfirmCard('');
+    setTargetConfirmError('');
+    setCompletedReceipt(null);
+    setUseActiveId('');
+    setUseItemData(null);
+    setUseItemLoaded(false);
+    setUseItemError('');
+    setUseActionAlert({
+      ok: true,
+      message: '已取消激活並返回，未扣除任何道具使用次數。',
+    });
+  };
+
+  const handleFaceToFaceConfirmUse = async (e?: React.FormEvent) => {
+    e?.preventDefault();
     if (
       needsGmCloudLogin ||
       !useItemData ||
       !isVerifiedOwner ||
       useBusy ||
-      usePreCheckBusy ||
       useLockRef.current
     ) {
       return;
     }
     audioFX.unlock();
-    setUseActionAlert(null);
-    setUseConfirmError('');
-    setUsePreCheckBusy(true);
-    try {
-      const now = Date.now() + serverTimeOffsetRef.current;
-      // Pre-use live verification against Firebase
-      const latestRes = await fetchGameItemOnce(useItemData.id, now);
-      if (!latestRes.ok) {
-        audioFX.playError();
-        setUseActionAlert({ ok: false, message: latestRes.error });
-        return;
-      }
-      const checkNow = Date.now() + serverTimeOffsetRef.current;
-      if (!latestRes.item || evaluatePublicItemAvailability(latestRes.item, checkNow) !== 'valid') {
-        setUseItemData(latestRes.item);
-        setUseVerifiedAtMs(checkNow);
-        audioFX.playError();
-        setUseActionAlert({ ok: false, message: '⛔ 此道具已失效！無法使用。' });
-        return;
-      }
-      setUseItemData(latestRes.item);
-      setUseVerifiedAtMs(checkNow);
-      setUseConfirmError('');
-      audioFX.playTick();
-      setConfirmUseOpen(true);
-    } finally {
-      setUsePreCheckBusy(false);
-    }
-  };
 
-  const handleConfirmUse = async () => {
-    if (needsGmCloudLogin || !useItemData || !isVerifiedOwner || useBusy || useLockRef.current) {
+    const normTarget = normalizeCardSerial(targetConfirmCard);
+    if (!isValidCardSerialFormat(normTarget) || !isValidOfficialCardSerial(normTarget)) {
+      audioFX.playError();
+      setTargetConfirmError(
+        `請目標玩家輸入正確的玩家數字編號（${OFFICIAL_CARD_RANGE_LABEL}），才可按下確定。`,
+      );
       return;
     }
 
-    const normTarget = normalizeCardSerial(useTargetCard);
-    if (useTargetMode === 'player') {
-      if (!isValidCardSerialFormat(normTarget) || !isValidOfficialCardSerial(normTarget)) {
-        audioFX.playError();
-        setUseConfirmError(`請輸入有效的目標玩家編號（${OFFICIAL_CARD_RANGE_LABEL}），或切換為「對自己／場地」。`);
-        return;
-      }
-    }
-
-    setUseConfirmError('');
+    setTargetConfirmError('');
     useLockRef.current = true;
-    setConfirmUseOpen(false);
     setUseBusy(true);
     setUseActionAlert(null);
 
     try {
       const now = Date.now() + serverTimeOffsetRef.current;
+      const actorDisplay = isGmMode
+        ? cloudRole === 'command'
+          ? 'GM 總控'
+          : '現場關主'
+        : `${formatPlayerLabel(effectivePlayerIdentity?.cardSerial ?? '')} · ${effectivePlayerIdentity?.playerName ?? ''}`;
+
       const res = await useGameItemInCloud({
         itemId: useItemData.id,
         actorCard: effectivePlayerIdentity?.cardSerial,
@@ -747,15 +754,17 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
             : '關主'
           : effectivePlayerIdentity?.playerName,
         isGmStaff: isGmMode && (!syncConfigured || cloudRole !== 'none'),
-        targetMode: useTargetMode,
-        targetCard: useTargetMode === 'player' ? normTarget : undefined,
-        anonymousActor: useAnonymousActor,
+        targetMode: 'player',
+        targetCard: normTarget,
+        anonymousActor: false,
+        faceToFaceConfirmed: true,
         nowMs: now,
       });
 
       if (!res.ok) {
         audioFX.playError();
         if (res.reason === 'owner_mismatch') {
+          setUseStage('lookup');
           setUseActiveId('');
           setUseItemData(null);
           setUseItemLoaded(false);
@@ -766,47 +775,54 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
           setUseItemData(res.latestItem);
           setUseVerifiedAtMs(Date.now() + serverTimeOffsetRef.current);
         }
-        setUseActionAlert({
-          ok: false,
-          message:
-            res.reason === 'exhausted' || res.reason === 'expired' || res.reason === 'not_found'
-              ? '⛔ 此道具已失效（已達使用上限或過期），無法使用。'
-              : res.error,
-        });
+        setTargetConfirmError(
+          res.reason === 'exhausted' || res.reason === 'expired' || res.reason === 'not_found'
+            ? '⛔ 此道具已失效（已達使用上限或過期），無法核銷扣次。'
+            : res.error,
+        );
         return;
       }
 
-      setUseItemData(res.item);
       const afterNow = Date.now() + serverTimeOffsetRef.current;
+      setUseItemData(res.item);
       setUseVerifiedAtMs(afterNow);
-      const nextAvailability = evaluatePublicItemAvailability(res.item, afterNow);
       if (!isGmMode && !boundItemIds.includes(res.item.id)) {
         setBoundItemsRefreshTick((n) => n + 1);
       }
 
-      setReceiptEvent(res.effectEvent);
-      setActiveReceiptEventId(res.effectEvent.id);
+      setCompletedReceipt({
+        item: res.item,
+        actorLabel: actorDisplay,
+        targetCard: normTarget,
+        confirmedAtMs: res.effectEvent.settledAtMs ?? afterNow,
+        effectEvent: res.effectEvent,
+      });
       setLastReceiptEventId(res.effectEvent.id);
-      setReceiptError('');
-      setReceiptSettleError('');
-      setReceiptCopied(false);
-      setReceiptClockMs(afterNow);
-      setReceiptOpen(true);
-      setUseTargetCard('');
-      setUseAnonymousActor(false);
+      setTargetConfirmCard('');
+      setTargetConfirmError('');
+      setUseStage('completed');
 
       audioFX.playVictory();
-      setUseActionAlert({
-        ok: true,
-        message:
-          nextAvailability === 'invalid'
-            ? `✅ 道具使用成功！已達使用上限（${res.item.usedCount}/${res.item.maxUses}），此道具已立即失效並鎖定按鈕。`
-            : `✅ 道具使用成功（目前 ${res.item.usedCount}/${res.item.maxUses} 次，剩餘 ${res.item.maxUses - res.item.usedCount} 次）。`,
-      });
+      navigator.vibrate?.([25, 35, 65]);
     } finally {
       setUseBusy(false);
       useLockRef.current = false;
     }
+  };
+
+  const handleResetCompletedReceipt = () => {
+    audioFX.playTick();
+    useLookupSeqRef.current += 1;
+    setCompletedReceipt(null);
+    setUseStage('lookup');
+    setUseActiveId('');
+    setUseInput('');
+    setUseItemData(null);
+    setUseItemLoaded(false);
+    setUseItemError('');
+    setUseActionAlert(null);
+    setTargetConfirmCard('');
+    setTargetConfirmError('');
   };
 
   const handleSettleReceipt = async () => {
@@ -847,9 +863,9 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
             ? '總控代為結算'
             : '關主代為結算'
           : mode === 'target_remote'
-          ? `${effectivePlayerIdentity?.cardSerial}（目標本人確認）`
+          ? `${formatPlayerLabel(effectivePlayerIdentity?.cardSerial ?? '')}（目標本人確認）`
           : receiptEvent.targetMode === 'player' && receiptEvent.targetCard
-          ? `${receiptEvent.targetCard}（當面確認結算）`
+          ? `${formatPlayerLabel(receiptEvent.targetCard)}（當面確認結算）`
           : '現場確認結算';
 
       const res = await settleItemEffectEventInCloud({
@@ -1164,7 +1180,9 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2 min-w-0">
                     <IdCard className="w-4 h-4 text-gold-300 shrink-0" aria-hidden="true" />
-                    <span className="font-mono font-extrabold text-gold-200">{identity.cardSerial}</span>
+                    <span className="font-mono font-extrabold text-gold-200">
+                      {formatPlayerLabel(identity.cardSerial)}
+                    </span>
                     <span className="truncate font-bold text-[#e7f1ec]">{identity.playerName}</span>
                   </div>
                   <button
@@ -1172,14 +1190,14 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
                     onClick={() => setEditingIdentity(true)}
                     className="min-h-[36px] px-2.5 py-1 rounded-lg pv-btn-ghost text-[11px] font-bold shrink-0"
                   >
-                    更改資料
+                    切換玩家
                   </button>
                 </div>
               ) : (
                 <form onSubmit={handleBindIdentity} className="space-y-2">
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-bold text-gold-200">
-                      {identity ? '更改目前村民證資料' : '綁定村民證以使用或結算道具（必填）'}
+                      {identity ? '切換／重入玩家身分' : '輸入玩家數字編號與名字登入（必填）'}
                     </span>
                     {identity && (
                       <button
@@ -1194,10 +1212,11 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
                   <div className="grid grid-cols-2 gap-2">
                     <input
                       type="text"
-                      aria-label="村民證編號"
+                      inputMode="numeric"
+                      aria-label={`玩家數字編號（${OFFICIAL_CARD_RANGE_LABEL}）`}
                       value={draftSerial}
-                      onChange={(e) => setDraftSerial(e.target.value.toUpperCase())}
-                      placeholder="證件編號（如 PV-03）"
+                      onChange={(e) => setDraftSerial(e.target.value)}
+                      placeholder="數字編號（1–40，例如 5）"
                       className={`min-h-[42px] px-3 py-1.5 rounded-xl ${wellClass} border border-gold-500/35 font-mono text-xs font-bold text-white`}
                     />
                     <input
@@ -1209,20 +1228,23 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
                       className={`min-h-[42px] px-3 py-1.5 rounded-xl ${wellClass} border border-gold-500/35 text-xs font-bold text-white`}
                     />
                   </div>
+                  <p className="text-[10.5px] text-[#9bb8ab] leading-snug">
+                    換手機或清快取？輸入原本的「數字編號＋相同名字」即可無縫找回名下道具與進度。
+                  </p>
                   {identityError && <div className="text-[11px] font-bold text-rose-300">{identityError}</div>}
                   <button
                     type="submit"
                     disabled={identityBusy}
                     className="w-full min-h-[40px] rounded-xl pv-btn-brass text-xs font-extrabold"
                   >
-                    {identityBusy ? '綁定中…' : '確認綁定'}
+                    {identityBusy ? '驗證登入中…' : '確認登入'}
                   </button>
                 </form>
               )}
 
-              {boundItemIds.length > 0 && (
+              {boundItemIds.length > 0 && useStage === 'lookup' && (
                 <div className="pt-2 border-t border-white/10 space-y-1.5">
-                  <div className="text-[11px] font-bold text-gold-300">你曾認領／使用過的道具（點此快速載入）：</div>
+                  <div className="text-[11px] font-bold text-gold-300">你持有的道具（點此直接激活）：</div>
                   <div className="flex flex-wrap gap-1.5">
                     {boundItemIds.map((id) => (
                       <button
@@ -1242,369 +1264,451 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
             </section>
           )}
 
-          {/* Item Selection Form for 2.2 Consumption */}
-          <section className={`rounded-2xl ${cardClass} p-4 space-y-3 text-xs`}>
-            <form onSubmit={(e) => void handleUseLookupSubmit(e)} className="space-y-2.5">
-              <label htmlFor="item-use-query" className="block font-serif font-extrabold text-sm text-gold-200">
-                輸入或掃描實體道具卡「私密核銷碼」
-              </label>
-              <p className="text-[11px] text-[#b4cec2] leading-relaxed">
-                首次認領尚未發放（UNCLAIMED）道具時將自動登記；玩家之間請直接以實體卡交易道具，取得實體卡私碼後即可於此載入使用，並即時向目標玩家（面對面／遠端）出示結算畫面。
-              </p>
-              <div className="flex items-stretch gap-2">
-                <input
-                  id="item-use-query"
-                  type="text"
-                  value={useInput}
-                  onChange={(e) => setUseInput(normalizeItemId(e.target.value))}
-                  placeholder="輸入私密道具序號（例如 TEST-ITEM-01、TEST-ITEM-02）"
-                  autoComplete="off"
-                  spellCheck={false}
-                  className={`flex-1 min-w-0 min-h-[48px] px-3 py-2 rounded-xl ${wellClass} border border-gold-500/40 font-mono text-sm font-bold text-white focus:outline-none focus:border-gold-300`}
-                />
-                <button
-                  type="button"
-                  onClick={() => {
-                    audioFX.playTick();
-                    setScannerOpen(true);
-                  }}
-                  aria-label="相機掃描道具 QR"
-                  className="min-h-[48px] px-3 rounded-xl pv-btn-ghost font-extrabold flex items-center justify-center shrink-0"
-                >
-                  <Camera className="w-4 h-4" aria-hidden="true" />
-                </button>
-                <button
-                  type="submit"
-                  className="min-h-[48px] px-4 rounded-xl pv-btn-brass font-extrabold flex items-center gap-1 shrink-0"
-                >
-                  <Sparkles className="w-4 h-4" aria-hidden="true" />
-                  <span>載入</span>
-                </button>
-              </div>
-            </form>
+          {/* STAGE C: 核銷完成憑證畫面（扣次成功後顯示） */}
+          {useStage === 'completed' && completedReceipt ? (
+            <section
+              aria-label="道具核銷完成憑證"
+              className={`rounded-2xl ${cardClass} border-2 border-emerald-400/75 p-4 space-y-3.5 text-xs pv-pop-in`}
+            >
+              <LiveServerClockBanner
+                serverTimeOffsetMs={serverTimeOffsetMs}
+                variant="completed"
+                label="LIVE · 核銷完成即時伺服器時鐘（防截圖憑證）"
+              />
 
-            {/* Quick-fill testing items in 2.2 */}
-            <div className="space-y-1.5 pt-0.5">
-              <div className="text-[11px] font-bold text-[#9cb8ab]">快速選擇測試道具：</div>
-              <div className="flex flex-wrap gap-1.5">
-                {[
-                  { id: 'TEST-ITEM-01', label: '🧪 TEST-ITEM-01（多次 5 次）' },
-                  { id: 'TEST-ITEM-02', label: '🧪 TEST-ITEM-02（單次 1 次）' },
-                ].map((preset) => (
-                  <button
-                    key={preset.id}
-                    type="button"
-                    onClick={() => void handleUseLookupSubmit(undefined, preset.id)}
-                    className={`min-h-[36px] px-2.5 py-1 rounded-lg border font-mono text-[11px] font-extrabold ${
-                      useActiveId === preset.id ? 'pv-btn-brass' : `${wellClass} border-gold-500/35 text-gold-200`
+              <div className="rounded-xl bg-emerald-950/95 border-2 border-emerald-400/80 px-3.5 py-3 text-center space-y-1 text-emerald-100">
+                <div className="text-base font-extrabold flex items-center justify-center gap-1.5">
+                  <CheckCircle2 className="w-5 h-5 text-emerald-300 shrink-0" aria-hidden="true" />
+                  <span>✅ 核銷完成！已正式扣除 1 次使用次數</span>
+                </div>
+                <div className="text-[11px] font-mono text-emerald-200">
+                  確認時間：{formatClockHMS(completedReceipt.confirmedAtMs)} · 目標玩家已按下確定
+                </div>
+              </div>
+
+              <div className={`rounded-2xl ${wellClass} border border-gold-400/45 p-3.5 space-y-2.5`}>
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <span className="font-mono text-[11px] font-bold text-gold-300">
+                    {completedReceipt.item.id}
+                  </span>
+                  <span
+                    className={`px-2.5 py-0.5 rounded-full border font-mono text-[10.5px] font-extrabold ${
+                      completedReceipt.item.usedCount >= completedReceipt.item.maxUses
+                        ? 'bg-crimson-900/90 border-rose-400/75 text-rose-100'
+                        : 'bg-emerald-950/90 border-emerald-400/65 text-emerald-200'
                     }`}
                   >
-                    {preset.label}
-                  </button>
-                ))}
-              </div>
-            </div>
+                    已用 {completedReceipt.item.usedCount} / {completedReceipt.item.maxUses} 次
+                    {completedReceipt.item.usedCount >= completedReceipt.item.maxUses
+                      ? '（已達上限・道具失效）'
+                      : `（剩餘 ${Math.max(0, completedReceipt.item.maxUses - completedReceipt.item.usedCount)} 次）`}
+                  </span>
+                </div>
 
-            {useItemError && (
-              <div
-                role="alert"
-                className="rounded-xl bg-crimson-900/80 border border-rose-400/55 px-3 py-2 text-xs font-bold text-rose-100 space-y-2"
+                <h3 className="font-serif text-xl font-extrabold text-gold-200 leading-snug">
+                  {completedReceipt.item.name}
+                </h3>
+
+                {completedReceipt.item.description && (
+                  <p className="rounded-xl bg-black/35 border border-white/10 p-3 text-xs text-[#f2f6f4] leading-relaxed">
+                    {completedReceipt.item.description}
+                  </p>
+                )}
+
+                <div className="pt-1.5 border-t border-white/10 space-y-1 text-[11px] text-[#bfd7cd] font-mono">
+                  <div className="flex items-center justify-between gap-2">
+                    <span>使用道具玩家：</span>
+                    <strong className="text-white">{completedReceipt.actorLabel}</strong>
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span>確認目標玩家：</span>
+                    <strong className="text-gold-200">
+                      {formatPlayerLabel(completedReceipt.targetCard)}（已確定）
+                    </strong>
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span>核銷時間：</span>
+                    <strong className="text-white">{formatClockHMS(completedReceipt.confirmedAtMs)}</strong>
+                  </div>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={handleResetCompletedReceipt}
+                className="w-full min-h-[48px] px-4 py-2.5 rounded-xl pv-btn-brass text-sm font-extrabold"
               >
-                <div>{useItemError}</div>
-                {publicCodeHintId && (
+                返回並繼續使用其他道具
+              </button>
+            </section>
+          ) : useStage === 'activated' && useItemData && isVerifiedOwner ? (
+            /* STAGE B: 道具已激活（待目標確認）展示畫面 — 尚未扣除使用次數 */
+            <section
+              aria-label="道具已激活待目標確認畫面"
+              className={`rounded-2xl ${cardClass} border-2 border-amber-400/75 p-4 space-y-3.5 text-xs pv-pop-in`}
+            >
+              <LiveServerClockBanner
+                serverTimeOffsetMs={serverTimeOffsetMs}
+                variant="activated"
+                label="LIVE · 道具激活即時伺服器時鐘（防截圖確認）"
+              />
+
+              <div className="rounded-xl bg-amber-950/90 border-2 border-amber-400/80 px-3.5 py-2.5 text-center space-y-1 text-amber-100">
+                <div className="text-sm sm:text-base font-extrabold">
+                  ⚡ 道具已激活（待目標確認）
+                </div>
+                <div className="text-[11px] text-amber-200 font-bold">
+                  目前尚未扣除使用次數（{useItemData.usedCount} / {useItemData.maxUses} 次），目標玩家當面按下「已確定」後才正式扣次。
+                </div>
+              </div>
+
+              {useActionAlert && (
+                <div
+                  role="status"
+                  className={`rounded-xl px-3.5 py-2 border text-xs font-extrabold ${
+                    useActionAlert.ok
+                      ? 'bg-emerald-950/90 border-emerald-400/65 text-emerald-100'
+                      : 'bg-crimson-900/90 border-rose-400/70 text-rose-100'
+                  }`}
+                >
+                  {useActionAlert.message}
+                </div>
+              )}
+
+              <div className={`rounded-2xl ${wellClass} border border-gold-400/45 p-3.5 space-y-2.5`}>
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <span className="font-mono text-[11px] font-bold text-gold-300">{useItemData.id}</span>
+                  <span className="px-2.5 py-0.5 rounded-full bg-gold-500/20 border border-gold-400/50 font-mono text-[10.5px] font-extrabold text-gold-200">
+                    使用次數：{useItemData.usedCount} / {useItemData.maxUses}（剩餘 {useRemaining} 次）
+                  </span>
+                </div>
+
+                <h3 className="font-serif text-xl sm:text-2xl font-extrabold text-gold-200 leading-snug">
+                  {useItemData.name}
+                </h3>
+
+                <div className="rounded-xl bg-black/40 border border-white/15 p-3 space-y-1">
+                  <div className="text-[10.5px] font-bold text-gold-300">道具功能說明與詳細描述</div>
+                  <p className="text-xs sm:text-sm text-[#f4f8f6] leading-relaxed font-medium">
+                    {useItemData.description || '請依現場實體道具卡說明為準。'}
+                  </p>
+                </div>
+
+                <div className="pt-1.5 border-t border-white/10 space-y-1 text-[11.5px] text-[#cfe3da] font-mono">
+                  <div className="flex items-center justify-between gap-2">
+                    <span>使用者（持有者）：</span>
+                    <strong className="text-white text-sm font-sans font-extrabold">
+                      {isGmMode
+                        ? cloudRole === 'command'
+                          ? 'GM 總控'
+                          : '現場關主'
+                        : `${formatPlayerLabel(effectivePlayerIdentity?.cardSerial ?? '')} · ${effectivePlayerIdentity?.playerName ?? ''}`}
+                    </strong>
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span>確認扣次後將變為：</span>
+                    <strong className="text-emerald-300">
+                      {Math.min(useItemData.maxUses, useItemData.usedCount + 1)} / {useItemData.maxUses} 次
+                    </strong>
+                  </div>
+                </div>
+              </div>
+
+              {!canConfirmActivatedUse && !useBusy ? (
+                <div className="space-y-2.5">
+                  <div
+                    role="alert"
+                    className="rounded-xl bg-crimson-900/90 border border-rose-400/75 px-3 py-2.5 text-xs font-extrabold text-rose-100 flex items-center gap-2"
+                  >
+                    <ShieldAlert className="w-4 h-4 text-rose-300 shrink-0" aria-hidden="true" />
+                    <span>
+                      {useEffectiveStatus === 'expired'
+                        ? '此道具剛剛已過期失效，無法再確認扣次。'
+                        : '此道具已無剩餘次數或持有者已變更，無法確認扣次。'}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleCancelActivation}
+                    className="w-full min-h-[46px] rounded-xl pv-btn-ghost font-extrabold text-xs text-gold-200"
+                  >
+                    取消激活並返回
+                  </button>
+                </div>
+              ) : (
+                <form onSubmit={(e) => void handleFaceToFaceConfirmUse(e)} className="space-y-3">
+                  <div className={`rounded-2xl ${wellClass} border-2 border-emerald-400/60 p-3.5 space-y-2.5`}>
+                    <label
+                      htmlFor="item-face-target-card"
+                      className="block text-xs font-extrabold text-emerald-200 leading-snug"
+                    >
+                      🤝 請將手機展示給目標玩家當面確認；目標玩家確認無誤後，請輸入自己的玩家數字編號（{OFFICIAL_CARD_RANGE_LABEL}）：
+                    </label>
+                    <input
+                      id="item-face-target-card"
+                      type="text"
+                      inputMode="numeric"
+                      required
+                      value={targetConfirmCard}
+                      onChange={(e) => {
+                        setTargetConfirmError('');
+                        setTargetConfirmCard(e.target.value);
+                      }}
+                      placeholder="輸入目標玩家數字編號（1–40，例如 8）"
+                      autoComplete="off"
+                      spellCheck={false}
+                      className="w-full min-h-[50px] px-3.5 py-2 rounded-xl bg-black/55 border-2 border-emerald-400/65 font-mono text-base font-extrabold text-white text-center placeholder:font-sans placeholder:text-xs placeholder:font-normal placeholder:text-[#86a498] focus:outline-none focus:border-gold-300"
+                    />
+
+                    {targetConfirmError && (
+                      <div
+                        role="alert"
+                        className="rounded-xl bg-crimson-900/90 border border-rose-400/70 px-3 py-2 text-xs font-bold text-rose-100"
+                      >
+                        {targetConfirmError}
+                      </div>
+                    )}
+
+                    <button
+                      type="submit"
+                      disabled={useBusy}
+                      className="w-full min-h-[60px] px-4 py-3.5 rounded-2xl pv-btn-brass font-black text-base tracking-wide flex items-center justify-center gap-2 shadow-xl active:scale-[0.985] disabled:opacity-55"
+                    >
+                      <CheckCircle2 className="w-5 h-5 shrink-0" aria-hidden="true" />
+                      <span>
+                        {useBusy ? '正在原子扣次核銷…' : '目標玩家請按此確認（已確定）'}
+                      </span>
+                    </button>
+                  </div>
+
+                  <button
+                    type="button"
+                    disabled={useBusy}
+                    onClick={handleCancelActivation}
+                    className="w-full min-h-[46px] px-4 py-2.5 rounded-xl pv-btn-ghost font-extrabold text-xs text-[#d6e7df] border border-white/15 disabled:opacity-45"
+                  >
+                    取消激活（返回・不扣次數）
+                  </button>
+                </form>
+              )}
+            </section>
+          ) : (
+            /* STAGE A: Lookup & Activate Item PIN */
+            <>
+              <section className={`rounded-2xl ${cardClass} p-4 space-y-3 text-xs`}>
+                <form onSubmit={(e) => void handleUseLookupSubmit(e)} className="space-y-2.5">
+                  <label htmlFor="item-use-query" className="block font-serif font-extrabold text-sm text-gold-200">
+                    輸入或掃描實體道具卡「私密核銷碼」激活道具
+                  </label>
+                  <p className="text-[11px] text-[#b4cec2] leading-relaxed">
+                    輸入自己持有道具上的私密核銷碼激活（此時尚未扣次），將手機當面展示給目標玩家輸入編號並按「已確定」後，才會正式扣除使用次數。
+                  </p>
+                  <div className="flex items-stretch gap-2">
+                    <input
+                      id="item-use-query"
+                      type="text"
+                      value={useInput}
+                      onChange={(e) => setUseInput(normalizeItemId(e.target.value))}
+                      placeholder="輸入私密核銷碼（例如 TEST-ITEM-01、TEST-ITEM-02）"
+                      autoComplete="off"
+                      spellCheck={false}
+                      className={`flex-1 min-w-0 min-h-[48px] px-3 py-2 rounded-xl ${wellClass} border border-gold-500/40 font-mono text-sm font-bold text-white focus:outline-none focus:border-gold-300`}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        audioFX.playTick();
+                        setScannerOpen(true);
+                      }}
+                      aria-label="相機掃描道具 QR"
+                      className="min-h-[48px] px-3 rounded-xl pv-btn-ghost font-extrabold flex items-center justify-center shrink-0"
+                    >
+                      <Camera className="w-4 h-4" aria-hidden="true" />
+                    </button>
+                    <button
+                      type="submit"
+                      className="min-h-[48px] px-4 rounded-xl pv-btn-brass font-extrabold flex items-center gap-1 shrink-0"
+                    >
+                      <Sparkles className="w-4 h-4" aria-hidden="true" />
+                      <span>激活道具</span>
+                    </button>
+                  </div>
+                </form>
+
+                {/* Quick-fill testing items in 2.2 */}
+                <div className="space-y-1.5 pt-0.5">
+                  <div className="text-[11px] font-bold text-[#9cb8ab]">快速選擇測試道具：</div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {[
+                      { id: 'TEST-ITEM-01', label: '🧪 TEST-ITEM-01（多次 5 次）' },
+                      { id: 'TEST-ITEM-02', label: '🧪 TEST-ITEM-02（單次 1 次）' },
+                    ].map((preset) => (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        onClick={() => void handleUseLookupSubmit(undefined, preset.id)}
+                        className={`min-h-[36px] px-2.5 py-1 rounded-lg border font-mono text-[11px] font-extrabold ${
+                          useActiveId === preset.id ? 'pv-btn-brass' : `${wellClass} border-gold-500/35 text-gold-200`
+                        }`}
+                      >
+                        {preset.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {useItemError && (
+                  <div
+                    role="alert"
+                    className="rounded-xl bg-crimson-900/80 border border-rose-400/55 px-3 py-2 text-xs font-bold text-rose-100 space-y-2"
+                  >
+                    <div>{useItemError}</div>
+                    {publicCodeHintId && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const hintCode = publicCodeHintId;
+                          setPublicCodeHintId('');
+                          setUseItemError('');
+                          setTabMode('status');
+                          void handleStatusQuerySubmit(undefined, hintCode);
+                        }}
+                        className="min-h-[38px] px-3 py-1 rounded-lg pv-btn-brass text-[11px] font-extrabold inline-flex items-center gap-1.5"
+                      >
+                        <Search className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>切換至 2.1 查詢公開碼 {publicCodeHintId}</span>
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                {useActionAlert && (
+                  <div
+                    role="status"
+                    className={`rounded-xl px-3.5 py-2.5 border text-xs font-extrabold ${
+                      useActionAlert.ok
+                        ? 'bg-emerald-950/90 border-emerald-400/65 text-emerald-100'
+                        : 'bg-crimson-900/90 border-rose-400/70 text-rose-100'
+                    }`}
+                  >
+                    {useActionAlert.message}
+                  </div>
+                )}
+
+                {lastReceiptEventId && !receiptOpen && (
                   <button
                     type="button"
                     onClick={() => {
-                      const hintCode = publicCodeHintId;
-                      setPublicCodeHintId('');
-                      setUseItemError('');
-                      setTabMode('status');
-                      void handleStatusQuerySubmit(undefined, hintCode);
+                      audioFX.playTick();
+                      setActiveReceiptEventId(lastReceiptEventId);
+                      setReceiptError('');
+                      setReceiptSettleError('');
+                      setReceiptOpen(true);
                     }}
-                    className="min-h-[38px] px-3 py-1 rounded-lg pv-btn-brass text-[11px] font-extrabold inline-flex items-center gap-1.5"
+                    className="w-full min-h-[44px] px-3.5 py-2 rounded-xl pv-btn-ghost border border-gold-400/45 text-gold-200 font-extrabold text-xs flex items-center justify-center gap-1.5"
                   >
-                    <Search className="w-3.5 h-3.5" aria-hidden="true" />
-                    <span>切換至 2.1 查詢公開碼 {publicCodeHintId}</span>
+                    <FileCheck2 className="w-4 h-4 shrink-0" aria-hidden="true" />
+                    <span>📄 查看最近一次核銷憑證</span>
                   </button>
                 )}
-              </div>
-            )}
+              </section>
 
-            {useActionAlert && (
-              <div
-                role="status"
-                className={`rounded-xl px-3.5 py-2.5 border text-xs font-extrabold ${
-                  useActionAlert.ok
-                    ? 'bg-emerald-950/90 border-emerald-400/65 text-emerald-100'
-                    : 'bg-crimson-900/90 border-rose-400/70 text-rose-100'
-                }`}
-              >
-                {useActionAlert.message}
-              </div>
-            )}
+              {useActiveId && useItemLoaded && !useItemData && !useItemError && (
+                <div className="rounded-2xl bg-crimson-900/80 border border-rose-400/60 p-5 text-center space-y-2 text-xs">
+                  <XCircle className="w-7 h-7 text-rose-300 mx-auto" aria-hidden="true" />
+                  <div className="font-bold text-rose-100">⛔ 此道具已失效或不存在（{useActiveId}）</div>
+                  <p className="text-rose-200/85">無法對未建立或無效的序號進行激活或核銷。</p>
+                </div>
+              )}
 
-            {lastReceiptEventId && !receiptOpen && (
-              <button
-                type="button"
-                onClick={() => {
-                  audioFX.playTick();
-                  setActiveReceiptEventId(lastReceiptEventId);
-                  setReceiptError('');
-                  setReceiptSettleError('');
-                  setReceiptOpen(true);
-                }}
-                className="w-full min-h-[44px] px-3.5 py-2 rounded-xl pv-btn-ghost border border-gold-400/45 text-gold-200 font-extrabold text-xs flex items-center justify-center gap-1.5"
-              >
-                <FileCheck2 className="w-4 h-4 shrink-0" aria-hidden="true" />
-                <span>📄 查看剛才的已使用結算畫面</span>
-              </button>
-            )}
-          </section>
-
-          {useActiveId && useItemLoaded && !useItemData && !useItemError && (
-            <div className="rounded-2xl bg-crimson-900/80 border border-rose-400/60 p-5 text-center space-y-2 text-xs">
-              <XCircle className="w-7 h-7 text-rose-300 mx-auto" aria-hidden="true" />
-              <div className="font-bold text-rose-100">⛔ 此道具已失效或不存在（{useActiveId}）</div>
-              <p className="text-rose-200/85">無法對未建立或無效的序號進行核銷使用。</p>
-            </div>
-          )}
-
-          {useItemData && useStatusBadgeUi && isVerifiedOwner && (
-            <section aria-label="使用道具操作區" className={`rounded-2xl ${cardClass} p-4 space-y-3.5 text-xs`}>
-              <div className="flex items-start justify-between gap-2">
-                <div className="min-w-0 space-y-1">
-                  <div className="flex items-center gap-1.5 flex-wrap">
-                    <span className="font-mono text-[11px] font-bold text-gold-300">{useItemData.id}</span>
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-gold-500/15 border border-gold-400/45 font-mono text-[10px] font-extrabold text-gold-200">
-                      <UserCheck className="w-3 h-3" aria-hidden="true" />
-                      <span>
-                        {useItemData.ownerId === UNCLAIMED_OWNER_ID
-                          ? '待認領'
-                          : `最近持卡 ${useItemData.ownerId}`}
-                      </span>
+              {/* Read-only Invalid/Exhausted/Expired Status Card if looked up in Stage A */}
+              {useItemData && useStatusBadgeUi && isVerifiedOwner && (
+                <section aria-label="已失效道具狀態" className={`rounded-2xl ${cardClass} p-4 space-y-3.5 text-xs`}>
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span className="font-mono text-[11px] font-bold text-gold-300">{useItemData.id}</span>
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-gold-500/15 border border-gold-400/45 font-mono text-[10px] font-extrabold text-gold-200">
+                          <UserCheck className="w-3 h-3" aria-hidden="true" />
+                          <span>
+                            {useItemData.ownerId === UNCLAIMED_OWNER_ID
+                              ? '待認領'
+                              : `持有人 ${formatPlayerLabel(useItemData.ownerId)}`}
+                          </span>
+                        </span>
+                      </div>
+                      <h3 className="font-serif text-lg font-extrabold text-gold-200 leading-snug">
+                        {useItemData.name}
+                      </h3>
+                    </div>
+                    <span className="inline-flex items-center gap-1 px-2 py-1 rounded-full bg-black/40 border border-white/15 font-mono tabular-nums text-[10px] font-bold text-emerald-200 shrink-0">
+                      <Clock className="w-3 h-3" aria-hidden="true" />
+                      <span>即時 {formatClockHMS(useVerifiedAtMs)}</span>
                     </span>
                   </div>
-                  <h3 className="font-serif text-lg font-extrabold text-gold-200 leading-snug">
-                    {useItemData.name}
-                  </h3>
-                </div>
-                <span className="inline-flex items-center gap-1 px-2 py-1 rounded-full bg-black/40 border border-white/15 font-mono tabular-nums text-[10px] font-bold text-emerald-200 shrink-0">
-                  <Clock className="w-3 h-3" aria-hidden="true" />
-                  <span>即時 {formatClockHMS(useVerifiedAtMs)}</span>
-                </span>
-              </div>
 
-              {useItemData.description && (
-                <p className={`rounded-xl ${wellClass} p-3 text-xs text-[#e8f0ec] leading-relaxed`}>
-                  {useItemData.description}
-                </p>
-              )}
+                  {useItemData.description && (
+                    <p className={`rounded-xl ${wellClass} p-3 text-xs text-[#e8f0ec] leading-relaxed`}>
+                      {useItemData.description}
+                    </p>
+                  )}
 
-              <div className={`rounded-xl border-2 px-3.5 py-2.5 font-extrabold text-sm text-center ${useStatusBadgeUi.boxClass}`}>
-                {useStatusBadgeUi.label}
-              </div>
-
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between font-mono tabular-nums text-[11px] text-[#cfe3da]">
-                  <span>已使用次數：{useItemData.usedCount} / {useItemData.maxUses}</span>
-                  <span>剩餘：{useRemaining} 次</span>
-                </div>
-                <div className={`h-2.5 w-full rounded-full ${wellClass} overflow-hidden p-[2px]`}>
-                  <div
-                    className={`h-full rounded-full bg-gradient-to-r ${useStatusBadgeUi.barClass} transition-all duration-200`}
-                    style={{
-                      width: `${Math.min(100, Math.round((useItemData.usedCount / Math.max(1, useItemData.maxUses)) * 100))}%`,
-                    }}
-                  />
-                </div>
-              </div>
-
-              <div className={`rounded-xl ${wellClass} p-3 space-y-1 text-[11px] text-[#bfd7cd] font-mono`}>
-                <div className="flex items-center justify-between gap-2">
-                  <span>最後使用時間 (lastUsedAt)：</span>
-                  <strong className="text-white">{formatClockHMS(useItemData.lastUsedAt)}</strong>
-                </div>
-                {useItemData.lastUsedBy && (
-                  <div className="flex items-center justify-between gap-2">
-                    <span>最後使用者：</span>
-                    <strong className="text-white">{useItemData.lastUsedBy}</strong>
+                  <div className={`rounded-xl border-2 px-3.5 py-2.5 font-extrabold text-sm text-center ${useStatusBadgeUi.boxClass}`}>
+                    {useStatusBadgeUi.label}
                   </div>
-                )}
-              </div>
 
-              {!canConsumeNow && !useBusy && !usePreCheckBusy && (
-                <div
-                  role="alert"
-                  className="rounded-xl bg-crimson-900/85 border border-rose-400/65 px-3 py-2 text-xs font-extrabold text-rose-100 flex items-center gap-2"
-                >
-                  <ShieldAlert className="w-4 h-4 text-rose-300 shrink-0" aria-hidden="true" />
-                  <span>
-                    {useEffectiveStatus === 'expired'
-                      ? '此道具已過期並失效，按鈕已永久鎖定（重整網頁亦無法再使用）。'
-                      : '此道具已失效（次數已用盡），按鈕已永久鎖定（重整網頁亦無法再使用）。'}
-                  </span>
-                </div>
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between font-mono tabular-nums text-[11px] text-[#cfe3da]">
+                      <span>已使用次數：{useItemData.usedCount} / {useItemData.maxUses}</span>
+                      <span>剩餘：{useRemaining} 次</span>
+                    </div>
+                    <div className={`h-2.5 w-full rounded-full ${wellClass} overflow-hidden p-[2px]`}>
+                      <div
+                        className={`h-full rounded-full bg-gradient-to-r ${useStatusBadgeUi.barClass} transition-all duration-200`}
+                        style={{
+                          width: `${Math.min(100, Math.round((useItemData.usedCount / Math.max(1, useItemData.maxUses)) * 100))}%`,
+                        }}
+                      />
+                    </div>
+                  </div>
+
+                  <div
+                    role="alert"
+                    className="rounded-xl bg-crimson-900/85 border border-rose-400/65 px-3 py-2 text-xs font-extrabold text-rose-100 flex items-center gap-2"
+                  >
+                    <ShieldAlert className="w-4 h-4 text-rose-300 shrink-0" aria-hidden="true" />
+                    <span>
+                      {useEffectiveStatus === 'expired'
+                        ? '此道具已過期並失效，無法激活或使用（重整網頁亦無法再使用）。'
+                        : '此道具已失效（次數已用盡），無法激活或使用（重整網頁亦無法再使用）。'}
+                    </span>
+                  </div>
+
+                  <button
+                    type="button"
+                    disabled
+                    className="w-full min-h-[50px] px-4 py-3 rounded-xl font-extrabold text-sm flex items-center justify-center gap-2 bg-white/10 border border-white/15 text-[#8ea99d] cursor-not-allowed opacity-60"
+                  >
+                    <span>
+                      {useEffectiveStatus === 'expired'
+                        ? '❌ 已失效（已過期，無法使用）'
+                        : '❌ 已失效（次數已用盡）'}
+                    </span>
+                  </button>
+                </section>
               )}
-
-              <button
-                type="button"
-                disabled={!canConsumeNow}
-                onClick={() => void handleAttemptUseClick()}
-                className={`w-full min-h-[52px] px-4 py-3 rounded-xl font-extrabold text-sm flex items-center justify-center gap-2 transition-all ${
-                  canConsumeNow
-                    ? 'pv-btn-brass active:scale-[0.98]'
-                    : 'bg-white/10 border border-white/15 text-[#8ea99d] cursor-not-allowed opacity-60'
-                }`}
-              >
-                <CheckCircle2 className="w-4 h-4 shrink-0" aria-hidden="true" />
-                <span>
-                  {useBusy
-                    ? '雲端交易扣次中…'
-                    : usePreCheckBusy
-                    ? '驗證道具狀態中…'
-                    : canConsumeNow
-                    ? `使用道具（剩餘 ${useRemaining} 次）`
-                    : useEffectiveStatus === 'expired'
-                    ? '❌ 已失效（已過期，無法使用）'
-                    : '❌ 已失效（次數已用盡）'}
-                </span>
-              </button>
-            </section>
+            </>
           )}
         </>
       )}
 
-      {/* Confirmation Modal Before Consuming 1 Use (with Target Selection) */}
-      <BottomSheetModal
-        open={confirmUseOpen}
-        onClose={() => setConfirmUseOpen(false)}
-        variant={twistUnlocked ? 'twist' : 'gold'}
-        emoji="🎒"
-        title="確認使用道具"
-        subtitle={useItemData ? `${useItemData.name}（${useItemData.id}）` : undefined}
-      >
-        {useItemData && (
-          <div className="space-y-3.5 text-xs">
-            <div className="rounded-xl pv-well border border-amber-400/45 p-3 text-[#f5f3ea] leading-relaxed">
-              確認後將透過雲端 Transaction 扣除 <strong className="text-gold-200">1 次使用次數</strong>
-              （目前 {useItemData.usedCount}/{useItemData.maxUses} →{' '}
-              <strong className="text-emerald-300">
-                {useItemData.usedCount + 1}/{useItemData.maxUses}
-              </strong>
-              ），並立即產生「已使用結算憑證」，無法撤銷。
-            </div>
-
-            <div className="space-y-2">
-              <div className="text-[11px] font-bold text-gold-300">選擇道具使用對象（支援面對面與遠端結算）：</div>
-              <div className="grid grid-cols-2 gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => {
-                    audioFX.playTick();
-                    setUseConfirmError('');
-                    setUseTargetMode('player');
-                  }}
-                  className={`min-h-[42px] px-2.5 py-2 rounded-xl border text-[11px] font-extrabold transition-colors ${
-                    useTargetMode === 'player'
-                      ? 'pv-btn-brass'
-                      : `${wellClass} border-white/15 text-[#cfe3da]`
-                  }`}
-                >
-                  🎯 指定目標玩家
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    audioFX.playTick();
-                    setUseConfirmError('');
-                    setUseTargetMode('self_or_field');
-                  }}
-                  className={`min-h-[42px] px-2.5 py-2 rounded-xl border text-[11px] font-extrabold transition-colors ${
-                    useTargetMode === 'self_or_field'
-                      ? 'pv-btn-brass'
-                      : `${wellClass} border-white/15 text-[#cfe3da]`
-                  }`}
-                >
-                  ✨ 自用／場地效果
-                </button>
-              </div>
-            </div>
-
-            {useTargetMode === 'player' && (
-              <div className={`rounded-xl ${wellClass} border border-gold-500/35 p-3 space-y-2.5`}>
-                <div>
-                  <label htmlFor="item-use-target" className="block text-[11px] font-bold text-gold-300 mb-1">
-                    目標玩家編號（{OFFICIAL_CARD_RANGE_LABEL}）
-                  </label>
-                  <input
-                    id="item-use-target"
-                    type="text"
-                    value={useTargetCard}
-                    onChange={(e) => {
-                      setUseConfirmError('');
-                      setUseTargetCard(normalizeCardSerial(e.target.value));
-                    }}
-                    placeholder="例如 PV-05（當面出示或遠端推播通知）"
-                    autoComplete="off"
-                    spellCheck={false}
-                    className="w-full min-h-[44px] px-3 py-1.5 rounded-xl bg-black/45 border border-gold-500/40 font-mono text-xs font-bold text-white focus:outline-none focus:border-gold-300"
-                  />
-                  <p className="text-[10.5px] text-[#b4cec2] mt-1 leading-snug">
-                    按下確定後，除了會在本機顯示實時結算畫面給你當面出示，目標玩家手機亦會即時收到通知並可遠端按「確認結算」。
-                  </p>
-                </div>
-
-                {!isGmMode && (
-                  <label className="flex items-center gap-2 text-[11px] text-[#e6f0ec] cursor-pointer select-none pt-1">
-                    <input
-                      type="checkbox"
-                      checked={useAnonymousActor}
-                      onChange={(e) => setUseAnonymousActor(e.target.checked)}
-                      className="w-4 h-4 accent-[#dfb860] rounded"
-                    />
-                    <span>匿名發動（對目標玩家隱藏我的編號與姓名）</span>
-                  </label>
-                )}
-              </div>
-            )}
-
-            {useConfirmError && (
-              <div
-                role="alert"
-                className="rounded-xl bg-crimson-900/85 border border-rose-400/60 px-3 py-2 text-xs font-bold text-rose-100"
-              >
-                {useConfirmError}
-              </div>
-            )}
-
-            <div className="grid grid-cols-2 gap-2.5 pt-1">
-              <button
-                type="button"
-                onClick={() => setConfirmUseOpen(false)}
-                className="min-h-[46px] rounded-xl pv-btn-ghost font-extrabold"
-              >
-                取消
-              </button>
-              <button
-                type="button"
-                onClick={() => void handleConfirmUse()}
-                className="min-h-[46px] rounded-xl pv-btn-brass font-extrabold flex items-center justify-center gap-1.5"
-              >
-                <Send className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                <span>確定使用道具</span>
-              </button>
-            </div>
-          </div>
-        )}
-      </BottomSheetModal>
-
-      {/* Live Settlement Receipt Modal (Real-time sync for 2a Face-to-Face & 2b Remote) */}
+      {/* Deep-link Settlement Receipt Modal (supports #/items?mode=settle&event=... or review) */}
       <BottomSheetModal
         open={receiptOpen}
         onClose={() => setReceiptOpen(false)}
         variant={twistUnlocked ? 'twist' : 'gold'}
         emoji={receiptEvent?.status === 'settled' ? '✅' : '⚡'}
-        title={receiptEvent?.status === 'settled' ? '已完成道具結算' : '已使用道具・即時結算憑證'}
+        title={receiptEvent?.status === 'settled' ? '已完成道具核銷' : '已使用道具・即時結算憑證'}
         subtitle={receiptEvent ? receiptEvent.itemName : undefined}
       >
         {receiptError && !receiptEvent ? (
@@ -1629,9 +1733,14 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
           </div>
         ) : (
           <div className="space-y-3.5 text-xs">
+            <LiveServerClockBanner
+              serverTimeOffsetMs={serverTimeOffsetMs}
+              variant={receiptEvent.status === 'settled' ? 'completed' : 'activated'}
+            />
+
             {receiptEvent.status === 'settled' ? (
               <div className="rounded-xl bg-emerald-950/90 border-2 border-emerald-400/80 px-3.5 py-2.5 text-emerald-100 space-y-1 text-center">
-                <div className="font-extrabold text-sm">✅ 已完成結算</div>
+                <div className="font-extrabold text-sm">✅ 已完成核銷結算</div>
                 <div className="text-[11px] font-mono text-emerald-200">
                   結算時間：{formatClockHMS(receiptEvent.settledAtMs ?? null)}
                   {receiptEvent.settledByLabel ? ` · ${receiptEvent.settledByLabel}` : ''}
@@ -1641,7 +1750,7 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
               <div className="rounded-xl bg-amber-950/85 border-2 border-amber-400/75 px-3.5 py-2.5 text-amber-100 space-y-1 text-center">
                 <div className="font-extrabold text-sm animate-pulse">⏳ 等待目標玩家確認結算</div>
                 <div className="text-[11px] text-amber-200/95 leading-snug">
-                  面對面使用時請將此畫面直接出示給目標玩家點擊確認；遠端使用時對方手機亦已即時同步收到通知。
+                  面對面使用時請將此畫面直接出示給目標玩家點擊確認。
                 </div>
               </div>
             )}
@@ -1650,10 +1759,6 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
               <div className="flex items-center justify-between gap-2">
                 <span className="px-2.5 py-0.5 rounded-full bg-gold-500/20 border border-gold-400/50 font-mono text-[10.5px] font-extrabold text-gold-200">
                   第 {receiptEvent.usedCountAfter}/{receiptEvent.maxUses} 次使用
-                </span>
-                <span className="inline-flex items-center gap-1 px-2 py-1 rounded-full bg-black/45 border border-white/15 font-mono tabular-nums text-[10px] font-bold text-emerald-200 shrink-0">
-                  <Clock className="w-3 h-3" aria-hidden="true" />
-                  <span>即時 {formatClockHMS(receiptClockMs)}</span>
                 </span>
               </div>
 
@@ -1680,7 +1785,7 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
                   <span>目標對象：</span>
                   <strong className="text-gold-200">
                     {receiptEvent.targetMode === 'player' && receiptEvent.targetCard
-                      ? receiptEvent.targetCard
+                      ? formatPlayerLabel(receiptEvent.targetCard)
                       : '對自己／場地／無特定玩家'}
                   </strong>
                 </div>

@@ -97,12 +97,12 @@ export const DEMO_PLOT_MISSIONS: GmPlotMission[] = [
   {
     id: 'm_demo_r2_secret',
     title: '第二回合：指定村民密函（示範限定對象）',
-    subtitle: '僅限特定村民身份領取之現場秘密接觸任務（示範僅限 PV-03、PV-07）。',
+    subtitle: '僅限特定村民身份領取之現場秘密接觸任務（示範僅限 3 號、7 號）。',
     minRound: 2,
     requiresFinalOpen: false,
     requiresTwist: false,
     targetScope: 'cards',
-    allowedCardsCsv: 'PV-03, PV-07',
+    allowedCardsCsv: '3, 7',
     verificationCode: 'PINE-202',
     clueTitle: '焦黑木屋的夾層字條',
     clueTag: '專屬密訊',
@@ -189,11 +189,12 @@ export function parseGmPlotMissions(raw: unknown): GmPlotMission[] {
 }
 
 export function parseAllPlayersUnlocks(raw: unknown): PlayerPlotRecord[] {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return [];
+  if (!raw || typeof raw !== 'object') return [];
   const out: PlayerPlotRecord[] = [];
   for (const [serialRaw, val] of Object.entries(raw as Record<string, unknown>)) {
+    if (val === null || val === undefined) continue;
     const cardSerial = normalizeCardSerial(serialRaw);
-    if (!isValidCardSerialFormat(cardSerial) || !val || typeof val !== 'object' || Array.isArray(val)) continue;
+    if (!isValidCardSerialFormat(cardSerial) || typeof val !== 'object' || Array.isArray(val)) continue;
     const obj = val as Record<string, unknown>;
     const profRaw =
       obj.profile && typeof obj.profile === 'object' && !Array.isArray(obj.profile)
@@ -214,7 +215,7 @@ export function parseAllPlayersUnlocks(raw: unknown): PlayerPlotRecord[] {
       clues,
     });
   }
-  return out.sort((a, b) => a.cardSerial.localeCompare(b.cardSerial));
+  return out.sort((a, b) => a.cardSerial.localeCompare(b.cardSerial, undefined, { numeric: true }));
 }
 
 export function subscribeGmPersonalPlot(callbacks: {
@@ -356,7 +357,7 @@ export async function saveGmPlotMissionInCloud(
 
   const parsedCards = targetScope === 'cards' ? parseAllowedCardsCsv(rawMission.allowedCardsCsv) : [];
   if (targetScope === 'cards' && parsedCards.length === 0) {
-    return { ok: false, error: '選擇「指定村民證號」時，請填入最少一個有效編號（如 PV-03）' };
+    return { ok: false, error: '選擇「指定玩家編號」時，請填入最少一個有效數字編號（如 3、7）' };
   }
 
   const effectiveRequiresTwist =

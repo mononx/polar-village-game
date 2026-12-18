@@ -7,13 +7,14 @@ import {
   runTransactionWithLiveSeed,
   subscribeAuthedRtdbValue,
 } from './liveSync';
-import { getAllOfficialCardSerials } from './playerConfig';
+import { getAllOfficialCardSerials, toPlayerProfileKey } from './playerConfig';
 import { ensurePlayerCloudAuth, isValidCardSerialFormat, normalizeCardSerial } from './playerIdentity';
 
 export const SNITCH_SYSTEM_ROOT = 'snitchSystem';
 export const DEFAULT_SNITCH_TARGET_COUNT = 5;
 export const MIN_SNITCH_TARGETS = 1;
 export const MAX_SNITCH_TARGETS = 8;
+export const EXPOSE_PUNISHMENT_THRESHOLD = 3;
 export const LOCAL_SNITCH_FALLBACK_KEY = 'polar_snitch_local_v1';
 export const LOCAL_SNITCH_EVENT = 'polar-local-snitch-change';
 
@@ -45,6 +46,44 @@ export interface SnitchSubmissionRecord {
   submittedAtMs: number;
   redeemedAtMs?: number;
   redeemedBy?: string;
+}
+
+export interface SnitchExposureRecord {
+  cardSerial: string;
+  playerId: string;
+  exposedCount: number;
+  isExposedPunished: boolean;
+  exposedBy: Record<string, true>;
+  lastBy?: string;
+  updatedAtMs: number;
+}
+
+export type ExposePunishmentHandler = (playerId: string, record?: SnitchExposureRecord) => void;
+
+const exposePunishmentHandlers = new Set<ExposePunishmentHandler>();
+
+export function registerExposePunishmentHandler(handler: ExposePunishmentHandler): () => void {
+  exposePunishmentHandlers.add(handler);
+  return () => {
+    exposePunishmentHandlers.delete(handler);
+  };
+}
+
+/**
+ * Extension hook triggered whenever a player reaches EXPOSE_PUNISHMENT_THRESHOLD
+ * and enters real-time `isExposedPunished: true`.
+ */
+export function onTriggerExposePunishment(
+  playerId: string,
+  record?: SnitchExposureRecord,
+): void {
+  for (const handler of exposePunishmentHandlers) {
+    try {
+      handler(playerId, record);
+    } catch {
+      // Isolate caller hook exceptions from gameplay UI
+    }
+  }
 }
 
 export const DEFAULT_SNITCH_CONFIG: SnitchConfig = {
@@ -94,11 +133,12 @@ export function buildDefaultSnitchRoster(): SnitchRosterEntry[] {
 
 export function parseSnitchRoster(raw: unknown): SnitchRosterEntry[] {
   const base = buildDefaultSnitchRoster();
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+  if (!raw || typeof raw !== 'object') {
     return base;
   }
   const map = new Map<string, string>();
   for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    if (v === null || v === undefined) continue;
     const serial = normalizeCardSerial(k);
     if (!isValidCardSerialFormat(serial)) continue;
     let name = '';
@@ -163,6 +203,115 @@ export function parseSnitchSubmission(
     submittedAtMs,
     ...(redeemedAtMs ? { redeemedAtMs } : {}),
     ...(redeemedBy ? { redeemedBy } : {}),
+  };
+}
+
+const EXPOSURE_REPORTER_KEY_RE = /^player_([1-9]|[1-3][0-9]|40)$/;
+
+export function parseSnitchExposure(
+  fallbackCard: string,
+  raw: unknown,
+  threshold = EXPOSE_PUNISHMENT_THRESHOLD,
+): SnitchExposureRecord | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const obj = raw as Record<string, unknown>;
+  const cardSerial = normalizeCardSerial(
+    typeof obj.cardSerial === 'string' && obj.cardSerial.trim() ? obj.cardSerial : fallbackCard,
+  );
+  if (!isValidCardSerialFormat(cardSerial)) return null;
+
+  const exposedBy: Record<string, true> = {};
+  if (obj.exposedBy && typeof obj.exposedBy === 'object' && !Array.isArray(obj.exposedBy)) {
+    for (const [k, v] of Object.entries(obj.exposedBy as Record<string, unknown>)) {
+      if (v !== true) continue;
+      if (EXPOSURE_REPORTER_KEY_RE.test(k)) {
+        exposedBy[k] = true;
+      } else {
+        const norm = normalizeCardSerial(k);
+        if (isValidCardSerialFormat(norm)) {
+          exposedBy[toPlayerProfileKey(norm)] = true;
+        }
+      }
+    }
+  }
+
+  const rawCount =
+    typeof obj.exposedCount === 'number' && Number.isFinite(obj.exposedCount)
+      ? Math.max(0, Math.floor(obj.exposedCount))
+      : 0;
+  const exposedCount = Math.max(Object.keys(exposedBy).length, rawCount);
+  const safeThreshold = Math.max(1, Math.floor(threshold));
+  const isExposedPunished = Boolean(obj.isExposedPunished) || exposedCount >= safeThreshold;
+  const rawLastBy = typeof obj.lastBy === 'string' ? normalizeCardSerial(obj.lastBy) : '';
+  const updatedAtMs =
+    typeof obj.updatedAtMs === 'number' && Number.isFinite(obj.updatedAtMs)
+      ? Math.max(0, Math.floor(obj.updatedAtMs))
+      : 0;
+
+  return {
+    cardSerial,
+    playerId: toPlayerProfileKey(cardSerial),
+    exposedCount,
+    isExposedPunished,
+    exposedBy,
+    ...(isValidCardSerialFormat(rawLastBy) ? { lastBy: rawLastBy } : {}),
+    updatedAtMs,
+  };
+}
+
+export function applyExposureIncrement(
+  current: SnitchExposureRecord | null,
+  params: {
+    targetCard: string;
+    reporterCard: string;
+    nowMs: number;
+    threshold?: number;
+  },
+): { next: SnitchExposureRecord; changed: boolean } {
+  const targetCard = normalizeCardSerial(params.targetCard);
+  const reporterCard = normalizeCardSerial(params.reporterCard);
+  const targetId = toPlayerProfileKey(targetCard);
+  if (!isValidCardSerialFormat(targetCard) || !isValidCardSerialFormat(reporterCard)) {
+    return {
+      next: current ?? {
+        cardSerial: targetCard,
+        playerId: targetId,
+        exposedCount: 0,
+        isExposedPunished: false,
+        exposedBy: {},
+        updatedAtMs: 0,
+      },
+      changed: false,
+    };
+  }
+
+  const reporterKey = toPlayerProfileKey(reporterCard);
+  const existingExposedBy = current?.exposedBy ? { ...current.exposedBy } : {};
+  if (existingExposedBy[reporterKey] === true) {
+    return { next: current!, changed: false };
+  }
+
+  const nextExposedBy: Record<string, true> = {
+    ...existingExposedBy,
+    [reporterKey]: true,
+  };
+  const nextCount = current
+    ? Math.max(current.exposedCount + 1, Object.keys(nextExposedBy).length)
+    : Object.keys(nextExposedBy).length;
+  const threshold = Math.max(1, Math.floor(params.threshold ?? EXPOSE_PUNISHMENT_THRESHOLD));
+  const nowMs = Math.max(1, Math.floor(Number.isFinite(params.nowMs) ? params.nowMs : Date.now()));
+
+  return {
+    next: {
+      cardSerial: targetCard,
+      playerId: targetId,
+      exposedCount: nextCount,
+      isExposedPunished: nextCount >= threshold,
+      exposedBy: nextExposedBy,
+      lastBy: reporterCard,
+      updatedAtMs: nowMs,
+    },
+    changed: true,
   };
 }
 
@@ -255,6 +404,7 @@ export interface LocalSnitchStore {
   rosterNames: Record<string, string>;
   factions: Record<string, SnitchFaction>;
   submissions: Record<string, SnitchSubmissionRecord>;
+  exposures: Record<string, SnitchExposureRecord>;
 }
 
 export function readLocalSnitchStore(): LocalSnitchStore {
@@ -263,11 +413,19 @@ export function readLocalSnitchStore(): LocalSnitchStore {
     rosterNames: {},
     factions: {},
     submissions: {},
+    exposures: {},
   };
   try {
     const raw = localStorage.getItem(LOCAL_SNITCH_FALLBACK_KEY);
     if (!raw) return fallback;
     const obj = JSON.parse(raw) as Partial<LocalSnitchStore>;
+    const exposures: Record<string, SnitchExposureRecord> = {};
+    if (obj.exposures && typeof obj.exposures === 'object') {
+      for (const [k, v] of Object.entries(obj.exposures as Record<string, unknown>)) {
+        const parsed = parseSnitchExposure(k, v);
+        if (parsed) exposures[parsed.cardSerial] = parsed;
+      }
+    }
     return {
       config: parseSnitchConfig(obj.config),
       rosterNames:
@@ -278,6 +436,7 @@ export function readLocalSnitchStore(): LocalSnitchStore {
         obj.submissions && typeof obj.submissions === 'object'
           ? (obj.submissions as Record<string, SnitchSubmissionRecord>)
           : {},
+      exposures,
     };
   } catch {
     return fallback;
@@ -467,6 +626,49 @@ export function subscribePlayerSnitchStatus(
   };
 }
 
+export function subscribePlayerExposureStatus(
+  cardSerial: string,
+  callbacks: {
+    onExposure: (record: SnitchExposureRecord | null) => void;
+    onError?: (err: string) => void;
+  },
+): () => void {
+  const normCard = normalizeCardSerial(cardSerial);
+  if (!isValidCardSerialFormat(normCard)) {
+    callbacks.onExposure(null);
+    return () => {};
+  }
+
+  if (!isLiveSyncConfigured()) {
+    const emitLocal = () => {
+      const rec = readLocalSnitchStore().exposures[normCard] ?? null;
+      callbacks.onExposure(rec);
+    };
+    emitLocal();
+    if (typeof window === 'undefined') return () => {};
+    window.addEventListener(LOCAL_SNITCH_EVENT, emitLocal);
+    window.addEventListener('storage', emitLocal);
+    return () => {
+      window.removeEventListener(LOCAL_SNITCH_EVENT, emitLocal);
+      window.removeEventListener('storage', emitLocal);
+    };
+  }
+
+  return subscribeAuthedRtdbValue({
+    path: `${SNITCH_SYSTEM_ROOT}/exposures/${normCard}`,
+    ensureAuth: ensurePlayerCloudAuth,
+    onSnapshot: (snap) => {
+      callbacks.onExposure(parseSnitchExposure(normCard, snap.val()));
+    },
+    onAuthFailure: (res) => {
+      callbacks.onError?.(res.error);
+    },
+    onError: (err) => {
+      callbacks.onError?.(formatLiveSyncErrorZh(err));
+    },
+  });
+}
+
 export async function submitSnitchAttemptInCloud(params: {
   cardSerial: string;
   playerName: string;
@@ -485,7 +687,7 @@ export async function submitSnitchAttemptInCloud(params: {
   const normCard = normalizeCardSerial(params.cardSerial);
   const cleanName = params.playerName.trim().slice(0, 32) || normCard;
   if (!isValidCardSerialFormat(normCard)) {
-    return { ok: false, reason: 'invalid_selection', error: '請先綁定有效村民證編號' };
+    return { ok: false, reason: 'invalid_selection', error: '請先綁定有效玩家數字編號' };
   }
 
   const reqCount = clampSnitchTargetCount(params.requiredCount);
@@ -530,6 +732,18 @@ export async function submitSnitchAttemptInCloud(params: {
       submittedAtMs: nowMs,
     };
     store.submissions[normCard] = record;
+    if (allMatch) {
+      for (const p of check.normalized) {
+        const expRes = applyExposureIncrement(store.exposures[p.targetCard] ?? null, {
+          targetCard: p.targetCard,
+          reporterCard: normCard,
+          nowMs,
+        });
+        if (expRes.changed) {
+          store.exposures[p.targetCard] = expRes.next;
+        }
+      }
+    }
     writeLocalSnitchStore(store);
     return { ok: true, outcome: allMatch ? 'won_unclaimed' : 'failed', record };
   }
@@ -590,7 +804,7 @@ export async function submitSnitchAttemptInCloud(params: {
         return {
           ok: false,
           reason: 'already_used',
-          error: '此村民證已提交過篤灰紀錄（全場僅限一次）。',
+          error: '此編號已提交過篤灰紀錄（全場僅限一次）。',
           existing: afterParsed,
         };
       }
@@ -610,6 +824,23 @@ export async function submitSnitchAttemptInCloud(params: {
         verifiedPicks,
         submittedAtMs: nowMs,
       });
+
+      // Step 3: Increment cumulative exposedCount atomically for all guessed targets (deduplicated by reporter)
+      await Promise.allSettled(
+        check.normalized.map((p) => {
+          const expRef = ref(db, `${SNITCH_SYSTEM_ROOT}/exposures/${p.targetCard}`);
+          return runTransactionWithLiveSeed(expRef, (currentRaw) => {
+            const current = parseSnitchExposure(p.targetCard, currentRaw);
+            const res = applyExposureIncrement(current, {
+              targetCard: p.targetCard,
+              reporterCard: normCard,
+              nowMs,
+            });
+            return res.changed ? res.next : undefined;
+          });
+        }),
+      );
+
       const wonRecord: SnitchSubmissionRecord = {
         cardSerial: normCard,
         playerName: cleanName,

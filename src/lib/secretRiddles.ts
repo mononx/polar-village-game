@@ -222,7 +222,7 @@ export function parseAllGmRiddles(raw: unknown): SecretRiddleGmRecord[] {
 }
 
 export function parseAllRiddleClaims(raw: unknown): SecretRiddleClaimRecord[] {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return [];
+  if (!raw || typeof raw !== 'object') return [];
   const list: SecretRiddleClaimRecord[] = [];
   for (const [cardSerial, riddlesMap] of Object.entries(raw as Record<string, unknown>)) {
     if (!riddlesMap || typeof riddlesMap !== 'object' || Array.isArray(riddlesMap)) continue;

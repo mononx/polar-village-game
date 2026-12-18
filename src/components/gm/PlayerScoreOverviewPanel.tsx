@@ -85,7 +85,7 @@ function formatClockHMS(ms: number): string {
 
 function extractSerialFromGroup(playerGroup: string): string | null {
   const match = playerGroup.toUpperCase().match(CARD_SERIAL_IN_TEXT_RE);
-  return match ? `PV-${match[1]}` : null;
+  return match ? String(Number(match[1])) : null;
 }
 
 export const PlayerScoreOverviewPanel: React.FC<PlayerScoreOverviewPanelProps> = ({

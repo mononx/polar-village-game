@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   Camera,
   CheckCircle2,
   ChevronDown,
@@ -16,10 +17,12 @@ import { isLiveSyncConfigured } from '../../lib/firebaseConfig';
 import type { LiveConnectionStatus, StaffCloudRole } from '../../lib/liveSync';
 import {
   DEFAULT_SNITCH_CONFIG,
+  EXPOSE_PUNISHMENT_THRESHOLD,
   MAX_SNITCH_TARGETS,
   MIN_SNITCH_TARGETS,
   extractSnitchClaimFromScan,
   type SnitchConfig,
+  type SnitchExposureRecord,
   type SnitchFaction,
   type SnitchSubmissionRecord,
 } from '../../lib/snitchSystem';
@@ -34,7 +37,7 @@ import {
   type GmFactionEntry,
 } from '../../lib/snitchSystemGm';
 import { QrScannerModal } from '../QrScannerModal';
-import { OFFICIAL_PLAYER_COUNT } from '../../lib/playerConfig';
+import { OFFICIAL_PLAYER_COUNT, formatPlayerLabel } from '../../lib/playerConfig';
 
 export interface GmSnitchPanelProps {
   syncConfigured?: boolean;
@@ -75,6 +78,7 @@ export const GmSnitchPanel: React.FC<GmSnitchPanelProps> = ({
   const [config, setConfig] = useState<SnitchConfig>({ ...DEFAULT_SNITCH_CONFIG });
   const [factions, setFactions] = useState<GmFactionEntry[]>([]);
   const [submissions, setSubmissions] = useState<SnitchSubmissionRecord[]>([]);
+  const [exposures, setExposures] = useState<Record<string, SnitchExposureRecord>>({});
   const [syncError, setSyncError] = useState<string>('');
 
   const [targetCountInput, setTargetCountInput] = useState<number>(DEFAULT_SNITCH_CONFIG.requiredCount);
@@ -92,6 +96,7 @@ export const GmSnitchPanel: React.FC<GmSnitchPanelProps> = ({
     if (syncConfigured && cloudRole === 'none') {
       setFactions([]);
       setSubmissions([]);
+      setExposures({});
       return;
     }
     return subscribeGmSnitchOverview({
@@ -102,6 +107,7 @@ export const GmSnitchPanel: React.FC<GmSnitchPanelProps> = ({
       },
       onFactions: (list) => setFactions(list),
       onSubmissions: (subs) => setSubmissions(subs),
+      onExposures: (exp) => setExposures(exp),
       onError: (err) => setSyncError(err),
     });
   }, [syncConfigured, cloudRole]);
@@ -256,6 +262,31 @@ export const GmSnitchPanel: React.FC<GmSnitchPanelProps> = ({
   const claimedCount = submissions.filter((s) => s.reportStatus === 'won_claimed').length;
   const failedCount = submissions.filter((s) => s.reportStatus === 'failed').length;
 
+  const rosterNameByCard = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const f of factions) {
+      map.set(f.cardSerial, f.playerName);
+    }
+    for (const s of submissions) {
+      if (!map.has(s.cardSerial) && s.playerName) {
+        map.set(s.cardSerial, s.playerName);
+      }
+    }
+    return map;
+  }, [factions, submissions]);
+
+  const punishedPlayers = useMemo(
+    () =>
+      Object.values(exposures)
+        .filter((e) => e.isExposedPunished)
+        .sort(
+          (a, b) =>
+            b.exposedCount - a.exposedCount ||
+            a.cardSerial.localeCompare(b.cardSerial, undefined, { numeric: true }),
+        ),
+    [exposures],
+  );
+
   return (
     <div className="space-y-3 text-xs">
       {syncConfigured && cloudRole === 'none' && (
@@ -304,6 +335,65 @@ export const GmSnitchPanel: React.FC<GmSnitchPanelProps> = ({
           <div className="text-[10px] font-bold text-gold-300">保密庫</div>
           <div className="font-mono text-base font-extrabold text-gold-200">{factions.length}/{OFFICIAL_PLAYER_COUNT}</div>
         </div>
+      </div>
+
+      {/* Real-time Exposed Punishment List */}
+      <div
+        className={`rounded-2xl border p-3 space-y-2 ${
+          punishedPlayers.length > 0
+            ? 'bg-crimson-950/85 border-rose-400/75 shadow-[0_0_18px_rgba(244,63,94,0.2)]'
+            : 'pv-twist-well border-white/10'
+        }`}
+      >
+        <div className="flex items-center justify-between gap-2">
+          <span className="font-serif font-extrabold text-xs sm:text-sm text-rose-200 flex items-center gap-1.5">
+            <AlertTriangle className="w-4 h-4 text-rose-300 shrink-0" aria-hidden="true" />
+            <span>🚨 已觸發曝光懲罰名單（≥ {EXPOSE_PUNISHMENT_THRESHOLD} 次）</span>
+          </span>
+          <span
+            className={`px-2 py-0.5 rounded-full font-mono text-[10.5px] font-extrabold border ${
+              punishedPlayers.length > 0
+                ? 'bg-crimson-800 border-rose-300/80 text-white'
+                : 'bg-black/30 border-white/15 text-[#9bb8ab]'
+            }`}
+          >
+            {punishedPlayers.length} 人
+          </span>
+        </div>
+        {punishedPlayers.length === 0 ? (
+          <div className="text-[11px] text-[#cbb8c6]">
+            目前未有玩家累計被成功指認達 {EXPOSE_PUNISHMENT_THRESHOLD} 次以上。
+          </div>
+        ) : (
+          <div className="space-y-1.5">
+            {punishedPlayers.map((rec) => {
+              const pName = rosterNameByCard.get(rec.cardSerial) || `村民 ${rec.cardSerial}`;
+              const reporters = Object.keys(rec.exposedBy)
+                .map((k) => k.replace(/^player_/, ''))
+                .sort((a, b) => Number(a) - Number(b));
+              return (
+                <div
+                  key={rec.cardSerial}
+                  className="rounded-xl bg-black/40 border border-rose-400/50 px-2.5 py-2 flex items-center justify-between gap-2"
+                >
+                  <div className="min-w-0">
+                    <div className="font-mono font-extrabold text-xs text-white truncate">
+                      {formatPlayerLabel(rec.cardSerial)} · {pName}
+                    </div>
+                    {reporters.length > 0 && (
+                      <div className="text-[10.5px] text-rose-200/90 mt-0.5">
+                        被舉報來源：{reporters.map((r) => `${r} 號`).join('、')}
+                      </div>
+                    )}
+                  </div>
+                  <span className="px-2 py-0.5 rounded-full bg-crimson-800 border border-rose-300 text-[10.5px] font-extrabold text-white shrink-0">
+                    已曝光 {rec.exposedCount} 次（觸發懲罰）
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        )}
       </div>
 
       {/* Config & Confidential Faction Vault Setup */}
@@ -374,40 +464,58 @@ export const GmSnitchPanel: React.FC<GmSnitchPanelProps> = ({
               </button>
               {factionsExpanded && (
                 <div className="max-h-56 overflow-y-auto space-y-1 pt-1">
-                  {factions.map((f) => (
-                    <div
-                      key={f.cardSerial}
-                      className="flex items-center justify-between gap-2 rounded-lg bg-black/35 px-2.5 py-1.5 text-[11px]"
-                    >
-                      <span className="font-mono font-bold text-white truncate">
-                        {f.cardSerial} · {f.playerName}
-                      </span>
-                      <div className="flex items-center gap-1 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => void handleTogglePlayerFaction(f, 'red')}
-                          className={`px-2 py-0.5 rounded font-bold border text-[10px] ${
-                            f.faction === 'red'
-                              ? 'bg-crimson-800 border-rose-300 text-white'
-                              : 'border-white/15 text-[#9bb8ab]'
-                          }`}
-                        >
-                          🔴 紅
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => void handleTogglePlayerFaction(f, 'blue')}
-                          className={`px-2 py-0.5 rounded font-bold border text-[10px] ${
-                            f.faction === 'blue'
-                              ? 'bg-navy-700 border-sky-300 text-white'
-                              : 'border-white/15 text-[#9bb8ab]'
-                          }`}
-                        >
-                          🔵 藍
-                        </button>
+                  {factions.map((f) => {
+                    const exp = exposures[f.cardSerial];
+                    return (
+                      <div
+                        key={f.cardSerial}
+                        className="flex items-center justify-between gap-2 rounded-lg bg-black/35 px-2.5 py-1.5 text-[11px]"
+                      >
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <span className="font-mono font-bold text-white truncate">
+                            {formatPlayerLabel(f.cardSerial)} · {f.playerName}
+                          </span>
+                          {exp && exp.exposedCount > 0 && (
+                            <span
+                              className={`px-1.5 py-0.5 rounded-full text-[9.5px] font-extrabold border shrink-0 ${
+                                exp.isExposedPunished
+                                  ? 'bg-crimson-800 border-rose-300 text-white'
+                                  : 'bg-amber-950/90 border-amber-400/70 text-amber-200'
+                              }`}
+                            >
+                              {exp.isExposedPunished
+                                ? `🚨 曝光 ${exp.exposedCount} 次・已懲罰`
+                                : `曝光 ${exp.exposedCount}/${EXPOSE_PUNISHMENT_THRESHOLD}`}
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-1 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => void handleTogglePlayerFaction(f, 'red')}
+                            className={`px-2 py-0.5 rounded font-bold border text-[10px] ${
+                              f.faction === 'red'
+                                ? 'bg-crimson-800 border-rose-300 text-white'
+                                : 'border-white/15 text-[#9bb8ab]'
+                            }`}
+                          >
+                            🔴 紅
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void handleTogglePlayerFaction(f, 'blue')}
+                            className={`px-2 py-0.5 rounded font-bold border text-[10px] ${
+                              f.faction === 'blue'
+                                ? 'bg-navy-700 border-sky-300 text-white'
+                                : 'border-white/15 text-[#9bb8ab]'
+                            }`}
+                          >
+                            🔵 藍
+                          </button>
+                        </div>
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </div>
@@ -462,12 +570,26 @@ export const GmSnitchPanel: React.FC<GmSnitchPanelProps> = ({
                 : sub.reportStatus === 'won_claimed'
                 ? '✅ 已兌獎'
                 : '❌ 已失敗';
+            const exp = exposures[sub.cardSerial];
             return (
               <div key={sub.cardSerial} className="rounded-xl pv-twist-card p-3 space-y-2">
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
-                    <div className="font-mono font-extrabold text-sm text-gold-200">
-                      {sub.cardSerial} · {sub.playerName}
+                    <div className="font-mono font-extrabold text-sm text-gold-200 flex items-center gap-1.5 flex-wrap">
+                      <span>{formatPlayerLabel(sub.cardSerial)} · {sub.playerName}</span>
+                      {exp && exp.exposedCount > 0 && (
+                        <span
+                          className={`px-1.5 py-0.5 rounded-full text-[9.5px] font-extrabold border ${
+                            exp.isExposedPunished
+                              ? 'bg-crimson-800 border-rose-300 text-white'
+                              : 'bg-amber-950/90 border-amber-400/70 text-amber-200'
+                          }`}
+                        >
+                          {exp.isExposedPunished
+                            ? `🚨 曝光 ${exp.exposedCount} 次`
+                            : `被指認 ${exp.exposedCount} 次`}
+                        </span>
+                      )}
                     </div>
                     <div className="text-[10.5px] font-mono text-[#cbb8c6] mt-0.5">
                       提交：{formatClockHMS(sub.submittedAtMs)}
@@ -530,7 +652,7 @@ export const GmSnitchPanel: React.FC<GmSnitchPanelProps> = ({
         onClose={() => setScannerOpen(false)}
         title="掃描 Legendary 兌獎 QR"
         subtitle="核銷玩家篤灰猜對後的傳說級獎勵"
-        manualPlaceholder="輸入兌獎連結或 PV-03:LEG-XXXX…"
+        manualPlaceholder="輸入兌獎連結或 3:LEG-XXXX…"
         onResult={(raw) => {
           setScannerOpen(false);
           const parsed = extractSnitchClaimFromScan(raw);
@@ -540,7 +662,7 @@ export const GmSnitchPanel: React.FC<GmSnitchPanelProps> = ({
           }
           const found = submissions.find((s) => s.cardSerial === parsed.cardSerial);
           if (!found) {
-            setFeedback({ ok: false, message: `找不到 ${parsed.cardSerial} 的篤灰紀錄。` });
+            setFeedback({ ok: false, message: `找不到 ${formatPlayerLabel(parsed.cardSerial)} 的篤灰紀錄。` });
             return;
           }
           void handleRedeemSubmission(found, parsed.token);

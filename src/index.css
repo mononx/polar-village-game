@@ -223,8 +223,23 @@
   animation: pv-live-pulse 1.6s ease-in-out infinite;
 }
 
+@keyframes pv-urgent-banner-pulse {
+  0%, 100% {
+    box-shadow: 0 8px 24px rgba(225, 29, 72, 0.38);
+    filter: brightness(1);
+  }
+  50% {
+    box-shadow: 0 10px 34px rgba(244, 63, 94, 0.65);
+    filter: brightness(1.08);
+  }
+}
+
+.pv-urgent-banner {
+  animation: pv-urgent-banner-pulse 1.5s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .pv-victory-border, .pv-urgent, .pv-pop-in, .pv-sheet-in, .pv-snowflake, .pv-live-dot {
+  .pv-victory-border, .pv-urgent, .pv-pop-in, .pv-sheet-in, .pv-snowflake, .pv-live-dot, .pv-urgent-banner {
     animation: none !important;
   }
 }

@@ -820,9 +820,20 @@ describe('Personal Plot & Clue Vault (Zero-Spoiler Crypto, Parsers & RTDB Rules)
       },
     });
     expect(allUnlocks).toHaveLength(1);
-    expect(allUnlocks[0].cardSerial).toBe('PV-03');
+    expect(allUnlocks[0].cardSerial).toBe('3');
     expect(allUnlocks[0].playerName).toBe('小明');
     expect(allUnlocks[0].clues).toHaveLength(1);
+
+    // Handle sparse Array coerced by Firebase RTDB when numeric keys 1..40 are stored
+    const arrayCoercedUnlocks = parseAllPlayersUnlocks([
+      null,
+      null,
+      null,
+      { profile: { playerName: '三號陣列', updatedAtMs: 400 }, clues: {} },
+    ]);
+    expect(arrayCoercedUnlocks).toHaveLength(1);
+    expect(arrayCoercedUnlocks[0].cardSerial).toBe('3');
+    expect(arrayCoercedUnlocks[0].playerName).toBe('三號陣列');
   });
 
   it('FIREBASE_SETUP.md defines valid JSON with hardened personalPlot RTDB Security Rules', () => {
@@ -830,7 +841,8 @@ describe('Personal Plot & Clue Vault (Zero-Spoiler Crypto, Parsers & RTDB Rules)
     const jsonMatch = md.match(/```json\s*([\s\S]*?)```/);
     expect(jsonMatch).not.toBeNull();
     const jsonText = jsonMatch![1];
-    expect(jsonText).toContain('/^PV-(0[1-9]|[1-3][0-9]|40)$/');
+    expect(jsonText).toContain('/^([1-9]|[1-3][0-9]|40)$/');
+    expect(jsonText).toContain('players/player_');
     expect(jsonText).not.toContain('/^PV-(0[1-9]|[12][0-9]|30)$/');
 
     const parsed = JSON.parse(jsonText) as {

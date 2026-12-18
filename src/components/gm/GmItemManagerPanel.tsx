@@ -616,7 +616,7 @@ export const GmItemManagerPanel: React.FC<GmItemManagerPanelProps> = ({
                     <div className="text-[10.5px] text-[#9bb8ab] mt-1 font-mono">
                       持有者：
                       <strong className={item.ownerId === UNCLAIMED_OWNER_ID ? 'text-amber-300' : 'text-gold-200'}>
-                        {item.ownerId === UNCLAIMED_OWNER_ID ? 'UNCLAIMED（待認領）' : item.ownerId}
+                        {item.ownerId === UNCLAIMED_OWNER_ID ? 'UNCLAIMED（待認領）' : `${item.ownerId} 號`}
                       </strong>
                       {' · '}最後使用：{formatClockHMS(item.lastUsedAt)}
                       {item.lastUsedBy ? `（${item.lastUsedBy}）` : ''}

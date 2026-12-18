@@ -36,6 +36,17 @@ export interface ScheduleEvaluation {
   progressPct: number;
 }
 
+export const URGENT_COUNTDOWN_THRESHOLD_MS = 180_000;
+
+export function isScheduleCountdownUrgent(evalRes: ScheduleEvaluation): boolean {
+  return (
+    evalRes.status === 'active' &&
+    !evalRes.isPaused &&
+    evalRes.remainingMs > 0 &&
+    evalRes.remainingMs < URGENT_COUNTDOWN_THRESHOLD_MS
+  );
+}
+
 const SPOILER_FREE_STEP_NAMES: Record<string, string> = {
   'r1-day': '第一回合・日間探索',
   'r1-dusk1': '第一回合・黃昏報到',

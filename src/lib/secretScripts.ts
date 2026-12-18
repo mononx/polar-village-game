@@ -252,7 +252,9 @@ export async function redeemSecretScriptInCloud(params: {
     return {
       ok: false,
       reason:
-        bindRes.reason === 'bound_other_device' || bindRes.reason === 'invalid_identity'
+        bindRes.reason === 'bound_other_device' ||
+        bindRes.reason === 'name_mismatch' ||
+        bindRes.reason === 'invalid_identity'
           ? 'invalid_identity'
           : 'network',
       message: bindRes.error,

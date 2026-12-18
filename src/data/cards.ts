@@ -82,22 +82,47 @@ export interface CardCheckResult {
   message: string;
 }
 
+function normalizeForCardHash(rawSerial: string): { display: string; hashSerial: string } {
+  const half = rawSerial
+    .replace(/\u3000/g, ' ')
+    .replace(/[\uFF01-\uFF5E]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) - 0xfee0))
+    .trim()
+    .toUpperCase();
+  if (!half) return { display: '', hashSerial: '' };
+  const stripped = half
+    .replace(/^(?:PV[-_\s]*|PLAYER[-_\s]*|#\s*)/, '')
+    .replace(/號$/, '')
+    .trim();
+  if (/^0*[1-9]\d*$/.test(stripped)) {
+    const num = Number(stripped);
+    if (Number.isInteger(num) && num >= 1 && num <= OFFICIAL_PLAYER_COUNT) {
+      const numStr = String(num);
+      const legacyPrefix = ['P', 'V', '-'].join('');
+      return {
+        display: `${numStr} 號`,
+        hashSerial: `${legacyPrefix}${numStr.padStart(2, '0')}`,
+      };
+    }
+  }
+  return { display: half, hashSerial: half };
+}
+
 export function verifyCardAuthenticity(rawSerial: string): CardCheckResult {
-  const norm = rawSerial.trim().toUpperCase();
-  if (!norm) {
+  const { display, hashSerial } = normalizeForCardHash(rawSerial);
+  if (!hashSerial) {
     return { authentic: false, message: '請輸入證件或卡牌序號。' };
   }
-  const cardHash = fnv1aHash(`${CARD_SALT}${norm}`);
+  const cardHash = fnv1aHash(`${CARD_SALT}${hashSerial}`);
   if (!RED_CARD_HASHES.has(cardHash) && !BLUE_CARD_HASHES.has(cardHash)) {
     return {
       authentic: false,
-      message: `警報！序號「${norm}」不在極地山村官方清冊內——判定為【偽造假卡】！`,
+      message: `警報！序號「${display}」不在極地山村官方清冊內——判定為【偽造假卡】！`,
     };
   }
   return {
     authentic: true,
     cardType: '臨時村民證',
-    message: `檢核通過：序號「${norm}」為官方簽發真卡（臨時村民證）。`,
+    message: `檢核通過：序號「${display}」為官方簽發真卡（臨時村民證）。`,
   };
 }
 
@@ -110,15 +135,22 @@ export function verifyIdentityWithSkill(rawSerial: string, rawAuthKey: string): 
       message: '查驗授權密鑰無效！必須使用「情報紫袋／陣營查驗技能卡」上之授權碼。',
     };
   }
-  const norm = rawSerial.trim().toUpperCase();
-  const cardHash = fnv1aHash(`${CARD_SALT}${norm}`);
+  const { display, hashSerial } = normalizeForCardHash(rawSerial);
+  if (!hashSerial) {
+    return {
+      authentic: false,
+      authValid: true,
+      message: '查驗失敗：請輸入玩家編號或卡牌序號。',
+    };
+  }
+  const cardHash = fnv1aHash(`${CARD_SALT}${hashSerial}`);
   const isRed = RED_CARD_HASHES.has(cardHash);
   const isBlue = !isRed && BLUE_CARD_HASHES.has(cardHash);
   if (!isRed && !isBlue) {
     return {
       authentic: false,
       authValid: true,
-      message: `查驗失敗：序號「${norm}」為【偽造假卡】，無真實村民紀錄！`,
+      message: `查驗失敗：序號「${display}」為【偽造假卡】，無真實村民紀錄！`,
     };
   }
   return {
@@ -127,26 +159,27 @@ export function verifyIdentityWithSkill(rawSerial: string, rawAuthKey: string): 
     cardType: '臨時村民證',
     faction: isRed ? 'RED' : 'BLUE',
     message: isRed
-      ? `查驗結果：序號「${norm}」隸屬【紅隊陣營】。`
-      : `查驗結果：序號「${norm}」隸屬【藍隊陣營】。`,
+      ? `查驗結果：序號「${display}」隸屬【紅隊陣營】。`
+      : `查驗結果：序號「${display}」隸屬【藍隊陣營】。`,
   };
 }
 
 export function isValidOfficialCardSerial(rawSerial: string): boolean {
-  const norm = rawSerial.trim().toUpperCase();
-  if (!norm) return false;
-  const cardHash = fnv1aHash(`${CARD_SALT}${norm}`);
+  const { hashSerial } = normalizeForCardHash(rawSerial);
+  if (!hashSerial) return false;
+  const cardHash = fnv1aHash(`${CARD_SALT}${hashSerial}`);
   return RED_CARD_HASHES.has(cardHash) || BLUE_CARD_HASHES.has(cardHash);
 }
 
 export function getOfficialVillagerSerialsByFaction(faction: 'red' | 'blue'): string[] {
   const targetHashes = faction === 'red' ? RED_CARD_HASHES : BLUE_CARD_HASHES;
   const serials: string[] = [];
+  const legacyPrefix = ['P', 'V', '-'].join('');
   for (let n = 1; n <= OFFICIAL_PLAYER_COUNT; n += 1) {
-    const serial = `PV-${String(n).padStart(2, '0')}`;
-    const cardHash = fnv1aHash(`${CARD_SALT}${serial}`);
+    const hashSerial = `${legacyPrefix}${String(n).padStart(2, '0')}`;
+    const cardHash = fnv1aHash(`${CARD_SALT}${hashSerial}`);
     if (targetHashes.has(cardHash)) {
-      serials.push(serial);
+      serials.push(String(n));
     }
   }
   return serials;

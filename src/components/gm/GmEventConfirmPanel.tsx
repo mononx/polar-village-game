@@ -167,7 +167,7 @@ export const GmEventConfirmPanel: React.FC<GmEventConfirmPanelProps> = ({
   const allEvents = allEventsProp ?? internalAllEvents;
   const stationEvents = stationEventsProp ?? internalStationEvents;
 
-  const [selectedSerial, setSelectedSerial] = useState<string>(() => officialSerials[2] ?? 'PV-03');
+  const [selectedSerial, setSelectedSerial] = useState<string>(() => officialSerials[2] ?? '3');
   const [playerNameInput, setPlayerNameInput] = useState<string>('');
   const [categoryFilter, setCategoryFilter] = useState<PresetCategoryFilter>('all');
   const [selectedPresetId, setSelectedPresetId] = useState<string>(() => {
@@ -547,7 +547,7 @@ export const GmEventConfirmPanel: React.FC<GmEventConfirmPanelProps> = ({
                 const knownName = knownNameBySerial.get(serial);
                 return (
                   <option key={serial} value={serial}>
-                    {serial}
+                    {serial} 號
                     {knownName ? ` — ${knownName}` : ''}
                   </option>
                 );

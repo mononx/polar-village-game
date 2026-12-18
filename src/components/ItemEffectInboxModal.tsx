@@ -1,10 +1,12 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { BellRing, CheckCircle2, Clock, Sparkles } from 'lucide-react';
+import { BellRing, CheckCircle2, Sparkles } from 'lucide-react';
 import { audioFX } from '../lib/audio';
 import {
   settleItemEffectEventInCloud,
   type ItemEffectEventRecord,
 } from '../lib/itemSystem';
+import { formatPlayerLabel } from '../lib/playerConfig';
+import { LiveServerClockBanner } from './LiveServerClockBanner';
 import { BottomSheetModal } from './ui/BottomSheetModal';
 
 export interface ItemEffectInboxModalProps {
@@ -34,7 +36,6 @@ export const ItemEffectInboxModal: React.FC<ItemEffectInboxModalProps> = ({
   const [activeEventId, setActiveEventId] = useState<string>('');
   const [busy, setBusy] = useState<boolean>(false);
   const [settleError, setSettleError] = useState<string>('');
-  const [clockMs, setClockMs] = useState<number>(() => Date.now() + serverTimeOffsetMs);
 
   const seenIdsRef = useRef<Set<string>>(new Set());
   const settleLockRef = useRef<boolean>(false);
@@ -47,18 +48,6 @@ export const ItemEffectInboxModal: React.FC<ItemEffectInboxModalProps> = ({
     setActiveEventId('');
     setSettleError('');
   }, [playerCardSerial]);
-
-  useEffect(() => {
-    setClockMs(Date.now() + serverTimeOffsetMs);
-  }, [serverTimeOffsetMs]);
-
-  useEffect(() => {
-    if (!modalOpen) return;
-    const id = window.setInterval(() => {
-      setClockMs(Date.now() + serverTimeOffsetRef.current);
-    }, 1000);
-    return () => window.clearInterval(id);
-  }, [modalOpen]);
 
   useEffect(() => {
     if (pendingEvents.length === 0) {
@@ -120,7 +109,7 @@ export const ItemEffectInboxModal: React.FC<ItemEffectInboxModalProps> = ({
         mode: 'target_remote',
         targetCard: playerCardSerial,
         settlerCard: playerCardSerial,
-        settlerLabel: `${playerCardSerial}（目標本人手機確認）`,
+        settlerLabel: `${formatPlayerLabel(playerCardSerial)}（目標本人手機確認）`,
         nowMs: Date.now() + serverTimeOffsetRef.current,
       });
 
@@ -178,20 +167,20 @@ export const ItemEffectInboxModal: React.FC<ItemEffectInboxModalProps> = ({
         title="收到道具效果通知"
         subtitle={
           pendingEvents.length > 1
-            ? `目標玩家：${playerCardSerial}（待結算第 1 / ${pendingEvents.length} 筆）`
-            : `目標玩家：${playerCardSerial}`
+            ? `目標玩家：${formatPlayerLabel(playerCardSerial)}（待結算第 1 / ${pendingEvents.length} 筆）`
+            : `目標玩家：${formatPlayerLabel(playerCardSerial)}`
         }
       >
         {currentEvent && (
           <div className="space-y-3.5 text-xs">
+            <LiveServerClockBanner
+              serverTimeOffsetMs={serverTimeOffsetMs}
+              variant="activated"
+            />
             <div className="flex items-center justify-between gap-2">
               <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-950/85 border border-amber-400/60 text-amber-200 font-extrabold text-[11px]">
                 <Sparkles className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                 <span>⚡ 道具已對你發動（第 {currentEvent.usedCountAfter}/{currentEvent.maxUses} 次）</span>
-              </span>
-              <span className="inline-flex items-center gap-1 px-2 py-1 rounded-full bg-black/45 border border-white/15 font-mono tabular-nums text-[10px] font-bold text-emerald-200 shrink-0">
-                <Clock className="w-3 h-3" aria-hidden="true" />
-                <span>即時 {formatClockHMS(clockMs)}</span>
               </span>
             </div>
 

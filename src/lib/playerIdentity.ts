@@ -7,14 +7,31 @@ import {
   getFirebaseDatabaseLazy,
   isFirebasePermissionDeniedError,
 } from './liveSync';
-import { CARD_SERIAL_RE } from './playerConfig';
+import {
+  CARD_SERIAL_RE,
+  OFFICIAL_CARD_RANGE_LABEL,
+  toPlayerProfileKey,
+} from './playerConfig';
 
 export const PLAYER_IDENTITY_STORAGE_KEY = 'polar_player_clue_identity_v1';
 export const PLAYER_BINDINGS_ROOT = 'playerBindings';
+export const PLAYERS_ROOT = 'players';
+export const LOCAL_PLAYERS_STORAGE_KEY = 'polar_players_local_v1';
+
+export const NAME_MISMATCH_ERROR_MSG = '此編號已被其他名字綁定，請檢查輸入是否正確';
 
 export interface PlayerIdentity {
   cardSerial: string;
   playerName: string;
+}
+
+export interface PlayerProfileRecord {
+  playerId: string;
+  playerNumber: string;
+  playerName: string;
+  ownerUid: string;
+  boundAtMs: number;
+  updatedAtMs: number;
 }
 
 export function toHalfWidthAscii(raw: string): string {
@@ -24,7 +41,16 @@ export function toHalfWidthAscii(raw: string): string {
 }
 
 export function normalizeCardSerial(raw: string): string {
-  return toHalfWidthAscii(raw).trim().toUpperCase();
+  const half = toHalfWidthAscii(raw).trim().toUpperCase();
+  if (!half) return '';
+  const stripped = half
+    .replace(/^(?:PV[-_\s]*|PLAYER[-_\s]*|#\s*)/, '')
+    .replace(/號$/, '')
+    .trim();
+  if (/^0*[1-9]\d*$/.test(stripped)) {
+    return String(Number(stripped));
+  }
+  return stripped;
 }
 
 export function isValidCardSerialFormat(serial: string): boolean {
@@ -163,25 +189,106 @@ export async function ensurePlayerCloudAuth(): Promise<CloudAuthResult> {
   return pendingAuthPromise;
 }
 
+function readLocalPlayersStore(): Record<string, PlayerProfileRecord> {
+  try {
+    const raw = localStorage.getItem(LOCAL_PLAYERS_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+    const out: Record<string, PlayerProfileRecord> = {};
+    for (const [k, v] of Object.entries(parsed)) {
+      if (!v || typeof v !== 'object' || Array.isArray(v)) continue;
+      const obj = v as Record<string, unknown>;
+      const num = normalizeCardSerial(typeof obj.playerNumber === 'string' ? obj.playerNumber : k);
+      const name = typeof obj.playerName === 'string' ? obj.playerName.trim().slice(0, 32) : '';
+      if (!CARD_SERIAL_RE.test(num) || !name) continue;
+      const playerId = toPlayerProfileKey(num);
+      out[playerId] = {
+        playerId,
+        playerNumber: num,
+        playerName: name,
+        ownerUid: typeof obj.ownerUid === 'string' ? obj.ownerUid : 'local',
+        boundAtMs: typeof obj.boundAtMs === 'number' && Number.isFinite(obj.boundAtMs) ? obj.boundAtMs : 0,
+        updatedAtMs: typeof obj.updatedAtMs === 'number' && Number.isFinite(obj.updatedAtMs) ? obj.updatedAtMs : 0,
+      };
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+function writeLocalPlayersStore(map: Record<string, PlayerProfileRecord>): void {
+  try {
+    localStorage.setItem(LOCAL_PLAYERS_STORAGE_KEY, JSON.stringify(map));
+  } catch {
+    // ignore storage errors
+  }
+}
+
 export async function bindPlayerCardInCloud(params: {
   cardSerial: string;
   playerName: string;
   nowMs?: number;
 }): Promise<
-  | { ok: true; uid: string }
+  | { ok: true; uid: string; playerId: string; reentered: boolean }
   | {
       ok: false;
-      reason: 'unconfigured' | 'invalid_identity' | 'bound_other_device' | 'auth_disabled' | 'network';
+      reason:
+        | 'unconfigured'
+        | 'invalid_identity'
+        | 'name_mismatch'
+        | 'bound_other_device'
+        | 'auth_disabled'
+        | 'network';
       error: string;
     }
 > {
   const normSerial = normalizeCardSerial(params.cardSerial);
   const cleanName = params.playerName.trim().slice(0, 32);
   if (!CARD_SERIAL_RE.test(normSerial) || !isValidOfficialCardSerial(normSerial) || !cleanName) {
-    return { ok: false, reason: 'invalid_identity', error: '請輸入有效的村民證編號與姓名' };
+    return {
+      ok: false,
+      reason: 'invalid_identity',
+      error: `請輸入有效的玩家數字編號（${OFFICIAL_CARD_RANGE_LABEL}）與姓名`,
+    };
   }
+
+  const nowMs = Math.max(
+    0,
+    Math.floor(Number.isFinite(params.nowMs) ? (params.nowMs as number) : Date.now()),
+  );
+  const playerId = toPlayerProfileKey(normSerial);
+
   if (!isLiveSyncConfigured()) {
-    return { ok: false, reason: 'unconfigured', error: '尚未設定 Firebase 雲端資料庫' };
+    const store = readLocalPlayersStore();
+    const existing = store[playerId];
+    if (!existing) {
+      store[playerId] = {
+        playerId,
+        playerNumber: normSerial,
+        playerName: cleanName,
+        ownerUid: 'local',
+        boundAtMs: nowMs,
+        updatedAtMs: nowMs,
+      };
+      writeLocalPlayersStore(store);
+      return { ok: true, uid: 'local', playerId, reentered: false };
+    }
+    if (existing.playerName.trim() !== cleanName) {
+      return {
+        ok: false,
+        reason: 'name_mismatch',
+        error: NAME_MISMATCH_ERROR_MSG,
+      };
+    }
+    store[playerId] = {
+      ...existing,
+      playerName: existing.playerName.trim(),
+      updatedAtMs: nowMs,
+    };
+    writeLocalPlayersStore(store);
+    return { ok: true, uid: existing.ownerUid || 'local', playerId, reentered: true };
   }
 
   const authRes = await ensurePlayerCloudAuth();
@@ -189,33 +296,55 @@ export async function bindPlayerCardInCloud(params: {
     return authRes;
   }
 
-  const nowMs = Math.max(
-    0,
-    Math.floor(Number.isFinite(params.nowMs) ? (params.nowMs as number) : Date.now()),
-  );
-
   try {
-    const [db, { ref, runTransaction }] = await Promise.all([
+    const [db, { get, ref, runTransaction }] = await Promise.all([
       getFirebaseDatabaseLazy(),
       import('firebase/database'),
     ]);
-    const bindingRef = ref(db, `${PLAYER_BINDINGS_ROOT}/${normSerial}`);
-    const tx = await runTransaction(bindingRef, (current) => {
+    const playerRef = ref(db, `${PLAYERS_ROOT}/${playerId}`);
+
+    try {
+      const existingSnap = await get(playerRef);
+      if (existingSnap.exists()) {
+        const val = existingSnap.val() as { playerName?: unknown } | null;
+        const existingName = val && typeof val.playerName === 'string' ? val.playerName.trim() : '';
+        if (existingName && existingName !== cleanName) {
+          return {
+            ok: false,
+            reason: 'name_mismatch',
+            error: NAME_MISMATCH_ERROR_MSG,
+          };
+        }
+      }
+    } catch {
+      // Proceed to transaction check if initial read was transient or skipped
+    }
+
+    let existedInTx = false;
+    const tx = await runTransaction(playerRef, (current) => {
       if (current === null || typeof current !== 'object') {
+        existedInTx = false;
         return {
-          ownerUid: authRes.uid,
+          playerId,
+          playerNumber: normSerial,
           playerName: cleanName,
+          ownerUid: authRes.uid,
           boundAtMs: nowMs,
           updatedAtMs: nowMs,
         };
       }
-      const currObj = current as { ownerUid?: unknown; boundAtMs?: unknown };
-      if (typeof currObj.ownerUid === 'string' && currObj.ownerUid && currObj.ownerUid !== authRes.uid) {
-        return undefined; // Abort transaction without overwriting another device's binding
+      const currObj = current as { playerName?: unknown; boundAtMs?: unknown };
+      const existingName =
+        typeof currObj.playerName === 'string' ? currObj.playerName.trim() : '';
+      if (existingName && existingName !== cleanName) {
+        return undefined; // Abort transaction when registered name does not match
       }
+      existedInTx = Boolean(existingName);
       return {
+        playerId,
+        playerNumber: normSerial,
+        playerName: existingName || cleanName,
         ownerUid: authRes.uid,
-        playerName: cleanName,
         boundAtMs:
           typeof currObj.boundAtMs === 'number' && Number.isFinite(currObj.boundAtMs)
             ? currObj.boundAtMs
@@ -227,18 +356,38 @@ export async function bindPlayerCardInCloud(params: {
     if (!tx.committed) {
       return {
         ok: false,
-        reason: 'bound_other_device',
-        error: '此村民證編號已由另一部手機裝置綁定；如須更換手機，請聯絡總控於控場台解除原有裝置綁定。',
+        reason: 'name_mismatch',
+        error: NAME_MISMATCH_ERROR_MSG,
       };
     }
 
-    return { ok: true, uid: authRes.uid };
+    return { ok: true, uid: authRes.uid, playerId, reentered: existedInTx };
   } catch (err) {
     if (isFirebasePermissionDeniedError(err)) {
+      try {
+        const [db, { get, ref }] = await Promise.all([
+          getFirebaseDatabaseLazy(),
+          import('firebase/database'),
+        ]);
+        const snap = await get(ref(db, `${PLAYERS_ROOT}/${playerId}`));
+        if (snap.exists()) {
+          const val = snap.val() as { playerName?: unknown } | null;
+          const existingName = val && typeof val.playerName === 'string' ? val.playerName.trim() : '';
+          if (existingName && existingName !== cleanName) {
+            return {
+              ok: false,
+              reason: 'name_mismatch',
+              error: NAME_MISMATCH_ERROR_MSG,
+            };
+          }
+        }
+      } catch {
+        // ignore follow-up read error
+      }
       return {
         ok: false,
-        reason: 'bound_other_device',
-        error: '此村民證編號已被其他裝置鎖定或安全規則尚未發布，請聯絡總控協助處理。',
+        reason: 'network',
+        error: '雲端玩家檔案寫入未獲授權，請確認安全規則已發布最新版本或檢查網路後重試。',
       };
     }
     return { ok: false, reason: 'network', error: formatLiveSyncErrorZh(err) };
@@ -250,21 +399,29 @@ export async function resetPlayerCardBindingInCloud(
 ): Promise<{ ok: true } | { ok: false; error: string }> {
   const normSerial = normalizeCardSerial(cardSerial);
   if (!CARD_SERIAL_RE.test(normSerial)) {
-    return { ok: false, error: '村民證編號格式無效' };
+    return { ok: false, error: '玩家數字編號格式無效' };
   }
+  const playerId = toPlayerProfileKey(normSerial);
+
   if (!isLiveSyncConfigured()) {
-    return { ok: false, error: '尚未設定 Firebase 雲端資料庫' };
+    const store = readLocalPlayersStore();
+    delete store[playerId];
+    writeLocalPlayersStore(store);
+    return { ok: true };
   }
   try {
     const staffAuth = await ensureStaffAuthReady();
     if (!staffAuth.ok) {
-      return { ok: false, error: '請先登入總控雲端帳號後再解除裝置綁定' };
+      return { ok: false, error: '請先登入總控雲端帳號後再解除玩家綁定' };
     }
     const [db, { ref, remove }] = await Promise.all([
       getFirebaseDatabaseLazy(),
       import('firebase/database'),
     ]);
-    await remove(ref(db, `${PLAYER_BINDINGS_ROOT}/${normSerial}`));
+    await Promise.all([
+      remove(ref(db, `${PLAYERS_ROOT}/${playerId}`)),
+      remove(ref(db, `${PLAYER_BINDINGS_ROOT}/${normSerial}`)).catch(() => {}),
+    ]);
     return { ok: true };
   } catch (err) {
     return { ok: false, error: formatLiveSyncErrorZh(err) };

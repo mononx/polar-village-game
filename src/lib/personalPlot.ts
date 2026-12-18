@@ -13,7 +13,12 @@ import {
   isFirebasePermissionDeniedError as isPermissionDeniedErr,
   subscribeAuthedRtdbValue,
 } from './liveSync';
-import { bindPlayerCardInCloud, ensurePlayerCloudAuth } from './playerIdentity';
+import {
+  bindPlayerCardInCloud,
+  ensurePlayerCloudAuth,
+  isValidCardSerialFormat,
+  normalizeCardSerial,
+} from './playerIdentity';
 import { CARD_SERIAL_RE } from './playerConfig';
 
 export const PERSONAL_PLOT_ROOT = 'personalPlot';
@@ -231,15 +236,9 @@ export function normalizeVerificationCode(raw: string): string {
   return toHalfWidthAscii(raw).replace(/\s+/g, '').toUpperCase().slice(0, 64);
 }
 
-export function normalizeCardSerial(raw: string): string {
-  return toHalfWidthAscii(raw).trim().toUpperCase();
-}
+export { isValidCardSerialFormat, normalizeCardSerial } from './playerIdentity';
 
 const MISSION_ID_RE = /^[a-z][a-z0-9_-]{2,31}$/;
-
-export function isValidCardSerialFormat(serial: string): boolean {
-  return CARD_SERIAL_RE.test(normalizeCardSerial(serial));
-}
 
 export function isValidMissionId(id: string): boolean {
   return typeof id === 'string' && MISSION_ID_RE.test(id);
@@ -653,7 +652,10 @@ export async function redeemMissionClueInCloud(params: {
   if (!bindRes.ok) {
     return {
       ok: false,
-      reason: bindRes.reason === 'bound_other_device' ? 'invalid_identity' : 'network',
+      reason:
+        bindRes.reason === 'bound_other_device' || bindRes.reason === 'name_mismatch'
+          ? 'invalid_identity'
+          : 'network',
       message: bindRes.error,
     };
   }
@@ -895,7 +897,10 @@ export async function unlockTaskAutoClueInCloud(params: {
   if (!bindRes.ok) {
     return {
       ok: false,
-      reason: bindRes.reason === 'bound_other_device' ? 'invalid_identity' : 'network',
+      reason:
+        bindRes.reason === 'bound_other_device' || bindRes.reason === 'name_mismatch'
+          ? 'invalid_identity'
+          : 'network',
       message: bindRes.error,
     };
   }

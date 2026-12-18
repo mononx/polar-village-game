@@ -37,7 +37,7 @@
 2. 喺 **Sign-in method（登入方式）** 啟用以下兩個 Provider：
    - **Email/Password（電子郵件／密碼）**：打開第一個開關 → 按 **Save**。
    - **Anonymous（匿名登入 — 必須開啟！）**：按 **Add new provider → Anonymous → Enable → Save**。  
-     *(玩家手機免註冊即可自動取得專屬裝置憑證 `auth.uid`，用來鎖定 `PV-01..40`、防重複使用道具及確保篤灰全場僅限 1 次。)*
+     *(玩家手機免註冊即可自動取得專屬裝置憑證 `auth.uid`，用來綁定純數字玩家編號 `1..40` 搭配姓名至 `players/player_<編號>`、防止道具冒用並確保篤灰全場僅限 1 次，且同姓名可跨裝置重入取回原進度。)*
 3. 切換去上方 **Users（使用者）** 分頁 → 按 **Add user** 建立工作人員帳號（帳號 A、B 必建，帳號 C 選填；可設不同密碼）：
    - **帳號 A（總控專用）**：
      - Email：`gm@polar-village.hk`
@@ -67,14 +67,18 @@
       ".write": "auth != null && auth.token.email == 'gm@polar-village.hk'",
       ".validate": "newData.hasChildren(['twistUnlocked', 'twistUpdatedAtMs', 'updatedAtMs']) && newData.child('twistUnlocked').isBoolean() && newData.child('twistUpdatedAtMs').isNumber() && newData.child('updatedAtMs').isNumber()"
     },
-    "playerBindings": {
+    "players": {
       ".read": "auth != null && (auth.token.email == 'gm@polar-village.hk' || auth.token.email == 'staff@polar-village.hk')",
       ".write": "auth != null && auth.token.email == 'gm@polar-village.hk'",
-      "$cardSerial": {
-        ".read": "auth != null && (!data.exists() || data.child('ownerUid').val() == auth.uid || auth.token.email == 'gm@polar-village.hk' || auth.token.email == 'staff@polar-village.hk')",
-        ".write": "(auth != null && $cardSerial.matches(/^PV-(0[1-9]|[1-3][0-9]|40)$/) && (!data.exists() || data.child('ownerUid').val() == auth.uid)) || (auth != null && auth.token.email == 'gm@polar-village.hk')",
-        ".validate": "newData.hasChildren(['ownerUid', 'playerName', 'boundAtMs', 'updatedAtMs']) && newData.child('ownerUid').isString() && newData.child('playerName').isString() && newData.child('playerName').val().length >= 1 && newData.child('playerName').val().length <= 32 && newData.child('boundAtMs').isNumber() && newData.child('updatedAtMs').isNumber()"
+      "$playerId": {
+        ".read": "auth != null",
+        ".write": "auth != null && (auth.token.email == 'gm@polar-village.hk' || ($playerId.matches(/^player_([1-9]|[1-3][0-9]|40)$/) && newData.exists() && newData.child('ownerUid').val() == auth.uid && newData.child('playerId').val() == $playerId && (!data.exists() || data.child('playerName').val() == newData.child('playerName').val())))",
+        ".validate": "newData.hasChildren(['playerId', 'playerNumber', 'playerName', 'ownerUid', 'boundAtMs', 'updatedAtMs']) && newData.child('playerId').val() == $playerId && newData.child('playerNumber').isString() && newData.child('playerNumber').val().matches(/^([1-9]|[1-3][0-9]|40)$/) && newData.child('playerId').val() == 'player_' + newData.child('playerNumber').val() && newData.child('playerName').isString() && newData.child('playerName').val().length >= 1 && newData.child('playerName').val().length <= 32 && newData.child('ownerUid').isString() && newData.child('boundAtMs').isNumber() && newData.child('updatedAtMs').isNumber()"
       }
+    },
+    "playerBindings": {
+      ".read": "auth != null && (auth.token.email == 'gm@polar-village.hk' || auth.token.email == 'staff@polar-village.hk')",
+      ".write": "auth != null && auth.token.email == 'gm@polar-village.hk'"
     },
     "announcements": {
       ".read": true,
@@ -181,16 +185,16 @@
         ".write": "auth != null && auth.token.email == 'gm@polar-village.hk'",
         "$cardSerial": {
           "profile": {
-            ".read": "auth != null && (!root.child('playerBindings/' + $cardSerial).exists() || root.child('playerBindings/' + $cardSerial + '/ownerUid').val() == auth.uid || auth.token.email == 'gm@polar-village.hk' || auth.token.email == 'staff@polar-village.hk')",
-            ".write": "auth != null && $cardSerial.matches(/^PV-(0[1-9]|[1-3][0-9]|40)$/) && (!root.child('playerBindings/' + $cardSerial).exists() || root.child('playerBindings/' + $cardSerial + '/ownerUid').val() == auth.uid) && newData.hasChildren(['playerName', 'updatedAtMs']) && newData.child('playerName').isString() && newData.child('playerName').val().length >= 1 && newData.child('playerName').val().length <= 32 && newData.child('updatedAtMs').isNumber()"
+            ".read": "auth != null && (!root.child('players/player_' + $cardSerial).exists() || root.child('players/player_' + $cardSerial + '/ownerUid').val() == auth.uid || auth.token.email == 'gm@polar-village.hk' || auth.token.email == 'staff@polar-village.hk')",
+            ".write": "auth != null && $cardSerial.matches(/^([1-9]|[1-3][0-9]|40)$/) && (!root.child('players/player_' + $cardSerial).exists() || root.child('players/player_' + $cardSerial + '/ownerUid').val() == auth.uid) && newData.hasChildren(['playerName', 'updatedAtMs']) && newData.child('playerName').isString() && newData.child('playerName').val().length >= 1 && newData.child('playerName').val().length <= 32 && newData.child('updatedAtMs').isNumber()"
           },
           "clues": {
-            ".read": "(auth != null && $cardSerial.matches(/^PV-(0[1-9]|[1-3][0-9]|40)$/) && (!root.child('playerBindings/' + $cardSerial).exists() || root.child('playerBindings/' + $cardSerial + '/ownerUid').val() == auth.uid)) || (auth != null && (auth.token.email == 'gm@polar-village.hk' || auth.token.email == 'staff@polar-village.hk'))",
+            ".read": "(auth != null && $cardSerial.matches(/^([1-9]|[1-3][0-9]|40)$/) && (!root.child('players/player_' + $cardSerial).exists() || root.child('players/player_' + $cardSerial + '/ownerUid').val() == auth.uid)) || (auth != null && (auth.token.email == 'gm@polar-village.hk' || auth.token.email == 'staff@polar-village.hk'))",
             "t000": {
-              ".write": "auth != null && $cardSerial.matches(/^PV-(0[1-9]|[1-3][0-9]|40)$/) && (!root.child('playerBindings/' + $cardSerial).exists() || root.child('playerBindings/' + $cardSerial + '/ownerUid').val() == auth.uid) && !data.exists() && newData.exists() && newData.hasChildren(['missionId', 'missionTitle', 'clueTitle', 'clueBody', 'clueTag', 'unlockedAtMs', 'unlockedRound', 'vaultKey']) && newData.child('missionId').val() == 't000' && newData.child('clueTitle').isString() && newData.child('clueBody').isString() && newData.child('unlockedAtMs').isNumber()"
+              ".write": "auth != null && $cardSerial.matches(/^([1-9]|[1-3][0-9]|40)$/) && (!root.child('players/player_' + $cardSerial).exists() || root.child('players/player_' + $cardSerial + '/ownerUid').val() == auth.uid) && !data.exists() && newData.exists() && newData.hasChildren(['missionId', 'missionTitle', 'clueTitle', 'clueBody', 'clueTag', 'unlockedAtMs', 'unlockedRound', 'vaultKey']) && newData.child('missionId').val() == 't000' && newData.child('clueTitle').isString() && newData.child('clueBody').isString() && newData.child('unlockedAtMs').isNumber()"
             },
             "$missionId": {
-              ".write": "$cardSerial.matches(/^PV-(0[1-9]|[1-3][0-9]|40)$/) && auth != null && (!root.child('playerBindings/' + $cardSerial).exists() || root.child('playerBindings/' + $cardSerial + '/ownerUid').val() == auth.uid) && !data.exists() && newData.exists() && newData.hasChildren(['missionId', 'missionTitle', 'clueTitle', 'clueBody', 'clueTag', 'unlockedAtMs', 'unlockedRound', 'vaultKey']) && newData.child('vaultKey').val().matches(/^[a-f0-9]{32}$/) && ((root.child('personalPlot/vault/' + $missionId + '/' + newData.child('vaultKey').val()).exists() && (!root.child('personalPlot/vault/' + $missionId + '/' + newData.child('vaultKey').val() + '/cardScope').exists() || root.child('personalPlot/vault/' + $missionId + '/' + newData.child('vaultKey').val() + '/cardScope').val() == 'ALL' || root.child('personalPlot/vault/' + $missionId + '/' + newData.child('vaultKey').val() + '/cardScope').val() == $cardSerial) && newData.child('clueTitle').val() == root.child('personalPlot/vault/' + $missionId + '/' + newData.child('vaultKey').val() + '/clueTitle').val() && newData.child('clueBody').val() == root.child('personalPlot/vault/' + $missionId + '/' + newData.child('vaultKey').val() + '/clueBody').val()) || ($missionId.matches(/^(tao|yi|shi|yuan)-r[1-4]-[1-9]$/) && root.child('prizeRedemptions/' + $cardSerial + '__' + $missionId + '/ownerUid').val() == auth.uid) || ($missionId.beginsWith('riddle_') && root.child('secretRiddles/claims/' + $cardSerial + '/' + $missionId + '/ownerUid').val() == auth.uid))",
+              ".write": "$cardSerial.matches(/^([1-9]|[1-3][0-9]|40)$/) && auth != null && (!root.child('players/player_' + $cardSerial).exists() || root.child('players/player_' + $cardSerial + '/ownerUid').val() == auth.uid) && !data.exists() && newData.exists() && newData.hasChildren(['missionId', 'missionTitle', 'clueTitle', 'clueBody', 'clueTag', 'unlockedAtMs', 'unlockedRound', 'vaultKey']) && newData.child('vaultKey').val().matches(/^[a-f0-9]{32}$/) && ((root.child('personalPlot/vault/' + $missionId + '/' + newData.child('vaultKey').val()).exists() && (!root.child('personalPlot/vault/' + $missionId + '/' + newData.child('vaultKey').val() + '/cardScope').exists() || root.child('personalPlot/vault/' + $missionId + '/' + newData.child('vaultKey').val() + '/cardScope').val() == 'ALL' || root.child('personalPlot/vault/' + $missionId + '/' + newData.child('vaultKey').val() + '/cardScope').val() == $cardSerial) && newData.child('clueTitle').val() == root.child('personalPlot/vault/' + $missionId + '/' + newData.child('vaultKey').val() + '/clueTitle').val() && newData.child('clueBody').val() == root.child('personalPlot/vault/' + $missionId + '/' + newData.child('vaultKey').val() + '/clueBody').val()) || ($missionId.matches(/^(tao|yi|shi|yuan)-r[1-4]-[1-9]$/) && root.child('prizeRedemptions/' + $cardSerial + '__' + $missionId + '/ownerUid').val() == auth.uid) || ($missionId.beginsWith('riddle_') && root.child('secretRiddles/claims/' + $cardSerial + '/' + $missionId + '/ownerUid').val() == auth.uid))",
               "missionId": { ".validate": "newData.val() == $missionId" },
               "missionTitle": { ".validate": "newData.isString() && newData.val().length <= 80" },
               "clueTitle": { ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 80" },
@@ -209,9 +213,9 @@
       ".read": "auth != null && (auth.token.email == 'gm@polar-village.hk' || auth.token.email == 'staff@polar-village.hk')",
       ".write": "auth != null && auth.token.email == 'gm@polar-village.hk'",
       "$recordKey": {
-        ".read": "auth != null && (!data.exists() || data.child('ownerUid').val() == auth.uid || auth.token.email == 'gm@polar-village.hk' || auth.token.email == 'staff@polar-village.hk')",
+        ".read": "auth != null && (!data.exists() || data.child('ownerUid').val() == auth.uid || (data.child('cardSerial').isString() && root.child('players/player_' + data.child('cardSerial').val() + '/ownerUid').val() == auth.uid) || auth.token.email == 'gm@polar-village.hk' || auth.token.email == 'staff@polar-village.hk')",
         ".write": "(auth != null && !data.exists() && newData.child('status').val() == 'pending' && newData.child('ownerUid').val() == auth.uid && newData.child('recordKey').val() == $recordKey) || (auth != null && (auth.token.email == 'gm@polar-village.hk' || auth.token.email == 'staff@polar-village.hk') && data.exists() && data.child('status').val() == 'pending' && newData.child('status').val() == 'redeemed')",
-        ".validate": "(!data.exists() && newData.child('status').val() == 'pending' && newData.hasChildren(['recordKey', 'cardSerial', 'playerName', 'ownerUid', 'puzzleSlug', 'puzzleTitle', 'rewardText', 'status', 'redeemToken', 'createdAtMs']) && newData.child('cardSerial').isString() && newData.child('cardSerial').val().matches(/^PV-(0[1-9]|[1-3][0-9]|40)$/) && (!root.child('playerBindings/' + newData.child('cardSerial').val()).exists() || root.child('playerBindings/' + newData.child('cardSerial').val() + '/ownerUid').val() == newData.child('ownerUid').val()) && newData.child('redeemToken').isString() && newData.child('redeemToken').val().length >= 6 && newData.child('redeemToken').val().length <= 16) || (data.exists() && data.child('status').val() == 'pending' && newData.child('status').val() == 'redeemed' && newData.child('cardSerial').val() == data.child('cardSerial').val() && newData.child('puzzleSlug').val() == data.child('puzzleSlug').val() && newData.child('redeemToken').val() == data.child('redeemToken').val() && newData.child('ownerUid').val() == data.child('ownerUid').val() && newData.child('redeemedAtMs').isNumber())"
+        ".validate": "(!data.exists() && newData.child('status').val() == 'pending' && newData.hasChildren(['recordKey', 'cardSerial', 'playerName', 'ownerUid', 'puzzleSlug', 'puzzleTitle', 'rewardText', 'status', 'redeemToken', 'createdAtMs']) && newData.child('cardSerial').isString() && newData.child('cardSerial').val().matches(/^([1-9]|[1-3][0-9]|40)$/) && (!root.child('players/player_' + newData.child('cardSerial').val()).exists() || root.child('players/player_' + newData.child('cardSerial').val() + '/ownerUid').val() == newData.child('ownerUid').val()) && newData.child('redeemToken').isString() && newData.child('redeemToken').val().length >= 6 && newData.child('redeemToken').val().length <= 16) || (data.exists() && data.child('status').val() == 'pending' && newData.child('status').val() == 'redeemed' && newData.child('cardSerial').val() == data.child('cardSerial').val() && newData.child('puzzleSlug').val() == data.child('puzzleSlug').val() && newData.child('redeemToken').val() == data.child('redeemToken').val() && newData.child('ownerUid').val() == data.child('ownerUid').val() && newData.child('redeemedAtMs').isNumber())"
       }
     },
     "secretScripts": {
@@ -223,15 +227,15 @@
         ".read": false,
         ".write": "auth != null && auth.token.email == 'gm@polar-village.hk'",
         "$codeHash": {
-          ".read": "(auth != null && (auth.token.email == 'gm@polar-village.hk' || auth.token.email == 'staff@polar-village.hk')) || (auth != null && (!root.child('secretScripts/claims/' + $codeHash).exists() || root.child('secretScripts/claims/' + $codeHash + '/ownerUid').val() == auth.uid))"
+          ".read": "(auth != null && (auth.token.email == 'gm@polar-village.hk' || auth.token.email == 'staff@polar-village.hk')) || (auth != null && (!root.child('secretScripts/claims/' + $codeHash).exists() || root.child('secretScripts/claims/' + $codeHash + '/ownerUid').val() == auth.uid || root.child('players/player_' + root.child('secretScripts/claims/' + $codeHash + '/cardSerial').val() + '/ownerUid').val() == auth.uid))"
         }
       },
       "claims": {
         ".read": "auth != null && (auth.token.email == 'gm@polar-village.hk' || auth.token.email == 'staff@polar-village.hk')",
         ".write": "auth != null && auth.token.email == 'gm@polar-village.hk'",
         "$codeHash": {
-          ".read": "(auth != null && (auth.token.email == 'gm@polar-village.hk' || auth.token.email == 'staff@polar-village.hk')) || (auth != null && (!data.exists() || data.child('ownerUid').val() == auth.uid))",
-          ".write": "(auth != null && auth.token.email == 'gm@polar-village.hk') || (auth != null && $codeHash.matches(/^[a-f0-9]{32}$/) && !data.exists() && newData.exists() && newData.hasChildren(['cardId', 'ownerUid', 'cardSerial', 'claimedAtMs']) && newData.child('ownerUid').val() == auth.uid && newData.child('cardSerial').val().matches(/^PV-(0[1-9]|[1-3][0-9]|40)$/) && root.child('secretScripts/vault/' + $codeHash).exists())"
+          ".read": "(auth != null && (auth.token.email == 'gm@polar-village.hk' || auth.token.email == 'staff@polar-village.hk')) || (auth != null && (!data.exists() || data.child('ownerUid').val() == auth.uid || (data.child('cardSerial').isString() && root.child('players/player_' + data.child('cardSerial').val() + '/ownerUid').val() == auth.uid)))",
+          ".write": "(auth != null && auth.token.email == 'gm@polar-village.hk') || (auth != null && $codeHash.matches(/^[a-f0-9]{32}$/) && !data.exists() && newData.exists() && newData.hasChildren(['cardId', 'ownerUid', 'cardSerial', 'claimedAtMs']) && newData.child('ownerUid').val() == auth.uid && newData.child('cardSerial').val().matches(/^([1-9]|[1-3][0-9]|40)$/) && root.child('secretScripts/vault/' + $codeHash).exists())"
         }
       },
       "owners": {
@@ -277,10 +281,10 @@
           "description": { ".validate": "newData.isString() && newData.val().length <= 320 && (!data.exists() || newData.val() == data.val() || auth.token.email == 'gm@polar-village.hk')" },
           "maxUses": { ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 99 && (!data.exists() || newData.val() == data.val() || auth.token.email == 'gm@polar-village.hk')" },
           "ownerId": {
-            ".validate": "newData.isString() && (newData.val() == 'UNCLAIMED' || newData.val().matches(/^PV-(0[1-9]|[1-3][0-9]|40)$/)) && (auth.token.email == 'gm@polar-village.hk' || auth.token.email == 'staff@polar-village.hk' || (!data.exists() && newData.val() == 'UNCLAIMED') || (data.exists() && newData.val() == data.val() && data.val() != 'UNCLAIMED' && root.child('playerBindings/' + data.val() + '/ownerUid').val() == auth.uid) || (data.exists() && newData.val() != 'UNCLAIMED' && data.parent().child('status').val() == 'valid' && data.parent().child('usedCount').val() < data.parent().child('maxUses').val() && (!data.parent().child('expiresAt').exists() || now < data.parent().child('expiresAt').val()) && root.child('playerBindings/' + newData.val() + '/ownerUid').val() == auth.uid))"
+            ".validate": "newData.isString() && (newData.val() == 'UNCLAIMED' || newData.val().matches(/^([1-9]|[1-3][0-9]|40)$/)) && (auth.token.email == 'gm@polar-village.hk' || auth.token.email == 'staff@polar-village.hk' || (!data.exists() && newData.val() == 'UNCLAIMED') || (data.exists() && data.val() != 'UNCLAIMED' && newData.val() == data.val() && root.child('players/player_' + data.val() + '/ownerUid').val() == auth.uid) || (data.exists() && data.val() == 'UNCLAIMED' && newData.val() != 'UNCLAIMED' && data.parent().child('status').val() == 'valid' && data.parent().child('usedCount').val() < data.parent().child('maxUses').val() && (!data.parent().child('expiresAt').exists() || now < data.parent().child('expiresAt').val()) && root.child('players/player_' + newData.val() + '/ownerUid').val() == auth.uid))"
           },
           "usedCount": {
-            ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= newData.parent().child('maxUses').val() && (auth.token.email == 'gm@polar-village.hk' || auth.token.email == 'staff@polar-village.hk' || (!data.exists() && newData.val() == 0) || (data.exists() && newData.val() == data.val()) || (data.exists() && data.parent().child('status').val() == 'valid' && newData.parent().child('ownerId').val() != 'UNCLAIMED' && root.child('playerBindings/' + newData.parent().child('ownerId').val() + '/ownerUid').val() == auth.uid && newData.val() == data.val() + 1 && (!data.parent().child('expiresAt').exists() || now < data.parent().child('expiresAt').val())))"
+            ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= newData.parent().child('maxUses').val() && (auth.token.email == 'gm@polar-village.hk' || auth.token.email == 'staff@polar-village.hk' || (!data.exists() && newData.val() == 0) || (data.exists() && newData.val() == data.val()) || (data.exists() && data.parent().child('status').val() == 'valid' && data.parent().child('ownerId').val() != 'UNCLAIMED' && newData.parent().child('ownerId').val() == data.parent().child('ownerId').val() && root.child('players/player_' + data.parent().child('ownerId').val() + '/ownerUid').val() == auth.uid && newData.val() == data.val() + 1 && (!data.parent().child('expiresAt').exists() || now < data.parent().child('expiresAt').val())))"
           },
           "status": {
             ".validate": "(newData.val() == 'expired' && (auth.token.email == 'gm@polar-village.hk' || auth.token.email == 'staff@polar-village.hk' || (data.exists() && data.val() == 'expired'))) || (newData.val() == 'exhausted' && newData.parent().child('usedCount').val() >= newData.parent().child('maxUses').val() && (!data.exists() || data.val() != 'expired' || auth.token.email == 'gm@polar-village.hk' || auth.token.email == 'staff@polar-village.hk')) || (newData.val() == 'valid' && newData.parent().child('usedCount').val() < newData.parent().child('maxUses').val() && (!data.exists() || data.val() != 'expired' || auth.token.email == 'gm@polar-village.hk' || auth.token.email == 'staff@polar-village.hk'))"
@@ -290,25 +294,25 @@
       "playerItems": {
         ".read": "auth != null && (auth.token.email == 'gm@polar-village.hk' || auth.token.email == 'staff@polar-village.hk')",
         "$cardSerial": {
-          ".read": "auth != null && (($cardSerial.matches(/^PV-(0[1-9]|[1-3][0-9]|40)$/) && root.child('playerBindings/' + $cardSerial + '/ownerUid').val() == auth.uid) || auth.token.email == 'gm@polar-village.hk' || auth.token.email == 'staff@polar-village.hk')",
+          ".read": "auth != null && (($cardSerial.matches(/^([1-9]|[1-3][0-9]|40)$/) && root.child('players/player_' + $cardSerial + '/ownerUid').val() == auth.uid) || auth.token.email == 'gm@polar-village.hk' || auth.token.email == 'staff@polar-village.hk')",
           "$secretPin": {
-            ".write": "auth != null && (auth.token.email == 'gm@polar-village.hk' || auth.token.email == 'staff@polar-village.hk' || (root.child('playerBindings/' + $cardSerial + '/ownerUid').val() == auth.uid && root.child('itemSystem/secretItems/' + $secretPin).exists() && (newData.val() == true || !newData.exists())))"
+            ".write": "auth != null && (auth.token.email == 'gm@polar-village.hk' || auth.token.email == 'staff@polar-village.hk' || ($cardSerial.matches(/^([1-9]|[1-3][0-9]|40)$/) && root.child('players/player_' + $cardSerial + '/ownerUid').val() == auth.uid && root.child('itemSystem/secretItems/' + $secretPin).exists() && (newData.val() == true || !newData.exists())))"
           }
         }
       },
       "usageLogs": {
         ".read": "auth != null && (auth.token.email == 'gm@polar-village.hk' || auth.token.email == 'staff@polar-village.hk')",
         "$logId": {
-          ".write": "auth != null && !data.exists() && newData.exists() && newData.child('itemId').isString() && newData.child('itemName').isString() && newData.child('itemName').val().length <= 80 && root.child('itemSystem/secretItems/' + newData.child('itemId').val()).exists() && (auth.token.email == 'gm@polar-village.hk' || auth.token.email == 'staff@polar-village.hk' || (newData.child('actorCard').isString() && root.child('playerBindings/' + newData.child('actorCard').val() + '/ownerUid').val() == auth.uid))",
-          ".validate": "newData.hasChildren(['itemId', 'itemName', 'usedCountAfter', 'maxUses', 'usedAtMs']) && newData.child('itemId').val().length <= 32 && (!newData.hasChild('actorName') || (newData.child('actorName').isString() && newData.child('actorName').val().length <= 48)) && (!newData.hasChild('actorCard') || (newData.child('actorCard').isString() && newData.child('actorCard').val().length <= 24)) && newData.child('usedCountAfter').isNumber() && newData.child('maxUses').isNumber() && newData.child('usedAtMs').isNumber()"
+          ".write": "auth != null && !data.exists() && newData.exists() && newData.child('itemId').isString() && newData.child('itemName').isString() && newData.child('itemName').val().length <= 80 && root.child('itemSystem/secretItems/' + newData.child('itemId').val()).exists() && (auth.token.email == 'gm@polar-village.hk' || auth.token.email == 'staff@polar-village.hk' || (newData.child('actorCard').isString() && root.child('players/player_' + newData.child('actorCard').val() + '/ownerUid').val() == auth.uid))",
+          ".validate": "newData.hasChildren(['itemId', 'itemName', 'usedCountAfter', 'maxUses', 'usedAtMs']) && newData.child('itemId').val().length <= 32 && (!newData.hasChild('actorName') || (newData.child('actorName').isString() && newData.child('actorName').val().length <= 48)) && (!newData.hasChild('actorCard') || (newData.child('actorCard').isString() && newData.child('actorCard').val().length <= 24)) && (!newData.hasChild('targetCard') || (newData.child('targetCard').isString() && newData.child('targetCard').val().length <= 24)) && newData.child('usedCountAfter').isNumber() && newData.child('maxUses').isNumber() && newData.child('usedAtMs').isNumber()"
         }
       },
       "effectEvents": {
         ".read": "auth != null && (auth.token.email == 'gm@polar-village.hk' || auth.token.email == 'staff@polar-village.hk')",
         ".write": "auth != null && auth.token.email == 'gm@polar-village.hk'",
         "$eventId": {
-          ".read": "auth != null && (!data.exists() || data.child('actorUid').val() == auth.uid || (data.child('targetCard').isString() && root.child('playerBindings/' + data.child('targetCard').val() + '/ownerUid').val() == auth.uid) || auth.token.email == 'gm@polar-village.hk' || auth.token.email == 'staff@polar-village.hk')",
-          ".write": "auth != null && (auth.token.email == 'gm@polar-village.hk' || auth.token.email == 'staff@polar-village.hk' || (!data.exists() && newData.exists() && newData.child('actorUid').val() == auth.uid && newData.child('status').val() == 'pending' && (newData.child('actorCard').val() == '' || root.child('playerBindings/' + newData.child('actorCard').val() + '/ownerUid').val() == auth.uid)) || (data.exists() && newData.exists() && data.child('status').val() == 'pending' && newData.child('status').val() == 'settled' && (data.child('actorUid').val() == auth.uid || (data.child('targetCard').isString() && root.child('playerBindings/' + data.child('targetCard').val() + '/ownerUid').val() == auth.uid))))",
+          ".read": "auth != null && (!data.exists() || data.child('actorUid').val() == auth.uid || (data.child('targetCard').isString() && root.child('players/player_' + data.child('targetCard').val() + '/ownerUid').val() == auth.uid) || auth.token.email == 'gm@polar-village.hk' || auth.token.email == 'staff@polar-village.hk')",
+          ".write": "auth != null && (auth.token.email == 'gm@polar-village.hk' || auth.token.email == 'staff@polar-village.hk' || (!data.exists() && newData.exists() && newData.child('actorUid').val() == auth.uid && (newData.child('status').val() == 'pending' || (newData.child('status').val() == 'settled' && newData.child('settledByMode').val() == 'face_to_face')) && (newData.child('actorCard').val() == '' || root.child('players/player_' + newData.child('actorCard').val() + '/ownerUid').val() == auth.uid)) || (data.exists() && newData.exists() && data.child('status').val() == 'pending' && newData.child('status').val() == 'settled' && (data.child('actorUid').val() == auth.uid || (data.child('targetCard').isString() && root.child('players/player_' + data.child('targetCard').val() + '/ownerUid').val() == auth.uid))))",
           ".validate": "newData.hasChildren(['id', 'itemName', 'usedCountAfter', 'maxUses', 'actorUid', 'targetMode', 'status', 'createdAtMs']) && (newData.child('targetMode').val() != 'player' || newData.child('targetCard').exists())",
           "id": { ".validate": "newData.val() == $eventId" },
           "itemName": { ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 80 && (!data.exists() || newData.val() == data.val())" },
@@ -317,7 +321,7 @@
           "maxUses": { ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 99 && (!data.exists() || newData.val() == data.val())" },
           "actorUid": { ".validate": "newData.isString() && (!data.exists() || newData.val() == data.val())" },
           "targetMode": { ".validate": "(newData.val() == 'player' || newData.val() == 'self_or_field') && (!data.exists() || newData.val() == data.val())" },
-          "targetCard": { ".validate": "newData.isString() && newData.val().matches(/^PV-(0[1-9]|[1-3][0-9]|40)$/) && (!data.exists() || newData.val() == data.val())" },
+          "targetCard": { ".validate": "newData.isString() && newData.val().matches(/^([1-9]|[1-3][0-9]|40)$/) && (!data.exists() || newData.val() == data.val())" },
           "createdAtMs": { ".validate": "newData.isNumber() && (!data.exists() || newData.val() == data.val())" },
           "status": { ".validate": "newData.val() == 'pending' || (newData.val() == 'settled' && newData.parent().child('settledAtMs').isNumber())" }
         }
@@ -326,9 +330,9 @@
         ".read": "auth != null && (auth.token.email == 'gm@polar-village.hk' || auth.token.email == 'staff@polar-village.hk')",
         ".write": "auth != null && auth.token.email == 'gm@polar-village.hk'",
         "$targetCard": {
-          ".read": "auth != null && (($targetCard.matches(/^PV-(0[1-9]|[1-3][0-9]|40)$/) && root.child('playerBindings/' + $targetCard + '/ownerUid').val() == auth.uid) || auth.token.email == 'gm@polar-village.hk' || auth.token.email == 'staff@polar-village.hk')",
+          ".read": "auth != null && (($targetCard.matches(/^([1-9]|[1-3][0-9]|40)$/) && root.child('players/player_' + $targetCard + '/ownerUid').val() == auth.uid) || auth.token.email == 'gm@polar-village.hk' || auth.token.email == 'staff@polar-village.hk')",
           "$eventId": {
-            ".write": "auth != null && (auth.token.email == 'gm@polar-village.hk' || auth.token.email == 'staff@polar-village.hk' || (!data.exists() && newData.exists() && $targetCard.matches(/^PV-(0[1-9]|[1-3][0-9]|40)$/) && newData.child('actorUid').val() == auth.uid && newData.child('status').val() == 'pending' && root.child('itemSystem/effectEvents/' + $eventId).exists()) || (data.exists() && newData.exists() && data.child('status').val() == 'pending' && newData.child('status').val() == 'settled' && (root.child('playerBindings/' + $targetCard + '/ownerUid').val() == auth.uid || data.child('actorUid').val() == auth.uid)))",
+            ".write": "auth != null && (auth.token.email == 'gm@polar-village.hk' || auth.token.email == 'staff@polar-village.hk' || (!data.exists() && newData.exists() && $targetCard.matches(/^([1-9]|[1-3][0-9]|40)$/) && newData.child('actorUid').val() == auth.uid && newData.child('status').val() == 'pending' && root.child('itemSystem/effectEvents/' + $eventId).exists()) || (data.exists() && newData.exists() && data.child('status').val() == 'pending' && newData.child('status').val() == 'settled' && (root.child('players/player_' + $targetCard + '/ownerUid').val() == auth.uid || data.child('actorUid').val() == auth.uid)))",
             ".validate": "newData.hasChildren(['id', 'itemName', 'usedCountAfter', 'maxUses', 'actorUid', 'actorName', 'targetMode', 'targetCard', 'status', 'createdAtMs']) && !newData.hasChild('itemId') && newData.child('id').val() == $eventId && newData.child('targetCard').val() == $targetCard && (newData.child('status').val() == 'pending' || (newData.child('status').val() == 'settled' && newData.child('settledAtMs').isNumber())) && (!data.exists() || (newData.child('actorUid').val() == data.child('actorUid').val() && newData.child('itemName').val() == data.child('itemName').val() && newData.child('createdAtMs').val() == data.child('createdAtMs').val()))"
           }
         }
@@ -352,11 +356,11 @@
       "attempts": {
         ".read": "auth != null && (auth.token.email == 'gm@polar-village.hk' || auth.token.email == 'staff@polar-village.hk')",
         "$cardSerial": {
-          ".read": "auth != null && ((!root.child('playerBindings/' + $cardSerial).exists() || root.child('playerBindings/' + $cardSerial + '/ownerUid').val() == auth.uid) || auth.token.email == 'gm@polar-village.hk' || auth.token.email == 'staff@polar-village.hk')",
-          ".write": "auth != null && (auth.token.email == 'gm@polar-village.hk' || ($cardSerial.matches(/^PV-(0[1-9]|[1-3][0-9]|40)$/) && !data.exists() && newData.exists() && (!root.child('playerBindings/' + $cardSerial).exists() || root.child('playerBindings/' + $cardSerial + '/ownerUid').val() == auth.uid) && newData.child('ownerUid').val() == auth.uid && ((root.child('snitchSystem/config/requiredCount').exists() && newData.child('requiredCount').val() == root.child('snitchSystem/config/requiredCount').val()) || (!root.child('snitchSystem/config/requiredCount').exists() && newData.child('requiredCount').val() == 5))))",
+          ".read": "auth != null && ((!root.child('players/player_' + $cardSerial).exists() || root.child('players/player_' + $cardSerial + '/ownerUid').val() == auth.uid) || auth.token.email == 'gm@polar-village.hk' || auth.token.email == 'staff@polar-village.hk')",
+          ".write": "auth != null && (auth.token.email == 'gm@polar-village.hk' || ($cardSerial.matches(/^([1-9]|[1-3][0-9]|40)$/) && !data.exists() && newData.exists() && (!root.child('players/player_' + $cardSerial).exists() || root.child('players/player_' + $cardSerial + '/ownerUid').val() == auth.uid) && newData.child('ownerUid').val() == auth.uid && ((root.child('snitchSystem/config/requiredCount').exists() && newData.child('requiredCount').val() == root.child('snitchSystem/config/requiredCount').val()) || (!root.child('snitchSystem/config/requiredCount').exists() && newData.child('requiredCount').val() == 5))))",
           "picks": {
             "$idx": {
-              ".validate": "$idx.matches(/^[0-7]$/) && newData.hasChildren(['targetCard', 'guessedFaction']) && newData.child('targetCard').val().matches(/^PV-(0[1-9]|[1-3][0-9]|40)$/) && newData.child('targetCard').val() != $cardSerial && (newData.child('guessedFaction').val() == 'red' || newData.child('guessedFaction').val() == 'blue') && newData.parent().parent().child('targetIndex/' + newData.child('targetCard').val()).val() == $idx"
+              ".validate": "$idx.matches(/^[0-7]$/) && newData.hasChildren(['targetCard', 'guessedFaction']) && newData.child('targetCard').val().matches(/^([1-9]|[1-3][0-9]|40)$/) && newData.child('targetCard').val() != $cardSerial && (newData.child('guessedFaction').val() == 'red' || newData.child('guessedFaction').val() == 'blue') && newData.parent().parent().child('targetIndex/' + newData.child('targetCard').val()).val() == $idx"
             }
           }
         }
@@ -364,13 +368,27 @@
       "submissions": {
         ".read": "auth != null && (auth.token.email == 'gm@polar-village.hk' || auth.token.email == 'staff@polar-village.hk')",
         "$cardSerial": {
-          ".read": "auth != null && ((!root.child('playerBindings/' + $cardSerial).exists() || root.child('playerBindings/' + $cardSerial + '/ownerUid').val() == auth.uid) || auth.token.email == 'gm@polar-village.hk' || auth.token.email == 'staff@polar-village.hk')",
-          ".write": "auth != null && (auth.token.email == 'gm@polar-village.hk' || (auth.token.email == 'staff@polar-village.hk' && data.child('reportStatus').val() == 'won_unclaimed' && newData.child('reportStatus').val() == 'won_claimed') || (!data.exists() && newData.exists() && newData.child('ownerUid').val() == auth.uid && root.child('snitchSystem/attempts/' + $cardSerial + '/ownerUid').val() == auth.uid && ((newData.child('reportStatus').val() == 'won_unclaimed' && newData.child('verifiedPicks/0').val() == true) || (newData.child('reportStatus').val() == 'failed' && !newData.hasChild('verifiedPicks')))) || (data.child('ownerUid').val() == auth.uid && data.child('reportStatus').val() == 'won_unclaimed' && newData.child('reportStatus').val() == 'won_claimed' && newData.child('ownerUid').val() == auth.uid && newData.child('cardSerial').val() == $cardSerial && newData.child('redeemedAtMs').isNumber()))",
-          ".validate": "newData.hasChildren(['cardSerial', 'playerName', 'ownerUid', 'reportStatus', 'requiredCount', 'submittedAtMs']) && (newData.child('reportStatus').val() != 'won_unclaimed' || (newData.hasChild('verifiedPicks') && ((root.child('snitchSystem/config/requiredCount').exists() && newData.child('requiredCount').val() == root.child('snitchSystem/config/requiredCount').val()) || (!root.child('snitchSystem/config/requiredCount').exists() && newData.child('requiredCount').val() == 5))))",
+          ".read": "auth != null && ((!root.child('players/player_' + $cardSerial).exists() || root.child('players/player_' + $cardSerial + '/ownerUid').val() == auth.uid) || auth.token.email == 'gm@polar-village.hk' || auth.token.email == 'staff@polar-village.hk')",
+          ".write": "auth != null && (auth.token.email == 'gm@polar-village.hk' || (auth.token.email == 'staff@polar-village.hk' && data.child('reportStatus').val() == 'won_unclaimed' && newData.child('reportStatus').val() == 'won_claimed') || (!data.exists() && newData.exists() && newData.child('ownerUid').val() == auth.uid && root.child('snitchSystem/attempts/' + $cardSerial + '/ownerUid').val() == auth.uid && ((newData.child('reportStatus').val() == 'won_unclaimed' && newData.child('verifiedPicks/0').val() == true) || (newData.child('reportStatus').val() == 'failed' && !newData.hasChild('verifiedPicks')))) || (data.exists() && data.child('reportStatus').val() == 'won_unclaimed' && newData.child('reportStatus').val() == 'won_claimed' && (data.child('ownerUid').val() == auth.uid || root.child('players/player_' + $cardSerial + '/ownerUid').val() == auth.uid) && newData.child('redeemedAtMs').isNumber()))",
+          ".validate": "newData.hasChildren(['cardSerial', 'playerName', 'ownerUid', 'reportStatus', 'requiredCount', 'submittedAtMs']) && newData.child('cardSerial').val() == $cardSerial && (!data.exists() || newData.child('ownerUid').val() == data.child('ownerUid').val()) && (newData.child('reportStatus').val() != 'won_unclaimed' || (newData.hasChild('verifiedPicks') && ((root.child('snitchSystem/config/requiredCount').exists() && newData.child('requiredCount').val() == root.child('snitchSystem/config/requiredCount').val()) || (!root.child('snitchSystem/config/requiredCount').exists() && newData.child('requiredCount').val() == 5))))",
           "verifiedPicks": {
             ".validate": "newData.child('0').val() == true && (newData.parent().child('requiredCount').val() < 2 || newData.child('1').val() == true) && (newData.parent().child('requiredCount').val() < 3 || newData.child('2').val() == true) && (newData.parent().child('requiredCount').val() < 4 || newData.child('3').val() == true) && (newData.parent().child('requiredCount').val() < 5 || newData.child('4').val() == true) && (newData.parent().child('requiredCount').val() < 6 || newData.child('5').val() == true) && (newData.parent().child('requiredCount').val() < 7 || newData.child('6').val() == true) && (newData.parent().child('requiredCount').val() < 8 || newData.child('7').val() == true)",
             "$idx": {
               ".validate": "$idx.matches(/^[0-7]$/) && newData.val() == true && root.child('snitchSystem/attempts/' + $cardSerial + '/picks/' + $idx + '/guessedFaction').val() == root.child('snitchSystem/gmFactions/' + root.child('snitchSystem/attempts/' + $cardSerial + '/picks/' + $idx + '/targetCard').val() + '/faction').val()"
+            }
+          }
+        }
+      },
+      "exposures": {
+        ".read": "auth != null && (auth.token.email == 'gm@polar-village.hk' || auth.token.email == 'staff@polar-village.hk')",
+        ".write": "auth != null && auth.token.email == 'gm@polar-village.hk'",
+        "$targetCard": {
+          ".read": "auth != null",
+          ".write": "auth != null && (auth.token.email == 'gm@polar-village.hk' || ($targetCard.matches(/^([1-9]|[1-3][0-9]|40)$/) && newData.exists() && newData.child('lastBy').isString() && root.child('snitchSystem/submissions/' + newData.child('lastBy').val() + '/ownerUid').val() == auth.uid && root.child('snitchSystem/submissions/' + newData.child('lastBy').val() + '/reportStatus').val() == 'won_unclaimed' && root.child('snitchSystem/attempts/' + newData.child('lastBy').val() + '/targetIndex/' + $targetCard).exists() && !data.child('exposedBy/player_' + newData.child('lastBy').val()).exists() && newData.child('exposedBy/player_' + newData.child('lastBy').val()).val() == true && ((!data.exists() && newData.child('exposedCount').val() == 1) || (data.exists() && newData.child('exposedCount').val() == data.child('exposedCount').val() + 1))))",
+          ".validate": "newData.hasChildren(['cardSerial', 'playerId', 'exposedCount', 'isExposedPunished', 'exposedBy', 'updatedAtMs']) && newData.child('cardSerial').val() == $targetCard && newData.child('playerId').val() == 'player_' + $targetCard && newData.child('exposedCount').isNumber() && newData.child('exposedCount').val() >= 0 && newData.child('exposedCount').val() <= 40 && newData.child('isExposedPunished').isBoolean() && newData.child('updatedAtMs').isNumber()",
+          "exposedBy": {
+            "$reporterKey": {
+              ".validate": "$reporterKey.matches(/^player_([1-9]|[1-3][0-9]|40)$/) && newData.val() == true"
             }
           }
         }
@@ -406,7 +424,7 @@
       },
       "playerEvents": {
         "$cardSerial": {
-          ".read": "(auth != null && (auth.token.email == 'gm@polar-village.hk' || auth.token.email == 'staff@polar-village.hk')) || (auth != null && $cardSerial.matches(/^PV-(0[1-9]|[1-3][0-9]|40)$/) && (root.child('gameLedger/config/allowPlayerLiveScore').val() == true || root.child('gameLedger/config/allowPlayerPropView').val() == true) && (!root.child('playerBindings/' + $cardSerial).exists() || root.child('playerBindings/' + $cardSerial + '/ownerUid').val() == auth.uid))",
+          ".read": "(auth != null && (auth.token.email == 'gm@polar-village.hk' || auth.token.email == 'staff@polar-village.hk')) || (auth != null && $cardSerial.matches(/^([1-9]|[1-3][0-9]|40)$/) && (root.child('gameLedger/config/allowPlayerLiveScore').val() == true || root.child('gameLedger/config/allowPlayerPropView').val() == true) && (!root.child('players/player_' + $cardSerial).exists() || root.child('players/player_' + $cardSerial + '/ownerUid').val() == auth.uid))",
           "$eventId": {
             ".write": "auth != null && (auth.token.email == 'gm@polar-village.hk' || auth.token.email == 'staff@polar-village.hk') && !data.exists()"
           }
@@ -468,9 +486,9 @@
         ".read": "auth != null && (auth.token.email == 'gm@polar-village.hk' || auth.token.email == 'staff@polar-village.hk')",
         ".write": "auth != null && auth.token.email == 'gm@polar-village.hk'",
         "$cardSerial": {
-          ".read": "auth != null && (($cardSerial.matches(/^PV-(0[1-9]|[1-3][0-9]|40)$/) && (!root.child('playerBindings/' + $cardSerial).exists() || root.child('playerBindings/' + $cardSerial + '/ownerUid').val() == auth.uid)) || auth.token.email == 'gm@polar-village.hk' || auth.token.email == 'staff@polar-village.hk')",
+          ".read": "auth != null && (($cardSerial.matches(/^([1-9]|[1-3][0-9]|40)$/) && (!root.child('players/player_' + $cardSerial).exists() || root.child('players/player_' + $cardSerial + '/ownerUid').val() == auth.uid)) || auth.token.email == 'gm@polar-village.hk' || auth.token.email == 'staff@polar-village.hk')",
           "$riddleId": {
-            ".write": "auth != null && (auth.token.email == 'gm@polar-village.hk' || ($cardSerial.matches(/^PV-(0[1-9]|[1-3][0-9]|40)$/) && $riddleId.matches(/^riddle_[a-z0-9_-]{3,32}$/) && !data.exists() && newData.exists() && (!root.child('playerBindings/' + $cardSerial).exists() || root.child('playerBindings/' + $cardSerial + '/ownerUid').val() == auth.uid) && newData.child('ownerUid').val() == auth.uid && newData.child('riddleId').val() == $riddleId && newData.child('cardSerial').val() == $cardSerial && newData.child('codeProof').isString() && root.child('secretRiddles/answers/' + newData.child('codeProof').val() + '/id').val() == $riddleId && newData.child('claimedAtMs').isNumber()))"
+            ".write": "auth != null && (auth.token.email == 'gm@polar-village.hk' || ($cardSerial.matches(/^([1-9]|[1-3][0-9]|40)$/) && $riddleId.matches(/^riddle_[a-z0-9_-]{3,32}$/) && !data.exists() && newData.exists() && (!root.child('players/player_' + $cardSerial).exists() || root.child('players/player_' + $cardSerial + '/ownerUid').val() == auth.uid) && newData.child('ownerUid').val() == auth.uid && newData.child('riddleId').val() == $riddleId && newData.child('cardSerial').val() == $cardSerial && newData.child('codeProof').isString() && root.child('secretRiddles/answers/' + newData.child('codeProof').val() + '/id').val() == $riddleId && newData.child('claimedAtMs').isNumber()))"
           }
         }
       }
@@ -496,10 +514,10 @@
 - 任何玩家手機都可以**即時免登入讀取** `/liveState`（自動反轉＋跟隨時鐘）、`/gameSystem/schedule`（伺服器絕對時間多回合倒數與統一暫停／順延時間表）、`/announcements`（即時公告欄）、`/areaControlPublic`（參加者於每 10 分鐘整點抓取「據點現況」4 項資訊）及 `/siteCopy/public`（線上直編／Excel 匯入的公開文案、活動設定與題目公開描述／答案雜湊；**絕對不含明文答案或提示**）。
 - `secretRiddles/answers` 父層設為 `.read: false`，任何玩家或前端都**無法列出或偷看所有暗號庫**，僅能對精確標準化後的單一節點 `$normalizedCode` 查詢；答對寫入 `secretRiddles/claims/$cardSerial/$riddleId` 並憑 `ownerUid` 權限自動寫入線索冊或綁定指定道具。
 - `/siteCopy/staff` 僅限總控、關主及文案編輯員（`editor@polar-village.hk`）讀取並由總控或編輯員寫入，用來安全存放 36 題題庫的明文參考答案與關主提示。
-- 透過 Firebase **Anonymous（匿名登入）** 把 `PV-01..PV-40` 一次性綁定到玩家本機 `auth.uid`：**任何人均無法切號碼偷看其他玩家嘅個人線索或修改他人資料**。
+- 透過 Firebase **Anonymous（匿名登入）** 建立以純數字 `1..40` 搭配名字為 Key 之 `players/player_<編號>` 主檔：同名字可跨裝置或重開瀏覽器無縫重入取回原帳號進度，不同名字嘗試綁定相同編號會被拒絕。
 - `personalPlot/vault` 及 `secretScripts/vault` 禁止列出清單：唯有符合資格／首名兌換者先可以讀取正文；《幕後劇本》被人領取後會回傳中性拒絕，**絕對唔會洩漏劇本內容或持有人身份**；另開放全流程測試任務 `personalPlot/missions/t000`、`t000` 測試線索，以及正式 36 題憑 `prizeRedemptions`（且 `ownerUid == auth.uid`）於解謎成功後自動將「解謎後線索」收藏至 `personalPlot/unlocks/$cardSerial/clues/$missionId`。
-- `itemSystem` 拆分為公開二元驗證節點 `publicStatus/$publicCode`（`2.1` 僅能讀取 `valid` / `invalid`，無法讀取名稱、持有人或次數）、私密核心節點 `secretItems/$secretPin`（改為實體卡不記名流通：任何已綁定玩家皆可持實體卡私碼載入並原子使用 `usedCount + 1`，無須數位過戶；**禁止認領已過期或已耗盡之 `UNCLAIMED` 道具**，達 `maxUses` 自動變 `'exhausted'` 且同步封存 `publicStatus`）、與即時結算事件節點 `effectEvents/$eventId`／`playerInbox/$cardSerial/$eventId`（供面對面即時結算憑證與遠端目標玩家全站推播結算，`playerInbox` 嚴格禁止寫入 `itemId`／私碼並支援 `anonymousActor` 匿名發動；另收緊 `playerItems` 與 `usageLogs` 寫入權限限本人／工作人員，並支援冪等建立 `TEST-ITEM-01` 與 `TEST-ITEM-02` 測試道具）。
-- `snitchSystem/gmFactions` 嚴格禁止任何參加者讀取；玩家只可寫入 1 筆 `attempts`（資料庫校驗對象不重複且非本人），再由伺服器規則對 `verifiedPicks` 盲測核對，全中才允許進入 `won_unclaimed`，否則僅得寫入 `failed`；核銷完成後單向鎖死為 `won_claimed`。
+- `itemSystem` 拆分為公開二元驗證節點 `publicStatus/$publicCode`（`2.1` 僅能讀取 `valid` / `invalid`，無法讀取名稱、持有人或次數）、私密核心節點 `secretItems/$secretPin`（嚴格鎖定持有人所有權：首次輸入私碼認領後即綁定該玩家，其他人無法讀取或使用；**禁止認領已過期或已耗盡之 `UNCLAIMED` 道具**；`2.2` 激活後僅展示給目標玩家並於當面按下確定時透過 Transaction 原子扣次 `usedCount + 1`，達 `maxUses` 自動變 `'exhausted'` 且同步封存 `publicStatus`）、與面對面／遠端結算紀錄節點 `effectEvents/$eventId`／`usageLogs/$logId`；並支援冪等建立 `TEST-ITEM-01` 與 `TEST-ITEM-02` 測試道具。
+- `snitchSystem/gmFactions` 嚴格禁止任何參加者讀取；玩家只可寫入 1 筆 `attempts`（資料庫校驗對象不重複且非本人），再由伺服器規則對 `verifiedPicks` 盲測核對，全中才允許進入 `won_unclaimed` 並同步更新 5 名目標的 `snitchSystem/exposures/$targetCard` 累計被指認次數（以 `exposedBy/player_<編號>` 去重，達閾值即觸發 `isExposedPunished: true`）；答錯不透露個別對錯並永久鎖死（`failed`）；核銷完成後單向鎖死為 `won_claimed`。
 - `prizeRedemptions` 與 `gameLedger/claims` 使用 `!data.exists()` 與原子狀態鎖：`pending -> redeemed` 僅允許寫入一次，兩位 GM 同時掃同一 QR 亦只有第一位核銷成功。
 - `staff@polar-village.hk`（關主）可現場核銷兌獎與篤灰獎勵、協作煙囪／據點、發佈／管理公告、確認道具劇情與查看分數，但**完全無法修改 `/liveState`、勝方總裁決、保密陣營庫或清空數據**；`editor@polar-village.hk`（文案編輯員）僅可讀寫 `/siteCopy`（文案直編、36 題題庫與 Excel／CSV 匯入）；`gm@polar-village.hk`（總控）掌握全部管理及彩排一鍵清空權限。
 
@@ -521,13 +539,13 @@
 
 ## 步驟 6：活動前 1 分鐘實測清單
 
-1. **手機 A（玩家）**：打開首頁 `#/`（底部為 `資訊查詢 / 遊戲互動 / 據點現況 / 公告欄`），進入 **遊戲互動 → 1. 進行任務**，點選「🧪 開始測試任務 T000」或輸入 `T000` → 綁定村民證並按「✅ 完成任務」，確認自動寫入 `T000` 測試線索、自動進入兌獎畫面並可在 **資訊查詢 → 1. 線索冊** 即時看見該筆測試線索。
+1. **手機 A（玩家）**：打開首頁 `#/`（底部為 `資訊查詢 / 遊戲互動 / 據點現況 / 公告欄`），進入 **遊戲互動 → 1. 進行任務**，點選「🧪 開始測試任務 T000」或輸入 `T000` → 綁定純數字編號（如 `1`）與名字並按「✅ 完成任務」，確認自動寫入 `T000` 測試線索、自動進入兌獎畫面並可在 **資訊查詢 → 1. 線索冊** 即時看見該筆測試線索（換另一部手機輸入相同數字＋名字可無縫重入）。
 2. **手機 B（總控）**：打開 `#/gm` → **總控崗位 → 場務與重設**，用 `gm@polar-village.hk` 登入雲端主控：
    - 切去 **🎁 兌獎 / ⚙️ 捷徑 → 🎒 獨立道具** 確認已自動初始化 `TEST-ITEM-01`（`0/5`）與 `TEST-ITEM-02`（`0/1`），亦點「載入示範道具」。
    - 切去 **🕵️ 篤灰總覽** 點「✨ 同步官方 40 位村民陣營至保密庫」。
    - 切去底部 **公告欄** 直接發佈一則測試公告（確認 GM 權限下顯示發佈表單，手機 A 只有唯讀列表＋未讀紅點）。
 3. **手機 C／手機 A 實測測試道具與篤灰**：
-   - 手機 A 打開 **遊戲互動 → 2. 道具 → 2.1 查詢道具狀態** 輸入 `TEST-ITEM-01`（僅顯示極簡 `✅ 可使用`）；切至 `2.2 使用道具` 綁定 `PV-01` 後輸入 `TEST-ITEM-01`（自動認領為 `PV-01`，手機 C 以 `PV-05` 查詢即被拒絕）→ 實體卡私碼輸入後即原子扣次並向目標玩家（面對面／遠端）發送即時結算通知；改用 `TEST-ITEM-02` 用 1 次後立即變紅色 `已失效` 且按鈕鎖死為 `Disabled`（F5 重整仍鎖死）。
-   - 手機 A 打開 **遊戲互動 → 3. 篤灰**，選擇 5 位參加者送出，測試全部猜錯後外層按鈕永久變為禁用（或猜對後跳轉 Legendary 兌獎畫面，由手機 B 掃碼核銷）。
+   - 手機 A 打開 **遊戲互動 → 2. 道具 → 2.1 查詢道具狀態** 輸入 `TEST-ITEM-01`（僅顯示極簡 `✅ 可使用`）；切至 `2.2 使用道具` 綁定 `1` 號後輸入 `TEST-ITEM-01`（自動認領為 `1 號`，手機 C 以 `5 號` 輸入即被拒絕）→ 進入「道具已激活（待目標確認）」畫面顯示實時跳動時鐘（尚未扣次），交給目標玩家輸入目標數字編號並按「目標玩家請按此確認（已確定）」才正式原子扣次並顯示「核銷完成憑證」；改用 `TEST-ITEM-02` 確認 1 次後立即變紅色 `已失效`（F5 重整仍鎖死）。
+   - 手機 A 打開 **遊戲互動 → 3. 篤灰**，選擇 5 位參加者送出，測試全部猜錯後外層按鈕永久變為禁用（或猜對後跳轉 Legendary 兌獎畫面，並累計更新被指認者的 `exposedCount`；達 3 次即時跳出曝光懲罰紅色警告橫幅）。
    - 手機 B 點 **資訊查詢 → 2. 規則手冊**，確認頂部出現「GM 身分保留中・返回 GM 控場台」，返回後精準回到 GM 畫面。
 4. **彩排完畢復原**：手機 B（總控）於分數總覽、個人劇情、煙囪屋、據點佔領及篤灰總覽執行一鍵清空／重設，全場即恢復正式開場狀態！

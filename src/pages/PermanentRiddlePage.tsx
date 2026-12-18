@@ -127,18 +127,16 @@ export const PermanentRiddlePage: React.FC<PermanentRiddlePageProps> = ({
     setBindError('');
     const nowMs = Date.now() + serverTimeOffsetRef.current;
 
-    if (syncConfigured) {
-      const res = await bindPlayerCardInCloud({
-        cardSerial: normSerial,
-        playerName: cleanName,
-        nowMs,
-      });
-      if (!res.ok) {
-        setBindBusy(false);
-        audioFX.playError();
-        setBindError(res.error);
-        return;
-      }
+    const res = await bindPlayerCardInCloud({
+      cardSerial: normSerial,
+      playerName: cleanName,
+      nowMs,
+    });
+    if (!res.ok) {
+      setBindBusy(false);
+      audioFX.playError();
+      setBindError(res.error);
+      return;
     }
 
     const nextId: PlayerIdentity = { cardSerial: normSerial, playerName: cleanName };
@@ -263,7 +261,7 @@ export const PermanentRiddlePage: React.FC<PermanentRiddlePageProps> = ({
           )}
         </section>
       ) : !effectiveIdentity ? (
-        /* Step 0: Minimal PV-XX Card Binding Gate */
+        /* Step 0: Minimal Player Number + Name Binding Gate */
         <form onSubmit={(e) => void handleBindIdentity(e)} className={`rounded-2xl ${cardClass} pv-hero-plaque p-5 space-y-3.5 text-xs`}>
           <div className="flex items-center gap-2">
             <span className={`w-9 h-9 rounded-xl ${wellClass} border border-gold-400/40 flex items-center justify-center text-gold-200 shrink-0`}>
@@ -271,10 +269,10 @@ export const PermanentRiddlePage: React.FC<PermanentRiddlePageProps> = ({
             </span>
             <div>
               <div className="font-serif text-sm font-extrabold text-gold-200">
-                先綁定臨時村民證
+                輸入玩家數字編號與名字登入
               </div>
               <div className="text-[11px] text-[#a9c4b8]">
-                驗證成功後才能將獎勵直接寫入你的個人線索或道具紀錄
+                換手機或清快取？輸入原本的「數字編號＋相同名字」即可無縫找回帳號與獎勵
               </div>
             </div>
           </div>
@@ -282,7 +280,7 @@ export const PermanentRiddlePage: React.FC<PermanentRiddlePageProps> = ({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <div>
               <label htmlFor="riddle-card-select" className="block text-[11px] font-bold text-gold-300 mb-1">
-                臨時村民證編號
+                玩家數字編號（{OFFICIAL_CARD_RANGE_LABEL}）
               </label>
               <select
                 id="riddle-card-select"
@@ -296,7 +294,7 @@ export const PermanentRiddlePage: React.FC<PermanentRiddlePageProps> = ({
                 <option value="">選擇 {OFFICIAL_CARD_RANGE_LABEL}</option>
                 {officialSerials.map((s) => (
                   <option key={s} value={s}>
-                    {s}
+                    {s} 號
                   </option>
                 ))}
               </select>

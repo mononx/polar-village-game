@@ -43,13 +43,16 @@ import {
   submitSecretRiddleAnswer,
 } from '../lib/secretRiddles';
 import {
+  URGENT_COUNTDOWN_THRESHOLD_MS,
   buildDefaultScheduleFromTimeline,
   evaluateScheduleAt,
   formatScheduleCountdown,
+  isScheduleCountdownUrgent,
   parseGameSchedule,
   pauseSchedule,
   resumeSchedule,
   shiftCurrentAndFuturePhases,
+  type ScheduleEvaluation,
 } from '../lib/gameSchedule';
 import {
   countUnreadAnnouncements,
@@ -65,6 +68,7 @@ import {
   isValidItemId,
   loadOrClaimSecretItemInCloud,
   parseGameItemRecord,
+  parseItemUsageLogs,
   readLocalFallbackEffectEventsMap,
   resolveEffectiveItemStatus,
   settleItemEffectEventInCloud,
@@ -102,8 +106,15 @@ import {
   OFFICIAL_BLUE_COUNT,
   OFFICIAL_PLAYER_COUNT,
   OFFICIAL_RED_COUNT,
+  formatPlayerLabel,
   getAllOfficialCardSerials,
+  toPlayerProfileKey,
 } from '../lib/playerConfig';
+import {
+  NAME_MISMATCH_ERROR_MSG,
+  bindPlayerCardInCloud,
+  normalizeCardSerial,
+} from '../lib/playerIdentity';
 import { parseTabularText, serializeCsv } from '../lib/csvCodec';
 import {
   EMPTY_SITE_COPY_PUBLIC,
@@ -130,11 +141,20 @@ import {
 } from '../data/handbook';
 import {
   DEFAULT_SNITCH_TARGET_COUNT,
+  EXPOSE_PUNISHMENT_THRESHOLD,
+  applyExposureIncrement,
+  onTriggerExposePunishment,
   parseSnitchConfig,
+  parseSnitchExposure,
   parseSnitchRoster,
   parseSnitchSubmission,
+  readLocalSnitchStore,
+  registerExposePunishmentHandler,
+  submitSnitchAttemptInCloud,
   validateSnitchPicksSelection,
+  writeLocalSnitchStore,
 } from '../lib/snitchSystem';
+import { parseAllSnitchExposures } from '../lib/snitchSystemGm';
 import {
   clearGmSession,
   isGmSessionUnlocked,
@@ -147,7 +167,7 @@ import {
 describe('Workflow 1: Prize Redemption (redeem_prize.jpg)', () => {
   it('builds valid single (card + puzzle) keys and 8-char unambiguous redeem tokens', () => {
     const key = buildPrizeRecordKey(' pv-03 ', 'yuan-r1-1');
-    expect(key).toBe('PV-03__yuan-r1-1');
+    expect(key).toBe('3__yuan-r1-1');
     expect(isValidPrizeRecordKey(key)).toBe(true);
 
     const token = generateRedeemToken();
@@ -156,23 +176,23 @@ describe('Workflow 1: Prize Redemption (redeem_prize.jpg)', () => {
   });
 
   it('builds and parses deep-link QR payloads as well as recordKey:token fallback', () => {
-    const payload = buildRedeemQrPayload('PV-03__yuan-r1-1', 'ABCD2345');
-    expect(payload).toContain('#/gm?redeem=PV-03__yuan-r1-1&t=ABCD2345');
+    const payload = buildRedeemQrPayload('3__yuan-r1-1', 'ABCD2345');
+    expect(payload).toContain('#/gm?redeem=3__yuan-r1-1&t=ABCD2345');
 
     expect(parseRedeemQrValue(payload)).toEqual({
-      recordKey: 'PV-03__yuan-r1-1',
+      recordKey: '3__yuan-r1-1',
       redeemToken: 'ABCD2345',
     });
-    expect(parseRedeemQrValue('PV-07__tao-r2-1:WXYZ6789')).toEqual({
-      recordKey: 'PV-07__tao-r2-1',
+    expect(parseRedeemQrValue('7__tao-r2-1:WXYZ6789')).toEqual({
+      recordKey: '7__tao-r2-1',
       redeemToken: 'WXYZ6789',
     });
   });
 
   it('parses single and map prize redemption records cleanly', () => {
-    const valid = parsePrizeRedemptionRecord('PV-03__yuan-r1-1', {
-      recordKey: 'PV-03__yuan-r1-1',
-      cardSerial: 'PV-03',
+    const valid = parsePrizeRedemptionRecord('3__yuan-r1-1', {
+      recordKey: '3__yuan-r1-1',
+      cardSerial: '3',
       playerName: '阿明',
       ownerUid: 'uid-123',
       puzzleSlug: 'yuan-r1-1',
@@ -189,7 +209,7 @@ describe('Workflow 1: Prize Redemption (redeem_prize.jpg)', () => {
 
     const map = parseAllPrizeRedemptions({
       bad_key: { status: 'pending' },
-      'PV-03__yuan-r1-1': valid,
+      '3__yuan-r1-1': valid,
     });
     expect(map).toHaveLength(1);
   });
@@ -333,7 +353,7 @@ describe('Workflow 3: Independent Anti-Cheat Item System (replaces removed secre
     expect(evaluatePublicItemAvailability(expiredByStatus, nowMs)).toBe('invalid');
   });
 
-  it('strictly separates 2.1 binary public verification from 2.2 bearer claim, targeted consumption & live settlement in ItemsPage.tsx', () => {
+  it('strictly separates 2.1 binary public verification from 2.2 holder claim, face-to-face confirmation & live settlement in ItemsPage.tsx', () => {
     const rootDir = path.resolve(__dirname, '..');
     const itemsPage = fs.readFileSync(path.join(rootDir, 'pages/ItemsPage.tsx'), 'utf8');
 
@@ -341,25 +361,27 @@ describe('Workflow 3: Independent Anti-Cheat Item System (replaces removed secre
     expect(itemsPage).toContain('fetchPublicItemAvailabilityOnce');
     expect(itemsPage).toContain('loadOrClaimSecretItemInCloud');
     expect(itemsPage).not.toContain('transferGameItemOwnershipInCloud');
-    expect(itemsPage).not.toContain('您並非此道具的持有者，無權查看或使用');
     expect(itemsPage).not.toContain('轉讓道具給其他玩家');
     expect(itemsPage).toContain("tabMode === 'status'");
     expect(itemsPage).toContain("tabMode === 'use'");
     expect(itemsPage).toContain('✅ 可使用');
     expect(itemsPage).toContain('❌ 已失效');
     expect(itemsPage).toContain('useLockRef');
-    expect(itemsPage).toContain('fetchGameItemOnce');
+    expect(itemsPage).toContain('subscribeGameItem');
     expect(itemsPage).toContain('useGameItemInCloud');
     expect(itemsPage).toContain('settleItemEffectEventInCloud');
-    expect(itemsPage).toContain('目標玩家確認結算');
-    expect(itemsPage).toContain('複製備用結算連結');
+    expect(itemsPage).toContain('handleFaceToFaceConfirmUse');
+    expect(itemsPage).toContain('LiveServerClockBanner');
+    expect(itemsPage).toContain('道具已激活（待目標確認）');
+    expect(itemsPage).toContain('目標玩家請按此確認（已確定）');
+    expect(itemsPage).toContain('取消激活並返回');
     expect(itemsPage).toContain('此道具已失效');
     expect(itemsPage).toContain('id="item-status-query"');
     expect(itemsPage).toContain('id="item-use-query"');
-    expect(itemsPage).toContain('id="item-use-target"');
+    expect(itemsPage).toContain('id="item-face-target-card"');
 
     const statusUiStart = itemsPage.indexOf('id="item-status-query"');
-    const statusUiEnd = itemsPage.indexOf('id="item-use-query"', statusUiStart);
+    const statusUiEnd = itemsPage.indexOf('/* ==================== 2.2 使用道具', statusUiStart);
     expect(statusUiStart).toBeGreaterThan(-1);
     expect(statusUiEnd).toBeGreaterThan(statusUiStart);
     const statusUiSection = itemsPage.slice(statusUiStart, statusUiEnd);
@@ -372,7 +394,7 @@ describe('Workflow 3: Independent Anti-Cheat Item System (replaces removed secre
     expect(statusUiSection).not.toContain('.ownerId');
     expect(statusUiSection).not.toContain('.usedCount');
     expect(statusUiSection).not.toContain('.maxUses');
-    expect(statusUiSection).not.toContain('handleAttemptUseClick');
+    expect(statusUiSection).not.toContain('handleFaceToFaceConfirmUse');
     expect(statusUiSection).not.toContain('useGameItemInCloud');
     expect(statusUiSection).not.toContain('settleItemEffectEventInCloud');
   });
@@ -382,7 +404,7 @@ describe('Workflow 4: Snitch System (篤灰), Role Persistence, Announcements & 
   it('validates snitch picks with configurable target count (default 5), blocking duplicates and self', () => {
     expect(DEFAULT_SNITCH_TARGET_COUNT).toBe(5);
     expect(parseSnitchConfig({ requiredCount: 99 }).requiredCount).toBe(8);
-    expect(parseSnitchRoster({ 'pv-03': { playerName: '阿明' } }).find((r) => r.cardSerial === 'PV-03')?.playerName).toBe(
+    expect(parseSnitchRoster({ 'pv-03': { playerName: '阿明' } }).find((r) => r.cardSerial === '3')?.playerName).toBe(
       '阿明',
     );
 
@@ -660,6 +682,7 @@ describe('Security, Zero-Spoiler, Zero-Leak & RTDB Rules Contracts', () => {
     };
     const r = parsed.rules as Record<string, unknown>;
     for (const subtree of [
+      'players',
       'announcements',
       'areaControlPublic',
       'itemSystem',
@@ -674,6 +697,7 @@ describe('Security, Zero-Spoiler, Zero-Leak & RTDB Rules Contracts', () => {
       walkStrings(r[subtree], `rules.${subtree}`);
     }
     expect(r.tradeSystem).toBeUndefined();
+    expect(r.players).toBeDefined();
     expect(r.announcements).toBeDefined();
     expect(r.areaControlPublic).toBeDefined();
     expect(r.itemSystem).toBeDefined();
@@ -690,11 +714,13 @@ describe('Security, Zero-Spoiler, Zero-Leak & RTDB Rules Contracts', () => {
       gmFactions: { '.read': unknown };
       attempts: { $cardSerial: { '.write': string; picks: { $idx: { '.validate': string } } } };
       submissions: { $cardSerial: { '.write': string; '.validate': string; verifiedPicks: { $idx: { '.validate': string } } } };
+      exposures: { $targetCard: { '.read': string; '.write': string; '.validate': string } };
     };
     expect(snitch.gmFactions['.read']).not.toBe(true);
     expect(String(snitch.gmFactions['.read'])).toContain('gm@polar-village.hk');
     expect(snitch.attempts.$cardSerial['.write']).toContain('!data.exists()');
     expect(snitch.submissions.$cardSerial.verifiedPicks.$idx['.validate']).toContain('gmFactions');
+    expect(snitch.exposures.$targetCard['.read']).toBe('auth != null');
   });
 
   it('completely removes 終局積分試算 page, route, and navigation buttons', () => {
@@ -827,39 +853,50 @@ describe('Security, Zero-Spoiler, Zero-Leak & RTDB Rules Contracts', () => {
         expect(noIdentity.reason).toBe('identity_required');
       }
 
-      // 1. First-time claim by PV-01 automatically binds ownerId
+      // 1. First-time claim by numeric card '1' automatically binds ownerId
       const claimMulti = await loadOrClaimSecretItemInCloud({
         secretPin: 'TEST-ITEM-01',
-        actorCard: 'PV-01',
+        actorCard: '1',
         actorName: '測試員01',
         nowMs: 1_765_500_005_000,
       });
       expect(claimMulti.ok).toBe(true);
       if (claimMulti.ok) {
         expect(claimMulti.justClaimed).toBe(true);
-        expect(claimMulti.item.ownerId).toBe('PV-01');
+        expect(claimMulti.item.ownerId).toBe('1');
         expect(claimMulti.item.usedCount).toBe(0);
       }
 
-      // 2. Bearer physical card flow: PV-05 receives the physical card, loads it without owner lockout, and uses it
-      const bearerLoad = await loadOrClaimSecretItemInCloud({
+      // 2. Strict holder lock: non-owner '5' is rejected, while holder '1' loads and uses it
+      const nonOwnerAttempt = await loadOrClaimSecretItemInCloud({
         secretPin: 'TEST-ITEM-01',
-        actorCard: 'PV-05',
+        actorCard: '5',
         actorName: '測試員05',
         nowMs: 1_765_500_006_000,
       });
-      expect(bearerLoad.ok).toBe(true);
-      if (bearerLoad.ok) {
-        expect(bearerLoad.justClaimed).toBe(false);
-        expect(bearerLoad.item.usedCount).toBe(0);
+      expect(nonOwnerAttempt.ok).toBe(false);
+      if (!nonOwnerAttempt.ok) {
+        expect(nonOwnerAttempt.reason).toBe('not_owner');
+      }
+
+      const ownerReload = await loadOrClaimSecretItemInCloud({
+        secretPin: 'TEST-ITEM-01',
+        actorCard: '1',
+        actorName: '測試員01',
+        nowMs: 1_765_500_007_000,
+      });
+      expect(ownerReload.ok).toBe(true);
+      if (ownerReload.ok) {
+        expect(ownerReload.justClaimed).toBe(false);
+        expect(ownerReload.item.usedCount).toBe(0);
       }
 
       const useMulti = await useGameItemInCloud({
         itemId: 'TEST-ITEM-01',
-        actorCard: 'PV-05',
-        actorName: '測試員05',
+        actorCard: '1',
+        actorName: '測試員01',
         targetMode: 'player',
-        targetCard: 'PV-02',
+        targetCard: '2',
         anonymousActor: false,
         nowMs: 1_765_500_010_000,
       });
@@ -868,22 +905,22 @@ describe('Security, Zero-Spoiler, Zero-Leak & RTDB Rules Contracts', () => {
         expect(useMulti.item.usedCount).toBe(1);
         expect(useMulti.item.maxUses).toBe(5);
         expect(useMulti.item.status).toBe('valid');
-        expect(useMulti.item.ownerId).toBe('PV-05');
+        expect(useMulti.item.ownerId).toBe('1');
         expect(useMulti.effectEvent.status).toBe('pending');
         expect(useMulti.effectEvent.targetMode).toBe('player');
-        expect(useMulti.effectEvent.targetCard).toBe('PV-02');
+        expect(useMulti.effectEvent.targetCard).toBe('2');
         expect(useMulti.effectEvent.itemId).toBeUndefined();
 
         const storedEffects = readLocalFallbackEffectEventsMap();
-        expect(storedEffects[useMulti.effectEvent.id]?.targetCard).toBe('PV-02');
+        expect(storedEffects[useMulti.effectEvent.id]?.targetCard).toBe('2');
         expect(storedEffects[useMulti.effectEvent.id]?.itemId).toBeUndefined();
 
         const settled = await settleItemEffectEventInCloud({
           eventId: useMulti.effectEvent.id,
           mode: 'target_remote',
-          targetCard: 'PV-02',
-          settlerCard: 'PV-02',
-          settlerLabel: 'PV-02 測試員02',
+          targetCard: '2',
+          settlerCard: '2',
+          settlerLabel: '2 號 測試員02',
           nowMs: 1_765_500_012_000,
         });
         expect(settled.ok).toBe(true);
@@ -896,8 +933,8 @@ describe('Security, Zero-Spoiler, Zero-Leak & RTDB Rules Contracts', () => {
         const settledAgain = await settleItemEffectEventInCloud({
           eventId: useMulti.effectEvent.id,
           mode: 'face_to_face',
-          targetCard: 'PV-02',
-          settlerCard: 'PV-05',
+          targetCard: '2',
+          settlerCard: '1',
           nowMs: 1_765_500_013_000,
         });
         expect(settledAgain.ok).toBe(true);
@@ -910,10 +947,10 @@ describe('Security, Zero-Spoiler, Zero-Leak & RTDB Rules Contracts', () => {
       // 3. Anonymous actor targeting masks sender card/name in emitted effect event
       const useAnon = await useGameItemInCloud({
         itemId: 'TEST-ITEM-01',
-        actorCard: 'PV-05',
-        actorName: '測試員05',
+        actorCard: '1',
+        actorName: '測試員01',
         targetMode: 'player',
-        targetCard: 'PV-03',
+        targetCard: '3',
         anonymousActor: true,
         nowMs: 1_765_500_014_000,
       });
@@ -928,7 +965,7 @@ describe('Security, Zero-Spoiler, Zero-Leak & RTDB Rules Contracts', () => {
       // 4. Single-use item claim, use -> exhausted -> publicStatus invalid & cannot reuse
       const claimSingle = await loadOrClaimSecretItemInCloud({
         secretPin: 'TEST-ITEM-02',
-        actorCard: 'PV-05',
+        actorCard: '5',
         actorName: '測試員05',
         nowMs: 1_765_500_015_000,
       });
@@ -942,7 +979,7 @@ describe('Security, Zero-Spoiler, Zero-Leak & RTDB Rules Contracts', () => {
 
       const useSingle = await useGameItemInCloud({
         itemId: 'TEST-ITEM-02',
-        actorCard: 'PV-05',
+        actorCard: '5',
         actorName: '測試員05',
         targetMode: 'self_or_field',
         nowMs: 1_765_500_020_000,
@@ -964,7 +1001,7 @@ describe('Security, Zero-Spoiler, Zero-Leak & RTDB Rules Contracts', () => {
 
       const retryExhausted = await useGameItemInCloud({
         itemId: 'TEST-ITEM-02',
-        actorCard: 'PV-05',
+        actorCard: '5',
         actorName: '測試員05',
         nowMs: 1_765_500_040_000,
       });
@@ -1015,17 +1052,17 @@ describe('Security, Zero-Spoiler, Zero-Leak & RTDB Rules Contracts', () => {
     expect(secPinRule['.write']).toContain('TEST-ITEM-02');
     expect(secPinRule['.write']).toContain('(data.exists() && newData.exists())');
     expect(secPinRule.ownerId['.validate']).toContain('UNCLAIMED');
-    expect(secPinRule.ownerId['.validate']).toContain('playerBindings');
+    expect(secPinRule.ownerId['.validate']).toContain('players/player_');
     expect(secPinRule.usedCount['.validate']).toContain("newData.parent().child('ownerId').val()");
-    expect(secPinRule.usedCount['.validate']).toContain("newData.parent().child('ownerId').val() != 'UNCLAIMED'");
-    expect(secPinRule.usedCount['.validate']).not.toContain(
+    expect(secPinRule.usedCount['.validate']).toContain("data.parent().child('ownerId').val() != 'UNCLAIMED'");
+    expect(secPinRule.usedCount['.validate']).toContain(
       "newData.parent().child('ownerId').val() == data.parent().child('ownerId').val()",
     );
     expect(secPinRule.status['.validate']).toContain('exhausted');
-    expect(parsed.rules.itemSystem.playerItems.$cardSerial.$secretPin['.write']).toContain('playerBindings');
+    expect(parsed.rules.itemSystem.playerItems.$cardSerial.$secretPin['.write']).toContain('players/player_');
 
     const usageLogWrite = parsed.rules.itemSystem.usageLogs.$logId['.write'];
-    expect(usageLogWrite).toContain('playerBindings');
+    expect(usageLogWrite).toContain('players/player_');
     expect(usageLogWrite.length).toBeLessThanOrEqual(950);
 
     for (const expr of [
@@ -1212,7 +1249,7 @@ describe('Workflow 8: Item system hardening, edit preservation, transfer confirm
       const afterSeed = await loadOrClaimSecretItemInCloud({ secretPin: 'TEST-ITEM-01', actorCard: 'PV-04', nowMs: 4100 });
       expect(afterSeed.ok).toBe(true);
       if (afterSeed.ok) {
-        expect(afterSeed.item.ownerId).toBe('PV-04');
+        expect(afterSeed.item.ownerId).toBe('4');
         expect(afterSeed.item.usedCount).toBe(1);
       }
 
@@ -1264,7 +1301,7 @@ describe('Workflow 8: Item system hardening, edit preservation, transfer confirm
     const itemsPageSrc = fs.readFileSync(path.resolve(__dirname, '../pages/ItemsPage.tsx'), 'utf8');
     expect(itemsPageSrc).not.toContain('confirmTransferTarget');
     expect(itemsPageSrc).not.toContain('確定轉讓過戶');
-    expect(itemsPageSrc).toContain('確認使用道具');
+    expect(itemsPageSrc).toContain('目標玩家請按此確認（已確定）');
     expect(itemsPageSrc).toContain('目標玩家確認結算');
     expect(itemsPageSrc).toContain('複製備用結算連結');
     expect(itemsPageSrc).toContain('needsGmCloudLogin');
@@ -1466,7 +1503,7 @@ describe('Workflow 8: Item system hardening, edit preservation, transfer confirm
         expect(mergedEdit.item.name).toBe('GM 修改後名稱');
         expect(mergedEdit.item.maxUses).toBe(6);
         expect(mergedEdit.item.usedCount).toBe(1);
-        expect(mergedEdit.item.ownerId).toBe('PV-07');
+        expect(mergedEdit.item.ownerId).toBe('7');
       }
 
       // 4. 2.1 subscribePublicItemAvailability auto-transitions to invalid upon expiry
@@ -1538,28 +1575,30 @@ describe('Workflow 8: Item system hardening, edit preservation, transfer confirm
     const ownerValidate = parsed.rules.itemSystem.secretItems.$secretPin.ownerId['.validate'];
     expect(ownerValidate).toContain('usedCount');
     expect(ownerValidate).toContain('maxUses');
+    expect(ownerValidate).toContain('players/player_');
     expect(ownerValidate.length).toBeLessThanOrEqual(950);
 
     expect(parsed.rules.itemSystem.secretItems.$secretPin).not.toHaveProperty('lastTransferFrom');
 
     const playerItemsWrite = parsed.rules.itemSystem.playerItems.$cardSerial.$secretPin['.write'];
-    expect(playerItemsWrite).toContain('playerBindings');
+    expect(playerItemsWrite).toContain('players/player_');
     expect(playerItemsWrite).not.toContain('lastTransferFrom');
     expect(playerItemsWrite.length).toBeLessThanOrEqual(950);
 
     const usageLogsWrite = parsed.rules.itemSystem.usageLogs.$logId['.write'];
-    expect(usageLogsWrite).toContain('playerBindings');
+    expect(usageLogsWrite).toContain('players/player_');
     expect(usageLogsWrite).not.toContain('lastTransferFrom');
     expect(usageLogsWrite.length).toBeLessThanOrEqual(950);
+    expect(parsed.rules.itemSystem.usageLogs.$logId['.validate']).toContain('targetCard');
     expect(parsed.rules.itemSystem.usageLogs.$logId['.validate'].length).toBeLessThanOrEqual(950);
 
     const effectEventRule = parsed.rules.itemSystem.effectEvents.$eventId;
     expect(effectEventRule['.read']).toBeTruthy();
-    expect(effectEventRule['.write']).toBeTruthy();
+    expect(effectEventRule['.write']).toContain('face_to_face');
     expect(effectEventRule['.validate'].length).toBeLessThanOrEqual(950);
 
     const inboxRule = parsed.rules.itemSystem.playerInbox.$targetCard;
-    expect(inboxRule['.read']).toContain('playerBindings');
+    expect(inboxRule['.read']).toContain('players/player_');
     expect(inboxRule.$eventId['.write']).toBeTruthy();
     expect(inboxRule.$eventId['.write'].length).toBeLessThanOrEqual(950);
     expect(inboxRule.$eventId['.validate']).toContain("!newData.hasChild('itemId')");
@@ -1631,19 +1670,21 @@ describe('Workflow 9: Task End-to-End Hardening (Twist Guard, Clock Bounds, Bind
 });
 
 describe('Workflow 10: 40-Player Capacity, 36-Mission Architecture & SiteCopy CMS (Inline + Excel/CSV)', () => {
-  it('centralizes 40-player serial bounds (27 Red + 13 Blue) and validates PV-01..PV-40 cleanly', () => {
+  it('centralizes 40-player serial bounds (27 Red + 13 Blue) and validates numeric 1..40 cleanly', () => {
     expect(OFFICIAL_PLAYER_COUNT).toBe(40);
     expect(OFFICIAL_RED_COUNT).toBe(27);
     expect(OFFICIAL_BLUE_COUNT).toBe(13);
 
     const allSerials = getAllOfficialCardSerials();
     expect(allSerials).toHaveLength(40);
-    expect(allSerials[0]).toBe('PV-01');
-    expect(allSerials[39]).toBe('PV-40');
+    expect(allSerials[0]).toBe('1');
+    expect(allSerials[39]).toBe('40');
 
-    expect(CARD_SERIAL_RE.test('PV-40')).toBe(true);
-    expect(CARD_SERIAL_RE.test('PV-41')).toBe(false);
-    expect(CARD_SERIAL_RE.test('PV-00')).toBe(false);
+    expect(CARD_SERIAL_RE.test('1')).toBe(true);
+    expect(CARD_SERIAL_RE.test('40')).toBe(true);
+    expect(CARD_SERIAL_RE.test('41')).toBe(false);
+    expect(CARD_SERIAL_RE.test('0')).toBe(false);
+    expect(CARD_SERIAL_RE.test('PV-01')).toBe(false);
   });
 
   it('routes custom puzzle lookupCode overrides, enforces requiresTwist overrides, and verifies hashed answers', () => {
@@ -2061,6 +2102,333 @@ describe('Workflow 12: Permanent Riddles, Server-Time Multi-Round Timer & 10-Min
     expect(areaPanelSrc).toContain('subscribeAreaControl');
     expect(areaPanelSrc).toContain('fetchAreaControlOnceForGm');
     expect(areaPanelSrc).toContain('立即手動刷新');
+  });
+});
+
+describe('Workflow 13: Face-to-Face Item Confirmation, Urgent Timer Visuals, Numeric Cross-Device Auth & Snitch Exposure Punishment', () => {
+  it('enforces 2.2 holder lock & face-to-face confirmation (claim -> display -> target confirm deducts once) with live clock banners', async () => {
+    const store = new Map<string, string>();
+    vi.stubGlobal('localStorage', {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        store.set(k, v);
+      },
+      removeItem: (k: string) => {
+        store.delete(k);
+      },
+    });
+
+    try {
+      await ensureTestingItemsInitializedInCloud(1_765_800_000_000);
+
+      // Step 1: Holder 4 enters secret PIN to activate (claims ownerId without deducting usedCount)
+      const activated = await loadOrClaimSecretItemInCloud({
+        secretPin: 'TEST-ITEM-01',
+        actorCard: '4',
+        actorName: '四號玩家',
+        nowMs: 1_765_800_001_000,
+      });
+      expect(activated.ok).toBe(true);
+      if (activated.ok) {
+        expect(activated.justClaimed).toBe(true);
+        expect(activated.item.ownerId).toBe('4');
+        expect(activated.item.usedCount).toBe(0);
+      }
+
+      // Non-owner 9 cannot load or claim holder 4's item
+      const intruder = await loadOrClaimSecretItemInCloud({
+        secretPin: 'TEST-ITEM-01',
+        actorCard: '9',
+        actorName: '九號玩家',
+        nowMs: 1_765_800_002_000,
+      });
+      expect(intruder.ok).toBe(false);
+      if (!intruder.ok) {
+        expect(intruder.reason).toBe('not_owner');
+      }
+
+      // Step 3: Target player 12 taps confirm face-to-face -> deducts 1 use & marks settled face_to_face
+      const confirmed = await useGameItemInCloud({
+        itemId: 'TEST-ITEM-01',
+        actorCard: '4',
+        actorName: '四號玩家',
+        targetMode: 'player',
+        targetCard: '12',
+        faceToFaceConfirmed: true,
+        nowMs: 1_765_800_010_000,
+      });
+      expect(confirmed.ok).toBe(true);
+      if (confirmed.ok) {
+        expect(confirmed.item.usedCount).toBe(1);
+        expect(confirmed.item.maxUses).toBe(5);
+        expect(confirmed.effectEvent.status).toBe('settled');
+        expect(confirmed.effectEvent.settledByMode).toBe('face_to_face');
+        expect(confirmed.effectEvent.targetCard).toBe('12');
+      }
+
+      // usageLogs parser preserves targetCard
+      const logs = parseItemUsageLogs({
+        log_1: {
+          itemId: 'TEST-ITEM-01',
+          itemName: '測試用多次道具',
+          actorCard: '4',
+          actorName: '四號玩家 → 12 號',
+          targetCard: '12',
+          action: 'use',
+          usedCountAfter: 1,
+          maxUses: 5,
+          usedAtMs: 1_765_800_010_000,
+        },
+      });
+      expect(logs).toHaveLength(1);
+      expect(logs[0].actorCard).toBe('4');
+      expect(logs[0].targetCard).toBe('12');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+
+    const itemsPageSrc = fs.readFileSync(path.resolve(__dirname, '../pages/ItemsPage.tsx'), 'utf8');
+    expect(itemsPageSrc).toContain('LiveServerClockBanner');
+    expect(itemsPageSrc).toContain('道具已激活（待目標確認）');
+    expect(itemsPageSrc).toContain('目標玩家請按此確認（已確定）');
+    expect(itemsPageSrc).toContain('取消激活並返回');
+
+    const clockBannerSrc = fs.readFileSync(
+      path.resolve(__dirname, '../components/LiveServerClockBanner.tsx'),
+      'utf8',
+    );
+    expect(clockBannerSrc).toContain('LIVE');
+    expect(clockBannerSrc).toContain('serverTimeOffsetMs');
+    expect(clockBannerSrc).toContain('tabular-nums');
+  });
+
+  it('activates <3 minute urgent countdown visuals in schedule timer bar', () => {
+    const makeEval = (overrides: Partial<ScheduleEvaluation>): ScheduleEvaluation => ({
+      status: 'active',
+      effectiveNowMs: 1_000,
+      isPaused: false,
+      currentPhase: null,
+      currentIndex: 0,
+      nextPhase: null,
+      remainingMs: 60_000,
+      progressPct: 50,
+      ...overrides,
+    });
+    expect(URGENT_COUNTDOWN_THRESHOLD_MS).toBe(180_000);
+    expect(isScheduleCountdownUrgent(makeEval({ status: 'active', isPaused: false, remainingMs: 180_000 }))).toBe(false);
+    expect(isScheduleCountdownUrgent(makeEval({ status: 'active', isPaused: false, remainingMs: 179_999 }))).toBe(true);
+    expect(isScheduleCountdownUrgent(makeEval({ status: 'active', isPaused: false, remainingMs: 1_000 }))).toBe(true);
+    expect(isScheduleCountdownUrgent(makeEval({ status: 'active', isPaused: false, remainingMs: 0 }))).toBe(false);
+    expect(isScheduleCountdownUrgent(makeEval({ status: 'active', isPaused: true, remainingMs: 30_000 }))).toBe(false);
+    expect(isScheduleCountdownUrgent(makeEval({ status: 'upcoming', isPaused: false, remainingMs: 30_000 }))).toBe(false);
+
+    const timerBarSrc = fs.readFileSync(
+      path.resolve(__dirname, '../components/GlobalScheduleTimerBar.tsx'),
+      'utf8',
+    );
+    expect(timerBarSrc).toContain('pv-urgent-banner');
+    expect(timerBarSrc).toContain('tabular-nums');
+    expect(timerBarSrc).toContain('isScheduleCountdownUrgent');
+
+    const cssSrc = fs.readFileSync(path.resolve(__dirname, '../index.css'), 'utf8');
+    expect(cssSrc).toContain('pv-urgent-banner');
+    expect(cssSrc).toContain('pv-urgent-banner-pulse');
+  });
+
+  it('uses pure numeric 1..40 IDs with seamless matching-name cross-device re-entry and blocks conflicting names', async () => {
+    expect(normalizeCardSerial('PV-05')).toBe('5');
+    expect(normalizeCardSerial('007')).toBe('7');
+    expect(normalizeCardSerial('player_12')).toBe('12');
+    expect(formatPlayerLabel('5')).toBe('5 號');
+    expect(toPlayerProfileKey('5')).toBe('player_5');
+
+    const store = new Map<string, string>();
+    vi.stubGlobal('localStorage', {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        store.set(k, v);
+      },
+      removeItem: (k: string) => {
+        store.delete(k);
+      },
+    });
+
+    try {
+      const firstBind = await bindPlayerCardInCloud({
+        cardSerial: '5',
+        playerName: '阿明',
+        nowMs: 1_765_810_000_000,
+      });
+      expect(firstBind).toEqual({
+        ok: true,
+        uid: 'local',
+        playerId: 'player_5',
+        reentered: false,
+      });
+
+      // Same number + trimmed identical name -> seamless re-entry
+      const reentry = await bindPlayerCardInCloud({
+        cardSerial: '05',
+        playerName: '  阿明  ',
+        nowMs: 1_765_810_005_000,
+      });
+      expect(reentry).toEqual({
+        ok: true,
+        uid: 'local',
+        playerId: 'player_5',
+        reentered: true,
+      });
+
+      // Same number + different name -> blocked with explicit error
+      const mismatch = await bindPlayerCardInCloud({
+        cardSerial: '5',
+        playerName: '小華',
+        nowMs: 1_765_810_010_000,
+      });
+      expect(mismatch).toEqual({
+        ok: false,
+        reason: 'name_mismatch',
+        error: NAME_MISMATCH_ERROR_MSG,
+      });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('tracks deduplicated snitch exposures, flips isExposedPunished at EXPOSE_PUNISHMENT_THRESHOLD=3, triggers hook, and hardens RTDB rules', async () => {
+    expect(EXPOSE_PUNISHMENT_THRESHOLD).toBe(3);
+
+    const store = new Map<string, string>();
+    vi.stubGlobal('localStorage', {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        store.set(k, v);
+      },
+      removeItem: (k: string) => {
+        store.delete(k);
+      },
+    });
+
+    const hookCalls: Array<{ playerId: string; exposedCount?: number }> = [];
+    const unregister = registerExposePunishmentHandler((playerId, record) => {
+      hookCalls.push({ playerId, exposedCount: record?.exposedCount });
+    });
+
+    try {
+      const localSnitch = readLocalSnitchStore();
+      localSnitch.factions = {
+        '7': 'red',
+        '8': 'blue',
+        '9': 'red',
+        '10': 'blue',
+        '11': 'red',
+      };
+      writeLocalSnitchStore(localSnitch);
+
+      const picks = [
+        { targetCard: '7', guessedFaction: 'red' },
+        { targetCard: '8', guessedFaction: 'blue' },
+        { targetCard: '9', guessedFaction: 'red' },
+        { targetCard: '10', guessedFaction: 'blue' },
+        { targetCard: '11', guessedFaction: 'red' },
+      ];
+
+      // Reporter 1 wins -> exposedCount = 1, not yet punished
+      const win1 = await submitSnitchAttemptInCloud({
+        cardSerial: '1',
+        playerName: '一號',
+        picks,
+        requiredCount: 5,
+        nowMs: 1_765_820_001_000,
+      });
+      expect(win1.ok).toBe(true);
+      expect(readLocalSnitchStore().exposures['7']?.exposedCount).toBe(1);
+      expect(readLocalSnitchStore().exposures['7']?.isExposedPunished).toBe(false);
+
+      // Reporter 2 wins -> exposedCount = 2, still below threshold
+      await submitSnitchAttemptInCloud({
+        cardSerial: '2',
+        playerName: '二號',
+        picks,
+        requiredCount: 5,
+        nowMs: 1_765_820_002_000,
+      });
+      expect(readLocalSnitchStore().exposures['7']?.exposedCount).toBe(2);
+      expect(readLocalSnitchStore().exposures['7']?.isExposedPunished).toBe(false);
+
+      // Reporter 3 wins -> exposedCount = 3 -> isExposedPunished: true!
+      await submitSnitchAttemptInCloud({
+        cardSerial: '3',
+        playerName: '三號',
+        picks,
+        requiredCount: 5,
+        nowMs: 1_765_820_003_000,
+      });
+      const exp7 = readLocalSnitchStore().exposures['7'];
+      expect(exp7?.exposedCount).toBe(3);
+      expect(exp7?.isExposedPunished).toBe(true);
+      expect(Object.keys(exp7?.exposedBy ?? {}).sort()).toEqual(['player_1', 'player_2', 'player_3']);
+
+      // Deduplication prevents double-counting the same reporter
+      const dupIncrement = applyExposureIncrement(exp7!, {
+        targetCard: '7',
+        reporterCard: '1',
+        nowMs: 1_765_820_004_000,
+      });
+      expect(dupIncrement.changed).toBe(false);
+      expect(dupIncrement.next.exposedCount).toBe(3);
+
+      const deduped = parseSnitchExposure('7', exp7);
+      expect(deduped?.exposedCount).toBe(3);
+
+      onTriggerExposePunishment('player_7', exp7);
+      expect(hookCalls).toEqual([{ playerId: 'player_7', exposedCount: 3 }]);
+
+      // Firebase RTDB array coercion handling for numeric exposure keys
+      const coerced = parseAllSnitchExposures([
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        exp7,
+      ]);
+      expect(coerced['7']?.exposedCount).toBe(3);
+      expect(coerced['7']?.isExposedPunished).toBe(true);
+    } finally {
+      unregister();
+      vi.unstubAllGlobals();
+    }
+
+    const appSrc = fs.readFileSync(path.resolve(__dirname, '../App.tsx'), 'utf8');
+    expect(appSrc).toContain('subscribePlayerExposureStatus');
+    expect(appSrc).toContain('onTriggerExposePunishment');
+    expect(appSrc).toContain('你的陣營已被多人識破，已觸發曝光懲罰！');
+
+    const md = fs.readFileSync(path.resolve(__dirname, '../..', 'FIREBASE_SETUP.md'), 'utf8');
+    const jsonMatch = md.match(/```json\s*([\s\S]*?)```/);
+    const parsed = JSON.parse(jsonMatch![1]) as {
+      rules: {
+        players: { $playerId: { '.read': string; '.write': string; '.validate': string } };
+        snitchSystem: {
+          exposures: {
+            $targetCard: {
+              '.read': string;
+              '.write': string;
+              '.validate': string;
+              exposedBy: { $reporterKey: { '.validate': string } };
+            };
+          };
+        };
+      };
+    };
+    expect(parsed.rules.players.$playerId['.write']).toContain('player_');
+    expect(parsed.rules.players.$playerId['.write']).toContain("data.child('playerName').val() == newData.child('playerName').val()");
+    expect(parsed.rules.snitchSystem.exposures.$targetCard['.read']).toBe('auth != null');
+    expect(parsed.rules.snitchSystem.exposures.$targetCard['.write']).toContain("data.child('exposedCount').val() + 1");
+    expect(parsed.rules.snitchSystem.exposures.$targetCard.exposedBy.$reporterKey['.validate']).toContain('player_');
   });
 });
 

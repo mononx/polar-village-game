@@ -21,6 +21,7 @@ import {
   subscribeAnnouncements,
   type AnnouncementItem,
 } from './lib/announcements';
+import { formatPlayerLabel } from './lib/playerConfig';
 import {
   PLAYER_IDENTITY_EVENT,
   loadPlayerIdentity,
@@ -31,8 +32,12 @@ import {
   withRoleQuery,
 } from './lib/roleSession';
 import {
+  EXPOSE_PUNISHMENT_THRESHOLD,
+  onTriggerExposePunishment,
+  subscribePlayerExposureStatus,
   subscribePlayerSnitchStatus,
   type ReportStatus,
+  type SnitchExposureRecord,
 } from './lib/snitchSystem';
 import {
   subscribePlayerItemEffectInbox,
@@ -358,7 +363,9 @@ export const App: React.FC = () => {
     () => loadPlayerIdentity()?.cardSerial ?? '',
   );
   const [playerSnitchStatus, setPlayerSnitchStatus] = useState<ReportStatus>('unused');
+  const [playerExposure, setPlayerExposure] = useState<SnitchExposureRecord | null>(null);
   const [playerEffectInbox, setPlayerEffectInbox] = useState<ItemEffectEventRecord[]>([]);
+  const punishmentFiredKeyRef = useRef<string>('');
 
   const routeViewRef = useRef<AppRoute['view']>(route.view);
   routeViewRef.current = route.view;
@@ -443,7 +450,7 @@ export const App: React.FC = () => {
     });
   }, []);
 
-  // Track bound PV-XX identity changes so NavBar & Snitch badge stay real-time synced
+  // Track bound numeric identity changes so NavBar & Snitch badge stay real-time synced
   useEffect(() => {
     const syncIdentity = () => {
       setPlayerCardSerial(loadPlayerIdentity()?.cardSerial ?? '');
@@ -486,6 +493,30 @@ export const App: React.FC = () => {
       },
     });
   }, [isGmMode, playerCardSerial]);
+
+  // Subscribe globally to Participant's cumulative exposedCount & real-time punishment state
+  useEffect(() => {
+    if (isGmMode || !playerCardSerial) {
+      setPlayerExposure(null);
+      return;
+    }
+    return subscribePlayerExposureStatus(playerCardSerial, {
+      onExposure: setPlayerExposure,
+    });
+  }, [isGmMode, playerCardSerial]);
+
+  // Trigger onTriggerExposePunishment hook once per punished state transition
+  useEffect(() => {
+    if (isGmMode || !playerCardSerial || !playerExposure?.isExposedPunished) {
+      punishmentFiredKeyRef.current = '';
+      return;
+    }
+    const key = `${playerExposure.playerId}:punished`;
+    if (punishmentFiredKeyRef.current !== key) {
+      punishmentFiredKeyRef.current = key;
+      onTriggerExposePunishment(playerExposure.playerId, playerExposure);
+    }
+  }, [isGmMode, playerCardSerial, playerExposure]);
 
   // Subscribe globally to incoming item effects targeting this participant
   useEffect(() => {
@@ -620,11 +651,36 @@ export const App: React.FC = () => {
       />
     ) : null;
 
+  const exposurePunishmentBanner =
+    !isGmMode && playerCardSerial && playerExposure?.isExposedPunished ? (
+      <div
+        role="alert"
+        className="w-full bg-gradient-to-r from-[#8b0f24] via-[#b91c1c] to-[#8b0f24] border-b-2 border-rose-300/90 text-white shadow-[0_6px_22px_rgba(220,38,38,0.55)] px-3 py-2.5 backdrop-blur-md"
+      >
+        <div className="max-w-3xl mx-auto flex items-center justify-center gap-2 text-center">
+          <AlertTriangle className="w-4 h-4 sm:w-5 sm:h-5 text-amber-200 shrink-0 animate-pulse" aria-hidden="true" />
+          <div className="min-w-0 leading-snug">
+            <div className="text-xs sm:text-sm font-extrabold tracking-wide text-white">
+              ⚠️ 你的陣營已被多人識破，已觸發曝光懲罰！
+            </div>
+            <div className="text-[10.5px] sm:text-[11px] font-mono text-rose-100/95">
+              {formatPlayerLabel(playerCardSerial)} · 累計被成功指認 {playerExposure.exposedCount} 次（懲罰閾值：{EXPOSE_PUNISHMENT_THRESHOLD} 次）
+            </div>
+          </div>
+        </div>
+      </div>
+    ) : null;
+
   const appBody = (() => {
   // Fullscreen distraction-free 100dvh console when playing a web or physical puzzle
   if (route.view === 'puzzle') {
     return (
       <>
+        {exposurePunishmentBanner ? (
+          <div className="sticky top-[env(safe-area-inset-top)] z-40 w-full">
+            {exposurePunishmentBanner}
+          </div>
+        ) : null}
         {floatingAwakenBanner}
         {globalItemInbox}
         <GlobalScheduleTimerBar
@@ -656,6 +712,11 @@ export const App: React.FC = () => {
   if (route.view === 'physical') {
     return (
       <>
+        {exposurePunishmentBanner ? (
+          <div className="sticky top-[env(safe-area-inset-top)] z-40 w-full">
+            {exposurePunishmentBanner}
+          </div>
+        ) : null}
         {floatingAwakenBanner}
         {globalItemInbox}
         <GlobalScheduleTimerBar
@@ -699,11 +760,15 @@ export const App: React.FC = () => {
       {floatingAwakenBanner}
       {globalItemInbox}
       <ChristmasSnowOverlay twistUnlocked={twistUnlocked} />
-      <GlobalScheduleTimerBar
-        schedule={gameSchedule}
-        serverTimeOffsetMs={serverTimeOffsetMs}
-        twistUnlocked={twistUnlocked}
-      />
+      <div className="sticky top-[env(safe-area-inset-top)] z-30 w-full">
+        {exposurePunishmentBanner}
+        <GlobalScheduleTimerBar
+          schedule={gameSchedule}
+          serverTimeOffsetMs={serverTimeOffsetMs}
+          twistUnlocked={twistUnlocked}
+          embeddedInStickyHeader
+        />
+      </div>
       <div className="flex-1 relative z-10">
         {effectiveView === 'home' && (
           <HomePage

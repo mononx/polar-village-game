@@ -82,7 +82,7 @@ export async function confirmPrizeRedemptionInCloud(
     return {
       ok: false,
       reason: 'invalid_key',
-      message: '兌獎編號格式無效，請確認格式為 PV-XX__題目代號',
+      message: '兌獎編號格式無效，請確認格式為 數字編號__題目代號（例如 3__tao-r1-1）',
     };
   }
 

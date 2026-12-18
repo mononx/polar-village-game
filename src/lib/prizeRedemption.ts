@@ -6,7 +6,7 @@ import {
   isFirebasePermissionDeniedError as isPermissionDeniedErr,
   subscribeAuthedRtdbValue,
 } from './liveSync';
-import { PRIZE_RECORD_KEY_RE } from './playerConfig';
+import { OFFICIAL_CARD_RANGE_LABEL, PRIZE_RECORD_KEY_RE } from './playerConfig';
 import {
   bindPlayerCardInCloud,
   ensurePlayerCloudAuth,
@@ -66,6 +66,7 @@ export type EnsurePrizeRecordResult =
         | 'unconfigured'
         | 'invalid_identity'
         | 'invalid_puzzle'
+        | 'name_mismatch'
         | 'bound_other_device'
         | 'auth_disabled'
         | 'permission_denied'
@@ -354,7 +355,7 @@ export async function ensurePrizeRedemptionRecordInCloud(
     return {
       ok: false,
       reason: 'invalid_identity',
-      error: '請先填妥有效的村民證編號（如 PV-03）與玩家姓名',
+      error: `請先填妥有效的玩家數字編號（${OFFICIAL_CARD_RANGE_LABEL}，例如 3）與玩家姓名`,
     };
   }
 
