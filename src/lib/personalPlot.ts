@@ -76,6 +76,7 @@ export interface PlayerUnlockedClue {
   clueTitle: string;
   clueBody: string;
   clueTag: string;
+  category?: string;
   unlockedAtMs: number;
   unlockedRound: 1 | 2 | 3 | 4;
   vaultKey: string;
@@ -384,12 +385,17 @@ function parseSingleUnlockedClue(missionId: string, val: unknown): PlayerUnlocke
   const clueBody = typeof obj.clueBody === 'string' ? obj.clueBody.trim().slice(0, 2000) : '';
   const vaultKey = typeof obj.vaultKey === 'string' ? obj.vaultKey.trim() : '';
   if (!clueTitle || !clueBody || !vaultKey) return null;
+  const category =
+    typeof obj.category === 'string' && obj.category.trim()
+      ? obj.category.trim().slice(0, 40)
+      : undefined;
   return {
     missionId: typeof obj.missionId === 'string' ? obj.missionId : missionId,
     missionTitle: typeof obj.missionTitle === 'string' ? obj.missionTitle.trim().slice(0, 80) : '',
     clueTitle,
     clueBody,
     clueTag: typeof obj.clueTag === 'string' ? obj.clueTag.trim().slice(0, 24) : '',
+    ...(category ? { category } : {}),
     unlockedAtMs:
       typeof obj.unlockedAtMs === 'number' && Number.isFinite(obj.unlockedAtMs)
         ? Math.max(0, Math.floor(obj.unlockedAtMs))

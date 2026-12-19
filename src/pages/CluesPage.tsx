@@ -20,6 +20,14 @@ import {
   type PublicPlotMission,
 } from '../lib/personalPlot';
 import {
+  BLACKBOX_MYSTERY_QUOTE,
+  CLUE_CATEGORIES,
+  TEST_CLUE_BUCKET_META,
+  classifyClueCategory,
+  groupUnlockedCluesByCategory,
+  type ClueBucketKey,
+} from '../lib/clueCategories';
+import {
   PLAYER_IDENTITY_EVENT,
   bindPlayerCardInCloud,
   loadPlayerIdentity,
@@ -37,7 +45,6 @@ import {
   ChevronUp,
   IdCard,
   KeyRound,
-  Lock,
   ScrollText,
   Shield,
   Sparkles,
@@ -101,6 +108,48 @@ export const CluesPage: React.FC<CluesPageProps> = ({
   const [expandedMissionId, setExpandedMissionId] = useState<string | null>(() =>
     initialIdentity ? readLocalCachedClues(initialIdentity.cardSerial)[0]?.missionId ?? null : null,
   );
+  const [selectedCategory, setSelectedCategory] = useState<'ALL' | ClueBucketKey>('ALL');
+  const [expandedCategories, setExpandedCategories] = useState<Record<ClueBucketKey, boolean>>(() => ({
+    KEY: false,
+    BOX: false,
+    BLK: true,
+    HIS: false,
+    ESC: false,
+    ID: false,
+    WSH: false,
+    TEST: true,
+  }));
+
+  const groupedClues = useMemo(() => groupUnlockedCluesByCategory(unlockedClues), [unlockedClues]);
+
+  const visibleBuckets = useMemo(() => {
+    const base: Array<{ key: ClueBucketKey; title: string; badgePrefix: string }> = [
+      ...CLUE_CATEGORIES,
+    ];
+    if (groupedClues.TEST.length > 0) {
+      base.push(TEST_CLUE_BUCKET_META);
+    }
+    if (selectedCategory === 'ALL') {
+      return base;
+    }
+    return base.filter((b) => b.key === selectedCategory);
+  }, [groupedClues.TEST.length, selectedCategory]);
+
+  useEffect(() => {
+    if (unlockedClues.length === 0) return;
+    setExpandedCategories((prev) => {
+      let changed = false;
+      const next = { ...prev };
+      for (const clue of unlockedClues) {
+        const key = classifyClueCategory(clue);
+        if (!next[key]) {
+          next[key] = true;
+          changed = true;
+        }
+      }
+      return changed ? next : prev;
+    });
+  }, [unlockedClues]);
 
   const serverTimeOffsetRef = useRef<number>(serverTimeOffsetMs);
   serverTimeOffsetRef.current = serverTimeOffsetMs;
@@ -327,6 +376,13 @@ export const CluesPage: React.FC<CluesPageProps> = ({
       } else {
         audioFX.playTick();
       }
+      const unlockedBucket = classifyClueCategory(res.clue);
+      setExpandedCategories((prev) =>
+        prev[unlockedBucket] ? prev : { ...prev, [unlockedBucket]: true },
+      );
+      setSelectedCategory((prev) =>
+        prev === 'ALL' || prev === unlockedBucket ? prev : 'ALL',
+      );
       setExpandedMissionId(res.clue.missionId);
       setCodeInput('');
       setRedeemFeedback({ ok: true, message: res.message });
@@ -763,7 +819,7 @@ export const CluesPage: React.FC<CluesPageProps> = ({
         )}
       </section>
 
-      {/* Section 3: Known Clues Vault (Only Unlocked Clues for This Player) */}
+      {/* Section 3: Known Clues Vault (7-Category Partitioned View, Zero-Spoiler) */}
       <section aria-labelledby="clue-vault-heading" className={`rounded-2xl ${cardSurfaceClass} p-4 space-y-3`}>
         <div className="flex items-center justify-between gap-2">
           <h2
@@ -776,7 +832,7 @@ export const CluesPage: React.FC<CluesPageProps> = ({
           <span
             className={`px-2.5 py-0.5 rounded-full ${wellSurfaceClass} font-mono tabular-nums text-[11px] font-extrabold text-gold-200 whitespace-nowrap`}
           >
-            已解鎖 {unlockedClues.length} 張
+            已解鎖 {unlockedClues.length} 條
           </span>
         </div>
 
@@ -793,74 +849,203 @@ export const CluesPage: React.FC<CluesPageProps> = ({
           <div className={`rounded-xl ${wellSurfaceClass} p-4 text-center text-xs ${subTextClass} leading-relaxed`}>
             綁定村民證編號後，此處只會顯示你本人已成功解鎖並記錄的專屬線索卡片。
           </div>
-        ) : unlockedClues.length === 0 ? (
-          <div className={`rounded-xl ${wellSurfaceClass} p-5 text-center space-y-1.5`}>
-            <div className="w-10 h-10 mx-auto rounded-xl bg-black/35 border border-white/15 flex items-center justify-center text-gold-300">
-              <Lock className="w-4 h-4" aria-hidden="true" />
-            </div>
-            <div className="text-xs font-extrabold text-gold-200">暫未解鎖任何線索</div>
-            <p className={`text-[11px] leading-relaxed ${subTextClass}`}>
-              完成現場任務並成功驗證後，線索卡片會永久保存於你的「{identity.cardSerial}」線索簿內。
-            </p>
-          </div>
         ) : (
-          <div className="space-y-2.5">
-            {unlockedClues.map((clue) => {
-              const isExpanded = expandedMissionId === clue.missionId;
-              return (
-                <article
-                  key={clue.missionId}
-                  className={`rounded-2xl ${wellSurfaceClass} border border-gold-400/45 overflow-hidden`}
-                >
+          <div className="space-y-3">
+            {/* 7-Category Filter Tabs */}
+            <div
+              role="tablist"
+              aria-label="線索分類篩選"
+              className="flex flex-wrap gap-1.5"
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={selectedCategory === 'ALL'}
+                onClick={() => {
+                  audioFX.playTick();
+                  setSelectedCategory('ALL');
+                }}
+                className={`min-h-[36px] px-2.5 py-1.5 rounded-xl text-[11px] font-extrabold border whitespace-nowrap transition-colors ${
+                  selectedCategory === 'ALL'
+                    ? 'pv-btn-brass'
+                    : `${wellSurfaceClass} border-gold-500/30 text-[#cfe3da] hover:text-white`
+                }`}
+              >
+                全部分類（{unlockedClues.length}）
+              </button>
+
+              {CLUE_CATEGORIES.map((cat) => {
+                const count = groupedClues[cat.key].length;
+                const isSelected = selectedCategory === cat.key;
+                return (
                   <button
+                    key={cat.key}
                     type="button"
-                    aria-expanded={isExpanded}
+                    role="tab"
+                    aria-selected={isSelected}
+                    aria-label={`${cat.title} — 已獲得 ${count} 條`}
                     onClick={() => {
                       audioFX.playTick();
-                      setExpandedMissionId((curr) => (curr === clue.missionId ? null : clue.missionId));
+                      setSelectedCategory(cat.key);
+                      setExpandedCategories((prev) => ({ ...prev, [cat.key]: true }));
                     }}
-                    className="w-full min-h-[56px] p-3.5 text-left flex items-center justify-between gap-2.5"
+                    className={`min-h-[36px] px-2.5 py-1.5 rounded-xl text-[11px] font-extrabold border whitespace-nowrap transition-colors inline-flex items-center gap-1 ${
+                      isSelected
+                        ? 'pv-btn-brass'
+                        : `${wellSurfaceClass} border-gold-500/30 text-[#cfe3da] hover:text-white`
+                    }`}
                   >
-                    <div className="min-w-0 flex-1 space-y-1">
-                      <div className="flex items-center gap-1.5 flex-wrap text-[10px] font-extrabold">
-                        {clue.clueTag && (
-                          <span className="px-2 py-0.5 rounded bg-gold-400/20 border border-gold-400/50 text-gold-200">
-                            {clue.clueTag}
-                          </span>
-                        )}
-                        <span className="px-2 py-0.5 rounded bg-black/35 border border-white/15 text-[#dceae3] font-mono tabular-nums">
-                          第 {clue.unlockedRound} 回合
-                        </span>
-                        <span className="text-[#9bb8ab] font-mono tabular-nums">
-                          {formatClockHM(clue.unlockedAtMs)} 解鎖
-                        </span>
-                      </div>
-                      <div className="font-serif text-sm font-extrabold text-gold-100 leading-snug">
-                        {clue.clueTitle}
-                      </div>
-                      {clue.missionTitle && (
-                        <div className={`text-[11px] truncate ${subTextClass}`}>
-                          來源：{clue.missionTitle}
-                        </div>
-                      )}
-                    </div>
-                    {isExpanded ? (
-                      <ChevronUp className="w-4 h-4 text-gold-300 shrink-0" aria-hidden="true" />
-                    ) : (
-                      <ChevronDown className="w-4 h-4 text-gold-300/80 shrink-0" aria-hidden="true" />
-                    )}
+                    <span>{cat.shortLabel}</span>
+                    <span className="font-mono tabular-nums opacity-85">({count})</span>
                   </button>
+                );
+              })}
 
-                  {isExpanded && (
-                    <div className="px-3.5 pb-3.5 pt-2.5 border-t border-white/10 pv-pop-in">
-                      <div className="rounded-xl bg-black/35 border border-white/10 p-3 text-xs text-[#f5f3ea] leading-relaxed whitespace-pre-wrap break-words select-text">
-                        {clue.clueBody}
+              {groupedClues.TEST.length > 0 && (
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={selectedCategory === 'TEST'}
+                  aria-label={`${TEST_CLUE_BUCKET_META.title} — 已獲得 ${groupedClues.TEST.length} 條`}
+                  onClick={() => {
+                    audioFX.playTick();
+                    setSelectedCategory('TEST');
+                    setExpandedCategories((prev) => ({ ...prev, TEST: true }));
+                  }}
+                  className={`min-h-[36px] px-2.5 py-1.5 rounded-xl text-[11px] font-extrabold border whitespace-nowrap transition-colors inline-flex items-center gap-1 ${
+                    selectedCategory === 'TEST'
+                      ? 'pv-btn-brass'
+                      : `${wellSurfaceClass} border-gold-500/30 text-[#cfe3da] hover:text-white`
+                  }`}
+                >
+                  <span>🧪 測試線索</span>
+                  <span className="font-mono tabular-nums opacity-85">
+                    ({groupedClues.TEST.length})
+                  </span>
+                </button>
+              )}
+            </div>
+
+            {/* Partitioned Category Accordions */}
+            <div className="space-y-2.5">
+              {visibleBuckets.map((bucket) => {
+                const catClues = groupedClues[bucket.key];
+                const isCatExpanded =
+                  selectedCategory !== 'ALL' || Boolean(expandedCategories[bucket.key]);
+
+                return (
+                  <div
+                    key={bucket.key}
+                    className={`rounded-2xl ${wellSurfaceClass} border border-gold-400/40 overflow-hidden`}
+                  >
+                    <button
+                      type="button"
+                      aria-expanded={isCatExpanded}
+                      onClick={() => {
+                        audioFX.playTick();
+                        if (selectedCategory !== 'ALL') return;
+                        setExpandedCategories((prev) => ({
+                          ...prev,
+                          [bucket.key]: !prev[bucket.key],
+                        }));
+                      }}
+                      className="w-full min-h-[50px] px-3.5 py-2.5 text-left flex items-center justify-between gap-2 bg-black/20"
+                    >
+                      <div className="min-w-0 flex items-center gap-2">
+                        <span className="px-2 py-0.5 rounded-md bg-gold-400/15 border border-gold-400/45 font-mono text-[10px] font-extrabold text-gold-200 shrink-0">
+                          {bucket.badgePrefix}
+                        </span>
+                        <span className="font-serif text-sm font-extrabold text-gold-100 leading-snug truncate">
+                          {bucket.title} — 已獲得 {catClues.length} 條
+                        </span>
                       </div>
-                    </div>
-                  )}
-                </article>
-              );
-            })}
+                      {isCatExpanded ? (
+                        <ChevronUp className="w-4 h-4 text-gold-300 shrink-0" aria-hidden="true" />
+                      ) : (
+                        <ChevronDown className="w-4 h-4 text-gold-300/80 shrink-0" aria-hidden="true" />
+                      )}
+                    </button>
+
+                    {isCatExpanded && (
+                      <div className="px-3 pb-3 pt-2.5 border-t border-gold-500/20 space-y-2.5">
+                        {bucket.key === 'BLK' && (
+                          <blockquote className="rounded-xl bg-gradient-to-br from-gold-400/15 via-black/45 to-amber-500/10 border border-gold-300/45 shadow-[0_0_18px_rgba(245,208,110,0.14)] px-3.5 py-3 text-xs italic leading-relaxed text-gold-100/95 tracking-wide">
+                            {BLACKBOX_MYSTERY_QUOTE}
+                          </blockquote>
+                        )}
+
+                        {catClues.length === 0 ? (
+                          <div className={`rounded-xl bg-black/25 border border-white/10 px-3 py-3.5 text-center text-xs ${subTextClass}`}>
+                            尚未獲得此類線索
+                          </div>
+                        ) : (
+                          <div className="space-y-2">
+                            {catClues.map((clue) => {
+                              const isExpanded = expandedMissionId === clue.missionId;
+                              return (
+                                <article
+                                  key={clue.missionId}
+                                  className="rounded-xl bg-black/30 border border-gold-400/35 overflow-hidden"
+                                >
+                                  <button
+                                    type="button"
+                                    aria-expanded={isExpanded}
+                                    onClick={() => {
+                                      audioFX.playTick();
+                                      setExpandedMissionId((curr) =>
+                                        curr === clue.missionId ? null : clue.missionId,
+                                      );
+                                    }}
+                                    className="w-full min-h-[54px] p-3 text-left flex items-center justify-between gap-2.5"
+                                  >
+                                    <div className="min-w-0 flex-1 space-y-1">
+                                      <div className="flex items-center gap-1.5 flex-wrap text-[10px] font-extrabold">
+                                        {clue.clueTag && (
+                                          <span className="px-2 py-0.5 rounded bg-gold-400/20 border border-gold-400/50 text-gold-200">
+                                            {clue.clueTag}
+                                          </span>
+                                        )}
+                                        <span className="px-2 py-0.5 rounded bg-black/35 border border-white/15 text-[#dceae3] font-mono tabular-nums">
+                                          第 {clue.unlockedRound} 回合
+                                        </span>
+                                        <span className="text-[#9bb8ab] font-mono tabular-nums">
+                                          {formatClockHM(clue.unlockedAtMs)} 解鎖
+                                        </span>
+                                      </div>
+                                      <div className="font-serif text-sm font-extrabold text-gold-100 leading-snug">
+                                        {clue.clueTitle}
+                                      </div>
+                                      {clue.missionTitle && (
+                                        <div className={`text-[11px] truncate ${subTextClass}`}>
+                                          來源：{clue.missionTitle}
+                                        </div>
+                                      )}
+                                    </div>
+                                    {isExpanded ? (
+                                      <ChevronUp className="w-4 h-4 text-gold-300 shrink-0" aria-hidden="true" />
+                                    ) : (
+                                      <ChevronDown className="w-4 h-4 text-gold-300/80 shrink-0" aria-hidden="true" />
+                                    )}
+                                  </button>
+
+                                  {isExpanded && (
+                                    <div className="px-3 pb-3 pt-2 border-t border-white/10 pv-pop-in">
+                                      <div className="rounded-xl bg-black/35 border border-white/10 p-3 text-xs text-[#f5f3ea] leading-relaxed whitespace-pre-wrap break-words select-text">
+                                        {clue.clueBody}
+                                      </div>
+                                    </div>
+                                  )}
+                                </article>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
           </div>
         )}
       </section>

@@ -2,6 +2,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import {
+  BLACKBOX_MYSTERY_QUOTE,
+  CLUE_CATEGORIES,
+  classifyClueCategory,
+  groupUnlockedCluesByCategory,
+} from '../lib/clueCategories';
+import {
   buildPrizeRecordKey,
   generateRedeemToken,
   isValidPrizeRecordKey,
@@ -2479,6 +2485,92 @@ describe('Workflow 13: Face-to-Face Item Confirmation, Urgent Timer Visuals, Num
     expect(parsed.rules.snitchSystem.exposures.$targetCard['.read']).toBe('auth != null');
     expect(parsed.rules.snitchSystem.exposures.$targetCard['.write']).toContain("data.child('exposedCount').val() + 1");
     expect(parsed.rules.snitchSystem.exposures.$targetCard.exposedBy.$reporterKey['.validate']).toContain('player_');
+  });
+});
+
+describe('Workflow 14: Clues Book 7-Category Partitioned View & Blackbox Mystery Quote', () => {
+  it('defines exact 7 categories and classifies prefixes, legacy slugs, keywords, boundaries, and T000 safely', () => {
+    expect(CLUE_CATEGORIES.map((c) => [c.key, c.title])).toEqual([
+      ['KEY', '命運樞紐（關鍵）'],
+      ['BOX', '秘寶密令（難題）'],
+      ['BLK', '極地黑匣（鎖匙）'],
+      ['HIS', '失落村史（劇情）'],
+      ['ESC', '遁逃構想（部件）'],
+      ['ID', '憶念迴響（身份）'],
+      ['WSH', '願力匯聚（願力）'],
+    ]);
+    expect(BLACKBOX_MYSTERY_QUOTE).toBe(
+      '「黑匣之中封存著不為人知的密語——唯有在『鑰匙印記之處』輸入正確暗號，方能解開其中的真相。」',
+    );
+
+    const makeClue = (
+      overrides: Partial<{
+        missionId: string;
+        missionTitle: string;
+        clueTitle: string;
+        clueTag: string;
+        category: string;
+        unlockedAtMs: number;
+      }>,
+    ) => ({
+      missionId: overrides.missionId ?? 'm_01',
+      missionTitle: overrides.missionTitle ?? '任務標題',
+      clueTitle: overrides.clueTitle ?? '線索標題',
+      clueBody: '線索內文',
+      clueTag: overrides.clueTag ?? '',
+      ...(overrides.category ? { category: overrides.category } : {}),
+      unlockedAtMs: overrides.unlockedAtMs ?? 1000,
+      unlockedRound: 1 as const,
+      vaultKey: 'a'.repeat(32),
+    });
+
+    // All 7 code prefixes via missionId / missionTitle / clueTitle / category
+    expect(classifyClueCategory(makeClue({ missionId: 'key_01' }))).toBe('KEY');
+    expect(classifyClueCategory(makeClue({ missionTitle: 'BOX-02 寶匣謎題' }))).toBe('BOX');
+    expect(classifyClueCategory(makeClue({ missionId: 'shi-r1-2', missionTitle: 'BLK-01 黑匣封存' }))).toBe('BLK');
+    expect(classifyClueCategory(makeClue({ clueTitle: 'HIS03・村史殘頁' }))).toBe('HIS');
+    expect(classifyClueCategory(makeClue({ missionTitle: '編號：ESC-01 部件圖' }))).toBe('ESC');
+    expect(classifyClueCategory(makeClue({ missionId: 'id-04' }))).toBe('ID');
+    expect(classifyClueCategory(makeClue({ clueTag: 'WSH-01' }))).toBe('WSH');
+    expect(classifyClueCategory(makeClue({ category: '極地黑匣（鎖匙）' }))).toBe('BLK');
+    expect(classifyClueCategory(makeClue({ clueTag: '願力匯聚' }))).toBe('WSH');
+
+    // Boundary safety: avoid false-positive matching on IDEA / IDLE / riddle_...
+    expect(classifyClueCategory(makeClue({ missionId: 'm_idea', missionTitle: 'IDEA 靈感', clueTitle: 'IDLE 筆記' }))).toBe('HIS');
+    expect(classifyClueCategory(makeClue({ missionId: 'riddle_abc123', missionTitle: '神秘暗號' }))).toBe('HIS');
+
+    // Legacy puzzle slugs & T000
+    expect(classifyClueCategory(makeClue({ missionId: 'shi-r1-1', missionTitle: '史 R1.1・炎公畫中字' }))).toBe('HIS');
+    expect(classifyClueCategory(makeClue({ missionId: 'tao-r1-1', missionTitle: '逃 R1.1・塵封倉庫' }))).toBe('ESC');
+    expect(classifyClueCategory(makeClue({ missionId: 'yi-r1-1', missionTitle: '憶 R1.1・千里奔襲' }))).toBe('ID');
+    expect(classifyClueCategory(makeClue({ missionId: 'yuan-r4-2', missionTitle: '願 R4.2・極光星陣' }))).toBe('WSH');
+    expect(classifyClueCategory(makeClue({ missionId: TEST_TASK_T000_ID, missionTitle: 'T000・測試任務' }))).toBe('TEST');
+
+    // Grouping preserves clues regardless of unlock order
+    const grouped = groupUnlockedCluesByCategory([
+      makeClue({ missionId: 'wsh_1', unlockedAtMs: 500 }),
+      makeClue({ missionId: 'key_1', unlockedAtMs: 100 }),
+      makeClue({ missionId: 'blk_1', unlockedAtMs: 900 }),
+      makeClue({ missionId: TEST_TASK_T000_ID, unlockedAtMs: 200 }),
+    ]);
+    expect(grouped.WSH).toHaveLength(1);
+    expect(grouped.KEY).toHaveLength(1);
+    expect(grouped.BLK).toHaveLength(1);
+    expect(grouped.TEST).toHaveLength(1);
+    expect(grouped.BOX).toHaveLength(0);
+    expect(grouped.HIS).toHaveLength(0);
+    expect(grouped.ESC).toHaveLength(0);
+    expect(grouped.ID).toHaveLength(0);
+
+    // CluesPage source contract checks (zero-spoiler & no jump button on BLK)
+    const cluesPage = fs.readFileSync(path.resolve(__dirname, '../pages/CluesPage.tsx'), 'utf8');
+    expect(cluesPage).toContain('CLUE_CATEGORIES');
+    expect(cluesPage).toContain('BLACKBOX_MYSTERY_QUOTE');
+    expect(cluesPage).toContain('groupUnlockedCluesByCategory');
+    expect(cluesPage).toContain('已獲得');
+    expect(cluesPage).toContain('尚未獲得此類線索');
+    expect(cluesPage).not.toContain('#/riddle');
+    expect(cluesPage).not.toContain('PermanentRiddlePage');
   });
 });
 
