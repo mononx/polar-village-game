@@ -12,7 +12,7 @@ export interface ClueCategoryMeta {
 }
 
 export const BLACKBOX_MYSTERY_QUOTE =
-  '「黑匣之中封存著不為人知的密語——唯有在『鑰匙印記之處』輸入正確暗號，方能解開其中的真相。」';
+  '「黑匣之中封存著不為人知的密語——唯有在『鑰匙印記之處』，方能解開其中的真相。」';
 
 export const CLUE_CATEGORIES: readonly ClueCategoryMeta[] = [
   {

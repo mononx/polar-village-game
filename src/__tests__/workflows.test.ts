@@ -2007,6 +2007,7 @@ describe('Workflow 12: Permanent Riddles, Server-Time Multi-Round Timer & 10-Min
     );
     expect(riddlePageSrc).toContain('RIDDLE_COOLDOWN_MS');
     expect(riddlePageSrc).toContain('submitSecretRiddleAnswer');
+    expect(riddlePageSrc).toContain('◈ ─── ◈');
 
     const riddleLibSrc = fs.readFileSync(
       path.resolve(__dirname, '..', 'lib/secretRiddles.ts'),
@@ -2019,7 +2020,8 @@ describe('Workflow 12: Permanent Riddles, Server-Time Multi-Round Timer & 10-Min
       path.resolve(__dirname, '..', 'components/NavBar.tsx'),
       'utf8',
     );
-    expect(navBarSrc).toContain('4. 永久解題');
+    expect(navBarSrc).toContain('4. ◈ ─── ◈');
+    expect(navBarSrc).toContain('聆聽低語中的暗號，窺探被掩埋的真相。');
     expect(navBarSrc).toContain('#/riddle');
 
     const setupMd = fs.readFileSync(path.resolve(__dirname, '../../FIREBASE_SETUP.md'), 'utf8');
@@ -2500,7 +2502,7 @@ describe('Workflow 14: Clues Book 7-Category Partitioned View & Blackbox Mystery
       ['WSH', '願力匯聚（願力）'],
     ]);
     expect(BLACKBOX_MYSTERY_QUOTE).toBe(
-      '「黑匣之中封存著不為人知的密語——唯有在『鑰匙印記之處』輸入正確暗號，方能解開其中的真相。」',
+      '「黑匣之中封存著不為人知的密語——唯有在『鑰匙印記之處』，方能解開其中的真相。」',
     );
 
     const makeClue = (

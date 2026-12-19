@@ -232,7 +232,7 @@ export const PermanentRiddlePage: React.FC<PermanentRiddlePageProps> = ({
         </button>
 
         <h1 className="font-serif text-lg font-extrabold text-gold-200 tracking-wide truncate">
-          永久解題
+          ◈ ─── ◈
         </h1>
 
         <span className="w-[64px] shrink-0" aria-hidden="true" />

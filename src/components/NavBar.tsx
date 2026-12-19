@@ -450,10 +450,10 @@ export const NavBar: React.FC<NavBarProps> = ({
                 </span>
                 <div className="min-w-0">
                   <div className="font-serif text-[15px] font-extrabold text-gold-200">
-                    4. 永久解題
+                    4. ◈ ─── ◈
                   </div>
-                  <div className="text-[11px] text-[#bfd7cd] truncate">
-                    {isGmMode ? '新增與管理暗號題庫與發獎紀錄' : '輸入暗號或密碼進行驗證'}
+                  <div className="text-[11px] text-[#bfd7cd] leading-snug">
+                    {isGmMode ? '新增與管理暗號題庫與發獎紀錄' : '聆聽低語中的暗號，窺探被掩埋的真相。'}
                   </div>
                 </div>
               </div>
