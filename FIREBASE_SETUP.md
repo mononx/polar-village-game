@@ -493,6 +493,19 @@
           }
         }
       }
+    },
+    "secretWorkspaces": {
+      ".read": false,
+      ".write": "auth != null && auth.token.email == 'gm@polar-village.hk'",
+      "$fileId": {
+        ".read": "auth != null",
+        ".write": "auth != null && auth.token.email == 'gm@polar-village.hk'",
+        ".validate": "!newData.exists() || ($fileId.matches(/^[a-z0-9][a-z0-9_-]{1,31}$/) && newData.hasChildren(['title', 'content']) && newData.child('title').isString() && newData.child('title').val().length >= 1 && newData.child('title').val().length <= 120 && newData.child('content').isString() && newData.child('content').val().length >= 1 && newData.child('content').val().length <= 8000 && (!newData.hasChild('hint') || (newData.child('hint').isString() && newData.child('hint').val().length <= 1000)) && (!newData.hasChild('updatedAtMs') || newData.child('updatedAtMs').isNumber()))"
+      }
+    },
+    "secretWorkspacesGm": {
+      ".read": "auth != null && (auth.token.email == 'gm@polar-village.hk' || auth.token.email == 'staff@polar-village.hk')",
+      ".write": "auth != null && auth.token.email == 'gm@polar-village.hk'"
     }
   }
 }
@@ -501,6 +514,7 @@
 呢份規則確保：
 - 任何玩家手機都可以**即時免登入讀取** `/liveState`（自動反轉＋跟隨時鐘）、`/gameSystem/schedule`（伺服器絕對時間多回合倒數與統一暫停／順延時間表）、`/announcements`（即時公告欄）、`/areaControlPublic`（參加者於每 10 分鐘整點抓取「據點現況」4 項資訊）及 `/siteCopy/public`（線上直編／Excel 匯入的公開文案、活動設定與題目公開描述／答案雜湊；**絕對不含明文答案或提示**）。
 - `secretRiddles/answers` 父層設為 `.read: false`，任何玩家或前端都**無法列出或偷看所有暗號庫**，僅能對精確標準化後的單一節點 `$normalizedCode` 查詢；答對寫入 `secretRiddles/claims/$cardSerial/$riddleId` 並憑 `ownerUid` 權限自動寫入線索冊或綁定指定道具。
+- `secretWorkspaces`（隱藏 `/workspace` 異空間機密檔案）父層設為 `.read: false`，禁止列出全部檔案清單；已登入玩家僅能憑精確代碼讀取單筆 `secretWorkspaces/$fileId`（`title`、`content`、`hint`），寫入與管理清單（`secretWorkspacesGm`）僅限總控 `gm@polar-village.hk`。
 - `/siteCopy/staff` 僅限總控、關主及文案編輯員（`editor@polar-village.hk`）讀取並由總控或編輯員寫入，用來安全存放 36 題題庫的明文參考答案與關主提示。
 - 透過 Firebase **Anonymous（匿名登入）** 建立以純數字 `1..40` 搭配名字為 Key 之 `players/player_<編號>` 主檔：同名字可跨裝置或重開瀏覽器無縫重入取回原帳號進度，不同名字嘗試綁定相同編號會被拒絕。
 - `personalPlot/vault` 及 `secretScripts/vault` 禁止列出清單：唯有符合資格／首名兌換者先可以讀取正文；《幕後劇本》被人領取後會回傳中性拒絕，**絕對唔會洩漏劇本內容或持有人身份**；另開放全流程測試任務 `personalPlot/missions/t000`、`t000` 測試線索，以及正式 36 題憑 `prizeRedemptions`（且 `ownerUid == auth.uid`）於解謎成功後自動將「解謎後線索」收藏至 `personalPlot/unlocks/$cardSerial/clues/$missionId`。

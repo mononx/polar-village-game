@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>◈ 異空間終端 // WORKSPACE</title>
+    <style>
+      html, body {
+        margin: 0;
+        padding: 0;
+        background: #071511;
+        color: #f3e0b0;
+        font-family: system-ui, -apple-system, sans-serif;
+      }
+      .redirect-box {
+        min-height: 100dvh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 13px;
+        letter-spacing: 0.08em;
+      }
+    </style>
+    <script>
+      (function () {
+        var p = window.location.pathname.replace(/\/workspace\/?(?:index\.html)?$/i, '/');
+        if (!p.endsWith('/')) p += '/';
+        window.location.replace(p + '#/workspace' + window.location.search);
+      })();
+    </script>
+  </head>
+  <body>
+    <div class="redirect-box">◈ 正在連接異空間終端…</div>
+  </body>
+</html>

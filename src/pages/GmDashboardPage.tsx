@@ -63,9 +63,11 @@ import { GmEventConfirmPanel } from '../components/gm/GmEventConfirmPanel';
 import { GmItemManagerPanel } from '../components/gm/GmItemManagerPanel';
 import { GmSnitchPanel } from '../components/gm/GmSnitchPanel';
 import { GmRiddlePanel } from '../components/gm/GmRiddlePanel';
+import { GmWorkspacePanel } from '../components/gm/GmWorkspacePanel';
 import { GmSchedulePanel } from '../components/gm/GmSchedulePanel';
 import { PlayerScoreOverviewPanel } from '../components/gm/PlayerScoreOverviewPanel';
 import type { GameScheduleState } from '../lib/gameSchedule';
+import { ensureInitialWorkspaceFileInCloud } from '../lib/secretWorkspaces';
 import { BottomSheetModal } from '../components/ui/BottomSheetModal';
 import { publishAnnouncementInCloud } from '../lib/announcements';
 import {
@@ -102,6 +104,7 @@ import {
   SkipBack,
   SkipForward,
   Sparkles,
+  Terminal,
   Unlock,
   Upload,
   X,
@@ -131,7 +134,7 @@ const GM_BACKUP_KEYS = [
 ] as const;
 
 type GmTab = 'handbook' | 'clock' | 'dusk' | 'area' | 'tools' | 'scores' | 'clues' | 'ops';
-type GmOpsSubTab = 'redeem' | 'events' | 'items' | 'snitch' | 'riddles';
+type GmOpsSubTab = 'redeem' | 'events' | 'items' | 'snitch' | 'riddles' | 'workspace';
 type DirectPuzzleKind = 'all' | 'web' | 'physical';
 type GmModalId = 'steps' | 'omen' | 'twist' | 'puzzleQr' | 'verify' | 'settings' | null;
 
@@ -184,6 +187,7 @@ export interface GmDashboardPageProps {
     cluesActive: boolean;
     cluesCount: number;
   }) => void;
+  onNavigate?: (hash: string) => void;
 }
 
 interface PendingClockAction {
@@ -194,7 +198,14 @@ interface PendingClockAction {
 }
 
 const VALID_GM_TABS: readonly GmTab[] = ['handbook', 'clock', 'dusk', 'area', 'tools', 'scores', 'clues', 'ops'];
-const VALID_OPS_SUBS: readonly GmOpsSubTab[] = ['redeem', 'events', 'items', 'snitch', 'riddles'];
+const VALID_OPS_SUBS: readonly GmOpsSubTab[] = [
+  'redeem',
+  'events',
+  'items',
+  'snitch',
+  'riddles',
+  'workspace',
+];
 
 function formatStaffStepPill(step: TimelineStep): string {
   if (step.phaseKind === 'twist') return '中場反轉・真相揭曉';
@@ -335,6 +346,7 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
   onActiveTabChange,
   onGmLogout,
   onGmNavStateChange,
+  onNavigate,
 }) => {
   const [pin, setPin] = useState('');
   const [unlocked, setUnlocked] = useState<boolean>(isGmSessionUnlocked);
@@ -454,6 +466,12 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
   serverTimeOffsetRef.current = serverTimeOffsetMs;
   const roleShortTagRef = useRef<string>(activeRoleShortTag);
   roleShortTagRef.current = activeRoleShortTag;
+
+  useEffect(() => {
+    if (!syncConfigured || isCloudCommand) {
+      void ensureInitialWorkspaceFileInCloud(Date.now() + serverTimeOffsetRef.current);
+    }
+  }, [syncConfigured, isCloudCommand]);
 
   const baseUrl = useMemo(() => buildBaseUrl(), []);
   const awakenUrl = useMemo(() => buildTwistUnlockUrl(), []);
@@ -1772,10 +1790,10 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
           </div>
         )}
 
-        {/* Quick Operational Workflow Strip: 兌獎核銷 / 道具劇情 / 獨立道具 / 篤灰總覽 / 永久解題 */}
+        {/* Quick Operational Workflow Strip: 兌獎核銷 / 道具劇情 / 獨立道具 / 篤灰總覽 / 永久解題 / 異空間檔案 */}
         <div
           aria-label="現場即時核銷與同步工具"
-          className="grid grid-cols-2 sm:grid-cols-5 gap-1.5"
+          className="grid grid-cols-2 sm:grid-cols-3 gap-1.5"
         >
           {(
             [
@@ -1784,6 +1802,7 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
               { id: 'items', label: '🎒 獨立道具' },
               { id: 'snitch', label: '🕵️ 篤灰總覽' },
               { id: 'riddles', label: '🗝️ 永久解題' },
+              { id: 'workspace', label: '◈ 異空間檔案' },
             ] as const
           ).map((item) => {
             const active = tab === 'ops' && opsSubTab === item.id;
@@ -2971,6 +2990,8 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
                     <Backpack className="w-4 h-4" strokeWidth={2.1} aria-hidden="true" />
                   ) : opsSubTab === 'riddles' ? (
                     <KeyRound className="w-4 h-4" strokeWidth={2.1} aria-hidden="true" />
+                  ) : opsSubTab === 'workspace' ? (
+                    <Terminal className="w-4 h-4" strokeWidth={2.1} aria-hidden="true" />
                   ) : (
                     <ShieldAlert className="w-4 h-4" strokeWidth={2.1} aria-hidden="true" />
                   )}
@@ -2985,6 +3006,8 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
                       ? '🎒 獨立道具狀態與次數管理'
                       : opsSubTab === 'riddles'
                       ? '🗝️ 永久解題（暗號輸入管理）'
+                      : opsSubTab === 'workspace'
+                      ? '◈ 異空間檔案管理（/workspace）'
                       : '🕵️ 篤灰（陣營指認）總覽與核銷'}
                   </h2>
                   <p className="text-[11px] text-[#d5c3d1] truncate">
@@ -2996,6 +3019,8 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
                       ? '設定單次／多次道具序號、查核使用紀錄與重設次數'
                       : opsSubTab === 'riddles'
                       ? '新增暗號密碼・自動寫入個人線索或綁定道具・查看領獎紀錄'
+                      : opsSubTab === 'workspace'
+                      ? '新增或修改 /workspace 機密檔案標題、多行內文與額外提示'
                       : '設定需猜對人數、同步保密陣營庫與核銷 Legendary 獎勵'}
                   </p>
                 </div>
@@ -3073,6 +3098,18 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
                 cloudRole={cloudRole}
                 serverTimeOffsetMs={serverTimeOffsetMs}
                 onOpenCloudLogin={() => openModal('settings')}
+                onToast={showToast}
+              />
+            )}
+
+            {opsSubTab === 'workspace' && (
+              <GmWorkspacePanel
+                syncConfigured={syncConfigured}
+                liveStatus={liveStatus}
+                cloudRole={cloudRole}
+                serverTimeOffsetMs={serverTimeOffsetMs}
+                onOpenCloudLogin={() => openModal('settings')}
+                onNavigate={onNavigate}
                 onToast={showToast}
               />
             )}

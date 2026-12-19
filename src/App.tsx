@@ -83,6 +83,9 @@ const AnnouncementsPage = lazy(() =>
 const EditorPortalPage = lazy(() =>
   import('./pages/EditorPortalPage').then((m) => ({ default: m.EditorPortalPage })),
 );
+const WorkspacePage = lazy(() =>
+  import('./pages/WorkspacePage').then((m) => ({ default: m.WorkspacePage })),
+);
 const GmDashboardPage = lazy(() =>
   import('./pages/GmDashboardPage').then((m) => ({ default: m.GmDashboardPage })),
 );
@@ -246,6 +249,16 @@ function extractAwakenToken(rawHash: string, rawSearch: string): string | null {
   return null;
 }
 
+function isWorkspacePathname(pathname: string): boolean {
+  return /(?:^|\/)workspace\/?$/i.test(pathname);
+}
+
+function stripWorkspacePathname(pathname: string): string {
+  const stripped = pathname.replace(/workspace\/?$/i, '');
+  if (!stripped) return '/';
+  return stripped.endsWith('/') ? stripped : `${stripped}/`;
+}
+
 function parseHash(rawHash: string): AppRoute {
   const [rawPathPart = '', rawQueryPart = ''] = rawHash.replace(/^#\/?/, '').split('?');
   const clean = rawPathPart.replace(/\/+$/, '');
@@ -257,6 +270,21 @@ function parseHash(rawHash: string): AppRoute {
   if (clean === 'area') return { view: 'area' };
   if (clean === 'announcements') return { view: 'announcements' };
   if (clean === 'editor') return { view: 'editor' };
+  if (clean === 'workspace') {
+    const fileId = query?.get('id')?.trim() || undefined;
+    return fileId ? { view: 'workspace', fileId } : { view: 'workspace' };
+  }
+  if (clean.startsWith('workspace/')) {
+    const rawId = clean.slice(10);
+    let decoded = rawId;
+    try {
+      decoded = decodeURIComponent(rawId);
+    } catch {
+      // keep raw
+    }
+    const trimmed = decoded.trim();
+    return trimmed ? { view: 'workspace', fileId: trimmed } : { view: 'workspace' };
+  }
   if (clean === 'clues') {
     const scriptParam = query?.get('script')?.trim() || undefined;
     return scriptParam ? { view: 'clues', scriptCode: scriptParam } : { view: 'clues' };
@@ -323,8 +351,21 @@ function parseHash(rawHash: string): AppRoute {
   return { view: 'home' };
 }
 
+function resolveInitialRoute(): AppRoute {
+  const hash = window.location.hash;
+  if (
+    isWorkspacePathname(window.location.pathname) &&
+    (!hash || hash === '#' || hash === '#/')
+  ) {
+    const searchParams = new URLSearchParams(window.location.search);
+    const fileId = searchParams.get('id')?.trim() || undefined;
+    return fileId ? { view: 'workspace', fileId } : { view: 'workspace' };
+  }
+  return parseHash(hash);
+}
+
 export const App: React.FC = () => {
-  const [route, setRoute] = useState<AppRoute>(() => parseHash(window.location.hash));
+  const [route, setRoute] = useState<AppRoute>(resolveInitialRoute);
   const [isGmMode, setIsGmMode] = useState<boolean>(
     () => readActiveRoleMode(window.location.hash) === 'gm',
   );
@@ -424,6 +465,20 @@ export const App: React.FC = () => {
       window.history.replaceState(null, '', cleanUrl);
       setRoute({ view: 'home' });
       window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+
+    if (
+      isWorkspacePathname(window.location.pathname) &&
+      (!window.location.hash || window.location.hash === '#' || window.location.hash === '#/')
+    ) {
+      const searchParams = new URLSearchParams(window.location.search);
+      const fileId = searchParams.get('id')?.trim() || undefined;
+      const cleanBase = stripWorkspacePathname(window.location.pathname);
+      window.history.replaceState(null, '', `${cleanBase}#/workspace${window.location.search}`);
+      const activeGm = readActiveRoleMode(window.location.hash) === 'gm';
+      setIsGmMode(activeGm);
+      setRoute({ view: 'workspace', ...(fileId ? { fileId } : {}) });
       return;
     }
 
@@ -572,7 +627,12 @@ export const App: React.FC = () => {
   const navigate = useCallback((rawHash: string) => {
     const gmActive = isGmModeRef.current;
     const normalizedHash = withRoleQuery(rawHash, gmActive);
-    window.location.hash = normalizedHash;
+    if (isWorkspacePathname(window.location.pathname)) {
+      const cleanBase = stripWorkspacePathname(window.location.pathname);
+      window.history.replaceState(null, '', `${cleanBase}${normalizedHash}`);
+    } else {
+      window.location.hash = normalizedHash;
+    }
     const parsed = parseHash(normalizedHash);
     setRoute(parsed);
     if (parsed.view === 'gm' && (parsed.tab || parsed.sub)) {
@@ -870,6 +930,7 @@ export const App: React.FC = () => {
                 routeNavTick={gmRouteNavTick}
                 onActiveTabChange={setGmActiveTab}
                 onGmLogout={() => setIsGmMode(false)}
+                onNavigate={navigate}
               />
             )}
             {effectiveView === 'editor' && (
@@ -877,6 +938,17 @@ export const App: React.FC = () => {
                 twistUnlocked={twistUnlocked}
                 onNavigate={navigate}
                 onBack={backToHomeOrGm}
+              />
+            )}
+            {effectiveView === 'workspace' && (
+              <WorkspacePage
+                initialFileId={route.view === 'workspace' ? route.fileId : undefined}
+                isGmMode={isGmMode}
+                twistUnlocked={twistUnlocked}
+                liveStatus={liveStatus}
+                liveSyncError={liveSyncError}
+                onReturnHome={() => navigate('#/')}
+                onNavigate={navigate}
               />
             )}
           </Suspense>

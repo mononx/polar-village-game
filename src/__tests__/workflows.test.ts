@@ -8,6 +8,17 @@ import {
   groupUnlockedCluesByCategory,
 } from '../lib/clueCategories';
 import {
+  DEFAULT_WORKSPACE_ID_001,
+  INITIAL_WORKSPACE_FILE_ID,
+  WORKSPACE_NOT_FOUND_MSG,
+  deleteGmSecretWorkspaceFileInCloud,
+  ensureInitialWorkspaceFileInCloud,
+  fetchSecretWorkspaceFileInCloud,
+  isValidWorkspaceFileId,
+  normalizeWorkspaceFileId,
+  saveGmSecretWorkspaceFileInCloud,
+} from '../lib/secretWorkspaces';
+import {
   buildPrizeRecordKey,
   generateRedeemToken,
   isValidPrizeRecordKey,
@@ -680,6 +691,8 @@ describe('Security, Zero-Spoiler, Zero-Leak & RTDB Rules Contracts', () => {
       'components/NavBar.tsx',
       'lib/announcements.ts',
       'lib/roleSession.ts',
+      'lib/secretWorkspaces.ts',
+      'pages/WorkspacePage.tsx',
     ];
     const forbidden = [
       '反轉',
@@ -761,6 +774,8 @@ describe('Security, Zero-Spoiler, Zero-Leak & RTDB Rules Contracts', () => {
       'areaControl',
       'secretRiddles',
       'gameSystem',
+      'secretWorkspaces',
+      'secretWorkspacesGm',
     ]) {
       walkStrings(r[subtree], `rules.${subtree}`);
     }
@@ -784,6 +799,8 @@ describe('Security, Zero-Spoiler, Zero-Leak & RTDB Rules Contracts', () => {
     expect(r.areaControl).toBeDefined();
     expect(r.secretRiddles).toBeDefined();
     expect(r.gameSystem).toBeDefined();
+    expect(r.secretWorkspaces).toBeDefined();
+    expect(r.secretWorkspacesGm).toBeDefined();
 
     const snitch = r.snitchSystem as {
       gmFactions: { '.read': unknown };
@@ -2581,6 +2598,135 @@ describe('Workflow 14: Clues Book 7-Category Partitioned View & Blackbox Mystery
     expect(cluesPage).toContain('尚未獲得此類線索');
     expect(cluesPage).not.toContain('#/riddle');
     expect(cluesPage).not.toContain('PermanentRiddlePage');
+  });
+});
+
+describe('Workflow 15: Hidden /workspace Secret Archive, Zero-Bulk-Read Rules & SPA Routing', () => {
+  it('initializes id_001 idempotently, supports case-insensitive exact lookup, GM CRUD, and neutral not-found errors', async () => {
+    const store = new Map<string, string>();
+    vi.stubGlobal('localStorage', {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        store.set(k, String(v));
+      },
+      removeItem: (k: string) => {
+        store.delete(k);
+      },
+      clear: () => store.clear(),
+    });
+
+    try {
+      expect(normalizeWorkspaceFileId('  ＩＤ_００１  ')).toBe('id_001');
+      expect(isValidWorkspaceFileId('id_001')).toBe(true);
+      expect(isValidWorkspaceFileId('bad.id')).toBe(false);
+      expect(isValidWorkspaceFileId('bad/id')).toBe(false);
+      expect(isValidWorkspaceFileId('a')).toBe(false);
+
+      const init1 = await ensureInitialWorkspaceFileInCloud(1_766_000_000_000);
+      expect(init1).toEqual({ ok: true, created: true });
+
+      const foundDefault = await fetchSecretWorkspaceFileInCloud('  ID_001  ');
+      expect(foundDefault.ok).toBe(true);
+      if (foundDefault.ok) {
+        expect(foundDefault.file.fileId).toBe(INITIAL_WORKSPACE_FILE_ID);
+        expect(foundDefault.file.title).toBe(DEFAULT_WORKSPACE_ID_001.title);
+      }
+
+      // Customizing id_001 must NOT be overwritten by subsequent init calls
+      const saved001 = await saveGmSecretWorkspaceFileInCloud({
+        fileId: 'id_001',
+        title: '自訂檔案標題',
+        content: '第一行\n第二行',
+        hint: '測試提示',
+        updatedAtMs: 1_766_000_001_000,
+      });
+      expect(saved001.ok).toBe(true);
+
+      const init2 = await ensureInitialWorkspaceFileInCloud(1_766_000_002_000);
+      expect(init2).toEqual({ ok: true, created: false });
+
+      const refetch001 = await fetchSecretWorkspaceFileInCloud('id_001');
+      expect(refetch001.ok).toBe(true);
+      if (refetch001.ok) {
+        expect(refetch001.file.title).toBe('自訂檔案標題');
+        expect(refetch001.file.content).toBe('第一行\n第二行');
+        expect(refetch001.file.hint).toBe('測試提示');
+      }
+
+      // Create / fetch / delete id_002
+      const saved002 = await saveGmSecretWorkspaceFileInCloud({
+        fileId: 'ID_002',
+        title: '隱藏檔案 002',
+        content: '段落一\n\n段落二',
+        updatedAtMs: 1_766_000_003_000,
+      });
+      expect(saved002.ok).toBe(true);
+
+      const fetched002 = await fetchSecretWorkspaceFileInCloud('id_002');
+      expect(fetched002.ok).toBe(true);
+      if (fetched002.ok) {
+        expect(fetched002.file.content).toBe('段落一\n\n段落二');
+      }
+
+      const deleted002 = await deleteGmSecretWorkspaceFileInCloud('id_002');
+      expect(deleted002).toEqual({ ok: true });
+
+      const missing = await fetchSecretWorkspaceFileInCloud('id_999');
+      expect(missing).toEqual({
+        ok: false,
+        reason: 'not_found',
+        error: WORKSPACE_NOT_FOUND_MSG,
+      });
+      expect(WORKSPACE_NOT_FOUND_MSG).toBe('◈ 訊號中斷：查無此檔案紀錄');
+
+      const bad = await fetchSecretWorkspaceFileInCloud('bad#code');
+      expect(bad).toEqual({
+        ok: false,
+        reason: 'invalid_id',
+        error: WORKSPACE_NOT_FOUND_MSG,
+      });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+
+    const rootDir = path.resolve(__dirname, '../..');
+    const setupMd = fs.readFileSync(path.join(rootDir, 'FIREBASE_SETUP.md'), 'utf8');
+    const jsonMatch = setupMd.match(/```json\s*([\s\S]*?)```/);
+    const parsed = JSON.parse(jsonMatch![1]) as {
+      rules: {
+        secretWorkspaces: {
+          '.read': boolean;
+          '.write': string;
+          $fileId: { '.read': string; '.write': string; '.validate': string };
+        };
+        secretWorkspacesGm: { '.read': string; '.write': string };
+      };
+    };
+    expect(parsed.rules.secretWorkspaces['.read']).toBe(false);
+    expect(parsed.rules.secretWorkspaces.$fileId['.read']).toBe('auth != null');
+    expect(parsed.rules.secretWorkspaces.$fileId['.write']).toContain('gm@polar-village.hk');
+    expect(parsed.rules.secretWorkspacesGm['.read']).toContain('gm@polar-village.hk');
+    expect(parsed.rules.secretWorkspacesGm['.write']).toContain('gm@polar-village.hk');
+
+    const wsLib = fs.readFileSync(path.resolve(__dirname, '../lib/secretWorkspaces.ts'), 'utf8');
+    expect(wsLib).toContain('`${SECRET_WORKSPACES_ROOT}/${fileId}`');
+    expect(wsLib).not.toContain('get(ref(db, SECRET_WORKSPACES_ROOT))');
+
+    const navBar = fs.readFileSync(path.resolve(__dirname, '../components/NavBar.tsx'), 'utf8');
+    expect(navBar).not.toContain('/workspace');
+    expect(navBar).not.toContain('#/workspace');
+
+    const wsPage = fs.readFileSync(path.resolve(__dirname, '../pages/WorkspacePage.tsx'), 'utf8');
+    expect(wsPage).toContain('◈ 異空間終端 // WORKSPACE');
+    expect(wsPage).toContain('whitespace-pre-line');
+    expect(wsPage).toContain('返回村莊主介面');
+    expect(wsPage).toContain('isGmMode && (');
+    expect(wsPage).not.toContain('placeholder="輸入 id_001');
+
+    const wsRedirectHtml = fs.readFileSync(path.join(rootDir, 'public/workspace/index.html'), 'utf8');
+    expect(wsRedirectHtml).toContain('#/workspace');
+    const spa404Html = fs.readFileSync(path.join(rootDir, 'public/404.html'), 'utf8');
+    expect(spa404Html).toContain('#/workspace');
   });
 });
 

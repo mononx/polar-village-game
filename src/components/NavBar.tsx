@@ -36,6 +36,7 @@ export type AppRoute =
   | { view: 'area' }
   | { view: 'announcements' }
   | { view: 'editor' }
+  | { view: 'workspace'; fileId?: string }
   | { view: 'gm'; tab?: string; sub?: string };
 
 interface NavBarProps {

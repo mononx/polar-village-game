@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>極地山村</title>
+    <style>
+      html, body {
+        margin: 0;
+        padding: 0;
+        background: #071511;
+        color: #f3e0b0;
+        font-family: system-ui, -apple-system, sans-serif;
+      }
+    </style>
+    <script>
+      (function () {
+        var pathname = window.location.pathname || '/';
+        var wsMatch = pathname.match(/^(.*)\/workspace(?:\/.*)?$/i);
+        if (wsMatch) {
+          var base = wsMatch[1] || '';
+          if (!base.endsWith('/')) base += '/';
+          window.location.replace(base + '#/workspace' + window.location.search);
+          return;
+        }
+        var rootBase = pathname.replace(/\/[^/]*$/, '/');
+        if (!rootBase.endsWith('/')) rootBase += '/';
+        window.location.replace(rootBase + (window.location.hash || '#/'));
+      })();
+    </script>
+  </head>
+  <body></body>
+</html>
