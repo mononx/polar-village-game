@@ -402,7 +402,7 @@ describe('Workflow 3: Independent Anti-Cheat Item System (replaces removed secre
     expect(itemsPage).toContain('持有者私密預覽');
     expect(itemsPage).toContain('確定使用（展示給目標）');
     expect(itemsPage).toContain('目標玩家道具展示確認彈窗');
-    expect(itemsPage).toContain('fixed inset-0 z-[120]');
+    expect(itemsPage).toContain('fixed inset-0 z-[150]');
     expect(itemsPage).toContain('bg-[#071511]');
     expect(itemsPage).toContain('請目標玩家／關主確認效果後按下');
     expect(itemsPage).toContain("'已確定'");
@@ -421,6 +421,11 @@ describe('Workflow 3: Independent Anti-Cheat Item System (replaces removed secre
     expect(stage2Start).toBeGreaterThan(-1);
     expect(stageAStart).toBeGreaterThan(stage2Start);
     const stage2Section = itemsPage.slice(stage2Start, stageAStart);
+    expect(stage2Section).toContain('createPortal(overlay, document.body)');
+    expect(stage2Section).toContain('pb-[calc(96px+env(safe-area-inset-bottom))]');
+    expect(stage2Section).toContain('mt-6');
+    expect(stage2Section).not.toContain('flex-col justify-between');
+    expect(stage2Section).not.toContain('mt-auto');
     expect(stage2Section).not.toContain('usedCount');
     expect(stage2Section).not.toContain('maxUses');
     expect(stage2Section).not.toContain('useRemaining');

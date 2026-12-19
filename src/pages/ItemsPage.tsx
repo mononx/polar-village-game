@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   ArrowLeft,
   Backpack,
@@ -1368,105 +1369,110 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
             </section>
           ) : useStage === 'presenting' && useItemData && hasValidActor ? (
             /* STAGE 2: 目標玩家全螢幕展示彈窗（完全不透明遮罩，嚴格隱藏使用額度與私碼） */
-            <div
-              role="dialog"
-              aria-modal="true"
-              aria-label="目標玩家道具展示確認彈窗"
-              className={`fixed inset-0 z-[120] overflow-y-auto overscroll-contain ${
-                twistUnlocked ? 'bg-[#120b09]' : 'bg-[#071511]'
-              }`}
-            >
-              <div className="min-h-[100dvh] max-w-lg mx-auto px-4 pt-[calc(env(safe-area-inset-top)+0.9rem)] pb-[calc(env(safe-area-inset-bottom)+1.5rem)] flex flex-col justify-between gap-4">
-                <div className="space-y-3.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-950 border border-amber-400/60 text-xs font-extrabold text-amber-200">
-                      ⚡ 道具效果展示
-                    </span>
-                    <button
-                      type="button"
-                      disabled={useBusy}
-                      onClick={() => handleCancelActivation(true)}
-                      className="min-h-[36px] px-2.5 py-1 rounded-lg bg-black/50 border border-white/20 text-[11px] font-bold text-[#cfe3da] hover:text-white inline-flex items-center gap-1 disabled:opacity-45 shrink-0"
-                    >
-                      <X className="w-3.5 h-3.5" aria-hidden="true" />
-                      <span>取消返回</span>
-                    </button>
-                  </div>
-
-                  <LiveServerClockBanner
-                    serverTimeOffsetMs={serverTimeOffsetMs}
-                    variant="activated"
-                    label="LIVE · 即時系統時鐘（防截圖驗證）"
-                  />
-
-                  <div className={`rounded-2xl ${cardClass} border-2 border-gold-400/65 p-4 space-y-3.5 shadow-2xl`}>
-                    <h3 className="font-serif text-2xl sm:text-3xl font-extrabold text-gold-200 leading-snug text-center">
-                      {useItemData.name}
-                    </h3>
-
-                    <div className="rounded-xl bg-black/45 border border-white/15 p-3.5 space-y-1.5">
-                      <div className="text-[11px] font-bold text-gold-300">道具功能說明與詳細描述</div>
-                      <p className="text-sm text-[#f4f8f6] leading-relaxed font-medium">
-                        {useItemData.description || '請依現場實體道具卡說明為準。'}
-                      </p>
-                    </div>
-
-                    <div className="pt-2 border-t border-white/15 flex items-center justify-between gap-2 text-xs text-[#cfe3da]">
-                      <span className="font-bold">使用道具玩家：</span>
-                      <strong className="text-white text-sm sm:text-base font-extrabold text-right">
-                        {actorDisplayLabel}
-                      </strong>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="space-y-2.5 pt-2">
-                  {!canConfirmActivatedUse && !useBusy ? (
-                    <div className="space-y-2.5">
-                      <div
-                        role="alert"
-                        className="rounded-xl bg-crimson-900 border border-rose-400/75 px-3.5 py-3 text-xs font-extrabold text-rose-100 flex items-center gap-2"
-                      >
-                        <ShieldAlert className="w-4 h-4 text-rose-300 shrink-0" aria-hidden="true" />
-                        <span>此道具目前已失效，無法完成核銷。</span>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => handleCancelActivation(true)}
-                        className="w-full min-h-[48px] rounded-xl pv-btn-ghost font-extrabold text-xs text-gold-200 border border-white/20"
-                      >
-                        取消返回
-                      </button>
-                    </div>
-                  ) : (
-                    <div className={`rounded-2xl ${wellClass} border-2 border-emerald-400/65 p-4 space-y-3`}>
-                      <p className="text-xs font-extrabold text-emerald-200 leading-snug text-center">
-                        🤝 請目標玩家／關主確認效果後按下
-                      </p>
-
-                      {confirmUseError && (
-                        <div
-                          role="alert"
-                          className="rounded-xl bg-crimson-900 border border-rose-400/70 px-3 py-2 text-xs font-bold text-rose-100"
+            (() => {
+              const overlay = (
+                <div
+                  role="dialog"
+                  aria-modal="true"
+                  aria-label="目標玩家道具展示確認彈窗"
+                  className={`fixed inset-0 z-[150] overflow-y-auto overscroll-contain ${
+                    twistUnlocked ? 'bg-[#120b09]' : 'bg-[#071511]'
+                  }`}
+                >
+                  <div className="min-h-[100dvh] max-w-lg mx-auto px-4 pt-[calc(env(safe-area-inset-top)+1rem)] pb-[calc(96px+env(safe-area-inset-bottom))] flex flex-col">
+                    <div className="space-y-3.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-950 border border-amber-400/60 text-xs font-extrabold text-amber-200">
+                          ⚡ 道具效果展示
+                        </span>
+                        <button
+                          type="button"
+                          disabled={useBusy}
+                          onClick={() => handleCancelActivation(true)}
+                          className="min-h-[36px] px-2.5 py-1 rounded-lg bg-black/50 border border-white/20 text-[11px] font-bold text-[#cfe3da] hover:text-white inline-flex items-center gap-1 disabled:opacity-45 shrink-0"
                         >
-                          {confirmUseError}
+                          <X className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>取消返回</span>
+                        </button>
+                      </div>
+
+                      <LiveServerClockBanner
+                        serverTimeOffsetMs={serverTimeOffsetMs}
+                        variant="activated"
+                        label="LIVE · 即時系統時鐘（防截圖驗證）"
+                      />
+
+                      <div className={`rounded-2xl ${cardClass} border-2 border-gold-400/65 p-4 space-y-3.5 shadow-2xl`}>
+                        <h3 className="font-serif text-2xl sm:text-3xl font-extrabold text-gold-200 leading-snug text-center">
+                          {useItemData.name}
+                        </h3>
+
+                        <div className="rounded-xl bg-black/45 border border-white/15 p-3.5 space-y-1.5">
+                          <div className="text-[11px] font-bold text-gold-300">道具功能說明與詳細描述</div>
+                          <p className="text-sm text-[#f4f8f6] leading-relaxed font-medium">
+                            {useItemData.description || '請依現場實體道具卡說明為準。'}
+                          </p>
+                        </div>
+
+                        <div className="pt-2 border-t border-white/15 flex items-center justify-between gap-2 text-xs text-[#cfe3da]">
+                          <span className="font-bold">使用道具玩家：</span>
+                          <strong className="text-white text-sm sm:text-base font-extrabold text-right">
+                            {actorDisplayLabel}
+                          </strong>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="mt-6 space-y-2.5">
+                      {!canConfirmActivatedUse && !useBusy ? (
+                        <div className="space-y-2.5">
+                          <div
+                            role="alert"
+                            className="rounded-xl bg-crimson-900 border border-rose-400/75 px-3.5 py-3 text-xs font-extrabold text-rose-100 flex items-center gap-2"
+                          >
+                            <ShieldAlert className="w-4 h-4 text-rose-300 shrink-0" aria-hidden="true" />
+                            <span>此道具目前已失效，無法完成核銷。</span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => handleCancelActivation(true)}
+                            className="w-full min-h-[48px] rounded-xl pv-btn-ghost font-extrabold text-xs text-gold-200 border border-white/20"
+                          >
+                            取消返回
+                          </button>
+                        </div>
+                      ) : (
+                        <div className={`rounded-2xl ${wellClass} border-2 border-emerald-400/65 p-4 space-y-3`}>
+                          <p className="text-xs font-extrabold text-emerald-200 leading-snug text-center">
+                            🤝 請目標玩家／關主確認效果後按下
+                          </p>
+
+                          {confirmUseError && (
+                            <div
+                              role="alert"
+                              className="rounded-xl bg-crimson-900 border border-rose-400/70 px-3 py-2 text-xs font-bold text-rose-100"
+                            >
+                              {confirmUseError}
+                            </div>
+                          )}
+
+                          <button
+                            type="button"
+                            disabled={useBusy}
+                            onClick={() => void handleFaceToFaceConfirmUse()}
+                            className="w-full min-h-[66px] px-5 py-4 rounded-2xl pv-btn-brass font-black text-lg tracking-wider flex items-center justify-center gap-2.5 shadow-xl active:scale-[0.985] disabled:opacity-55"
+                          >
+                            <CheckCircle2 className="w-6 h-6 shrink-0" aria-hidden="true" />
+                            <span>{useBusy ? '正在確認核銷…' : '已確定'}</span>
+                          </button>
                         </div>
                       )}
-
-                      <button
-                        type="button"
-                        disabled={useBusy}
-                        onClick={() => void handleFaceToFaceConfirmUse()}
-                        className="w-full min-h-[66px] px-5 py-4 rounded-2xl pv-btn-brass font-black text-lg tracking-wider flex items-center justify-center gap-2.5 shadow-xl active:scale-[0.985] disabled:opacity-55"
-                      >
-                        <CheckCircle2 className="w-6 h-6 shrink-0" aria-hidden="true" />
-                        <span>{useBusy ? '正在確認核銷…' : '已確定'}</span>
-                      </button>
                     </div>
-                  )}
+                  </div>
                 </div>
-              </div>
-            </div>
+              );
+              return typeof document !== 'undefined' ? createPortal(overlay, document.body) : overlay;
+            })()
           ) : (
             /* STAGE A: Lookup & Activate Item PIN */
             <>
