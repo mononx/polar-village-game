@@ -647,6 +647,7 @@ describe('Workflow 5: GM Event Ledger & Cloud Area Control (gm_sync.jpg & overal
     expect(logId).toMatch(/^log_/);
 
     const def = createDefaultAreaControlState();
+    expect(def.barriers).toEqual({ 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 });
     const parsed = parseCloudAreaControl({
       ...def,
       mode: 'meeting',
@@ -658,6 +659,8 @@ describe('Workflow 5: GM Event Ledger & Cloud Area Control (gm_sync.jpg & overal
     expect(parsed?.mode).toBe('meeting');
     expect(parsed?.barriers[1]).toBe(CHECKPOINT_MAX_BARRIER);
     expect(parsed?.barriers[2]).toBe(CHECKPOINT_MIN_BARRIER);
+    expect(parsed?.barriers[4]).toBe(0);
+    expect(parsed?.barriers[5]).toBe(0);
     expect(parsed?.decreeFlipId).toBe(3);
     expect(parsed?.totalStickers).toBe(6);
   });

@@ -422,9 +422,13 @@ describe('Core Shell: 4-Layer Anti-F5 Storage, GM PIN, Cards & Official Scoring'
     expect(getSledSeatsForRedCount(2)).toBe(14);
     expect(getSledSeatsForRedCount(3)).toBe('UNLIMITED');
 
-    // All 5 start at +1 => Blue leads 5-0
+    // All 5 start at 0 => Neutral 0-0 (5 neutral, tie)
     const mapStart = evaluateMapControl(INITIAL_CHECKPOINTS);
-    expect(mapStart.winner).toBe('blue');
+    expect(mapStart.blueCount).toBe(0);
+    expect(mapStart.redCount).toBe(0);
+    expect(mapStart.neutralCount).toBe(5);
+    expect(mapStart.netBarrierSum).toBe(0);
+    expect(mapStart.winner).toBe('tie');
     expect(mapStart.sledSeats).toBe(3);
 
     // If Red controls 3 checkpoints, Santa's Decree flipping 1 checkpoint shifts 3-2 -> 2-3 Blue!

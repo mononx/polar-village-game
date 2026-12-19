@@ -36,7 +36,7 @@ export interface AreaStatusPageProps {
 }
 
 function readLocalFallbackPublicArea(): PublicAreaControlState {
-  const barriers: Record<CheckpointId, number> = { 1: 1, 2: 1, 3: 1, 4: 1, 5: 1 };
+  const barriers: Record<CheckpointId, number> = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
   let decreeFlipId: number | null = null;
   let decreeTargetTeam: 'blue' | 'red' = 'blue';
   try {

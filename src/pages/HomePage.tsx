@@ -984,7 +984,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                       <ol className="space-y-2 text-[13px] text-[#f7eef5] leading-relaxed">
                         {[
                           '忘憂魔法失效：這裡是聖誕老人的「極地惡童感化村」，立即刮卡確認紅／藍陣營。',
-                          '5 處據點由 +1 起步：紅隊拉低結界（−）擴充座位，藍隊單人高倍加固（＋）守 ≥3 點即勝。',
+                          '5 處據點由 0 分中立起步：紅隊拉低結界（−）擴充座位，藍隊單人高倍加固（＋）守 ≥3 點即勝。',
                           '第 4 回合決戰大學站 Inno 330，紅隊憑 2 件部件（缺 1 補 8 幣）搶奪限額雪橇逃離！',
                         ].map((summary, idx) => (
                           <li key={idx} className="flex items-start gap-2.5">
@@ -1070,7 +1070,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                       <p className="text-[13px] text-[#eadde7] leading-relaxed">
                         <EditableText
                           copyKey="home__story_post_rules_body"
-                          fallback="5 處據點由 +1 起步，紅藍暗箱投幣拔河並即時領取金色榮譽貼紙（+2 分）；第 4 回合依紅隊佔點數決定大學站雪橇座位（3／8／14／無限席）。"
+                          fallback="5 處據點由 0 分中立起步，紅藍暗箱投幣拔河並即時領取金色榮譽貼紙（+2 分）；第 4 回合依紅隊佔點數決定大學站雪橇座位（3／8／14／無限席）。"
                         />
                       </p>
                       <button
@@ -1774,7 +1774,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                               </span>
                               <span className="inline-flex items-center gap-1.5 shrink-0">
                                 <span className="px-2 py-0.5 rounded-full bg-white/[0.06] border border-white/10 text-[11px] text-[#dfceda] font-mono tabular-nums">
-                                  初值 +1
+                                  初值 0
                                 </span>
                                 <ChevronDown
                                   aria-hidden="true"
@@ -1787,7 +1787,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                             {openRuleSection === 'control' && (
                               <div className="px-3.5 pb-3.5 pt-2.5 border-t border-white/10 space-y-2">
                                 <div className="text-xs font-semibold text-[#e2d4df] font-mono tabular-nums">
-                                  各據點初值 +1｜結界範圍 −{CHECKPOINT_MAX_BARRIER} 至 +{CHECKPOINT_MAX_BARRIER}
+                                  各據點初值 0｜結界範圍 −{CHECKPOINT_MAX_BARRIER} 至 +{CHECKPOINT_MAX_BARRIER}
                                 </div>
                                 {controlTableRows.map((row, idx) => {
                                   const effectColorClass = row.effect.startsWith('-')

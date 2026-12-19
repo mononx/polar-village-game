@@ -160,9 +160,9 @@ export const TIMELINE_STEPS: TimelineStep[] = [
     defaultMinutes: 30,
     extendedDayMinutes: 40,
     isTwistOrAfter: true,
-    summary: '5 處據點翻轉為封印魔法陣（初值 +1）；高額「願力匯聚」題解封；紅隊搜集雪橇部件，紅藍暗箱投幣拔河！',
+    summary: '5 處據點翻轉為封印魔法陣（初值 0 分中立）；高額「願力匯聚」題解封；紅隊搜集雪橇部件，紅藍暗箱投幣拔河！',
     broadcastTemplate:
-      '✨【極地惡童感化村・第三回合 日間開始】\n• 5 個據點已翻轉為「封印魔法陣」，全部由 +1（藍隊略優）起步！\n• 高額題「願力匯聚」取代「憶念迴響」（1–2 人每人 6 幣／3–5 人全隊共 32 幣）\n• 據點投幣每 1 幣即獲 1 張金色榮譽貼紙（終局雙倍 +2 分）\n• 紅隊別忘了搜集 2 件「雪橇部件」備戰終局！',
+      '✨【極地惡童感化村・第三回合 日間開始】\n• 5 個據點已翻轉為「封印魔法陣」，全部由 0 分（中立）起步！\n• 高額題「願力匯聚」取代「憶念迴響」（1–2 人每人 6 幣／3–5 人全隊共 32 幣）\n• 據點投幣每 1 幣即獲 1 張金色榮譽貼紙（終局雙倍 +2 分）\n• 紅隊別忘了搜集 2 件「雪橇部件」備戰終局！',
   },
   {
     id: 'r3-dusk1',
@@ -293,7 +293,7 @@ export function getPlayerNowGuide(
       ],
       routeStatus: [
         { label: '⏸️ 休戰', open: true, detail: '10分鐘免捕' },
-        { label: '✨ 魔法陣', open: true, detail: '初值 +1' },
+        { label: '✨ 魔法陣', open: true, detail: '初值 0' },
         { label: '🚌 校巴', open: false, detail: '禁乘' },
       ],
       tips: [
@@ -680,7 +680,7 @@ export function getStaffNowGuide(role: StaffRoleId, step: TimelineStep): StaffNo
         checklist: [
           '發佈「忘憂魔法失效」緊急廣播（內附專屬自動解封連結）',
           '提醒全場同步刮開銀色身份卡並給予獨立 10 分鐘重組與閱讀下半場規則',
-          '向 5 名關主確認全部據點已架好暗箱、初始結界設為 +1 並換入高額「願力匯聚」題庫',
+          '向 5 名關主確認全部據點已架好暗箱、初始結界設為 0 分（中立） 並換入高額「願力匯聚」題庫',
         ],
         scriptLabel: '㊙️ 中場真相緊急廣播稿',
         scriptText: step.broadcastTemplate,

@@ -52,11 +52,11 @@ const CHECKPOINT_IDS: readonly CheckpointId[] = [1, 2, 3, 4, 5];
 
 export function createDefaultBarriers(): Record<CheckpointId, number> {
   return {
-    1: INITIAL_CHECKPOINTS[0]?.barrier ?? 1,
-    2: INITIAL_CHECKPOINTS[1]?.barrier ?? 1,
-    3: INITIAL_CHECKPOINTS[2]?.barrier ?? 1,
-    4: INITIAL_CHECKPOINTS[3]?.barrier ?? 1,
-    5: INITIAL_CHECKPOINTS[4]?.barrier ?? 1,
+    1: INITIAL_CHECKPOINTS[0]?.barrier ?? 0,
+    2: INITIAL_CHECKPOINTS[1]?.barrier ?? 0,
+    3: INITIAL_CHECKPOINTS[2]?.barrier ?? 0,
+    4: INITIAL_CHECKPOINTS[3]?.barrier ?? 0,
+    5: INITIAL_CHECKPOINTS[4]?.barrier ?? 0,
   };
 }
 
@@ -128,7 +128,7 @@ function parseSingleAreaLog(fallbackId: string, raw: unknown): AreaActionLog | n
     : 0;
   const stickersAdded = clampNonNegInt(obj.stickersAdded, 9999);
   const prevRaw = typeof obj.prevBarrier === 'number' ? obj.prevBarrier : Number(obj.prevBarrier);
-  const prevBarrier = clampBarrier(Number.isFinite(prevRaw) ? Math.floor(prevRaw) : 1);
+  const prevBarrier = clampBarrier(Number.isFinite(prevRaw) ? Math.floor(prevRaw) : 0);
   const actorRoleTag = sanitizeShortText(obj.actorRoleTag, 32);
   const createdAtMs =
     typeof obj.createdAtMs === 'number' && Number.isFinite(obj.createdAtMs)
@@ -460,7 +460,7 @@ export async function publishAreaBarrierActionInCloud(params: {
         params.fallbackLocalState ??
         createDefaultAreaControlState();
 
-      const prevBarrier = clampBarrier(base.barriers[params.cpId] ?? 1);
+      const prevBarrier = clampBarrier(base.barriers[params.cpId] ?? 0);
       const nextBarrier = clampBarrier(prevBarrier + delta);
       const nextBarriers: Record<CheckpointId, number> = {
         ...base.barriers,
@@ -551,7 +551,7 @@ export async function undoAreaActionInCloud(params: {
       if (!target) return currentRaw;
 
       const cpId = target.cpId as CheckpointId;
-      const currentBarrier = clampBarrier(base.barriers[cpId] ?? 1);
+      const currentBarrier = clampBarrier(base.barriers[cpId] ?? 0);
       const expectedAfterTarget = clampBarrier(target.prevBarrier + target.delta);
       const revertedBarrier =
         currentBarrier === expectedAfterTarget

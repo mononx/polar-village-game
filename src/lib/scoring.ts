@@ -86,7 +86,7 @@ export interface CheckpointState {
   id: number;
   name: string;
   location: string;
-  barrier: number; // CHECKPOINT_MIN_BARRIER..CHECKPOINT_MAX_BARRIER; R3 starts at +1
+  barrier: number; // CHECKPOINT_MIN_BARRIER..CHECKPOINT_MAX_BARRIER; starts at 0 (neutral)
   duskAttendance: number;
   duskMinBid: number;
 }

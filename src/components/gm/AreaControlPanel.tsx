@@ -1270,7 +1270,7 @@ export const AreaControlPanel: React.FC<AreaControlPanelProps> = ({
         <span>
           {confirmReset
             ? '⚠️ 再點一次確認清空全部據點與紀錄'
-            : '重設 5 據點回第三回合初始值（全部 +1）並清空紀錄'}
+            : '重設 5 據點回初始值（全部 0 分中立）並清空紀錄'}
         </span>
       </button>
 
