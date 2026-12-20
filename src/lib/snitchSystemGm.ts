@@ -18,7 +18,6 @@ import {
   DEFAULT_SNITCH_TARGET_COUNT,
   LOCAL_SNITCH_EVENT,
   SNITCH_SYSTEM_ROOT,
-  clampSnitchTargetCount,
   parseSnitchAttempt,
   parseSnitchConfig,
   parseSnitchExposure,
@@ -111,6 +110,7 @@ function readLocalPlayerNamesMap(): Record<string, string> {
 
 export function subscribeGmSnitchOverview(callbacks: {
   onConfig: (config: SnitchConfig) => void;
+  onRawRequiredCount?: (rawCount: number | null) => void;
   onFactions: (entries: GmFactionEntry[]) => void;
   onSubmissions: (subs: SnitchSubmissionRecord[]) => void;
   onAttempts?: (attempts: SnitchAttemptRecord[]) => void;
@@ -122,6 +122,7 @@ export function subscribeGmSnitchOverview(callbacks: {
     const emitLocal = () => {
       const store = readLocalSnitchStore();
       const playerNames = readLocalPlayerNamesMap();
+      callbacks.onRawRequiredCount?.(store.config.requiredCount);
       callbacks.onConfig(store.config);
       const factionsList: GmFactionEntry[] = Object.entries(store.factions)
         .filter(([k]) => isValidCardSerialFormat(k))
@@ -160,7 +161,11 @@ export function subscribeGmSnitchOverview(callbacks: {
       {
         path: `${SNITCH_SYSTEM_ROOT}/config`,
         onSnapshot: (snap) => {
-          callbacks.onConfig(parseSnitchConfig(snap.val()));
+          const val = snap.val() as { requiredCount?: unknown } | null;
+          callbacks.onRawRequiredCount?.(
+            typeof val?.requiredCount === 'number' ? val.requiredCount : null,
+          );
+          callbacks.onConfig(parseSnitchConfig(val));
         },
       },
       {
@@ -377,10 +382,10 @@ export async function releaseJailedPlayerInCloud(
 }
 
 export async function updateSnitchRequiredCountInCloud(
-  requiredCount: number,
+  _requiredCount: number = DEFAULT_SNITCH_TARGET_COUNT,
   nowMs = Date.now(),
 ): Promise<{ ok: true } | { ok: false; error: string }> {
-  const count = clampSnitchTargetCount(requiredCount);
+  const count = DEFAULT_SNITCH_TARGET_COUNT;
   const ts = Math.max(1, Math.floor(nowMs));
 
   if (!isLiveSyncConfigured()) {
@@ -422,12 +427,10 @@ export async function syncOfficialFactionsToCloud(
       store.factions[e.cardSerial] = e.faction;
       store.rosterNames[e.cardSerial] = e.playerName;
     }
-    if (!store.config.updatedAtMs) {
-      store.config = {
-        requiredCount: store.config.requiredCount || DEFAULT_SNITCH_TARGET_COUNT,
-        updatedAtMs: ts,
-      };
-    }
+    store.config = {
+      requiredCount: DEFAULT_SNITCH_TARGET_COUNT,
+      updatedAtMs: ts,
+    };
     writeLocalSnitchStore(store);
     return { ok: true, count: entries.length };
   }
@@ -437,17 +440,14 @@ export async function syncOfficialFactionsToCloud(
     if (!staffAuth.ok) {
       return { ok: false, error: '請先登入總控雲端帳號後再同步官方陣營名單' };
     }
-    const [db, { get, ref, update }] = await Promise.all([
+    const [db, { ref, update }] = await Promise.all([
       getFirebaseDatabaseLazy(),
       import('firebase/database'),
     ]);
 
-    const cfgSnap = await get(ref(db, `${SNITCH_SYSTEM_ROOT}/config`)).catch(() => null);
-    const existingCfg = parseSnitchConfig(cfgSnap?.val());
-
     const patch: Record<string, unknown> = {
       config: {
-        requiredCount: existingCfg.requiredCount,
+        requiredCount: DEFAULT_SNITCH_TARGET_COUNT,
         updatedAtMs: ts,
       },
     };

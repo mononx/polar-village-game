@@ -335,7 +335,7 @@
       "config": {
         ".read": true,
         ".write": "auth != null && auth.token.email == 'gm@polar-village.hk'",
-        ".validate": "newData.hasChildren(['requiredCount', 'updatedAtMs']) && newData.child('requiredCount').isNumber() && newData.child('requiredCount').val() >= 1 && newData.child('requiredCount').val() <= 8 && newData.child('updatedAtMs').isNumber()"
+        ".validate": "newData.hasChildren(['requiredCount', 'updatedAtMs']) && newData.child('requiredCount').isNumber() && newData.child('requiredCount').val() == 3 && newData.child('updatedAtMs').isNumber()"
       },
       "roster": {
         ".read": true,
@@ -349,10 +349,10 @@
         ".read": "auth != null && (auth.token.email == 'gm@polar-village.hk' || auth.token.email == 'staff@polar-village.hk')",
         "$cardSerial": {
           ".read": "auth != null && ((!root.child('players/player_' + $cardSerial).exists() || root.child('players/player_' + $cardSerial + '/ownerUid').val() == auth.uid) || auth.token.email == 'gm@polar-village.hk' || auth.token.email == 'staff@polar-village.hk')",
-          ".write": "auth != null && (auth.token.email == 'gm@polar-village.hk' || ($cardSerial.matches(/^([1-9]|[1-3][0-9]|40)$/) && !data.exists() && newData.exists() && (!root.child('players/player_' + $cardSerial).exists() || root.child('players/player_' + $cardSerial + '/ownerUid').val() == auth.uid) && root.child('snitchSystem/exposures/' + $cardSerial + '/isJailed').val() != true && newData.child('ownerUid').val() == auth.uid && ((root.child('snitchSystem/config/requiredCount').exists() && newData.child('requiredCount').val() == root.child('snitchSystem/config/requiredCount').val()) || (!root.child('snitchSystem/config/requiredCount').exists() && newData.child('requiredCount').val() == 3))))",
+          ".write": "auth != null && (auth.token.email == 'gm@polar-village.hk' || ($cardSerial.matches(/^([1-9]|[1-3][0-9]|40)$/) && !data.exists() && newData.exists() && (!root.child('players/player_' + $cardSerial).exists() || root.child('players/player_' + $cardSerial + '/ownerUid').val() == auth.uid) && root.child('snitchSystem/exposures/' + $cardSerial + '/isJailed').val() != true && newData.child('ownerUid').val() == auth.uid && newData.child('requiredCount').val() == 3))",
           "picks": {
             "$idx": {
-              ".validate": "$idx.matches(/^[0-7]$/) && newData.hasChildren(['targetCard', 'guessedFaction']) && newData.child('targetCard').val().matches(/^([1-9]|[1-3][0-9]|40)$/) && newData.child('targetCard').val() != $cardSerial && (newData.child('guessedFaction').val() == 'red' || newData.child('guessedFaction').val() == 'blue') && newData.parent().parent().child('targetIndex/' + newData.child('targetCard').val()).val() == $idx"
+              ".validate": "$idx.matches(/^[0-2]$/) && newData.hasChildren(['targetCard', 'guessedFaction']) && newData.child('targetCard').val().matches(/^([1-9]|[1-3][0-9]|40)$/) && newData.child('targetCard').val() != $cardSerial && (newData.child('guessedFaction').val() == 'red' || newData.child('guessedFaction').val() == 'blue') && newData.parent().parent().child('targetIndex/' + newData.child('targetCard').val()).val() == $idx"
             }
           }
         }
@@ -362,7 +362,7 @@
         "$cardSerial": {
           ".read": "auth != null && ((!root.child('players/player_' + $cardSerial).exists() || root.child('players/player_' + $cardSerial + '/ownerUid').val() == auth.uid) || auth.token.email == 'gm@polar-village.hk' || auth.token.email == 'staff@polar-village.hk')",
           ".write": "auth != null && (auth.token.email == 'gm@polar-village.hk' || (!data.exists() && newData.exists() && $cardSerial.matches(/^([1-9]|[1-3][0-9]|40)$/) && newData.child('ownerUid').val() == auth.uid && newData.child('reportStatus').val() == 'used' && root.child('snitchSystem/exposures/' + $cardSerial + '/isJailed').val() != true && root.child('snitchSystem/attempts/' + $cardSerial + '/ownerUid').val() == auth.uid))",
-          ".validate": "newData.hasChildren(['cardSerial', 'playerName', 'ownerUid', 'reportStatus', 'requiredCount', 'submittedAtMs']) && newData.child('cardSerial').val() == $cardSerial && newData.child('reportStatus').val() == 'used' && (!data.exists() || newData.child('ownerUid').val() == data.child('ownerUid').val())"
+          ".validate": "newData.hasChildren(['cardSerial', 'playerName', 'ownerUid', 'reportStatus', 'requiredCount', 'submittedAtMs']) && newData.child('cardSerial').val() == $cardSerial && newData.child('reportStatus').val() == 'used' && newData.child('requiredCount').val() == 3 && (!data.exists() || newData.child('ownerUid').val() == data.child('ownerUid').val())"
         }
       },
       "exposures": {

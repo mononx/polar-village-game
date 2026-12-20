@@ -92,10 +92,10 @@ export interface CheckpointState {
 }
 
 /**
- * 佔領據點分數上限（單側最大絕對值，由原上限 5 調高為 3 倍 = 15，即 −15 至 +15）。
- * 日後只需修改此常數（例如改為 30、100 或 10000），封頂計算、進度條百分比與刻度標籤皆會自動同步縮放。
+ * 佔領據點分數上限（單側最大絕對值 = 10，即 −10 至 +10）。
+ * 日後只需修改此常數（例如改為 15、100 或 10000），封頂計算、進度條百分比與刻度標籤皆會自動同步縮放。
  */
-export const CHECKPOINT_MAX_BARRIER = 15;
+export const CHECKPOINT_MAX_BARRIER = 10;
 export const CHECKPOINT_MIN_BARRIER = -CHECKPOINT_MAX_BARRIER;
 
 export function clampBarrier(v: number): number {

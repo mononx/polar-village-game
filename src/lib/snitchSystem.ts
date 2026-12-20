@@ -137,7 +137,7 @@ export function parseSnitchConfig(raw: unknown): SnitchConfig {
       ? Math.max(0, Math.floor(obj.updatedAtMs))
       : 0;
   return {
-    requiredCount: clampSnitchTargetCount(obj.requiredCount),
+    requiredCount: DEFAULT_SNITCH_TARGET_COUNT,
     updatedAtMs,
   };
 }

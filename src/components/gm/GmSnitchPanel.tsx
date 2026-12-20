@@ -16,12 +16,9 @@ import { isLiveSyncConfigured } from '../../lib/firebaseConfig';
 import type { LiveConnectionStatus, StaffCloudRole } from '../../lib/liveSync';
 import { OFFICIAL_PLAYER_COUNT, formatPlayerLabel } from '../../lib/playerConfig';
 import {
-  DEFAULT_SNITCH_CONFIG,
+  DEFAULT_SNITCH_TARGET_COUNT,
   JAIL_THRESHOLD,
-  MAX_SNITCH_TARGETS,
-  MIN_SNITCH_TARGETS,
   type SnitchAttemptRecord,
-  type SnitchConfig,
   type SnitchExposureRecord,
   type SnitchFaction,
   type SnitchSubmissionRecord,
@@ -73,7 +70,6 @@ export const GmSnitchPanel: React.FC<GmSnitchPanelProps> = ({
   const isCommand = !syncConfigured || cloudRole === 'command';
   const isCloudStaff = !syncConfigured || cloudRole === 'command' || cloudRole === 'staff';
 
-  const [config, setConfig] = useState<SnitchConfig>({ ...DEFAULT_SNITCH_CONFIG });
   const [factions, setFactions] = useState<GmFactionEntry[]>([]);
   const [submissions, setSubmissions] = useState<SnitchSubmissionRecord[]>([]);
   const [attempts, setAttempts] = useState<SnitchAttemptRecord[]>([]);
@@ -81,7 +77,6 @@ export const GmSnitchPanel: React.FC<GmSnitchPanelProps> = ({
   const [playerNames, setPlayerNames] = useState<Record<string, string>>({});
   const [syncError, setSyncError] = useState<string>('');
 
-  const [targetCountInput, setTargetCountInput] = useState<number>(DEFAULT_SNITCH_CONFIG.requiredCount);
   const [tableFilter, setTableFilter] = useState<TableFilter>('all');
   const [tableSort, setTableSort] = useState<TableSort>('exposed_desc');
   const [settingsExpanded, setSettingsExpanded] = useState<boolean>(false);
@@ -92,6 +87,7 @@ export const GmSnitchPanel: React.FC<GmSnitchPanelProps> = ({
 
   const serverTimeOffsetRef = useRef(serverTimeOffsetMs);
   serverTimeOffsetRef.current = serverTimeOffsetMs;
+  const autoHealedConfigRef = useRef<boolean>(false);
 
   useEffect(() => {
     if (syncConfigured && !isCloudStaff) {
@@ -103,10 +99,23 @@ export const GmSnitchPanel: React.FC<GmSnitchPanelProps> = ({
       return;
     }
     return subscribeGmSnitchOverview({
-      onConfig: (cfg) => {
+      onConfig: () => {
         setSyncError('');
-        setConfig(cfg);
-        setTargetCountInput(cfg.requiredCount);
+      },
+      onRawRequiredCount: (rawCount) => {
+        if (
+          isCommand &&
+          syncConfigured &&
+          !autoHealedConfigRef.current &&
+          rawCount !== null &&
+          rawCount !== DEFAULT_SNITCH_TARGET_COUNT
+        ) {
+          autoHealedConfigRef.current = true;
+          void updateSnitchRequiredCountInCloud(
+            DEFAULT_SNITCH_TARGET_COUNT,
+            Date.now() + serverTimeOffsetRef.current,
+          );
+        }
       },
       onFactions: (list) => setFactions(list),
       onSubmissions: (subs) => setSubmissions(subs),
@@ -115,7 +124,7 @@ export const GmSnitchPanel: React.FC<GmSnitchPanelProps> = ({
       onPlayerNames: (names) => setPlayerNames(names),
       onError: (err) => setSyncError(err),
     });
-  }, [syncConfigured, isCloudStaff]);
+  }, [syncConfigured, isCloudStaff, isCommand]);
 
   useEffect(() => {
     if (!confirmClearAll) return;
@@ -258,24 +267,6 @@ export const GmSnitchPanel: React.FC<GmSnitchPanelProps> = ({
     audioFX.playVictory();
     setFeedback({ ok: true, message: `已同步 ${res.count} 位官方村民陣營至雲端保密庫！` });
     onToast?.('已同步官方陣營保密庫');
-  };
-
-  const handleSaveTargetCount = async () => {
-    if (!isCommand || busyKey) return;
-    audioFX.playTick();
-    setBusyKey('count');
-    const res = await updateSnitchRequiredCountInCloud(
-      targetCountInput,
-      Date.now() + serverTimeOffsetRef.current,
-    );
-    setBusyKey(null);
-    if (!res.ok) {
-      audioFX.playError();
-      setFeedback({ ok: false, message: res.error });
-      return;
-    }
-    audioFX.playTick();
-    setFeedback({ ok: true, message: `已設定每次篤灰需指認 ${targetCountInput} 位參加者。` });
   };
 
   const handleToggleFaction = async (entry: GmFactionEntry) => {
@@ -713,32 +704,13 @@ export const GmSnitchPanel: React.FC<GmSnitchPanelProps> = ({
 
         {settingsExpanded && (
           <div className="space-y-3 pt-1">
-            <div className="flex items-center justify-between gap-2">
-              <label htmlFor="snitch-req-count" className="text-[11px] font-bold text-[#cfe3da]">
-                每次篤灰指認人數（預設 {DEFAULT_SNITCH_CONFIG.requiredCount} 位）
-              </label>
-              <div className="flex items-center gap-1.5">
-                <input
-                  id="snitch-req-count"
-                  type="number"
-                  min={MIN_SNITCH_TARGETS}
-                  max={MAX_SNITCH_TARGETS}
-                  disabled={!isCommand}
-                  value={targetCountInput}
-                  onChange={(e) => setTargetCountInput(Number(e.target.value))}
-                  className="w-16 min-h-[38px] px-2 rounded-lg bg-pine-950 border border-gold-400/40 font-mono text-center text-white font-bold"
-                />
-                {isCommand && (
-                  <button
-                    type="button"
-                    disabled={busyKey === 'count'}
-                    onClick={() => void handleSaveTargetCount()}
-                    className="min-h-[38px] px-3 rounded-lg pv-btn-brass text-[11px] font-extrabold"
-                  >
-                    儲存
-                  </button>
-                )}
-              </div>
+            <div className="rounded-xl bg-pine-950/70 border border-gold-400/25 px-3 py-2.5 flex items-center justify-between gap-2 text-[11px]">
+              <span className="font-bold text-[#cfe3da]">
+                每次篤灰指認人數：固定 {DEFAULT_SNITCH_TARGET_COUNT} 位（累計滿 {JAIL_THRESHOLD} 次成功指證觸發坐監）
+              </span>
+              <span className="px-2 py-0.5 rounded-full bg-gold-500/15 border border-gold-400/40 font-mono font-extrabold text-gold-200 shrink-0">
+                固定 {DEFAULT_SNITCH_TARGET_COUNT} 位
+              </span>
             </div>
 
             {isCommand && (

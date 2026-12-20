@@ -481,9 +481,10 @@ describe('Workflow 3: Independent Anti-Cheat Item System (replaces removed secre
 });
 
 describe('Workflow 4: Snitch System (篤灰), Role Persistence, Announcements & Public Area Status', () => {
-  it('validates snitch picks with configurable target count (default 3), blocking duplicates and self', () => {
+  it('validates snitch picks with fixed 3-target count, normalizing stale requiredCount values to 3, blocking duplicates and self', () => {
     expect(DEFAULT_SNITCH_TARGET_COUNT).toBe(3);
-    expect(parseSnitchConfig({ requiredCount: 99 }).requiredCount).toBe(8);
+    expect(parseSnitchConfig({ requiredCount: 5 }).requiredCount).toBe(3);
+    expect(parseSnitchConfig({ requiredCount: 99 }).requiredCount).toBe(3);
     expect(parseSnitchRoster({ 'pv-03': { playerName: '阿明' } }).find((r) => r.cardSerial === '3')?.playerName).toBe(
       '阿明',
     );
@@ -827,8 +828,10 @@ describe('Security, Zero-Spoiler, Zero-Leak & RTDB Rules Contracts', () => {
     expect(snitch.attempts.$cardSerial['.write']).toContain('!data.exists()');
     expect(snitch.attempts.$cardSerial['.write']).toContain('isJailed');
     expect(snitch.attempts.$cardSerial['.write']).toContain("requiredCount').val() == 3");
+    expect(snitch.attempts.$cardSerial.picks.$idx['.validate']).toContain('/^[0-2]$/');
     expect(snitch.submissions.$cardSerial['.write']).toContain("reportStatus').val() == 'used'");
     expect(snitch.submissions.$cardSerial['.write']).toContain('isJailed');
+    expect(snitch.submissions.$cardSerial['.validate']).toContain("requiredCount').val() == 3");
     expect(snitch.exposures['.read']).toContain('jailer@polar-village.hk');
     expect(snitch.exposures.$targetCard['.read']).toBe('auth != null');
     expect(snitch.exposures.$targetCard['.write']).toContain('gmFactions');
@@ -1175,8 +1178,8 @@ describe('Security, Zero-Spoiler, Zero-Leak & RTDB Rules Contracts', () => {
 
 describe('Workflow 6: Dynamic Checkpoint Score Cap & Task QR Scanner (PuzzlesHubPage)', () => {
   it('scales CHECKPOINT_MAX_BARRIER, clampBarrier, and getBarrierProgressPercent accurately without overflow', () => {
-    expect(CHECKPOINT_MAX_BARRIER).toBe(15);
-    expect(CHECKPOINT_MIN_BARRIER).toBe(-15);
+    expect(CHECKPOINT_MAX_BARRIER).toBe(10);
+    expect(CHECKPOINT_MIN_BARRIER).toBe(-10);
 
     expect(clampBarrier(99999)).toBe(CHECKPOINT_MAX_BARRIER);
     expect(clampBarrier(-99999)).toBe(CHECKPOINT_MIN_BARRIER);
