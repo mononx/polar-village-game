@@ -71,6 +71,7 @@ export interface SnitchExposureRecord {
   isJailed: boolean;
   jailCount: number;
   jailedAtMs?: number;
+  jailedBy?: string;
   releasedAtMs?: number;
   releasedBy?: string;
   /** Synchronized mirror of `isJailed` kept for legacy hook consumers. */
@@ -312,6 +313,10 @@ export function parseSnitchExposure(
     typeof obj.jailedAtMs === 'number' && Number.isFinite(obj.jailedAtMs) && obj.jailedAtMs > 0
       ? Math.floor(obj.jailedAtMs)
       : undefined;
+  const jailedBy =
+    typeof obj.jailedBy === 'string' && obj.jailedBy.trim()
+      ? obj.jailedBy.trim().slice(0, 32)
+      : undefined;
   const releasedAtMs =
     typeof obj.releasedAtMs === 'number' && Number.isFinite(obj.releasedAtMs) && obj.releasedAtMs > 0
       ? Math.floor(obj.releasedAtMs)
@@ -348,6 +353,7 @@ export function parseSnitchExposure(
     isJailed,
     jailCount,
     ...(jailedAtMs !== undefined ? { jailedAtMs } : {}),
+    ...(jailedBy ? { jailedBy } : {}),
     ...(releasedAtMs !== undefined ? { releasedAtMs } : {}),
     ...(releasedBy ? { releasedBy } : {}),
     isExposedPunished: isJailed,
@@ -411,6 +417,7 @@ export function applyExposureIncrement(
   const nextIsJailed = alreadyJailed || shouldEnterJail;
   const nextJailCount = (current?.jailCount ?? 0) + (shouldEnterJail ? 1 : 0);
   const nextJailedAtMs = shouldEnterJail ? nowMs : current?.jailedAtMs;
+  const nextJailedBy = alreadyJailed ? current?.jailedBy : undefined;
 
   return {
     next: {
@@ -420,6 +427,7 @@ export function applyExposureIncrement(
       isJailed: nextIsJailed,
       jailCount: nextJailCount,
       ...(nextJailedAtMs !== undefined ? { jailedAtMs: nextJailedAtMs } : {}),
+      ...(nextJailedBy ? { jailedBy: nextJailedBy } : {}),
       ...(current?.releasedAtMs !== undefined ? { releasedAtMs: current.releasedAtMs } : {}),
       ...(current?.releasedBy ? { releasedBy: current.releasedBy } : {}),
       isExposedPunished: nextIsJailed,

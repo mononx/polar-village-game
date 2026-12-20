@@ -9,7 +9,7 @@
 6. **《謎題兌獎與防重複發獎核銷》**：答對後於雲端建立單筆任務完成兌獎紀錄，GM 可即時核對並原子核銷（已領獎立即更新並鎖死防重派）。
 7. **《Tool H 實體證一次性私有幕後劇本》（`#/script/...`）**：首名兌換者原子綁定所有權，其他人掃同證或開轉發連結一律不顯示內容亦不透露持有人。
 8. **《獨立防作弊道具狀態與次數核銷系統》（`#/items`）**：支援單次與多次道具、即時狀態驗證（2.1）及 Firebase Transaction 原子扣次防連點（2.2），次數耗盡立即鎖死。
-9. **《篤灰（陣營指認）、坐監封鎖與獄卒放人系統》（`#/snitch`、`#/jailer`）**：每位參加者全場限用 1 次（預設指認 3 位參加者與陣營），由 Firebase 安全規則對照 GM 保密庫執行**逐一盲測核對**（舉報者絕對不會得知猜中幾位或哪幾位對錯，亦取消 Legendary 傳說級道具兌獎）。被成功指證累計滿 5 次即觸發 `isJailed: true` 強制坐監封鎖（獨立狀態，防止釋放後瞬間重抓），鎖死所有【遊戲互動】功能並於 RTDB 規則層阻擋寫入；新增**獄卒專屬帳號（`jailer@polar-village.hk`）**可於 `#/jailer` 一鍵解鎖釋放坐監玩家。
+9. **《篤灰（陣營指認）、坐監封鎖與獄卒放人系統》（`#/snitch`、`#/jailer`）**：每位參加者全場限用 1 次（固定指認 3 位參加者與陣營），由 Firebase 安全規則對照 GM 保密庫執行**逐一盲測核對**（舉報者絕對不會得知猜中幾位或哪幾位對錯，亦取消 Legendary 傳說級道具兌獎）。被成功指證累計滿 5 次即觸發 `isJailed: true` 強制坐監封鎖（獨立狀態，防止釋放後瞬間重抓），鎖死所有【遊戲互動】功能並於 RTDB 規則層阻擋寫入；新增**獄卒專屬帳號（`jailer@polar-village.hk`）**可於 `#/jailer` 執行**強制坐監（現場收押）**與**一鍵解鎖／釋放**。
 10. **《GM 現場道具劇情確認與防重計分帳本》**：跨關卡確認交回道具／完成事件並原子記分，支持總控開關是否讓玩家即時查看官方分。
 
 ---
@@ -41,17 +41,17 @@
 3. 切換去上方 **Users（使用者）** 分頁 → 按 **Add user** 建立工作人員帳號（帳號 A、B、D 建議必建，帳號 C 選填；可設不同密碼）：
    - **帳號 A（總控專用）**：
      - Email：`gm@polar-village.hk`
-     - 權限：全場計時、第三回合反轉、勝方官方判決、公告發佈與管理、獨立道具庫建檔與重設、篤灰保密陣營庫同步／總覽與緊急解除坐監、個人劇情／幕後劇本管理、玩家分數總覽與核實、事件帳本公開開關、**全站文案與 36 題題庫編輯**、彩排一鍵重設與解除裝置綁定。
+     - 權限：全場計時、第三回合反轉、勝方官方判決、公告發佈與管理、獨立道具庫建檔與重設、篤灰保密陣營庫同步／總覽與緊急解除坐監／強制收押、個人劇情／幕後劇本管理、玩家分數總覽與核實、事件帳本公開開關、**全站文案與 36 題題庫編輯**、彩排一鍵重設與解除裝置綁定。
    - **帳號 B（前線關主共用）**：
      - Email：`staff@polar-village.hk`
      - 權限：即時協作煙囪屋與據點佔領、發佈／管理現場公告、掃碼核銷謎題兌獎、確認現場道具／關卡互動並防重計分、查看／核實玩家分數與使用道具；**安全鎖定無法修改全場計時、觸發反轉、竄改保密陣營庫、修改全站文案或清空數據**。
    - **帳號 C（文案編輯員，選填 — 供組員填 36 題／改文案專用）**：
      - Email：`editor@polar-village.hk`
      - 權限：專用登入 `#/editor`「文案與 36 題編輯室」，只可進行「✏️ 點字直編」、修改 36 題題庫（題目／答案／提示）及 Excel／CSV 匯入匯出（同步至 `/siteCopy`）；**無法登入總控控場、無法改動計時、反轉或保密陣營庫**。
-   - **帳號 D（獄卒專用 — `#/jailer` 放人面板）**：
+   - **帳號 D（獄卒專用 — `#/jailer` 收押／放人面板）**：
      - Email：`jailer@polar-village.hk`（可用環境變數 `VITE_FIREBASE_JAILER_EMAIL` 自訂）
      - 密碼：請於 Firebase Console → Authentication → Users 建立此帳號時自行設定（建議高強度密碼，如 `PolarJailer2026!`）；**單機／離線測試模式**的預設獄卒通行碼為 `660125`。
-     - 權限：**最小權限設計**——僅可讀取 `players`、`snitchSystem/roster`、`snitchSystem/exposures` 並將坐監玩家「一鍵解鎖／釋放」（把 `isJailed` 設為 `false` 並記錄釋放時間，保留累計指證次數不歸零）；**無法讀取 `gmFactions` 保密陣營庫、無法看篤灰明細、無法改動計時／反轉／分數或清空數據**。
+     - 權限：**最小權限設計**——僅可讀取 `players`、`snitchSystem/roster`、`snitchSystem/exposures`，並執行**「強制坐監（現場收押）」**（將 `isJailed` 設為 `true` 並記錄收押時間與方式）與**「一鍵解鎖／釋放」**（將 `isJailed` 設為 `false` 並記錄釋放時間），保留累計指證次數 `exposedCount` 不可竄改；**無法讀取 `gmFactions` 保密陣營庫、無法看篤灰明細、無法改動計時／反轉／分數或清空數據**。
 
 ---
 
@@ -370,16 +370,16 @@
         ".write": "auth != null && auth.token.email == 'gm@polar-village.hk'",
         "$targetCard": {
           ".read": "auth != null",
-          ".write": "auth != null && (auth.token.email == 'gm@polar-village.hk' || (auth.token.email == 'jailer@polar-village.hk' && data.exists() && newData.exists() && newData.child('isJailed').val() == false && newData.child('releasedAtMs').isNumber()) || ($targetCard.matches(/^([1-9]|[1-3][0-9]|40)$/) && newData.exists() && root.child('snitchSystem/submissions/' + newData.child('lastBy').val() + '/ownerUid').val() == auth.uid && root.child('snitchSystem/submissions/' + newData.child('lastBy').val() + '/reportStatus').val() == 'used' && !data.child('exposedBy/player_' + newData.child('lastBy').val()).exists() && root.child('snitchSystem/attempts/' + newData.child('lastBy').val() + '/picks/' + root.child('snitchSystem/attempts/' + newData.child('lastBy').val() + '/targetIndex/' + $targetCard).val() + '/guessedFaction').val() == root.child('snitchSystem/gmFactions/' + $targetCard + '/faction').val()))",
-          ".validate": "newData.hasChildren(['cardSerial', 'playerId', 'exposedCount', 'isJailed', 'jailCount', 'isExposedPunished', 'exposedBy', 'updatedAtMs']) && newData.child('cardSerial').val() == $targetCard && newData.child('playerId').val() == 'player_' + $targetCard && newData.child('updatedAtMs').isNumber()",
+          ".write": "auth != null && (auth.token.email == 'gm@polar-village.hk' || ($targetCard.matches(/^([1-9]|[1-3][0-9]|40)$/) && newData.exists() && (auth.token.email == 'jailer@polar-village.hk' || (root.child('snitchSystem/submissions/' + newData.child('lastBy').val() + '/ownerUid').val() == auth.uid && root.child('snitchSystem/submissions/' + newData.child('lastBy').val() + '/reportStatus').val() == 'used' && !data.child('exposedBy/player_' + newData.child('lastBy').val()).exists() && root.child('snitchSystem/attempts/' + newData.child('lastBy').val() + '/picks/' + root.child('snitchSystem/attempts/' + newData.child('lastBy').val() + '/targetIndex/' + $targetCard).val() + '/guessedFaction').val() == root.child('snitchSystem/gmFactions/' + $targetCard + '/faction').val()))))",
+          ".validate": "newData.hasChildren(['cardSerial', 'playerId', 'exposedCount', 'isJailed', 'jailCount', 'isExposedPunished', 'updatedAtMs']) && newData.child('cardSerial').val() == $targetCard && newData.child('playerId').val() == 'player_' + $targetCard && newData.child('updatedAtMs').isNumber() && (auth.token.email == 'gm@polar-village.hk' || auth.token.email == 'jailer@polar-village.hk' || newData.child('exposedBy/player_' + newData.child('lastBy').val()).val() == true)",
           "exposedCount": {
-            ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 40 && (auth.token.email == 'gm@polar-village.hk' || (auth.token.email == 'jailer@polar-village.hk' && newData.val() == data.val()) || (!data.exists() && newData.val() == 1) || (data.exists() && newData.val() == data.val() + 1))"
+            ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 40 && (auth.token.email == 'gm@polar-village.hk' || (auth.token.email == 'jailer@polar-village.hk' && ((!data.exists() && newData.val() == 0) || (data.exists() && newData.val() == data.val()))) || (!data.exists() && newData.val() == 1) || (data.exists() && newData.val() == data.val() + 1))"
           },
           "isJailed": {
-            ".validate": "newData.isBoolean() && (auth.token.email == 'gm@polar-village.hk' || (auth.token.email == 'jailer@polar-village.hk' && newData.val() == false) || (!data.exists() && newData.val() == false) || (data.exists() && (newData.val() == data.val() || (data.val() != true && newData.val() == true && newData.parent().child('exposedCount').val() >= 5))))"
+            ".validate": "newData.isBoolean() && (auth.token.email == 'gm@polar-village.hk' || (auth.token.email == 'jailer@polar-village.hk' && ((newData.val() == true && newData.parent().child('jailedAtMs').isNumber()) || (data.exists() && newData.val() == false && newData.parent().child('releasedAtMs').isNumber()))) || (!data.exists() && newData.val() == false) || (data.exists() && (newData.val() == data.val() || (data.val() != true && newData.val() == true && newData.parent().child('exposedCount').val() >= 5))))"
           },
           "jailCount": {
-            ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 40 && (auth.token.email == 'gm@polar-village.hk' || (auth.token.email == 'jailer@polar-village.hk' && (!data.exists() || newData.val() == data.val())) || (!data.exists() && newData.val() <= 1) || (data.exists() && newData.val() >= data.val() && newData.val() <= data.val() + 1))"
+            ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 40 && (auth.token.email == 'gm@polar-village.hk' || (!data.exists() && newData.val() <= 1) || (data.exists() && newData.val() >= data.val() && newData.val() <= data.val() + 1))"
           },
           "isExposedPunished": {
             ".validate": "newData.isBoolean() && newData.val() == newData.parent().child('isJailed').val()"

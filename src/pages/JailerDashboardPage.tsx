@@ -17,7 +17,7 @@ import {
   type LiveAuthUser,
   type LiveConnectionStatus,
 } from '../lib/liveSync';
-import { formatPlayerLabel } from '../lib/playerConfig';
+import { OFFICIAL_PLAYER_COUNT, formatPlayerLabel } from '../lib/playerConfig';
 import { verifyJailerPin } from '../lib/prng';
 import { isGmSessionUnlocked } from '../lib/roleSession';
 import {
@@ -26,6 +26,7 @@ import {
   type SnitchRosterEntry,
 } from '../lib/snitchSystem';
 import {
+  forceJailPlayerInCloud,
   releaseJailedPlayerInCloud,
   subscribeJailerOverview,
 } from '../lib/snitchSystemGm';
@@ -76,6 +77,8 @@ export const JailerDashboardPage: React.FC<JailerDashboardPageProps> = ({
   const [syncError, setSyncError] = useState('');
 
   const [confirmReleaseCard, setConfirmReleaseCard] = useState<string | null>(null);
+  const [confirmForceJailCard, setConfirmForceJailCard] = useState<string | null>(null);
+  const [selectedJailCard, setSelectedJailCard] = useState<string>('1');
   const [busyCard, setBusyCard] = useState<string | null>(null);
   const [toastMsg, setToastMsg] = useState('');
   const [historyOpen, setHistoryOpen] = useState(true);
@@ -121,6 +124,12 @@ export const JailerDashboardPage: React.FC<JailerDashboardPageProps> = ({
   }, [confirmReleaseCard]);
 
   useEffect(() => {
+    if (!confirmForceJailCard) return;
+    const id = window.setTimeout(() => setConfirmForceJailCard(null), 4000);
+    return () => window.clearTimeout(id);
+  }, [confirmForceJailCard]);
+
+  useEffect(() => {
     if (!toastMsg) return;
     const id = window.setTimeout(() => setToastMsg(''), 3200);
     return () => window.clearTimeout(id);
@@ -133,6 +142,30 @@ export const JailerDashboardPage: React.FC<JailerDashboardPageProps> = ({
       `村民 ${cardSerial}`
     );
   };
+
+  const freePlayersList = useMemo(
+    () =>
+      Array.from({ length: OFFICIAL_PLAYER_COUNT }, (_, idx) => {
+        const cardSerial = String(idx + 1);
+        const rec = exposures[cardSerial];
+        return {
+          cardSerial,
+          exposedCount: rec?.exposedCount ?? 0,
+          isJailed: Boolean(rec?.isJailed),
+        };
+      }).filter((p) => !p.isJailed),
+    [exposures],
+  );
+
+  useEffect(() => {
+    if (freePlayersList.length === 0) {
+      if (selectedJailCard !== '') setSelectedJailCard('');
+      return;
+    }
+    if (!freePlayersList.some((p) => p.cardSerial === selectedJailCard)) {
+      setSelectedJailCard(freePlayersList[0].cardSerial);
+    }
+  }, [freePlayersList, selectedJailCard]);
 
   const jailedList = useMemo(
     () =>
@@ -228,6 +261,34 @@ export const JailerDashboardPage: React.FC<JailerDashboardPageProps> = ({
     }
     audioFX.playVictory();
     setToastMsg(`✅ 已釋放 ${formatPlayerLabel(rec.cardSerial)}・${resolvePlayerName(rec.cardSerial)}，對方手機將立即解除封鎖！`);
+  };
+
+  const handleForceJailTap = async (cardSerial: string) => {
+    if (busyCard || !cardSerial) return;
+    if (confirmForceJailCard !== cardSerial) {
+      audioFX.playWarningTick();
+      setConfirmForceJailCard(cardSerial);
+      return;
+    }
+    setConfirmForceJailCard(null);
+    setBusyCard(cardSerial);
+    const actorTag =
+      authUser?.email === firebaseCfg.defaultStaffEmail ? '總控 GM 強制收押' : '獄卒強制收押';
+    const res = await forceJailPlayerInCloud(
+      cardSerial,
+      actorTag,
+      Date.now() + serverTimeOffsetRef.current,
+    );
+    setBusyCard(null);
+    if (!res.ok) {
+      audioFX.playError();
+      setToastMsg(`❌ ${res.error}`);
+      return;
+    }
+    audioFX.playWarningTick();
+    setToastMsg(
+      `⛓️ 已強制收押 ${formatPlayerLabel(cardSerial)}・${resolvePlayerName(cardSerial)}，對方手機將立即進入坐監封鎖！`,
+    );
   };
 
   const handleLogout = async () => {
@@ -481,7 +542,7 @@ export const JailerDashboardPage: React.FC<JailerDashboardPageProps> = ({
                 <CheckCircle2 className="w-7 h-7 text-emerald-300 mx-auto" aria-hidden="true" />
                 <div className="text-xs font-extrabold text-emerald-200">目前沒有正在坐監的玩家</div>
                 <div className="text-[11px] text-[#9ebbb0]">
-                  一旦有玩家累計被篤灰指證滿 {JAIL_THRESHOLD} 次，將即時出現在這裡。
+                  一旦有玩家累計被篤灰指證滿 {JAIL_THRESHOLD} 次，或由獄卒執行「強制坐監」，將即時出現在這裡。
                 </div>
               </div>
             ) : (
@@ -506,6 +567,17 @@ export const JailerDashboardPage: React.FC<JailerDashboardPageProps> = ({
                             <span>累計指證：{rec.exposedCount} / {JAIL_THRESHOLD}</span>
                             <span>第 {Math.max(1, rec.jailCount)} 次入獄</span>
                             <span>入獄：{formatClockHMS(rec.jailedAtMs)}</span>
+                          </div>
+                          <div className="mt-1">
+                            {rec.jailedBy ? (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-950/80 border border-amber-400/50 text-[10px] font-extrabold text-amber-200">
+                                ⛓️ {rec.jailedBy}
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-rose-900/60 border border-rose-400/40 text-[10px] font-bold text-rose-100">
+                                篤灰達標
+                              </span>
+                            )}
                           </div>
                         </div>
                         <span className="px-2 py-0.5 rounded-full bg-rose-700/80 border border-rose-300/60 text-[10px] font-extrabold text-white shrink-0">
@@ -539,6 +611,62 @@ export const JailerDashboardPage: React.FC<JailerDashboardPageProps> = ({
             )}
           </section>
 
+          {/* Force Jail (現場收押) Card */}
+          <section className={`rounded-2xl ${cardClass} border border-amber-400/45 p-4 space-y-3`}>
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="font-serif text-base font-extrabold text-amber-200 flex items-center gap-1.5">
+                <Lock className="w-4 h-4 shrink-0" aria-hidden="true" />
+                <span>⛓️ 強制坐監（現場收押）</span>
+              </h2>
+              <span className="text-[10.5px] text-[#9ebbb0]">雙擊確認收押</span>
+            </div>
+            <p className="text-[11px] text-[#b9d0c6] leading-relaxed">
+              可直接指定任意未坐監玩家立即強制坐監（不改變其累計篤灰次數），對方手機將即刻鎖定全部【遊戲互動】。
+            </p>
+            {freePlayersList.length === 0 ? (
+              <div className="rounded-xl bg-black/25 border border-white/10 p-3 text-center text-xs font-bold text-[#9ebbb0]">
+                目前所有玩家皆已在坐監中
+              </div>
+            ) : (
+              <div className="space-y-2.5">
+                <select
+                  aria-label="選擇強制坐監玩家"
+                  value={selectedJailCard}
+                  onChange={(e) => {
+                    setSelectedJailCard(e.target.value);
+                    setConfirmForceJailCard(null);
+                  }}
+                  className={`w-full min-h-[46px] px-3 py-2 rounded-xl ${wellClass} border border-amber-400/40 font-mono text-xs font-bold text-white focus:outline-none focus:border-amber-300`}
+                >
+                  {freePlayersList.map((p) => (
+                    <option key={p.cardSerial} value={p.cardSerial}>
+                      {formatPlayerLabel(p.cardSerial)}・{resolvePlayerName(p.cardSerial)}（指證 {p.exposedCount}/{JAIL_THRESHOLD}）
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  disabled={!selectedJailCard || busyCard === selectedJailCard}
+                  onClick={() => void handleForceJailTap(selectedJailCard)}
+                  className={`w-full min-h-[46px] rounded-xl font-extrabold text-xs border flex items-center justify-center gap-1.5 transition-all active:scale-[0.98] disabled:opacity-50 ${
+                    confirmForceJailCard === selectedJailCard
+                      ? 'bg-amber-400 border-amber-200 text-pine-950 shadow'
+                      : 'bg-crimson-800 hover:bg-crimson-700 border-rose-400/75 text-white'
+                  }`}
+                >
+                  <ShieldAlert className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  <span>
+                    {busyCard === selectedJailCard
+                      ? '正在強制收押…'
+                      : confirmForceJailCard === selectedJailCard
+                      ? `⚠️ 再點一次確認收押 ${formatPlayerLabel(selectedJailCard)}！`
+                      : '⛓️ 強制坐監（立即鎖定對方手機）'}
+                  </span>
+                </button>
+              </div>
+            )}
+          </section>
+
           {/* Warning List (3-4 hits) */}
           {warningList.length > 0 && (
             <section className={`rounded-2xl ${wellClass} border border-amber-400/40 p-3.5 space-y-2 text-xs`}>
@@ -546,22 +674,40 @@ export const JailerDashboardPage: React.FC<JailerDashboardPageProps> = ({
                 ⚠️ 即將達標預警（3–{JAIL_THRESHOLD - 1} 次）
               </div>
               <div className="space-y-1.5">
-                {warningList.map((rec) => (
-                  <div
-                    key={rec.cardSerial}
-                    className="rounded-xl bg-amber-950/45 border border-amber-400/35 px-3 py-2 flex items-center justify-between gap-2"
-                  >
-                    <span className="font-bold text-white">
-                      <span className="font-mono text-gold-200 mr-1.5">
-                        {formatPlayerLabel(rec.cardSerial)}
-                      </span>
-                      {resolvePlayerName(rec.cardSerial)}
-                    </span>
-                    <span className="font-mono font-extrabold text-amber-200">
-                      {rec.exposedCount} / {JAIL_THRESHOLD} 次
-                    </span>
-                  </div>
-                ))}
+                {warningList.map((rec) => {
+                  const isConfirming = confirmForceJailCard === rec.cardSerial;
+                  const isBusy = busyCard === rec.cardSerial;
+                  return (
+                    <div
+                      key={rec.cardSerial}
+                      className="rounded-xl bg-amber-950/45 border border-amber-400/35 px-3 py-2 flex items-center justify-between gap-2"
+                    >
+                      <div className="min-w-0">
+                        <span className="font-bold text-white block truncate">
+                          <span className="font-mono text-gold-200 mr-1.5">
+                            {formatPlayerLabel(rec.cardSerial)}
+                          </span>
+                          {resolvePlayerName(rec.cardSerial)}
+                        </span>
+                        <span className="font-mono font-extrabold text-[10.5px] text-amber-200">
+                          {rec.exposedCount} / {JAIL_THRESHOLD} 次
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => void handleForceJailTap(rec.cardSerial)}
+                        className={`min-h-[36px] px-2.5 py-1 rounded-lg text-[10.5px] font-extrabold border shrink-0 disabled:opacity-50 ${
+                          isConfirming
+                            ? 'bg-amber-400 border-amber-200 text-pine-950'
+                            : 'bg-crimson-800/90 border-rose-400/65 text-rose-100'
+                        }`}
+                      >
+                        {isBusy ? '處理中…' : isConfirming ? '確認收押?' : '強制坐監'}
+                      </button>
+                    </div>
+                  );
+                })}
               </div>
             </section>
           )}

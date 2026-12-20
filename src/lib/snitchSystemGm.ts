@@ -8,7 +8,7 @@ import {
   runTransactionWithLiveSeed,
   subscribeStaffRtdbNodes,
 } from './liveSync';
-import { getAllOfficialCardSerials } from './playerConfig';
+import { getAllOfficialCardSerials, toPlayerProfileKey } from './playerConfig';
 import {
   LOCAL_PLAYERS_STORAGE_KEY,
   isValidCardSerialFormat,
@@ -360,10 +360,11 @@ export async function releaseJailedPlayerInCloud(
         isJailed: false,
         jailCount: current.jailCount,
         ...(current.jailedAtMs !== undefined ? { jailedAtMs: current.jailedAtMs } : {}),
+        ...(current.jailedBy ? { jailedBy: current.jailedBy } : {}),
         releasedAtMs: ts,
         releasedBy: actor,
         isExposedPunished: false,
-        exposedBy: current.exposedBy,
+        ...(Object.keys(current.exposedBy).length > 0 ? { exposedBy: current.exposedBy } : {}),
         ...(current.lastBy ? { lastBy: current.lastBy } : {}),
         updatedAtMs: ts,
       };
@@ -374,6 +375,100 @@ export async function releaseJailedPlayerInCloud(
     const parsed = parseSnitchExposure(serial, tx.snapshot.val());
     if (!parsed) {
       return { ok: false, error: '讀取釋放後狀態失敗' };
+    }
+    return { ok: true, record: parsed };
+  } catch (err) {
+    return { ok: false, error: formatLiveSyncErrorZh(err) };
+  }
+}
+
+/**
+ * Forces a player directly into jail (`isJailed: true`, records `jailedAtMs` & `jailedBy`, increments `jailCount`)
+ * WITHOUT modifying `exposedCount` or `exposedBy`. Works even for players with 0 exposures.
+ * Accessible to both Jailer (`jailer@polar-village.hk`) and Command GM (`gm@polar-village.hk`).
+ */
+export async function forceJailPlayerInCloud(
+  cardSerial: string,
+  jailedBy: string,
+  nowMs = Date.now(),
+): Promise<{ ok: true; record: SnitchExposureRecord } | { ok: false; error: string }> {
+  const serial = normalizeCardSerial(cardSerial);
+  if (!isValidCardSerialFormat(serial)) {
+    return { ok: false, error: '無效玩家編號' };
+  }
+  const actor = jailedBy.trim().slice(0, 32) || '獄卒強制收押';
+  const ts = Math.max(1, Math.floor(Number.isFinite(nowMs) ? nowMs : Date.now()));
+
+  if (!isLiveSyncConfigured()) {
+    const store = readLocalSnitchStore();
+    const cur = store.exposures[serial];
+    if (cur?.isJailed) {
+      return { ok: false, error: '該玩家目前已經在坐監中' };
+    }
+    const next: SnitchExposureRecord = {
+      cardSerial: serial,
+      playerId: toPlayerProfileKey(serial),
+      exposedCount: cur?.exposedCount ?? 0,
+      isJailed: true,
+      jailCount: (cur?.jailCount ?? 0) + 1,
+      jailedAtMs: ts,
+      jailedBy: actor,
+      ...(cur?.releasedAtMs !== undefined ? { releasedAtMs: cur.releasedAtMs } : {}),
+      ...(cur?.releasedBy ? { releasedBy: cur.releasedBy } : {}),
+      isExposedPunished: true,
+      exposedBy: cur?.exposedBy ? { ...cur.exposedBy } : {},
+      ...(cur?.lastBy ? { lastBy: cur.lastBy } : {}),
+      updatedAtMs: ts,
+    };
+    store.exposures[serial] = next;
+    writeLocalSnitchStore(store);
+    return { ok: true, record: next };
+  }
+
+  try {
+    const auth = await ensureJailerOrCommandAuthReady();
+    if (!auth.ok) {
+      return { ok: false, error: '請先登入獄卒或總控雲端帳號後再強制收押' };
+    }
+    const [db, { ref }] = await Promise.all([
+      getFirebaseDatabaseLazy(),
+      import('firebase/database'),
+    ]);
+    const expRef = ref(db, `${SNITCH_SYSTEM_ROOT}/exposures/${serial}`);
+    let alreadyJailed = false;
+    const tx = await runTransactionWithLiveSeed(expRef, (currentRaw) => {
+      const current = parseSnitchExposure(serial, currentRaw);
+      if (current?.isJailed) {
+        alreadyJailed = true;
+        return undefined;
+      }
+      return {
+        cardSerial: serial,
+        playerId: toPlayerProfileKey(serial),
+        exposedCount: current?.exposedCount ?? 0,
+        isJailed: true,
+        jailCount: (current?.jailCount ?? 0) + 1,
+        jailedAtMs: ts,
+        jailedBy: actor,
+        ...(current?.releasedAtMs !== undefined ? { releasedAtMs: current.releasedAtMs } : {}),
+        ...(current?.releasedBy ? { releasedBy: current.releasedBy } : {}),
+        isExposedPunished: true,
+        ...(current && Object.keys(current.exposedBy).length > 0
+          ? { exposedBy: current.exposedBy }
+          : {}),
+        ...(current?.lastBy ? { lastBy: current.lastBy } : {}),
+        updatedAtMs: ts,
+      };
+    });
+    if (!tx.committed) {
+      return {
+        ok: false,
+        error: alreadyJailed ? '該玩家目前已經在坐監中' : '未能執行強制收押，請確認權限或安全規則',
+      };
+    }
+    const parsed = parseSnitchExposure(serial, tx.snapshot.val());
+    if (!parsed) {
+      return { ok: false, error: '讀取收押後狀態失敗' };
     }
     return { ok: true, record: parsed };
   } catch (err) {

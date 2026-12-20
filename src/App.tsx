@@ -411,6 +411,7 @@ export const App: React.FC = () => {
   );
   const [playerSnitchStatus, setPlayerSnitchStatus] = useState<ReportStatus>('unused');
   const [playerExposure, setPlayerExposure] = useState<SnitchExposureRecord | null>(null);
+  const [playerExposureLoaded, setPlayerExposureLoaded] = useState<boolean>(false);
   const [playerEffectInbox, setPlayerEffectInbox] = useState<ItemEffectEventRecord[]>([]);
   const [jailAlertPending, setJailAlertPending] = useState<boolean>(false);
   const [jailReleasedNotice, setJailReleasedNotice] = useState<boolean>(false);
@@ -562,20 +563,37 @@ export const App: React.FC = () => {
   useEffect(() => {
     if (isGmMode || isRoleSwitching || route.view === 'jailer' || !playerCardSerial) {
       setPlayerExposure(null);
+      setPlayerExposureLoaded(false);
       return;
     }
+    setPlayerExposureLoaded(false);
     return subscribePlayerExposureStatus(playerCardSerial, {
-      onExposure: setPlayerExposure,
+      onExposure: (rec) => {
+        setPlayerExposure(rec);
+        setPlayerExposureLoaded(true);
+      },
     });
   }, [isGmMode, isRoleSwitching, route.view, playerCardSerial]);
 
+  const inStaffJailContext = isGmMode || isRoleSwitching || route.view === 'jailer';
   const isPlayerJailed =
-    !isGmMode &&
-    route.view !== 'jailer' &&
-    Boolean(playerCardSerial && playerExposure?.isJailed);
+    !inStaffJailContext && Boolean(playerCardSerial && playerExposure?.isJailed);
 
   // Trigger full-screen alert on jail entry, hook callback per jailCount, and release toast on unlock
   useEffect(() => {
+    if (inStaffJailContext) {
+      return;
+    }
+    if (!playerCardSerial) {
+      prevIsJailedRef.current = false;
+      setJailAlertPending(false);
+      punishmentFiredKeyRef.current = '';
+      return;
+    }
+    if (!playerExposureLoaded) {
+      return;
+    }
+
     const wasJailed = prevIsJailedRef.current;
     prevIsJailedRef.current = isPlayerJailed;
 
@@ -607,7 +625,7 @@ export const App: React.FC = () => {
       punishmentFiredKeyRef.current = key;
       onTriggerExposePunishment(playerExposure.playerId, playerExposure);
     }
-  }, [isPlayerJailed, playerExposure]);
+  }, [inStaffJailContext, playerCardSerial, playerExposureLoaded, isPlayerJailed, playerExposure]);
 
   useEffect(() => {
     if (!jailReleasedNotice) return;
@@ -783,6 +801,7 @@ export const App: React.FC = () => {
         exposedCount={playerExposure.exposedCount}
         jailCount={playerExposure.jailCount}
         jailedAtMs={playerExposure.jailedAtMs}
+        jailedBy={playerExposure.jailedBy}
         onGoToInfo={(hash) => {
           setJailAlertPending(false);
           navigate(hash);
@@ -813,10 +832,14 @@ export const App: React.FC = () => {
           <AlertTriangle className="w-4 h-4 sm:w-5 sm:h-5 text-amber-200 shrink-0 animate-pulse" aria-hidden="true" />
           <div className="min-w-0 leading-snug">
             <div className="text-xs sm:text-sm font-extrabold tracking-wide text-white">
-              🚨 坐監封鎖中｜你的陣營已被多人識破，所有【遊戲互動】已鎖定！
+              {playerExposure.jailedBy
+                ? '🚨 坐監封鎖中｜你已被強制收押坐監，所有【遊戲互動】已鎖定！'
+                : '🚨 坐監封鎖中｜你的陣營已被多人識破，所有【遊戲互動】已鎖定！'}
             </div>
             <div className="text-[10.5px] sm:text-[11px] font-mono text-rose-100/95">
-              {formatPlayerLabel(playerCardSerial)} · 累計被指證 {playerExposure.exposedCount} 次（門檻 {JAIL_THRESHOLD} 次）· 僅可查閱規則／線索／公告，等待獄卒解鎖…
+              {playerExposure.jailedBy
+                ? `${formatPlayerLabel(playerCardSerial)} · 收押方式：${playerExposure.jailedBy} · 僅可查閱規則／線索／公告，等待獄卒解鎖…`
+                : `${formatPlayerLabel(playerCardSerial)} · 累計被指證 ${playerExposure.exposedCount} 次（門檻 ${JAIL_THRESHOLD} 次）· 僅可查閱規則／線索／公告，等待獄卒解鎖…`}
             </div>
           </div>
         </div>

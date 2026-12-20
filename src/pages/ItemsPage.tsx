@@ -159,7 +159,6 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
 
   // === 2.2 Direct Activation -> Confirm -> Atomic Deduction State ===
   const [identity, setIdentity] = useState<PlayerIdentity | null>(initialIdentity);
-  const [editingIdentity, setEditingIdentity] = useState<boolean>(false);
   const [draftSerial, setDraftSerial] = useState<string>(initialIdentity?.cardSerial ?? '');
   const [draftName, setDraftName] = useState<string>(initialIdentity?.playerName ?? '');
   const [identityError, setIdentityError] = useState<string>('');
@@ -469,7 +468,7 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
   // === 2.2 Identity Binding & Direct Activation Confirmation ===
   const handleBindIdentity = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (identityBusy) return;
+    if (identityBusy || identity || loadPlayerIdentity()) return;
     audioFX.unlock();
     const normSerial = normalizeCardSerial(draftSerial);
     const cleanName = draftName.trim().slice(0, 32);
@@ -502,7 +501,6 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
     setIdentity(saved);
     setDraftSerial(normSerial);
     setDraftName(cleanName);
-    setEditingIdentity(false);
 
     // Switching identity immediately clears any prior loaded/activated item state to prevent cross-player leaks
     useLookupSeqRef.current += 1;
@@ -586,9 +584,6 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
         );
       } else {
         setUseItemError(itemRes.error);
-      }
-      if (itemRes.reason === 'identity_required') {
-        setEditingIdentity(true);
       }
       return;
     }
@@ -731,9 +726,6 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
           setUseItemData(null);
           setUseItemLoaded(false);
           setUseItemError(res.error);
-          if (!isGmMode) {
-            setEditingIdentity(true);
-          }
           return;
         }
         if (res.latestItem !== undefined) {
@@ -1136,38 +1128,31 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
           {/* Player Card Identity Strip (required in 2.2 Use tab) */}
           {!isGmMode && (
             <section className={`rounded-2xl ${cardClass} p-3.5 text-xs space-y-2.5`}>
-              {identity && !editingIdentity ? (
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <IdCard className="w-4 h-4 text-gold-300 shrink-0" aria-hidden="true" />
-                    <span className="font-mono font-extrabold text-gold-200">
-                      {formatPlayerLabel(identity.cardSerial)}
+              {identity ? (
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <IdCard className="w-4 h-4 text-gold-300 shrink-0" aria-hidden="true" />
+                      <span className="font-mono font-extrabold text-gold-200">
+                        {formatPlayerLabel(identity.cardSerial)}
+                      </span>
+                      <span className="truncate font-bold text-[#e7f1ec]">{identity.playerName}</span>
+                    </div>
+                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-950/80 border border-emerald-400/50 text-[10.5px] font-extrabold text-emerald-200 shrink-0 whitespace-nowrap">
+                      <Lock className="w-3 h-3" aria-hidden="true" />
+                      <span>🔒 已鎖定</span>
                     </span>
-                    <span className="truncate font-bold text-[#e7f1ec]">{identity.playerName}</span>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => setEditingIdentity(true)}
-                    className="min-h-[36px] px-2.5 py-1 rounded-lg pv-btn-ghost text-[11px] font-bold shrink-0"
-                  >
-                    切換玩家
-                  </button>
+                  <p className="text-[10.5px] text-[#9bb8ab] leading-snug">
+                    身分綁定後不可自行切換；如誤填請聯絡工作人員／總控協助重設。
+                  </p>
                 </div>
               ) : (
                 <form onSubmit={handleBindIdentity} className="space-y-2">
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-bold text-gold-200">
-                      {identity ? '切換／重入玩家身分' : '輸入玩家數字編號與名字登入（必填）'}
+                      輸入玩家數字編號與名字登入（必填）
                     </span>
-                    {identity && (
-                      <button
-                        type="button"
-                        onClick={() => setEditingIdentity(false)}
-                        className="text-[11px] font-bold text-[#a5c1b5]"
-                      >
-                        取消
-                      </button>
-                    )}
                   </div>
                   <div className="grid grid-cols-2 gap-2">
                     <input
@@ -1188,8 +1173,8 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
                       className={`min-h-[42px] px-3 py-1.5 rounded-xl ${wellClass} border border-gold-500/35 text-xs font-bold text-white`}
                     />
                   </div>
-                  <p className="text-[10.5px] text-[#9bb8ab] leading-snug">
-                    換手機或清快取？輸入原本的「數字編號＋相同名字」即可無縫找回帳號進度。
+                  <p className="text-[10.5px] text-amber-200/95 font-bold leading-snug">
+                    ⚠️ 確認登入後將鎖定身分，無法自行切換。換手機或清快取？輸入原本的「數字編號＋相同名字」即可找回。
                   </p>
                   {identityError && <div className="text-[11px] font-bold text-rose-300">{identityError}</div>}
                   <button

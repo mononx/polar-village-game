@@ -169,6 +169,7 @@ import {
   writeLocalSnitchStore,
 } from '../lib/snitchSystem';
 import {
+  forceJailPlayerInCloud,
   parseAllSnitchAttempts,
   parseAllSnitchExposures,
   releaseJailedPlayerInCloud,
@@ -2605,10 +2606,58 @@ describe('Workflow 13: Face-to-Face Item Confirmation, Urgent Timer Visuals, Num
       ]);
       expect(coerced['7']?.exposedCount).toBe(5);
       expect(coerced['7']?.isJailed).toBe(true);
+
+      // Force-jail on a 0-exposure player (#12) works cleanly without altering exposedCount
+      const forced = await forceJailPlayerInCloud('12', '獄卒強制收押', 1_765_820_030_000);
+      expect(forced.ok).toBe(true);
+      if (forced.ok) {
+        expect(forced.record.isJailed).toBe(true);
+        expect(forced.record.exposedCount).toBe(0);
+        expect(forced.record.jailCount).toBe(1);
+        expect(forced.record.jailedBy).toBe('獄卒強制收押');
+      }
+      const dupForced = await forceJailPlayerInCloud('12', '獄卒強制收押', 1_765_820_031_000);
+      expect(dupForced.ok).toBe(false);
+
+      const rel12 = await releaseJailedPlayerInCloud('12', '獄卒', 1_765_820_035_000);
+      expect(rel12.ok).toBe(true);
+      if (rel12.ok) {
+        expect(rel12.record.isJailed).toBe(false);
+        expect(rel12.record.exposedCount).toBe(0);
+        expect(rel12.record.jailCount).toBe(1);
+      }
+
+      // Subsequent 5 unique snitches trigger automatic jailCount=2 and clear jailedBy
+      let rec12 = rel12.ok ? rel12.record : null;
+      for (let r = 1; r <= 5; r += 1) {
+        const inc = applyExposureIncrement(rec12, {
+          targetCard: '12',
+          reporterCard: String(r),
+          nowMs: 1_765_820_040_000 + r,
+        });
+        expect(inc.changed).toBe(true);
+        rec12 = inc.next;
+      }
+      expect(rec12?.exposedCount).toBe(5);
+      expect(rec12?.isJailed).toBe(true);
+      expect(rec12?.jailCount).toBe(2);
+      expect(rec12?.jailedBy).toBeUndefined();
     } finally {
       unregister();
       vi.unstubAllGlobals();
     }
+
+    const cluesSrc = fs.readFileSync(path.resolve(__dirname, '../pages/CluesPage.tsx'), 'utf8');
+    expect(cluesSrc).not.toContain('editingIdentity');
+    expect(cluesSrc).not.toMatch(/>\s*更改身分\s*</);
+    expect(cluesSrc).toContain('🔒 已綁定鎖定');
+    const itemsSrc = fs.readFileSync(path.resolve(__dirname, '../pages/ItemsPage.tsx'), 'utf8');
+    expect(itemsSrc).not.toContain('editingIdentity');
+    expect(itemsSrc).not.toContain('切換玩家');
+    expect(itemsSrc).toContain('🔒 已鎖定');
+    const puzzleShellSrc = fs.readFileSync(path.resolve(__dirname, '../components/PuzzleShell.tsx'), 'utf8');
+    expect(puzzleShellSrc).not.toContain('editingDirectId');
+    expect(puzzleShellSrc).not.toContain('更換身分');
 
     const appSrc = fs.readFileSync(path.resolve(__dirname, '../App.tsx'), 'utf8');
     expect(appSrc).toContain('subscribePlayerExposureStatus');
@@ -2661,6 +2710,8 @@ describe('Workflow 13: Face-to-Face Item Confirmation, Urgent Timer Visuals, Num
     expect(parsed.rules.snitchSystem.exposures.$targetCard.exposedCount['.validate']).toContain('data.val() + 1');
     expect(parsed.rules.snitchSystem.exposures.$targetCard.isJailed['.validate']).toContain('>= 5');
     expect(parsed.rules.snitchSystem.exposures.$targetCard.isJailed['.validate']).toContain('jailer@polar-village.hk');
+    expect(parsed.rules.snitchSystem.exposures.$targetCard.isJailed['.validate']).toContain('jailedAtMs');
+    expect(parsed.rules.snitchSystem.exposures.$targetCard.isJailed['.validate']).toContain('releasedAtMs');
     expect(parsed.rules.snitchSystem.exposures.$targetCard['.write']).toContain('jailer@polar-village.hk');
     expect(parsed.rules.snitchSystem.exposures.$targetCard['.write']).toContain('gmFactions');
     expect(parsed.rules.snitchSystem.exposures.$targetCard.exposedBy.$reporterKey['.validate']).toContain('player_');

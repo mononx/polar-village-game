@@ -165,7 +165,7 @@ export const SnitchPage: React.FC<SnitchPageProps> = ({
 
   const handleBindIdentity = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (identityBusy) return;
+    if (identityBusy || identity || loadPlayerIdentity()) return;
     audioFX.unlock();
 
     const normSerial = normalizeCardSerial(draftSerial);
@@ -425,6 +425,10 @@ export const SnitchPage: React.FC<SnitchPageProps> = ({
                 {identityError}
               </div>
             )}
+
+            <p className="text-[11px] font-bold text-amber-200/95 leading-snug">
+              ⚠️ 綁定後無法自行更改身分，請確認號碼與姓名無誤。
+            </p>
 
             <button
               type="submit"

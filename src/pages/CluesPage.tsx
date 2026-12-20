@@ -45,6 +45,7 @@ import {
   ChevronUp,
   IdCard,
   KeyRound,
+  Lock,
   ScrollText,
   Shield,
   Sparkles,
@@ -85,7 +86,6 @@ export const CluesPage: React.FC<CluesPageProps> = ({
     initialScriptCode ? 'scripts' : 'missions',
   );
   const [identity, setIdentity] = useState<PlayerIdentity | null>(initialIdentity);
-  const [editingIdentity, setEditingIdentity] = useState<boolean>(() => !initialIdentity);
   const [draftSerial, setDraftSerial] = useState<string>(initialIdentity?.cardSerial ?? '');
   const [draftName, setDraftName] = useState<string>(initialIdentity?.playerName ?? '');
   const [identityError, setIdentityError] = useState<string>('');
@@ -181,7 +181,6 @@ export const CluesPage: React.FC<CluesPageProps> = ({
       if (latest) {
         setDraftSerial(latest.cardSerial);
         setDraftName(latest.playerName);
-        setEditingIdentity(false);
       }
     };
     window.addEventListener(PLAYER_IDENTITY_EVENT, syncIdentity);
@@ -266,7 +265,7 @@ export const CluesPage: React.FC<CluesPageProps> = ({
 
   const handleBindIdentity = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (bindBusy) return;
+    if (bindBusy || identity || loadPlayerIdentity()) return;
     audioFX.unlock();
     const normSerial = normalizeCardSerial(draftSerial);
     const cleanName = draftName.trim().slice(0, 32);
@@ -325,7 +324,6 @@ export const CluesPage: React.FC<CluesPageProps> = ({
     setIdentity(nextIdentity);
     setDraftSerial(normSerial);
     setDraftName(cleanName);
-    setEditingIdentity(false);
     setRedeemFeedback(null);
     audioFX.playTick();
   };
@@ -495,34 +493,30 @@ export const CluesPage: React.FC<CluesPageProps> = ({
             <IdCard className="w-4 h-4 text-gold-300 shrink-0" aria-hidden="true" />
             <span>玩家身分核對</span>
           </h2>
-          {identity && !editingIdentity && (
-            <button
-              type="button"
-              onClick={() => {
-                audioFX.playTick();
-                setDraftSerial(identity.cardSerial);
-                setDraftName(identity.playerName);
-                setIdentityError('');
-                setEditingIdentity(true);
-              }}
-              className="min-h-[44px] px-3 py-1.5 rounded-xl pv-btn-ghost text-xs font-extrabold text-gold-200 shrink-0"
-            >
-              更改身分
-            </button>
+          {identity && (
+            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-950/80 border border-emerald-400/50 text-[10.5px] font-extrabold text-emerald-200 shrink-0 whitespace-nowrap">
+              <Lock className="w-3 h-3" aria-hidden="true" />
+              <span>🔒 已綁定鎖定</span>
+            </span>
           )}
         </div>
 
-        {identity && !editingIdentity ? (
-          <div className={`rounded-xl ${wellSurfaceClass} px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs`}>
-            <div className="min-w-0 flex items-center gap-2">
-              <span className="px-2 py-0.5 rounded-lg bg-gold-400/20 border border-gold-400/50 font-mono font-extrabold text-gold-200 shrink-0">
-                {formatPlayerLabel(identity.cardSerial)}
+        {identity ? (
+          <div className="space-y-1.5">
+            <div className={`rounded-xl ${wellSurfaceClass} px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs`}>
+              <div className="min-w-0 flex items-center gap-2">
+                <span className="px-2 py-0.5 rounded-lg bg-gold-400/20 border border-gold-400/50 font-mono font-extrabold text-gold-200 shrink-0">
+                  {formatPlayerLabel(identity.cardSerial)}
+                </span>
+                <span className="font-extrabold text-[#f5f3ea] truncate">{identity.playerName}</span>
+              </div>
+              <span className="text-[11px] font-bold text-emerald-300 shrink-0 whitespace-nowrap">
+                ✓ 已鎖定
               </span>
-              <span className="font-extrabold text-[#f5f3ea] truncate">{identity.playerName}</span>
             </div>
-            <span className="text-[11px] font-bold text-emerald-300 shrink-0 whitespace-nowrap">
-              ✓ 已綁定
-            </span>
+            <p className={`text-[10.5px] leading-snug ${subTextClass}`}>
+              身分綁定後不可自行更改；如誤填請聯絡工作人員／總控協助重設。
+            </p>
           </div>
         ) : (
           <form onSubmit={(e) => void handleBindIdentity(e)} className="space-y-3">
@@ -586,29 +580,18 @@ export const CluesPage: React.FC<CluesPageProps> = ({
               </div>
             )}
 
-            <div className="flex gap-2">
-              {identity && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    audioFX.playTick();
-                    setIdentityError('');
-                    setEditingIdentity(false);
-                  }}
-                  className="min-h-[48px] px-4 py-2.5 rounded-xl pv-btn-ghost text-xs font-extrabold shrink-0"
-                >
-                  取消
-                </button>
-              )}
-              <button
-                type="submit"
-                disabled={bindBusy}
-                className="flex-1 min-h-[48px] px-4 py-2.5 rounded-xl pv-btn-brass text-sm font-extrabold flex items-center justify-center gap-1.5 disabled:opacity-55"
-              >
-                <IdCard className="w-4 h-4 shrink-0" aria-hidden="true" />
-                <span>{bindBusy ? '綁定驗證中…' : '確認綁定身份'}</span>
-              </button>
-            </div>
+            <p className="rounded-xl bg-amber-950/60 border border-amber-400/40 px-3 py-2 text-[11px] font-bold text-amber-200 leading-snug">
+              ⚠️ 確認綁定後將鎖定於此裝置，無法自行更改身分，請確認號碼與姓名無誤。
+            </p>
+
+            <button
+              type="submit"
+              disabled={bindBusy}
+              className="w-full min-h-[48px] px-4 py-2.5 rounded-xl pv-btn-brass text-sm font-extrabold flex items-center justify-center gap-1.5 disabled:opacity-55"
+            >
+              <IdCard className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span>{bindBusy ? '綁定驗證中…' : '確認綁定身份'}</span>
+            </button>
           </form>
         )}
       </section>

@@ -25,6 +25,7 @@ import {
 } from '../../lib/snitchSystem';
 import {
   clearAllSnitchSubmissionsInCloud,
+  forceJailPlayerInCloud,
   releaseJailedPlayerInCloud,
   resetPlayerSnitchInCloud,
   savePlayerFactionInCloud,
@@ -83,6 +84,7 @@ export const GmSnitchPanel: React.FC<GmSnitchPanelProps> = ({
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [confirmClearAll, setConfirmClearAll] = useState<boolean>(false);
   const [confirmReleaseCard, setConfirmReleaseCard] = useState<string | null>(null);
+  const [confirmForceJailCard, setConfirmForceJailCard] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{ ok: boolean; message: string } | null>(null);
 
   const serverTimeOffsetRef = useRef(serverTimeOffsetMs);
@@ -138,6 +140,12 @@ export const GmSnitchPanel: React.FC<GmSnitchPanelProps> = ({
     return () => window.clearTimeout(id);
   }, [confirmReleaseCard]);
 
+  useEffect(() => {
+    if (!confirmForceJailCard) return;
+    const id = window.setTimeout(() => setConfirmForceJailCard(null), 4000);
+    return () => window.clearTimeout(id);
+  }, [confirmForceJailCard]);
+
   const factionMap = useMemo(() => {
     const m = new Map<string, GmFactionEntry>();
     for (const f of factions) {
@@ -177,6 +185,7 @@ export const GmSnitchPanel: React.FC<GmSnitchPanelProps> = ({
         isJailed: Boolean(exp?.isJailed),
         jailCount: exp?.jailCount ?? 0,
         jailedAtMs: exp?.jailedAtMs,
+        jailedBy: exp?.jailedBy,
         releasedAtMs: exp?.releasedAtMs,
         snitchStatus: sub?.reportStatus === 'used' ? ('used' as const) : ('unused' as const),
         exposure: exp,
@@ -243,6 +252,35 @@ export const GmSnitchPanel: React.FC<GmSnitchPanelProps> = ({
       message: `已解除 ${formatPlayerLabel(cardSerial)} 的坐監封鎖（累計指證次數保留 ${res.record.exposedCount} 次）。`,
     });
     onToast?.(`已釋放 ${formatPlayerLabel(cardSerial)}`);
+  };
+
+  const handleForceJailPlayer = async (cardSerial: string) => {
+    if (!isCommand || busyKey) return;
+    if (confirmForceJailCard !== cardSerial) {
+      audioFX.playWarningTick();
+      setConfirmForceJailCard(cardSerial);
+      return;
+    }
+    setConfirmForceJailCard(null);
+    setBusyKey(`jail:${cardSerial}`);
+    setFeedback(null);
+    const res = await forceJailPlayerInCloud(
+      cardSerial,
+      roleShortTag ? `${roleShortTag} 強制收押` : '總控 GM 強制收押',
+      Date.now() + serverTimeOffsetRef.current,
+    );
+    setBusyKey(null);
+    if (!res.ok) {
+      audioFX.playError();
+      setFeedback({ ok: false, message: res.error });
+      return;
+    }
+    audioFX.playWarningTick();
+    setFeedback({
+      ok: true,
+      message: `已強制收押 ${formatPlayerLabel(cardSerial)}，對方手機將立即進入坐監封鎖。`,
+    });
+    onToast?.(`已收押 ${formatPlayerLabel(cardSerial)}`);
   };
 
   const handleSyncOfficialFactions = async () => {
@@ -560,7 +598,9 @@ export const GmSnitchPanel: React.FC<GmSnitchPanelProps> = ({
                         篤灰：{row.snitchStatus === 'used' ? 'used（已用）' : 'unused'}
                       </span>
                       {row.isJailed ? (
-                        <span className="text-rose-200 font-extrabold">🚨 坐監中</span>
+                        <span className="text-rose-200 font-extrabold">
+                          {row.jailedBy ? `⛓️ ${row.jailedBy}` : '🚨 坐監中'}
+                        </span>
                       ) : row.releasedAtMs ? (
                         <span className="text-emerald-200">
                           已釋放 {formatClockHMS(row.releasedAtMs).slice(0, 5)}
@@ -573,20 +613,34 @@ export const GmSnitchPanel: React.FC<GmSnitchPanelProps> = ({
                     <span className={`px-2 py-1 rounded-lg border font-mono text-[11px] font-extrabold ${badgeClass}`}>
                       {row.exposedCount} / {JAIL_THRESHOLD}
                     </span>
-                    {row.isJailed && isCommand && (
-                      <button
-                        type="button"
-                        disabled={busyKey === `release:${row.cardSerial}`}
-                        onClick={() => void handleReleasePlayer(row.cardSerial)}
-                        className={`min-h-[34px] px-2 rounded-lg text-[10px] font-extrabold border ${
-                          isConfirming
-                            ? 'bg-amber-400 border-amber-200 text-pine-950'
-                            : 'bg-emerald-700 border-emerald-300/75 text-white'
-                        }`}
-                      >
-                        {isConfirming ? '確認?' : '放人'}
-                      </button>
-                    )}
+                    {isCommand &&
+                      (row.isJailed ? (
+                        <button
+                          type="button"
+                          disabled={busyKey === `release:${row.cardSerial}`}
+                          onClick={() => void handleReleasePlayer(row.cardSerial)}
+                          className={`min-h-[34px] px-2 rounded-lg text-[10px] font-extrabold border ${
+                            isConfirming
+                              ? 'bg-amber-400 border-amber-200 text-pine-950'
+                              : 'bg-emerald-700 border-emerald-300/75 text-white'
+                          }`}
+                        >
+                          {isConfirming ? '確認?' : '放人'}
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={busyKey === `jail:${row.cardSerial}`}
+                          onClick={() => void handleForceJailPlayer(row.cardSerial)}
+                          className={`min-h-[34px] px-2 rounded-lg text-[10px] font-extrabold border ${
+                            confirmForceJailCard === row.cardSerial
+                              ? 'bg-amber-400 border-amber-200 text-pine-950'
+                              : 'bg-crimson-800/90 border-rose-400/60 text-rose-100'
+                          }`}
+                        >
+                          {confirmForceJailCard === row.cardSerial ? '確認?' : '收押'}
+                        </button>
+                      ))}
                   </div>
                 </div>
               );

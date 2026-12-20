@@ -42,6 +42,7 @@ import {
   ChevronLeft,
   Clock,
   IdCard,
+  Lock,
   RotateCcw,
   ScrollText,
   ShieldCheck,
@@ -161,7 +162,6 @@ export function PuzzleShell<TState>({
   const [bindError, setBindError] = useState('');
   const [directCompleteBusy, setDirectCompleteBusy] = useState(false);
   const [directCompleteError, setDirectCompleteError] = useState('');
-  const [editingDirectId, setEditingDirectId] = useState<boolean>(() => !initialIdentity);
   const [autoClueStatus, setAutoClueStatus] = useState<'idle' | 'writing' | 'saved' | 'error'>('idle');
   const [autoClueError, setAutoClueError] = useState('');
   const [prizeRecord, setPrizeRecord] = useState<PrizeRedemptionRecord | null>(null);
@@ -234,7 +234,6 @@ export function PuzzleShell<TState>({
     setBindError('');
     setDirectCompleteBusy(false);
     setDirectCompleteError('');
-    setEditingDirectId(!latestId);
     setAutoClueStatus('idle');
     setAutoClueError('');
     setPrizeRecord(null);
@@ -472,9 +471,9 @@ export function PuzzleShell<TState>({
     if (directCompleteBusy) return;
     audioFX.unlock();
 
-    const useBound = playerIdentity && !editingDirectId;
-    const rawSerial = useBound ? playerIdentity.cardSerial : draftSerial;
-    const rawName = useBound ? playerIdentity.playerName : draftName;
+    const existingLocked = playerIdentity ?? loadPlayerIdentity();
+    const rawSerial = existingLocked ? existingLocked.cardSerial : draftSerial;
+    const rawName = existingLocked ? existingLocked.playerName : draftName;
     const normSerial = normalizeCardSerial(rawSerial);
     const cleanName = rawName.trim().slice(0, 32);
 
@@ -511,7 +510,6 @@ export function PuzzleShell<TState>({
     setPlayerIdentity(nextId);
     setDraftSerial(normSerial);
     setDraftName(cleanName);
-    setEditingDirectId(false);
 
     if (meta.autoClue) {
       setAutoClueStatus('writing');
@@ -877,6 +875,18 @@ export function PuzzleShell<TState>({
     const normSerial = normalizeCardSerial(draftSerial);
     const cleanName = draftName.trim().slice(0, 32);
 
+    const existingLocked = loadPlayerIdentity();
+    if (
+      existingLocked &&
+      (existingLocked.cardSerial !== normSerial || existingLocked.playerName.trim() !== cleanName)
+    ) {
+      audioFX.playError();
+      setBindError(
+        `此裝置已綁定並鎖定為 ${formatPlayerLabel(existingLocked.cardSerial)}（${existingLocked.playerName}），無法自行更改身分。如誤填請聯絡工作人員／總控協助重設。`,
+      );
+      return;
+    }
+
     if (!isValidCardSerialFormat(normSerial) || !isValidOfficialCardSerial(normSerial)) {
       audioFX.playError();
       setBindError(`玩家編號格式或名冊核對不正確，請輸入玩家數字編號（${OFFICIAL_CARD_RANGE_LABEL}，例如 5）。`);
@@ -1142,28 +1152,24 @@ export function PuzzleShell<TState>({
                     </div>
                   )}
 
-                  {playerIdentity && !editingDirectId ? (
-                    <div className="rounded-xl pv-well border border-gold-500/35 px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs">
-                      <div className="min-w-0 flex items-center gap-2">
-                        <IdCard className="w-4 h-4 text-gold-300 shrink-0" aria-hidden="true" />
-                        <span className="px-2 py-0.5 rounded bg-gold-400/20 border border-gold-400/50 font-mono font-extrabold text-gold-200 shrink-0">
-                          {playerIdentity.cardSerial}
+                  {playerIdentity ? (
+                    <div className="rounded-xl pv-well border border-emerald-400/40 px-3.5 py-2.5 space-y-1.5 text-xs">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="min-w-0 flex items-center gap-2">
+                          <IdCard className="w-4 h-4 text-gold-300 shrink-0" aria-hidden="true" />
+                          <span className="px-2 py-0.5 rounded bg-gold-400/20 border border-gold-400/50 font-mono font-extrabold text-gold-200 shrink-0">
+                            {formatPlayerLabel(playerIdentity.cardSerial)}
+                          </span>
+                          <span className="font-extrabold text-white truncate">{playerIdentity.playerName}</span>
+                        </div>
+                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-950/80 border border-emerald-400/50 text-[10.5px] font-extrabold text-emerald-200 shrink-0 whitespace-nowrap">
+                          <Lock className="w-3 h-3" aria-hidden="true" />
+                          <span>已鎖定</span>
                         </span>
-                        <span className="font-extrabold text-white truncate">{playerIdentity.playerName}</span>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          audioFX.playTick();
-                          setDraftSerial(playerIdentity.cardSerial);
-                          setDraftName(playerIdentity.playerName);
-                          setDirectCompleteError('');
-                          setEditingDirectId(true);
-                        }}
-                        className="min-h-[36px] px-2.5 py-1 rounded-lg pv-btn-ghost text-[11px] font-bold text-gold-200 shrink-0"
-                      >
-                        更換身分
-                      </button>
+                      <p className="text-[10.5px] text-[#9bb8ab] leading-snug">
+                        身分綁定後不可自行更改；如誤填請聯絡工作人員／總控協助重設。
+                      </p>
                     </div>
                   ) : (
                     <div className="rounded-2xl pv-gold-card p-3.5 space-y-2.5 text-xs">
@@ -1212,6 +1218,9 @@ export function PuzzleShell<TState>({
                           />
                         </div>
                       </div>
+                      <p className="text-[11px] font-bold text-amber-200/95 leading-snug">
+                        ⚠️ 確認綁定後將鎖定於此裝置，無法自行更改身分，請確認號碼與姓名無誤。
+                      </p>
                     </div>
                   )}
 
@@ -1621,6 +1630,10 @@ export function PuzzleShell<TState>({
                           className="w-full min-h-[48px] px-3 py-2 rounded-xl pv-well border border-gold-500/45 text-base sm:text-sm font-bold text-[#f5f3ea] placeholder:font-normal placeholder:text-[#7c9b8d] focus:outline-none focus:border-gold-300 select-text"
                         />
                       </div>
+
+                      <p className="text-[11px] font-bold text-amber-200/95 leading-snug">
+                        ⚠️ 確認綁定後將鎖定於此裝置，無法自行更改身分，請確認號碼與姓名無誤。
+                      </p>
 
                       {bindError && (
                         <div
