@@ -120,12 +120,14 @@ export const AreaStatusPage: React.FC<AreaStatusPageProps> = ({
   }, [syncConfigured]);
 
   useEffect(() => {
+    if (!twistUnlocked && !isGmMode) return;
     const initNow = Date.now() + serverTimeOffsetRef.current;
     lastSlotRef.current = getTenMinuteSlotIndex(initNow);
     void refreshSnapshot();
-  }, [refreshSnapshot]);
+  }, [refreshSnapshot, twistUnlocked, isGmMode]);
 
   useEffect(() => {
+    if (!twistUnlocked && !isGmMode) return;
     const checkBoundary = () => {
       const now = Date.now() + serverTimeOffsetRef.current;
       setTickNowMs(now);
@@ -138,7 +140,7 @@ export const AreaStatusPage: React.FC<AreaStatusPageProps> = ({
     checkBoundary();
     const timer = window.setInterval(checkBoundary, 1000);
     return () => window.clearInterval(timer);
-  }, [serverTimeOffsetMs, refreshSnapshot]);
+  }, [serverTimeOffsetMs, refreshSnapshot, twistUnlocked, isGmMode]);
 
   const cardClass = twistUnlocked ? 'pv-twist-card' : 'pv-gold-card';
   const wellClass = twistUnlocked ? 'pv-twist-well' : 'pv-well';
@@ -158,6 +160,10 @@ export const AreaStatusPage: React.FC<AreaStatusPageProps> = ({
   const displayedError = syncError || liveSyncError;
   const nextBoundaryMs = getNextTenMinuteBoundaryMs(tickNowMs);
   const nextRefreshRemainingMs = Math.max(0, nextBoundaryMs - tickNowMs);
+
+  if (!twistUnlocked && !isGmMode) {
+    return null;
+  }
 
   return (
     <div className="max-w-lg mx-auto px-3.5 pt-4 pb-8 space-y-3.5">

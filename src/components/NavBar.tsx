@@ -119,6 +119,8 @@ export const NavBar: React.FC<NavBarProps> = ({
   const snitchRewardBadge =
     !isGmMode && playerSnitchStatus === 'won_unclaimed' ? 1 : undefined;
 
+  const showAreaTab = isGmMode || twistUnlocked;
+
   const topTabs = [
     {
       id: 'info',
@@ -136,14 +138,18 @@ export const NavBar: React.FC<NavBarProps> = ({
       badge: snitchRewardBadge,
       onClick: toggleInteractSheet,
     },
-    {
-      id: 'area',
-      label: '據點現況',
-      icon: <MapPin className="w-[18px] h-[18px]" strokeWidth={2.1} aria-hidden="true" />,
-      isActive: isAreaActive,
-      badge: undefined as number | undefined,
-      onClick: () => navigateAndClose(isGmMode ? '#/gm?tab=area' : '#/area', false),
-    },
+    ...(showAreaTab
+      ? [
+          {
+            id: 'area',
+            label: '據點現況',
+            icon: <MapPin className="w-[18px] h-[18px]" strokeWidth={2.1} aria-hidden="true" />,
+            isActive: isAreaActive,
+            badge: undefined as number | undefined,
+            onClick: () => navigateAndClose(isGmMode ? '#/gm?tab=area' : '#/area', false),
+          },
+        ]
+      : []),
     {
       id: 'announcements',
       label: '公告欄',
@@ -208,7 +214,9 @@ export const NavBar: React.FC<NavBarProps> = ({
             : 'bg-[#05110c]/95 border-gold-500/25 shadow-[0_-8px_24px_rgba(0,0,0,0.45)]'
         }`}
       >
-        <div className="max-w-lg mx-auto grid grid-cols-4 gap-1 px-2 py-1.5">
+        <div
+          className={`max-w-lg mx-auto grid ${showAreaTab ? 'grid-cols-4' : 'grid-cols-3'} gap-1 px-2 py-1.5`}
+        >
           {topTabs.map((t) => {
             const isActive = t.isActive;
             return (

@@ -1682,6 +1682,30 @@ describe('Workflow 8: Item system hardening, edit preservation, transfer confirm
     expect(inboxRule.$eventId['.validate']).toContain("!newData.hasChild('itemId')");
     expect(inboxRule.$eventId['.validate'].length).toBeLessThanOrEqual(950);
   });
+
+  it('hides participant 據點現況 (NavBar, #/area route, AreaStatusPage, and RTDB rules) until Round 3 twist is unlocked', () => {
+    const navBarSrc = fs.readFileSync(path.resolve(__dirname, '../components/NavBar.tsx'), 'utf8');
+    expect(navBarSrc).toContain('const showAreaTab = isGmMode || twistUnlocked;');
+    expect(navBarSrc).toContain("showAreaTab ? 'grid-cols-4' : 'grid-cols-3'");
+
+    const appSrc = fs.readFileSync(path.resolve(__dirname, '../App.tsx'), 'utf8');
+    expect(appSrc).toContain("const isAreaHiddenForPlayer = route.view === 'area' && !isGmMode && !twistUnlocked;");
+    expect(appSrc).toContain("isAreaHiddenForPlayer ? 'home' : route.view");
+
+    const areaStatusSrc = fs.readFileSync(path.resolve(__dirname, '../pages/AreaStatusPage.tsx'), 'utf8');
+    expect(areaStatusSrc).toContain('if (!twistUnlocked && !isGmMode) return;');
+    expect(areaStatusSrc).toContain('if (!twistUnlocked && !isGmMode) {\n    return null;\n  }');
+
+    const md = fs.readFileSync(path.resolve(__dirname, '../..', 'FIREBASE_SETUP.md'), 'utf8');
+    const jsonMatch = md.match(/```json\s*([\s\S]*?)```/);
+    expect(jsonMatch).not.toBeNull();
+    const parsed = JSON.parse(jsonMatch![1]) as {
+      rules: { areaControlPublic: { '.read': string } };
+    };
+    expect(parsed.rules.areaControlPublic['.read']).toContain("root.child('liveState/twistUnlocked').val() == true");
+    expect(parsed.rules.areaControlPublic['.read']).toContain("gm@polar-village.hk");
+    expect(parsed.rules.areaControlPublic['.read'].length).toBeLessThanOrEqual(950);
+  });
 });
 
 describe('Workflow 9: Task End-to-End Hardening (Twist Guard, Clock Bounds, Bind Sync & Single-Record Delete)', () => {

@@ -788,8 +788,11 @@ export const App: React.FC = () => {
     );
   }
 
-  // Strict GM protection: if a signed-in GM lands on #/area, show the full GM dashboard area panel
-  const effectiveView = route.view === 'area' && isGmMode ? 'gm' : route.view;
+  // Strict GM protection: if a signed-in GM lands on #/area, show the full GM dashboard area panel.
+  // Anti-spoiler gate: hide participant #/area until Round 3 twist is unlocked.
+  const isAreaHiddenForPlayer = route.view === 'area' && !isGmMode && !twistUnlocked;
+  const effectiveView =
+    route.view === 'area' && isGmMode ? 'gm' : isAreaHiddenForPlayer ? 'home' : route.view;
   const effectiveGmTab = route.view === 'area' && isGmMode ? 'area' : route.view === 'gm' ? route.tab : undefined;
   const effectiveGmSub = route.view === 'gm' ? route.sub : undefined;
 
