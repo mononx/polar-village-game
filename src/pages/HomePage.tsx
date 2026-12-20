@@ -946,14 +946,6 @@ export const HomePage: React.FC<HomePageProps> = ({
                         />
                       </p>
                     </article>
-
-                    <button
-                      type="button"
-                      onClick={() => openModal('now')}
-                      className="w-full min-h-[48px] py-3 px-4 rounded-xl pv-btn-brass font-extrabold text-sm flex items-center justify-center gap-1.5"
-                    >
-                      🧭 立即查看「當刻行動」指引
-                    </button>
                   </div>
                 )}
 
