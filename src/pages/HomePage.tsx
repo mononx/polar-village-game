@@ -35,7 +35,6 @@ import {
   ChevronRight,
   Compass,
   MapPin,
-  QrCode,
   Shield,
   X,
 } from 'lucide-react';
@@ -803,18 +802,6 @@ export const HomePage: React.FC<HomePageProps> = ({
           </div>
         </button>
       </section>
-
-      {/* 4. Tactile Bottom Quick-Action Row */}
-      <div className="grid grid-cols-1 gap-2.5">
-        <button
-          type="button"
-          onClick={() => onNavigate('#/puzzles')}
-          className="min-h-[52px] py-3 px-4 rounded-2xl pv-btn-brass font-extrabold text-sm flex items-center justify-center gap-2"
-        >
-          <QrCode className="w-4 h-4 shrink-0" strokeWidth={2.3} aria-hidden="true" />
-          <span>{twistUnlocked ? '掃碼／輸編號' : '掃碼或輸入題目編號'}</span>
-        </button>
-      </div>
 
       {/* 5. Portal Bottom-Sheet / Centered Pop-Up Modal (z-50 above NavBar z-30) */}
       {activeModal &&
