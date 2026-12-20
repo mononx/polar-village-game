@@ -430,6 +430,11 @@ describe('Workflow 3: Independent Anti-Cheat Item System (replaces removed secre
     expect(itemsPage).toContain('id="item-use-query"');
     expect(itemsPage).not.toContain('id="item-face-target-card"');
     expect(itemsPage).not.toContain('targetConfirmCard');
+    expect(itemsPage).not.toContain('QrScannerModal');
+    expect(itemsPage).not.toContain('掃描道具 QR Code');
+    expect(itemsPage).not.toContain('相機掃描道具 QR');
+    expect(itemsPage).not.toContain('輸入或掃描');
+    expect(itemsPage).toContain('輸入實體道具卡「私密核銷碼」激活道具');
 
     // Stage 2 (Target full-screen overlay) MUST strictly hide all count & secret PIN info
     const stage2Start = itemsPage.indexOf('/* STAGE 2:');

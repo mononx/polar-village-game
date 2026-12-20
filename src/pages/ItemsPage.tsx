@@ -3,7 +3,6 @@ import { createPortal } from 'react-dom';
 import {
   ArrowLeft,
   Backpack,
-  Camera,
   CheckCircle2,
   Clock,
   Copy,
@@ -57,7 +56,6 @@ import {
 } from '../lib/itemSystem';
 import { ChristmasGarlandDivider } from '../components/ChristmasAtmosphere';
 import { LiveServerClockBanner } from '../components/LiveServerClockBanner';
-import { QrScannerModal } from '../components/QrScannerModal';
 import { BottomSheetModal } from '../components/ui/BottomSheetModal';
 import { GmItemManagerPanel } from '../components/gm/GmItemManagerPanel';
 import { EditableText } from '../components/EditableText';
@@ -195,13 +193,11 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
   const [receiptCopied, setReceiptCopied] = useState<boolean>(false);
 
   const [publicCodeHintId, setPublicCodeHintId] = useState<string>('');
-  const [scannerOpen, setScannerOpen] = useState<boolean>(false);
 
   const serverTimeOffsetRef = useRef(serverTimeOffsetMs);
   serverTimeOffsetRef.current = serverTimeOffsetMs;
   const useLockRef = useRef<boolean>(false);
   const settleLockRef = useRef<boolean>(false);
-  const autoLoadedUsePinRef = useRef<string>('');
   const statusLookupSeqRef = useRef<number>(0);
   const useLookupSeqRef = useRef<number>(0);
 
@@ -260,14 +256,10 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
   }, [isGmMode]);
 
   useEffect(() => {
-    if (!parsedInitialId) return;
-    if (initialMode === 'use') {
-      setUseInput(parsedInitialId);
-    } else if (initialMode === 'status') {
-      setStatusInput(parsedInitialId);
-      if (isValidItemId(parsedInitialId)) {
-        setStatusActiveId(parsedInitialId);
-      }
+    if (!parsedInitialId || initialMode !== 'status') return;
+    setStatusInput(parsedInitialId);
+    if (isValidItemId(parsedInitialId)) {
+      setStatusActiveId(parsedInitialId);
     }
   }, [initialMode, parsedInitialId]);
 
@@ -286,15 +278,12 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
   useEffect(() => {
     if (tabMode === 'manage') return;
     if (tabMode === 'use' && initialMode === 'settle' && initialEventId) return;
-    if (tabMode === 'use' && parsedInitialId && autoLoadedUsePinRef.current !== parsedInitialId) {
-      return;
-    }
     syncItemsUrlHash({
       mode: tabMode,
       itemId: tabMode === 'status' ? statusActiveId : undefined,
       isGmMode,
     });
-  }, [tabMode, useActiveId, statusActiveId, isGmMode, parsedInitialId, initialMode, initialEventId]);
+  }, [tabMode, useActiveId, statusActiveId, isGmMode, initialMode, initialEventId]);
 
   useEffect(() => {
     if (!syncConfigured || (isGmMode && (cloudRole === 'command' || cloudRole === 'staff'))) {
@@ -520,12 +509,11 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
   const handleUseLookupSubmit = async (
     e?: React.FormEvent,
     explicitId?: string,
-    options?: { fromPublicHint?: boolean },
   ) => {
     e?.preventDefault();
     audioFX.unlock();
     const seq = ++useLookupSeqRef.current;
-    const target = normalizeItemId(explicitId ?? extractItemIdFromScan(useInput));
+    const target = normalizeItemId(explicitId ?? useInput);
 
     setUseStage('lookup');
     setUseActionAlert(null);
@@ -574,10 +562,7 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
       setUseItemData(null);
       setUseActiveId('');
       setUseItemLoaded(false);
-      if (
-        itemRes.reason === 'not_found' &&
-        (options?.fromPublicHint || /^PUB[-_]/i.test(target))
-      ) {
+      if (itemRes.reason === 'not_found' && /^PUB[-_]/i.test(target)) {
         setPublicCodeHintId(target);
         setUseItemError(
           `「${target}」看起來是公開驗證碼（Public Code），請至「2.1 查詢道具狀態」驗證真偽；若要激活道具，請改輸入私密核銷碼。`,
@@ -608,31 +593,6 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
       audioFX.playError();
     }
   };
-
-  // Cold URL persistence (#/items?mode=use&id=<secretPin>) via verified identity, then strip PIN from hash
-  useEffect(() => {
-    if (initialMode !== 'use' || !parsedInitialId || !isValidItemId(parsedInitialId)) return;
-    if (autoLoadedUsePinRef.current === parsedInitialId) return;
-    if (isGmMode) {
-      if (syncConfigured && cloudRole === 'none') return;
-      autoLoadedUsePinRef.current = parsedInitialId;
-      syncItemsUrlHash({ mode: 'use', isGmMode });
-      void handleUseLookupSubmit(undefined, parsedInitialId);
-      return;
-    }
-    if (!effectivePlayerIdentity) return;
-    autoLoadedUsePinRef.current = parsedInitialId;
-    syncItemsUrlHash({ mode: 'use', isGmMode });
-    void handleUseLookupSubmit(undefined, parsedInitialId);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [
-    initialMode,
-    parsedInitialId,
-    isGmMode,
-    syncConfigured,
-    cloudRole,
-    effectivePlayerIdentity?.cardSerial,
-  ]);
 
   const useEffectiveStatus = useItemData
     ? resolveEffectiveItemStatus(useItemData, useVerifiedAtMs)
@@ -1022,17 +982,6 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
                   spellCheck={false}
                   className={`flex-1 min-w-0 min-h-[48px] px-3 py-2 rounded-xl ${wellClass} border border-gold-500/40 font-mono text-sm font-bold text-white focus:outline-none focus:border-gold-300`}
                 />
-                <button
-                  type="button"
-                  onClick={() => {
-                    audioFX.playTick();
-                    setScannerOpen(true);
-                  }}
-                  aria-label="相機掃描道具 QR"
-                  className="min-h-[48px] px-3 rounded-xl pv-btn-ghost font-extrabold flex items-center justify-center shrink-0"
-                >
-                  <Camera className="w-4 h-4" aria-hidden="true" />
-                </button>
                 <button
                   type="submit"
                   className="min-h-[48px] px-4 rounded-xl pv-btn-brass font-extrabold flex items-center gap-1 shrink-0"
@@ -1471,7 +1420,7 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
               <section className={`rounded-2xl ${cardClass} p-4 space-y-3 text-xs`}>
                 <form onSubmit={(e) => void handleUseLookupSubmit(e)} className="space-y-2.5">
                   <label htmlFor="item-use-query" className="block font-serif font-extrabold text-sm text-gold-200">
-                    輸入或掃描實體道具卡「私密核銷碼」激活道具
+                    輸入實體道具卡「私密核銷碼」激活道具
                   </label>
                   <p className="text-[11px] text-[#b4cec2] leading-relaxed">
                     不限持有者，任何已登入玩家只要輸入卡片上的私密核銷碼即可進入「持有者私密預覽」確認剩餘次數，按下「確定使用（展示給目標）」開啟隱藏次數的全螢幕彈窗給目標玩家／關主點擊「已確定」即正式扣次。
@@ -1487,17 +1436,6 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
                       spellCheck={false}
                       className={`flex-1 min-w-0 min-h-[48px] px-3 py-2 rounded-xl ${wellClass} border border-gold-500/40 font-mono text-sm font-bold text-white focus:outline-none focus:border-gold-300`}
                     />
-                    <button
-                      type="button"
-                      onClick={() => {
-                        audioFX.playTick();
-                        setScannerOpen(true);
-                      }}
-                      aria-label="相機掃描道具 QR"
-                      className="min-h-[48px] px-3 rounded-xl pv-btn-ghost font-extrabold flex items-center justify-center shrink-0"
-                    >
-                      <Camera className="w-4 h-4" aria-hidden="true" />
-                    </button>
                     <button
                       type="submit"
                       className="min-h-[48px] px-4 rounded-xl pv-btn-brass font-extrabold flex items-center gap-1 shrink-0"
@@ -1815,29 +1753,6 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
           </div>
         )}
       </BottomSheetModal>
-
-      {/* Camera QR Scanner Modal */}
-      <QrScannerModal
-        open={scannerOpen}
-        onClose={() => setScannerOpen(false)}
-        title="掃描道具 QR Code"
-        subtitle={
-          tabMode === 'status'
-            ? '對準道具卡上的 QR Code 即可驗證場上狀態'
-            : '對準道具卡上的 QR Code 即可載入並使用道具'
-        }
-        manualPlaceholder="或手動貼上道具序號（例如 TEST-ITEM-01）…"
-        onResult={(raw) => {
-          setScannerOpen(false);
-          const extracted = extractItemIdFromScan(raw);
-          if (tabMode === 'use') {
-            const fromPublicHint = /[?&]mode=status\b/i.test(raw) || /^PUB[-_]/i.test(extracted);
-            void handleUseLookupSubmit(undefined, extracted, { fromPublicHint });
-          } else {
-            void handleStatusQuerySubmit(undefined, extracted);
-          }
-        }}
-      />
     </div>
   );
 };
