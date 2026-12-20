@@ -1078,12 +1078,15 @@ describe('Progressive Disclosure UX Contracts (Participant & Staff)', () => {
     expect(home).toContain('🦌 夜間追捕與監獄越獄');
     expect(home).toContain('👥 組隊與紅黑字規則');
 
-    // Now-action modal: collapsible calculators & advanced tips (default false)
+    // Now-action modal: collapsible calculators (default false); advanced tips & facility tiles removed
     expect(home).toContain('const [showInlineCalc, setShowInlineCalc] = useState(false)');
-    expect(home).toContain('const [showAdvancedTips, setShowAdvancedTips] = useState(false)');
     expect(home).toContain('🧮 展開獎勵試算 ▾');
     expect(home).toContain('🧮 展開雪橇補幣試算 ▾');
-    expect(home).toContain('💡 展開進階策略 ▾');
+    expect(home).not.toContain('showAdvancedTips');
+    expect(home).not.toContain('展開進階策略');
+    expect(home).not.toContain('nowGuide.routeStatus');
+    expect(home).toContain('activeStep.roundLabel');
+    expect(home).toContain('activeStep.meetingClock');
   });
 
   it('PuzzleShell.tsx auto-collapses common rules after first puzzle and collapses clean solved stats unless reloaded', () => {

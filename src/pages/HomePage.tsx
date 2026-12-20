@@ -33,6 +33,7 @@ import {
   BookOpen,
   ChevronDown,
   ChevronRight,
+  Clock,
   Compass,
   MapPin,
   Shield,
@@ -151,10 +152,6 @@ const RULES_STAT_TILES = [
   { icon: '🚌', title: '嚴禁校巴', sub: '全程徒步禁躲廁' },
 ];
 
-function getRouteStatusWord(open: boolean): string {
-  return open ? '開放' : '禁行';
-}
-
 function formatLivePhaseBadge(round: RoundId, phase: PhaseKind): string {
   const roundShort = ROUND_OPTIONS.find((r) => r.id === round)?.short ?? '第1回';
   if (round === 'twist' || phase === 'twist') return '真相・⚡ 魔法失效';
@@ -200,7 +197,6 @@ export const HomePage: React.FC<HomePageProps> = ({
     getDefaultRulesSection(initialPreview.selectedRound, initialPreview.selectedPhase, twistUnlocked),
   );
   const [showInlineCalc, setShowInlineCalc] = useState(false);
-  const [showAdvancedTips, setShowAdvancedTips] = useState(false);
 
   // Compact inline calculators inside "當刻行動" modal
   const [calcTeamBig, setCalcTeamBig] = useState(true);
@@ -342,7 +338,6 @@ export const HomePage: React.FC<HomePageProps> = ({
       setOpenRuleSection(getDefaultRulesSection(selectedRound, selectedPhase, twistUnlocked));
     } else if (id === 'now') {
       setShowInlineCalc(false);
-      setShowAdvancedTips(false);
     }
     setActiveModal(id);
   };
@@ -440,7 +435,10 @@ export const HomePage: React.FC<HomePageProps> = ({
   const cardClass = twistUnlocked ? 'pv-twist-card' : 'pv-gold-card';
   const wellClass = twistUnlocked ? 'pv-twist-well' : 'pv-well';
   const quickFlowSteps = twistUnlocked ? QUICK_FLOW_POST : QUICK_FLOW_PRE;
-  const livePhaseLabel = formatLivePhaseBadge(selectedRound, selectedPhase);
+  const activeStepMinutes =
+    liveClock?.extendedDay40 && activeStep.extendedDayMinutes
+      ? activeStep.extendedDayMinutes
+      : activeStep.defaultMinutes;
 
   const modalMeta: Record<Exclude<HomeModalId, null>, { emoji: string; title: string; subtitle: string }> = {
     story: {
@@ -451,7 +449,7 @@ export const HomePage: React.FC<HomePageProps> = ({
     now: {
       emoji: '🧭',
       title: '當刻行動',
-      subtitle: `⏱ ${activeStep.meetingClock}`,
+      subtitle: `${activeStep.roundLabel}・⏱ ${activeStep.meetingClock}`,
     },
     map: {
       emoji: '🗺️',
@@ -647,47 +645,50 @@ export const HomePage: React.FC<HomePageProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center gap-2 min-w-0">
-            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-gold-400/20 border border-gold-400/45 text-xs font-extrabold text-gold-200 shrink-0">
-              {livePhaseLabel}
-            </span>
-            <span className="text-xs text-[#f5f3ea] truncate font-semibold">{nowGuide.headline}</span>
+          <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.08fr)] gap-2">
+            <div
+              className={`rounded-xl px-3 py-2.5 border flex flex-col justify-between gap-1 min-w-0 ${
+                twistUnlocked
+                  ? 'bg-gradient-to-br from-rose-500/20 via-rose-500/10 to-black/35 border-rose-400/45'
+                  : 'bg-gradient-to-br from-gold-400/18 via-gold-400/8 to-black/30 border-gold-400/45'
+              }`}
+            >
+              <span className="text-[10px] font-bold tracking-[0.14em] uppercase text-gold-300/90">
+                目前回合
+              </span>
+              <span className="font-serif text-[18px] sm:text-[20px] font-black leading-tight text-gold-100 truncate">
+                {activeStep.roundLabel}
+              </span>
+              <span className="text-[11px] font-bold text-[#e2f0e9] truncate">
+                {activeStep.phaseLabel}
+              </span>
+            </div>
+
+            <div
+              className={`rounded-xl px-3 py-2.5 border flex flex-col justify-between gap-1 min-w-0 ${
+                syncedLiveStep && liveClock?.running
+                  ? 'border-emerald-400/45 bg-emerald-950/35'
+                  : 'bg-black/35 border-white/15'
+              }`}
+            >
+              <span className="inline-flex items-center gap-1 text-[10px] font-bold tracking-[0.14em] uppercase text-gold-300/90">
+                <Clock className="w-3 h-3 shrink-0" aria-hidden="true" />
+                <span>時段時間</span>
+              </span>
+              <span className="font-mono tabular-nums text-[17px] sm:text-[19px] font-black leading-tight text-[#fffaf0] tracking-tight whitespace-nowrap">
+                {activeStep.meetingClock}
+              </span>
+              <span className="flex items-center gap-1.5 text-[11px] font-mono font-bold text-gold-300/95 tabular-nums">
+                <span>共 {activeStepMinutes} 分鐘</span>
+              </span>
+            </div>
           </div>
 
-          <div className="grid grid-cols-3 gap-1.5">
-            {nowGuide.routeStatus.map((rt) => {
-              const statusWord = getRouteStatusWord(rt.open);
-              return (
-                <div
-                  key={rt.label}
-                  className={`rounded-xl px-1.5 py-1.5 text-center border flex flex-col items-center justify-center gap-1 min-w-0 ${
-                    rt.open
-                      ? 'bg-emerald-950/55 border-emerald-500/35 text-emerald-100'
-                      : 'bg-rose-950/60 border-rose-500/40 text-rose-100'
-                  }`}
-                >
-                  <div className="flex items-center justify-center gap-1 text-[11px] font-extrabold leading-tight max-w-full">
-                    <span
-                      aria-hidden="true"
-                      className={`w-2 h-2 rounded-full shrink-0 ${rt.open ? 'bg-emerald-400' : 'bg-rose-400'}`}
-                    />
-                    <span className="truncate">{rt.label}</span>
-                  </div>
-                  <div className="inline-flex items-center justify-center gap-1 max-w-full">
-                    <span
-                      className={`px-1.5 py-0.5 rounded text-[10px] font-extrabold leading-none shrink-0 ${
-                        rt.open
-                          ? 'bg-emerald-400/20 text-emerald-200 border border-emerald-400/35'
-                          : 'bg-rose-400/20 text-rose-200 border border-rose-400/35'
-                      }`}
-                    >
-                      {statusWord}
-                    </span>
-                    <span className="text-[10px] font-semibold opacity-90 truncate">{rt.detail}</span>
-                  </div>
-                </div>
-              );
-            })}
+          <div className="flex items-center justify-between gap-2 pt-0.5 min-w-0">
+            <span className="text-xs text-[#f5f3ea] font-semibold truncate">{nowGuide.headline}</span>
+            <span className="shrink-0 px-2 py-0.5 rounded-full bg-gold-500/15 border border-gold-400/35 text-[10px] font-bold text-gold-200">
+              {nowGuide.moodBadge}
+            </span>
           </div>
         </button>
         {syncedLiveStep && !followLivePhase && (
@@ -1285,6 +1286,45 @@ export const HomePage: React.FC<HomePageProps> = ({
                       className={`rounded-2xl ${cardClass} p-3.5 space-y-3 pv-pop-in`}
                       key={`${activeStep.id}-${factionView}-${nightStatus}-${twistUnlocked}`}
                     >
+                      <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.08fr)] gap-2">
+                        <div
+                          className={`rounded-xl px-3 py-2 border flex flex-col justify-between gap-0.5 min-w-0 ${
+                            twistUnlocked
+                              ? 'bg-gradient-to-br from-rose-500/20 via-rose-500/10 to-black/35 border-rose-400/45'
+                              : 'bg-gradient-to-br from-gold-400/18 via-gold-400/8 to-black/30 border-gold-400/45'
+                          }`}
+                        >
+                          <span className="text-[10px] font-bold tracking-[0.14em] uppercase text-gold-300/90">
+                            目前回合
+                          </span>
+                          <span className="font-serif text-[17px] sm:text-[18px] font-black text-gold-100 leading-tight truncate">
+                            {activeStep.roundLabel}
+                          </span>
+                          <span className="text-[11px] font-bold text-[#d7e8e0] truncate">
+                            {activeStep.phaseLabel}
+                          </span>
+                        </div>
+
+                        <div
+                          className={`rounded-xl px-3 py-2 border flex flex-col justify-between gap-0.5 min-w-0 ${
+                            syncedLiveStep && liveClock?.running
+                              ? 'border-emerald-400/45 bg-emerald-950/35'
+                              : 'bg-black/35 border-white/15'
+                          }`}
+                        >
+                          <span className="inline-flex items-center gap-1 text-[10px] font-bold tracking-[0.14em] uppercase text-gold-300/90">
+                            <Clock className="w-3 h-3 shrink-0" aria-hidden="true" />
+                            <span>時段時間</span>
+                          </span>
+                          <span className="font-mono tabular-nums text-[17px] sm:text-[18px] font-black text-[#fffaf0] leading-tight whitespace-nowrap">
+                            {activeStep.meetingClock}
+                          </span>
+                          <span className="text-[11px] font-mono font-bold text-gold-300/95 tabular-nums">
+                            共 {activeStepMinutes} 分鐘
+                          </span>
+                        </div>
+                      </div>
+
                       <div className="flex items-start justify-between gap-2">
                         <h3 className="font-serif text-[15px] font-extrabold text-gold-200 leading-snug">
                           {nowGuide.headline}
@@ -1292,45 +1332,6 @@ export const HomePage: React.FC<HomePageProps> = ({
                         <span className="shrink-0 px-2.5 py-0.5 rounded-full bg-gold-500/20 border border-gold-400/40 text-[11px] font-bold text-gold-200">
                           {nowGuide.moodBadge}
                         </span>
-                      </div>
-
-                      {/* 3-Column Route / Facility Status Badge Grid (Crisp Vector Dots) */}
-                      <div className="grid grid-cols-3 gap-1.5">
-                        {nowGuide.routeStatus.map((rt) => {
-                          const statusWord = getRouteStatusWord(rt.open);
-                          return (
-                            <div
-                              key={rt.label}
-                              className={`rounded-xl px-1.5 py-2 text-center border flex flex-col items-center justify-center gap-1 min-w-0 ${
-                                rt.open
-                                  ? 'bg-emerald-950/55 border-emerald-500/35 text-emerald-100'
-                                  : 'bg-rose-950/60 border-rose-500/40 text-rose-100'
-                              }`}
-                            >
-                              <div className="text-[11px] font-extrabold leading-tight flex items-center justify-center gap-1 max-w-full">
-                                <span
-                                  aria-hidden="true"
-                                  className={`w-2 h-2 rounded-full shrink-0 ${
-                                    rt.open ? 'bg-emerald-400' : 'bg-rose-400'
-                                  }`}
-                                />
-                                <span className="truncate">{rt.label}</span>
-                              </div>
-                              <div className="inline-flex items-center justify-center gap-1 max-w-full">
-                                <span
-                                  className={`px-1.5 py-0.5 rounded text-[10px] font-extrabold leading-none shrink-0 ${
-                                    rt.open
-                                      ? 'bg-emerald-400/20 text-emerald-200 border border-emerald-400/35'
-                                      : 'bg-rose-400/20 text-rose-200 border border-rose-400/35'
-                                  }`}
-                                >
-                                  {statusWord}
-                                </span>
-                                <span className="text-[10.5px] opacity-90 leading-none truncate">{rt.detail}</span>
-                              </div>
-                            </div>
-                          );
-                        })}
                       </div>
 
                       {/* Numbered Key Actions Checklist */}
@@ -1497,34 +1498,6 @@ export const HomePage: React.FC<HomePageProps> = ({
                         </div>
                       )}
 
-                      {/* Collapsible Tips & Quick Fact */}
-                      <div className="pt-1 border-t border-white/10 space-y-2">
-                        <button
-                          type="button"
-                          aria-expanded={showAdvancedTips}
-                          onClick={() => {
-                            audioFX.unlock();
-                            audioFX.playTick();
-                            setShowAdvancedTips((v) => !v);
-                          }}
-                          className="w-full min-h-[44px] px-3 py-2 rounded-xl pv-btn-ghost border-white/15 text-xs font-bold text-[#e2f0e9] flex items-center justify-center gap-1.5"
-                        >
-                          <span>{showAdvancedTips ? '💡 收合進階策略 ▴' : '💡 展開進階策略 ▾'}</span>
-                        </button>
-
-                        {showAdvancedTips && (
-                          <div className={`rounded-xl ${wellClass} px-3.5 py-3 text-xs text-[#d6e8e0] space-y-2`}>
-                            {nowGuide.tips.map((t, i) => (
-                              <div key={i} className="leading-relaxed">
-                                {t}
-                              </div>
-                            ))}
-                            <div className="pt-1.5 border-t border-white/10 text-gold-300 font-bold leading-relaxed">
-                              {nowGuide.quickFact}
-                            </div>
-                          </div>
-                        )}
-                      </div>
                     </div>
                   </div>
                 )}
