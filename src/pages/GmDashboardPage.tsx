@@ -218,12 +218,11 @@ function formatStaffStepPill(step: TimelineStep): string {
   };
   const phaseMap: Record<TimelineStep['phaseKind'], string> = {
     day: '日間',
-    dusk1: '黃昏 1',
-    dusk2: '黃昏 2',
+    dusk: '黃昏',
     night: '夜間',
     twist: '真相揭曉',
-    final1: '終局前半',
-    final2: '終局後半',
+    final1: '日間',
+    final2: '最後決戰',
   };
   return `${roundMap[step.roundId]}・${phaseMap[step.phaseKind]}`;
 }

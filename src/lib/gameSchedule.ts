@@ -49,20 +49,17 @@ export function isScheduleCountdownUrgent(evalRes: ScheduleEvaluation): boolean 
 
 const SPOILER_FREE_STEP_NAMES: Record<string, string> = {
   'r1-day': '第一回合・日間探索',
-  'r1-dusk1': '第一回合・黃昏報到',
-  'r1-dusk2': '第一回合・黃昏暗拍',
+  'r1-dusk': '第一回合・黃昏暗拍',
   'r1-night': '第一回合・夜晚巡邏',
   'r2-day': '第二回合・日間探索',
-  'r2-dusk1': '第二回合・黃昏報到',
-  'r2-dusk2': '第二回合・黃昏暗拍',
+  'r2-dusk': '第二回合・黃昏暗拍',
   'r2-night': '第二回合・夜晚巡邏',
-  twist: '中場集結（10 分鐘休整）',
+  twist: '中場集結（15 分鐘休整）',
   'r3-day': '第三回合・日間',
-  'r3-dusk1': '第三回合・黃昏報到',
-  'r3-dusk2': '第三回合・黃昏暗拍',
+  'r3-dusk': '第三回合・黃昏暗拍',
   'r3-night': '第三回合・夜晚',
-  'r4-final1': '第四回合・前半段',
-  'r4-final2': '第四回合・終局衝刺',
+  'r4-final1': '第四回合・日間衝刺',
+  'r4-final2': '第四回合・最後決戰',
 };
 
 function sanitizePhase(fallbackId: string, raw: unknown): SchedulePhase | null {

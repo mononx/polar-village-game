@@ -533,8 +533,8 @@ describe('Interactive Rule Book, Staff Handbook, Dusk Auction & Meeting Area Con
     expect(r1NightJailed.headline).toContain('押送中');
   });
 
-  it('provides actionable checklists for every staff role across all 15 timeline steps', () => {
-    expect(TIMELINE_STEPS).toHaveLength(15);
+  it('provides actionable checklists for every staff role across all 12 timeline steps', () => {
+    expect(TIMELINE_STEPS).toHaveLength(12);
     for (const role of STAFF_ROLES) {
       for (const step of TIMELINE_STEPS) {
         const guide = getStaffNowGuide(role.id, step);
@@ -587,7 +587,7 @@ describe('Interactive Rule Book, Staff Handbook, Dusk Auction & Meeting Area Con
     expect(summary.avgMinBid).toBe(5);
 
     const r1Day = TIMELINE_STEPS[0];
-    expect(getStepDurationSec(r1Day, false)).toBe(1800);
+    expect(getStepDurationSec(r1Day, false)).toBe(2400);
     expect(getStepDurationSec(r1Day, true)).toBe(2400);
 
     const rem = computeRemainingSec(
@@ -620,7 +620,7 @@ describe('Zero-Spoiler Participant Guarantees & Twist Auto-Unlock Validation', (
 
   it('R1–R2 timeline steps and player guides contain zero spoiler keywords across all phases and night statuses', () => {
     const publicSteps = TIMELINE_STEPS.filter((s) => !s.isTwistOrAfter);
-    expect(publicSteps).toHaveLength(8);
+    expect(publicSteps).toHaveLength(6);
 
     const nightStatuses = ['housed', 'roaming', 'jailed'] as const;
     for (const step of publicSteps) {
@@ -910,15 +910,16 @@ describe('Zero-Spoiler Participant Guarantees & Twist Auto-Unlock Validation', (
       }
     }
 
-    // Clear everyday participant copy
+    // Clear everyday participant copy (unified 3 phases: 日間, 黃昏, 夜晚)
     const homePage = readSrc('pages/HomePage.tsx');
     expect(homePage).toContain('日間');
-    expect(homePage).toContain('報到');
-    expect(homePage).toContain('暗拍');
+    expect(homePage).toContain('黃昏');
     expect(homePage).toContain('夜晚');
     expect(homePage).not.toContain('破曉');
-    expect(homePage).toContain('grid-cols-4');
-    expect(homePage).toContain('📍 查看各時段玩法（點此切換）');
+    expect(homePage).not.toContain("kind: 'dusk1'");
+    expect(homePage).not.toContain("kind: 'dusk2'");
+    expect(homePage).toContain('grid-cols-3');
+    expect(homePage).toContain('當刻行動');
 
     const gmPinModal = readSrc('components/GmPinModal.tsx');
     expect(gmPinModal).toContain('🔄 重設此題（清除倒數與作答紀錄）');
@@ -1078,10 +1079,11 @@ describe('Progressive Disclosure UX Contracts (Participant & Staff)', () => {
     expect(home).toContain('🦌 夜間追捕與監獄越獄');
     expect(home).toContain('👥 組隊與紅黑字規則');
 
-    // Now-action modal: collapsible calculators (default false); advanced tips & facility tiles removed
+    // Now-action modal: sled calculator kept; reward calc, 3s flow strip, advanced tips & facility tiles removed
     expect(home).toContain('const [showInlineCalc, setShowInlineCalc] = useState(false)');
-    expect(home).toContain('🧮 展開獎勵試算 ▾');
     expect(home).toContain('🧮 展開雪橇補幣試算 ▾');
+    expect(home).not.toContain('展開獎勵試算');
+    expect(home).not.toContain('3 秒看懂怎麼玩');
     expect(home).not.toContain('showAdvancedTips');
     expect(home).not.toContain('展開進階策略');
     expect(home).not.toContain('nowGuide.routeStatus');

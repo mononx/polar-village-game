@@ -1236,10 +1236,10 @@ describe('Workflow 6: Dynamic Checkpoint Score Cap & Task QR Scanner (PuzzlesHub
 
 describe('Workflow 7: Complete removal of deprecated 破曉 (dawn) phase', () => {
   it('reduces timeline to 15 steps with clean round indices and zero 破曉/dawn strings across source and rules', () => {
-    expect(TIMELINE_STEPS).toHaveLength(15);
-    expect(ROUND2_START_STEP_IDX).toBe(4);
-    expect(TWIST_STEP_IDX).toBe(8);
-    expect(ROUND4_START_STEP_IDX).toBe(13);
+    expect(TIMELINE_STEPS).toHaveLength(12);
+    expect(ROUND2_START_STEP_IDX).toBe(3);
+    expect(TWIST_STEP_IDX).toBe(6);
+    expect(ROUND4_START_STEP_IDX).toBe(10);
 
     for (const step of TIMELINE_STEPS) {
       expect(step.id).not.toContain('dawn');

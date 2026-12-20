@@ -53,51 +53,6 @@ const STATIC_CATALOG_ITEMS: SiteCopyCatalogItem[] = [
     defaultValue: '🦌 感化村決戰',
     postTwist: true,
   },
-  {
-    key: 'home__flow_pre_1_action',
-    category: 'home',
-    section: '3 秒看懂怎麼玩',
-    label: '上半場步驟 ① 行動',
-    defaultValue: '解謎賺幣',
-  },
-  {
-    key: 'home__flow_pre_2_action',
-    category: 'home',
-    section: '3 秒看懂怎麼玩',
-    label: '上半場步驟 ② 行動',
-    defaultValue: '搶安全床位',
-  },
-  {
-    key: 'home__flow_pre_3_action',
-    category: 'home',
-    section: '3 秒看懂怎麼玩',
-    label: '上半場步驟 ③ 行動',
-    defaultValue: '避開溫迪哥',
-  },
-  {
-    key: 'home__flow_post_1_action',
-    category: 'home',
-    section: '3 秒看懂怎麼玩',
-    label: '下半場步驟 ① 行動',
-    defaultValue: '確認陣營',
-    postTwist: true,
-  },
-  {
-    key: 'home__flow_post_2_action',
-    category: 'home',
-    section: '3 秒看懂怎麼玩',
-    label: '下半場步驟 ② 行動',
-    defaultValue: '投幣搶據點',
-    postTwist: true,
-  },
-  {
-    key: 'home__flow_post_3_action',
-    category: 'home',
-    section: '3 秒看懂怎麼玩',
-    label: '下半場步驟 ③ 行動',
-    defaultValue: '雪橇決戰',
-    postTwist: true,
-  },
 
   // --- 遊戲背景（上半場） ---
   {
