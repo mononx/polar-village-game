@@ -622,7 +622,7 @@ describe('Zero-Spoiler Participant Guarantees & Twist Auto-Unlock Validation', (
     const publicSteps = TIMELINE_STEPS.filter((s) => !s.isTwistOrAfter);
     expect(publicSteps).toHaveLength(6);
 
-    const nightStatuses = ['housed', 'roaming', 'jailed'] as const;
+    const nightStatuses = ['overview', 'housed', 'roaming', 'jailed'] as const;
     for (const step of publicSteps) {
       const stepText = [step.roundLabel, step.phaseLabel, step.summary, step.broadcastTemplate].join('\n');
       for (const kw of PRE_TWIST_FORBIDDEN_KEYWORDS) {
@@ -1079,9 +1079,10 @@ describe('Progressive Disclosure UX Contracts (Participant & Staff)', () => {
     expect(home).toContain('🦌 夜間追捕與監獄越獄');
     expect(home).toContain('👥 組隊與紅黑字規則');
 
-    // Now-action modal: sled calculator kept; reward calc, 3s flow strip, advanced tips & facility tiles removed
-    expect(home).toContain('const [showInlineCalc, setShowInlineCalc] = useState(false)');
-    expect(home).toContain('🧮 展開雪橇補幣試算 ▾');
+    // All-in-one inline 當刻行動 board: no modal, no sled calc, no reward calc, no 3s strip, no advanced tips, no facility tiles
+    expect(home).not.toContain("activeModal === 'now'");
+    expect(home).not.toContain('showInlineCalc');
+    expect(home).not.toContain('展開雪橇補幣試算');
     expect(home).not.toContain('展開獎勵試算');
     expect(home).not.toContain('3 秒看懂怎麼玩');
     expect(home).not.toContain('showAdvancedTips');
@@ -1089,6 +1090,7 @@ describe('Progressive Disclosure UX Contracts (Participant & Staff)', () => {
     expect(home).not.toContain('nowGuide.routeStatus');
     expect(home).toContain('activeStep.roundLabel');
     expect(home).toContain('activeStep.meetingClock');
+    expect(home).toContain('本段行動清單');
   });
 
   it('PuzzleShell.tsx auto-collapses common rules after first puzzle and collapses clean solved stats unless reloaded', () => {

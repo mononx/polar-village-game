@@ -4,7 +4,6 @@ import {
   getPlayerNowGuide,
   type PhaseKind,
   type PlayerFactionView,
-  type PlayerNightStatus,
   type RoundId,
 } from '../data/handbook';
 import { audioFX } from '../lib/audio';
@@ -52,7 +51,7 @@ interface HomePageProps {
   onBackToGm?: () => void;
 }
 
-type HomeModalId = 'story' | 'now' | 'map' | 'rules' | null;
+type HomeModalId = 'story' | 'map' | 'rules' | null;
 type RulesAccordionId = 'control' | 'sled' | 'shop' | 'dusk' | 'night' | 'team';
 
 const PREVIEW_STORAGE_KEY = 'polar_player_preview_v1';
@@ -183,14 +182,9 @@ export const HomePage: React.FC<HomePageProps> = ({
   const [selectedPhase, setSelectedPhase] = useState<PhaseKind>(() => initialPreview.selectedPhase);
   const [followLivePhase, setFollowLivePhase] = useState<boolean>(true);
   const [factionView, setFactionView] = useState<PlayerFactionView>(() => initialPreview.factionView);
-  const [nightStatus, setNightStatus] = useState<PlayerNightStatus>('roaming');
   const [openRuleSection, setOpenRuleSection] = useState<RulesAccordionId | null>(() =>
     getDefaultRulesSection(initialPreview.selectedRound, initialPreview.selectedPhase, twistUnlocked),
   );
-  const [showInlineCalc, setShowInlineCalc] = useState(false);
-
-  // Compact inline calculator inside "當刻行動" modal (R4 sled boarding cost)
-  const [calcPartsOwned, setCalcPartsOwned] = useState<0 | 1 | 2>(1);
 
   const { publicState } = useSiteCopy();
   const timelineSteps = useMemo(() => resolveTimelineSteps(publicState), [publicState]);
@@ -320,8 +314,6 @@ export const HomePage: React.FC<HomePageProps> = ({
     }
     if (id === 'rules') {
       setOpenRuleSection(getDefaultRulesSection(selectedRound, selectedPhase, twistUnlocked));
-    } else if (id === 'now') {
-      setShowInlineCalc(false);
     }
     setActiveModal(id);
   };
@@ -346,8 +338,8 @@ export const HomePage: React.FC<HomePageProps> = ({
   }, [timelineSteps, selectedRound, selectedPhase]);
 
   const nowGuide = useMemo(
-    () => getPlayerNowGuide(activeStep, twistUnlocked, factionView, nightStatus),
-    [activeStep, twistUnlocked, factionView, nightStatus],
+    () => getPlayerNowGuide(activeStep, twistUnlocked, factionView, 'overview'),
+    [activeStep, twistUnlocked, factionView],
   );
 
   const visibleRoundOptions = useMemo(
@@ -391,7 +383,6 @@ export const HomePage: React.FC<HomePageProps> = ({
     setSelectedPhase(syncedLiveStep.phaseKind);
   };
 
-  const sledCostCoins = (2 - calcPartsOwned) * 8;
   const cardClass = twistUnlocked ? 'pv-twist-card' : 'pv-gold-card';
   const wellClass = twistUnlocked ? 'pv-twist-well' : 'pv-well';
   const activeStepMinutes =
@@ -404,11 +395,6 @@ export const HomePage: React.FC<HomePageProps> = ({
       emoji: '📖',
       title: twistUnlocked ? '遊戲背景・真相揭曉' : '遊戲背景',
       subtitle: twistUnlocked ? '極地惡童感化村・陣營終局' : '暴雪封山・極地山村傳說',
-    },
-    now: {
-      emoji: '🧭',
-      title: '當刻行動',
-      subtitle: `${activeStep.roundLabel}・⏱ ${activeStep.meetingClock}`,
     },
     map: {
       emoji: '🗺️',
@@ -529,57 +515,80 @@ export const HomePage: React.FC<HomePageProps> = ({
         </div>
       )}
 
-      {/* 2. Unified "當刻行動" Command Card (Header opens full modal; bottom strip switches 3 phases inline) */}
-      <div className={`rounded-2xl ${cardClass} pv-tile overflow-hidden`}>
-        <button
-          type="button"
-          onClick={() => openModal('now')}
-          className="w-full text-left px-3.5 pt-3.5 pb-3 space-y-2.5 active:bg-white/[0.03] transition-colors"
-        >
+      {/* 2. All-in-One Inline "當刻行動" Board (No modal needed) */}
+      <section
+        aria-label="當刻行動"
+        className={`rounded-2xl ${cardClass} pv-tile overflow-hidden`}
+      >
+        <div className="px-3.5 pt-3.5 pb-3 space-y-2.5">
+          {/* Header row */}
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2.5 min-w-0">
               <span className="w-9 h-9 rounded-xl bg-emerald-400/15 border border-emerald-400/40 flex items-center justify-center text-emerald-200 shadow-inner shrink-0">
                 <Compass className="w-5 h-5" strokeWidth={2} aria-hidden="true" />
               </span>
               <div className="min-w-0">
-                <div className="font-serif text-[15px] font-extrabold text-gold-200 leading-tight truncate">
+                <h2 className="font-serif text-[15px] font-extrabold text-gold-200 leading-tight truncate">
                   當刻行動
-                </div>
+                </h2>
                 <div className="text-[10.5px] font-semibold text-[#bfd8ce] leading-tight truncate mt-0.5">
-                  點此查看完整指引／切換回合
+                  點選回合與時段即時查看
                 </div>
               </div>
             </div>
-            <div className="flex items-center gap-1.5 shrink-0">
-              {syncedLiveStep && liveClock && (
+            {syncedLiveStep && liveClock && (
+              <span
+                aria-label={`現場剩餘時間 ${formatMMSS(liveRemSec * 1000)}`}
+                className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-mono tabular-nums font-extrabold border whitespace-nowrap shrink-0 ${
+                  liveClock.running
+                    ? 'bg-emerald-950/85 border-emerald-400/60 text-emerald-200'
+                    : 'bg-black/45 border-gold-400/45 text-gold-200'
+                }`}
+              >
                 <span
-                  aria-label={`現場剩餘時間 ${formatMMSS(liveRemSec * 1000)}`}
-                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-mono tabular-nums font-extrabold border whitespace-nowrap ${
-                    liveClock.running
-                      ? 'bg-emerald-950/85 border-emerald-400/60 text-emerald-200'
-                      : 'bg-black/45 border-gold-400/45 text-gold-200'
+                  aria-hidden="true"
+                  className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                    liveStatus === 'offline'
+                      ? 'bg-amber-400'
+                      : liveClock.running
+                      ? 'bg-emerald-400 pv-live-dot'
+                      : 'bg-gold-300'
                   }`}
-                >
-                  <span
-                    aria-hidden="true"
-                    className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                      liveStatus === 'offline'
-                        ? 'bg-amber-400'
-                        : liveClock.running
-                        ? 'bg-emerald-400 pv-live-dot'
-                        : 'bg-gold-300'
-                    }`}
-                  />
-                  <span>現場 {formatMMSS(liveRemSec * 1000)}</span>
-                </span>
-              )}
-              <span className="inline-flex items-center gap-0.5 px-2.5 py-1 rounded-full bg-gold-400/15 border border-gold-400/40 text-[11px] font-extrabold text-gold-200 shrink-0">
-                <span>詳細</span>
-                <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
+                />
+                <span>現場 {formatMMSS(liveRemSec * 1000)}</span>
               </span>
-            </div>
+            )}
           </div>
 
+          {/* Round Switcher Row */}
+          <div
+            className={`grid ${twistUnlocked ? 'grid-cols-5' : 'grid-cols-2'} gap-1.5`}
+            role="group"
+            aria-label="選擇回合"
+          >
+            {visibleRoundOptions.map((opt) => {
+              const active = selectedRound === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => handleSelectRound(opt.id)}
+                  className={`min-h-[40px] py-1.5 px-1 rounded-xl text-[11px] sm:text-xs font-extrabold border whitespace-nowrap transition-all active:scale-[0.97] ${
+                    active
+                      ? twistUnlocked && opt.lockedBeforeTwist
+                        ? 'bg-gradient-to-b from-rose-500 to-crimson-700 text-white border-rose-300 shadow'
+                        : 'bg-gold-400 text-pine-950 border-gold-200 shadow'
+                      : 'bg-white/[0.05] hover:bg-white/[0.09] text-[#d7e8e0] border-white/10'
+                  }`}
+                >
+                  {opt.short}
+                </button>
+              );
+            })}
+          </div>
+
+          {/* 2-Column Round & Time Spotlight Grid */}
           <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.08fr)] gap-2">
             <div
               className={`rounded-xl px-3 py-2.5 border flex flex-col justify-between gap-1 min-w-0 ${
@@ -619,103 +628,161 @@ export const HomePage: React.FC<HomePageProps> = ({
             </div>
           </div>
 
-          <div className="space-y-1.5 pt-0.5">
-            <div className="flex items-center justify-between gap-2 min-w-0">
-              <span className="text-xs text-[#f5f3ea] font-bold truncate">{nowGuide.headline}</span>
-              <span className="shrink-0 px-2 py-0.5 rounded-full bg-gold-500/15 border border-gold-400/35 text-[10px] font-bold text-gold-200">
-                {nowGuide.moodBadge}
-              </span>
-            </div>
-            {nowGuide.actions[0] && (
-              <div className="rounded-xl bg-black/25 border border-white/10 px-2.5 py-2 flex items-start gap-2">
-                <span className="w-4 h-4 rounded-full bg-gold-400/20 border border-gold-400/50 text-gold-200 font-mono text-[10px] font-extrabold flex items-center justify-center shrink-0 mt-0.5">
-                  1
-                </span>
-                <span className="text-xs text-[#e8f4ee] leading-snug line-clamp-2 font-medium">
-                  {nowGuide.actions[0]}
-                </span>
+          {/* 3-Phase Quick Switcher (or 2-phase for R4) */}
+          {selectedRound !== 'twist' && (
+            selectedRound === 'r4' ? (
+              <div className="grid grid-cols-2 gap-1.5" role="group" aria-label="快速切換終局時段">
+                {[
+                  { kind: 'final1' as PhaseKind, label: '☀️ 日間', hint: '40m' },
+                  { kind: 'final2' as PhaseKind, label: '🛷 最後決戰', hint: '20m' },
+                ].map((p) => {
+                  const active = selectedPhase === p.kind;
+                  return (
+                    <button
+                      key={p.kind}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => {
+                        audioFX.unlock();
+                        handleSelectPhase(p.kind);
+                      }}
+                      className={`min-h-[44px] py-1.5 px-2 rounded-xl text-xs font-extrabold border flex items-center justify-center gap-1.5 whitespace-nowrap transition-all active:scale-[0.97] ${
+                        active
+                          ? 'bg-gold-400 text-pine-950 border-gold-200 shadow'
+                          : 'bg-white/[0.05] hover:bg-white/[0.09] text-[#d7e8e0] border-white/10'
+                      }`}
+                    >
+                      <span>{p.label}</span>
+                      <span className={`font-mono text-[10px] ${active ? 'text-pine-900/80' : 'text-gold-300/80'}`}>
+                        {p.hint}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            ) : (
+              <div className="grid grid-cols-3 gap-1.5" role="group" aria-label="快速切換時段">
+                {STANDARD_PHASES.map((p) => {
+                  const active = selectedPhase === p.kind;
+                  return (
+                    <button
+                      key={p.kind}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => {
+                        audioFX.unlock();
+                        handleSelectPhase(p.kind);
+                      }}
+                      className={`min-h-[44px] py-1.5 px-1.5 rounded-xl text-xs font-extrabold border flex items-center justify-center gap-1 whitespace-nowrap transition-all active:scale-[0.97] ${
+                        active
+                          ? 'bg-gold-400 text-pine-950 border-gold-200 shadow'
+                          : 'bg-white/[0.05] hover:bg-white/[0.09] text-[#d7e8e0] border-white/10'
+                      }`}
+                    >
+                      <span aria-hidden="true">{p.emoji}</span>
+                      <span>{p.label}</span>
+                      <span className={`font-mono text-[10px] ${active ? 'text-pine-900/80' : 'text-gold-300/75'}`}>
+                        {p.durationHint}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )
+          )}
+
+          {/* Post-Twist Faction View Switcher (only R3/R4 non-night) */}
+          {twistUnlocked &&
+            (selectedRound === 'r3' || selectedRound === 'r4') &&
+            activeStep.phaseKind !== 'night' && (
+              <div className="grid grid-cols-3 gap-1.5" role="group" aria-label="選擇陣營視角">
+                {[
+                  { id: 'unknown' as const, label: '✨ 通用', cls: 'bg-gold-400 text-pine-950 border-gold-200 shadow' },
+                  { id: 'red' as const, label: '🔴 紅隊', cls: 'bg-crimson-700 text-white border-rose-300 shadow' },
+                  { id: 'blue' as const, label: '🔵 藍隊', cls: 'bg-navy-700 text-white border-sky-300 shadow' },
+                ].map((f) => {
+                  const active = factionView === f.id;
+                  return (
+                    <button
+                      key={f.id}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => {
+                        audioFX.playTick();
+                        setFactionView(f.id);
+                      }}
+                      className={`min-h-[40px] py-1.5 px-1.5 rounded-xl text-xs font-extrabold border transition-all active:scale-[0.97] ${
+                        active
+                          ? f.cls
+                          : 'bg-white/[0.05] hover:bg-white/[0.09] text-[#d7e8e0] border-white/10'
+                      }`}
+                    >
+                      {f.label}
+                    </button>
+                  );
+                })}
               </div>
             )}
-          </div>
-        </button>
+        </div>
 
-        {/* Direct Inline Phase Quick Switcher (valid sibling, zero nested buttons) */}
-        {(selectedRound !== 'twist' || (syncedLiveStep && !followLivePhase)) && (
-          <div className="border-t border-white/10 px-3.5 py-2.5 bg-black/20 space-y-2">
-            {selectedRound !== 'twist' && (
-              selectedRound === 'r4' ? (
-                <div className="grid grid-cols-2 gap-1.5" role="group" aria-label="快速切換終局時段">
-                  {[
-                    { kind: 'final1' as PhaseKind, label: '☀️ 日間', hint: '40m' },
-                    { kind: 'final2' as PhaseKind, label: '🛷 最後決戰', hint: '20m' },
-                  ].map((p) => {
-                    const active = selectedPhase === p.kind;
-                    return (
-                      <button
-                        key={p.kind}
-                        type="button"
-                        aria-pressed={active}
-                        onClick={() => {
-                          audioFX.unlock();
-                          handleSelectPhase(p.kind);
-                        }}
-                        className={`min-h-[44px] py-1.5 px-2 rounded-xl text-xs font-extrabold border flex items-center justify-center gap-1.5 whitespace-nowrap transition-all active:scale-[0.97] ${
-                          active
-                            ? 'bg-gold-400 text-pine-950 border-gold-200 shadow'
-                            : 'bg-white/[0.05] hover:bg-white/[0.09] text-[#d7e8e0] border-white/10'
-                        }`}
-                      >
-                        <span>{p.label}</span>
-                        <span className={`font-mono text-[10px] ${active ? 'text-pine-900/80' : 'text-gold-300/80'}`}>
-                          {p.hint}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              ) : (
-                <div className="grid grid-cols-3 gap-1.5" role="group" aria-label="快速切換時段">
-                  {STANDARD_PHASES.map((p) => {
-                    const active = selectedPhase === p.kind;
-                    return (
-                      <button
-                        key={p.kind}
-                        type="button"
-                        aria-pressed={active}
-                        onClick={() => {
-                          audioFX.unlock();
-                          handleSelectPhase(p.kind);
-                        }}
-                        className={`min-h-[44px] py-1.5 px-1.5 rounded-xl text-xs font-extrabold border flex items-center justify-center gap-1 whitespace-nowrap transition-all active:scale-[0.97] ${
-                          active
-                            ? 'bg-gold-400 text-pine-950 border-gold-200 shadow'
-                            : 'bg-white/[0.05] hover:bg-white/[0.09] text-[#d7e8e0] border-white/10'
-                        }`}
-                      >
-                        <span aria-hidden="true">{p.emoji}</span>
-                        <span>{p.label}</span>
-                        <span className={`font-mono text-[10px] ${active ? 'text-pine-900/80' : 'text-gold-300/75'}`}>
-                          {p.durationHint}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              )
-            )}
-            {syncedLiveStep && !followLivePhase && (
-              <button
-                type="button"
-                onClick={snapToLivePhase}
-                className="w-full min-h-[44px] px-3 py-1.5 rounded-xl bg-emerald-950/75 hover:bg-emerald-900/80 border border-emerald-400/50 text-[11px] font-extrabold text-emerald-200 flex items-center justify-center gap-1.5 active:scale-[0.98]"
-              >
-                <span aria-hidden="true" className="w-2 h-2 rounded-full bg-emerald-400 pv-live-dot shrink-0" />
-                <span>● 回到現場進度（{formatLivePhaseBadge(syncedLiveStep.roundId, syncedLiveStep.phaseKind)}）</span>
-              </button>
-            )}
+        {/* Direct Full Action Checklist & Warnings Body */}
+        <div
+          key={`${activeStep.id}-${factionView}-${twistUnlocked}`}
+          className="border-t border-white/10 px-3.5 py-3 bg-black/15 space-y-2.5 pv-pop-in"
+        >
+          <div className="flex items-start justify-between gap-2 min-w-0">
+            <h3 className="font-serif text-[14px] font-extrabold text-gold-200 leading-snug">
+              {nowGuide.headline}
+            </h3>
+            <span className="shrink-0 px-2 py-0.5 rounded-full bg-gold-500/20 border border-gold-400/40 text-[10.5px] font-bold text-gold-200 whitespace-nowrap">
+              {nowGuide.moodBadge}
+            </span>
           </div>
-        )}
-      </div>
+
+          <div className="space-y-1.5">
+            <div className="text-[10.5px] font-mono font-bold tracking-[0.12em] text-gold-300/85 uppercase px-0.5">
+              本段行動清單
+            </div>
+            <ol className="space-y-1.5">
+              {nowGuide.actions.map((act, idx) => (
+                <li
+                  key={idx}
+                  className={`rounded-xl ${wellClass} px-3 py-2 flex items-start gap-2.5`}
+                >
+                  <span className="w-5 h-5 rounded-full bg-gold-400/20 border border-gold-400/50 text-gold-200 font-mono text-[10.5px] font-extrabold flex items-center justify-center shrink-0 mt-0.5 tabular-nums">
+                    {idx + 1}
+                  </span>
+                  <span className="text-[12.5px] leading-relaxed text-[#f2f8f5] font-medium">
+                    {act}
+                  </span>
+                </li>
+              ))}
+            </ol>
+          </div>
+
+          {nowGuide.warnings.length > 0 && (
+            <div className="rounded-xl bg-rose-950/55 border border-rose-500/35 border-l-2 border-l-rose-400 px-3 py-2 space-y-1">
+              {nowGuide.warnings.map((w, i) => (
+                <div key={i} className="flex items-start gap-2 text-[11.5px] text-rose-100 leading-snug">
+                  <AlertTriangle className="w-3.5 h-3.5 text-rose-400 shrink-0 mt-0.5" aria-hidden="true" />
+                  <span>{w}</span>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {syncedLiveStep && !followLivePhase && (
+            <button
+              type="button"
+              onClick={snapToLivePhase}
+              className="w-full min-h-[44px] px-3 py-1.5 rounded-xl bg-emerald-950/75 hover:bg-emerald-900/80 border border-emerald-400/50 text-[11px] font-extrabold text-emerald-200 flex items-center justify-center gap-1.5 active:scale-[0.98]"
+            >
+              <span aria-hidden="true" className="w-2 h-2 rounded-full bg-emerald-400 pv-live-dot shrink-0" />
+              <span>● 回到現場進度（{formatLivePhaseBadge(syncedLiveStep.roundId, syncedLiveStep.phaseKind)}）</span>
+            </button>
+          )}
+        </div>
+      </section>
 
       {/* 3. Streamlined 2+1 Tactile Almanac Bento Grid */}
       <section className="grid grid-cols-2 gap-2.5">
@@ -1050,362 +1117,6 @@ export const HomePage: React.FC<HomePageProps> = ({
                       >
                         🎒 查看暗箱佔點效率表與雪橇座位
                       </button>
-                    </div>
-                  </div>
-                )}
-
-                {/* MODAL 2: 當刻行動 (Full Interactive Phase Guide + Mini-Calculators) */}
-                {activeModal === 'now' && (
-                  <div className="space-y-3">
-                    {syncedLiveStep && liveClock && (
-                      followLivePhase ? (
-                        <div className="rounded-xl bg-emerald-950/65 border border-emerald-400/45 px-3 py-2 flex items-center justify-between gap-2 text-[11px]">
-                          <span className="inline-flex items-center gap-1.5 font-extrabold text-emerald-200">
-                            <span
-                              aria-hidden="true"
-                              className={`w-2 h-2 rounded-full shrink-0 ${
-                                liveStatus === 'offline'
-                                  ? 'bg-amber-400'
-                                  : liveClock.running
-                                  ? 'bg-emerald-400 pv-live-dot'
-                                  : 'bg-gold-300'
-                              }`}
-                            />
-                            <span>目前自動跟隨現場進度</span>
-                          </span>
-                          <span className="font-mono tabular-nums font-extrabold text-gold-200 shrink-0">
-                            剩餘 {formatMMSS(liveRemSec * 1000)}
-                          </span>
-                        </div>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={snapToLivePhase}
-                          className="w-full min-h-[44px] rounded-xl bg-emerald-950/80 hover:bg-emerald-900/80 border border-emerald-400/55 px-3 py-2 flex items-center justify-between gap-2 text-xs font-extrabold text-emerald-200 active:scale-[0.98]"
-                        >
-                          <span className="inline-flex items-center gap-1.5 min-w-0">
-                            <span
-                              aria-hidden="true"
-                              className="w-2 h-2 rounded-full bg-emerald-400 pv-live-dot shrink-0"
-                            />
-                            <span className="truncate">
-                              ● 回到現場進度（{formatLivePhaseBadge(syncedLiveStep.roundId, syncedLiveStep.phaseKind)}）
-                            </span>
-                          </span>
-                          <span className="font-mono tabular-nums text-gold-200 shrink-0">
-                            {formatMMSS(liveRemSec * 1000)}
-                          </span>
-                        </button>
-                      )
-                    )}
-
-                    {/* Step 1 & Step 2 Recessed Picker Tracks */}
-                    <div className="space-y-2">
-                      <div className={`rounded-2xl ${wellClass} p-2 space-y-1.5`}>
-                        <div className="flex items-center justify-between gap-2 px-1">
-                          <span className="text-[11px] font-bold text-gold-300/90">
-                            步驟 1：選擇目前回合
-                          </span>
-                          <span className="text-[11px] font-mono font-bold text-[#bfd8ce] tabular-nums">
-                            ⏱ {activeStep.meetingClock}
-                          </span>
-                        </div>
-                        <div className={`grid ${twistUnlocked ? 'grid-cols-5' : 'grid-cols-2'} gap-1.5`}>
-                          {visibleRoundOptions.map((opt) => {
-                            const active = selectedRound === opt.id;
-                            return (
-                              <button
-                                key={opt.id}
-                                type="button"
-                                aria-pressed={active}
-                                onClick={() => handleSelectRound(opt.id)}
-                                className={`min-h-[44px] py-2 px-1 rounded-xl text-[11px] sm:text-xs font-extrabold border whitespace-nowrap transition-all active:scale-[0.97] ${
-                                  active
-                                    ? twistUnlocked && opt.lockedBeforeTwist
-                                      ? 'bg-gradient-to-b from-rose-500 to-crimson-700 text-white border-rose-300 shadow'
-                                      : 'bg-gold-400 text-pine-950 border-gold-200 shadow'
-                                    : 'bg-white/[0.04] hover:bg-white/[0.08] text-[#d7e8e0] border-white/10'
-                                }`}
-                              >
-                                {opt.short}
-                              </button>
-                            );
-                          })}
-                        </div>
-                      </div>
-
-                      {selectedRound !== 'twist' && (
-                        <div className={`rounded-2xl ${wellClass} p-2 space-y-1.5`}>
-                          <div className="px-1 text-[11px] font-bold text-gold-300/90">
-                            步驟 2：選擇現在時段
-                          </div>
-                          {selectedRound === 'r4' ? (
-                            <div className="grid grid-cols-2 gap-1.5">
-                              {[
-                                { kind: 'final1' as PhaseKind, label: '☀️ 日間（40m）' },
-                                { kind: 'final2' as PhaseKind, label: '🛷 最後決戰（20m）' },
-                              ].map((p) => {
-                                const active = selectedPhase === p.kind;
-                                return (
-                                  <button
-                                    key={p.kind}
-                                    type="button"
-                                    aria-pressed={active}
-                                    onClick={() => handleSelectPhase(p.kind)}
-                                    className={`min-h-[44px] py-2 px-2 rounded-xl text-xs font-extrabold border transition-all active:scale-[0.97] ${
-                                      active
-                                        ? 'bg-gold-400 text-pine-950 border-gold-200 shadow'
-                                        : 'bg-white/[0.04] hover:bg-white/[0.08] text-[#d7e8e0] border-white/10'
-                                    }`}
-                                  >
-                                    {p.label}
-                                  </button>
-                                );
-                              })}
-                            </div>
-                          ) : (
-                            <div className="grid grid-cols-3 gap-1.5">
-                              {STANDARD_PHASES.map((p) => {
-                                const active = selectedPhase === p.kind;
-                                return (
-                                  <button
-                                    key={p.kind}
-                                    type="button"
-                                    aria-pressed={active}
-                                    onClick={() => handleSelectPhase(p.kind)}
-                                    className={`min-h-[48px] py-1.5 px-1 rounded-xl text-xs font-extrabold border flex flex-col items-center justify-center leading-tight whitespace-nowrap transition-all active:scale-[0.97] ${
-                                      active
-                                        ? 'bg-gold-400 text-pine-950 border-gold-200 shadow'
-                                        : 'bg-white/[0.04] hover:bg-white/[0.08] text-[#d4e6de] border-white/10'
-                                    }`}
-                                  >
-                                    <span className="inline-flex items-center gap-1">
-                                      <span className="text-sm leading-none" aria-hidden="true">
-                                        {p.emoji}
-                                      </span>
-                                      <span>{p.label}</span>
-                                    </span>
-                                    <span
-                                      className={`mt-0.5 text-[10px] font-mono tabular-nums ${
-                                        active ? 'text-pine-900/80' : 'text-gold-300/75'
-                                      }`}
-                                    >
-                                      {p.durationHint}
-                                    </span>
-                                  </button>
-                                );
-                              })}
-                            </div>
-                          )}
-                        </div>
-                      )}
-                    </div>
-
-                    {/* Contextual Sub-Selector: Night Status */}
-                    {activeStep.phaseKind === 'night' && (!activeStep.isTwistOrAfter || twistUnlocked) && (
-                      <div className={`rounded-2xl ${wellClass} p-2 space-y-1.5`}>
-                        <div className="px-1 text-[11px] font-bold text-rose-200/90">
-                          選擇你的夜間狀態
-                        </div>
-                        <div className="grid grid-cols-3 gap-1.5">
-                          {[
-                            { id: 'housed' as const, label: '🔥 屋內留宿' },
-                            { id: 'roaming' as const, label: '🏃 戶外躲避' },
-                            { id: 'jailed' as const, label: '🚨 押送中' },
-                          ].map((st) => {
-                            const active = nightStatus === st.id;
-                            return (
-                              <button
-                                key={st.id}
-                                type="button"
-                                aria-pressed={active}
-                                onClick={() => {
-                                  audioFX.playTick();
-                                  setNightStatus(st.id);
-                                }}
-                                className={`min-h-[44px] py-2 px-1.5 rounded-xl text-xs font-extrabold border whitespace-nowrap transition-all active:scale-[0.97] ${
-                                  active
-                                    ? 'bg-crimson-700 text-white border-rose-300 shadow'
-                                    : 'bg-white/[0.04] hover:bg-white/[0.08] text-[#d7e8e0] border-white/10'
-                                }`}
-                              >
-                                {st.label}
-                              </button>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    )}
-
-                    {/* Contextual Sub-Selector: Post-Twist Faction */}
-                    {twistUnlocked &&
-                      (selectedRound === 'r3' || selectedRound === 'r4') &&
-                      activeStep.phaseKind !== 'night' && (
-                        <div className={`rounded-2xl ${wellClass} p-2 space-y-1.5`}>
-                          <div className="px-1 text-[11px] font-bold text-gold-300/90">
-                            選擇陣營視角
-                          </div>
-                          <div className="grid grid-cols-3 gap-1.5">
-                            {[
-                              { id: 'unknown' as const, label: '✨ 通用', cls: 'bg-gold-400 text-pine-950 border-gold-200 shadow' },
-                              { id: 'red' as const, label: '🔴 紅隊', cls: 'bg-crimson-700 text-white border-rose-300 shadow' },
-                              { id: 'blue' as const, label: '🔵 藍隊', cls: 'bg-navy-700 text-white border-sky-300 shadow' },
-                            ].map((f) => {
-                              const active = factionView === f.id;
-                              return (
-                                <button
-                                  key={f.id}
-                                  type="button"
-                                  aria-pressed={active}
-                                  onClick={() => {
-                                    audioFX.playTick();
-                                    setFactionView(f.id);
-                                  }}
-                                  className={`min-h-[44px] py-2 px-1.5 rounded-xl text-xs font-extrabold border transition-all active:scale-[0.97] ${
-                                    active
-                                      ? f.cls
-                                      : 'bg-white/[0.04] hover:bg-white/[0.08] text-[#d7e8e0] border-white/10'
-                                  }`}
-                                >
-                                  {f.label}
-                                </button>
-                              );
-                            })}
-                          </div>
-                        </div>
-                      )}
-
-                    {/* Dynamic Action Card Output */}
-                    <div
-                      className={`rounded-2xl ${cardClass} p-3.5 space-y-3 pv-pop-in`}
-                      key={`${activeStep.id}-${factionView}-${nightStatus}-${twistUnlocked}`}
-                    >
-                      <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.08fr)] gap-2">
-                        <div
-                          className={`rounded-xl px-3 py-2 border flex flex-col justify-between gap-0.5 min-w-0 ${
-                            twistUnlocked
-                              ? 'bg-gradient-to-br from-rose-500/20 via-rose-500/10 to-black/35 border-rose-400/45'
-                              : 'bg-gradient-to-br from-gold-400/18 via-gold-400/8 to-black/30 border-gold-400/45'
-                          }`}
-                        >
-                          <span className="text-[10px] font-bold tracking-[0.14em] uppercase text-gold-300/90">
-                            目前回合
-                          </span>
-                          <span className="font-serif text-[17px] sm:text-[18px] font-black text-gold-100 leading-tight truncate">
-                            {activeStep.roundLabel}
-                          </span>
-                          <span className="text-[11px] font-bold text-[#d7e8e0] truncate">
-                            {activeStep.phaseLabel}
-                          </span>
-                        </div>
-
-                        <div
-                          className={`rounded-xl px-3 py-2 border flex flex-col justify-between gap-0.5 min-w-0 ${
-                            syncedLiveStep && liveClock?.running
-                              ? 'border-emerald-400/45 bg-emerald-950/35'
-                              : 'bg-black/35 border-white/15'
-                          }`}
-                        >
-                          <span className="inline-flex items-center gap-1 text-[10px] font-bold tracking-[0.14em] uppercase text-gold-300/90">
-                            <Clock className="w-3 h-3 shrink-0" aria-hidden="true" />
-                            <span>時段時間</span>
-                          </span>
-                          <span className="font-mono tabular-nums text-[17px] sm:text-[18px] font-black text-[#fffaf0] leading-tight whitespace-nowrap">
-                            {activeStep.meetingClock}
-                          </span>
-                          <span className="text-[11px] font-mono font-bold text-gold-300/95 tabular-nums">
-                            共 {activeStepMinutes} 分鐘
-                          </span>
-                        </div>
-                      </div>
-
-                      <div className="flex items-start justify-between gap-2">
-                        <h3 className="font-serif text-[15px] font-extrabold text-gold-200 leading-snug">
-                          {nowGuide.headline}
-                        </h3>
-                        <span className="shrink-0 px-2.5 py-0.5 rounded-full bg-gold-500/20 border border-gold-400/40 text-[11px] font-bold text-gold-200">
-                          {nowGuide.moodBadge}
-                        </span>
-                      </div>
-
-                      {/* Numbered Key Actions Checklist */}
-                      <div className="space-y-1.5">
-                        <div className="text-[11px] font-mono font-bold tracking-[0.12em] text-gold-300/85 uppercase px-0.5">
-                          本段行動清單
-                        </div>
-                        <ol className="space-y-2">
-                          {nowGuide.actions.map((act, idx) => (
-                            <li
-                              key={idx}
-                              className={`rounded-xl ${wellClass} px-3 py-2.5 flex items-start gap-2.5`}
-                            >
-                              <span className="w-5 h-5 rounded-full bg-gold-400/20 border border-gold-400/50 text-gold-200 font-mono text-[11px] font-extrabold flex items-center justify-center shrink-0 mt-0.5 tabular-nums">
-                                {idx + 1}
-                              </span>
-                              <span className="text-[13px] leading-relaxed text-[#f2f8f5] font-medium">
-                                {act}
-                              </span>
-                            </li>
-                          ))}
-                        </ol>
-                      </div>
-
-                      {/* Warnings (Always visible on first screen) */}
-                      {nowGuide.warnings.length > 0 && (
-                        <div className="rounded-xl bg-rose-950/60 border border-rose-500/40 border-l-2 border-l-rose-400 px-3 py-2.5 space-y-1.5">
-                          {nowGuide.warnings.map((w, i) => (
-                            <div key={i} className="flex items-start gap-2 text-xs text-rose-100 leading-relaxed">
-                              <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" aria-hidden="true" />
-                              <span>{w}</span>
-                            </div>
-                          ))}
-                        </div>
-                      )}
-
-                      {/* Collapsible R4 Sled Boarding Cost Calc */}
-                      {(activeStep.phaseKind === 'final1' || activeStep.phaseKind === 'final2') && twistUnlocked && (
-                        <div className="space-y-2">
-                          <button
-                            type="button"
-                            aria-expanded={showInlineCalc}
-                            onClick={() => {
-                              audioFX.unlock();
-                              audioFX.playTick();
-                              setShowInlineCalc((v) => !v);
-                            }}
-                            className="w-full min-h-[44px] px-3 py-2 rounded-xl pv-btn-ghost border-rose-400/45 text-xs font-extrabold text-rose-200 flex items-center justify-center gap-1.5"
-                          >
-                            <span>{showInlineCalc ? '🧮 收合雪橇補幣試算 ▴' : '🧮 展開雪橇補幣試算 ▾'}</span>
-                          </button>
-
-                          {showInlineCalc && (
-                            <div className="rounded-xl pv-twist-well border-rose-400/40 p-3 space-y-2.5">
-                              <div className="text-xs font-bold text-rose-200">🛷 雪橇登車補幣試算</div>
-                              <div className="grid grid-cols-3 gap-1.5">
-                                {([0, 1, 2] as const).map((cnt) => (
-                                  <button
-                                    key={cnt}
-                                    type="button"
-                                    aria-pressed={calcPartsOwned === cnt}
-                                    onClick={() => setCalcPartsOwned(cnt)}
-                                    className={`min-h-[44px] py-2 px-2 rounded-xl text-xs font-extrabold border active:scale-95 ${
-                                      calcPartsOwned === cnt
-                                        ? 'bg-crimson-700 text-white border-rose-300'
-                                        : 'bg-white/[0.04] text-[#e0d2dc] border-white/15'
-                                    }`}
-                                  >
-                                    🛷 {cnt} 件部件
-                                  </button>
-                                ))}
-                              </div>
-                              <div className="text-xs font-mono font-extrabold text-gold-200 bg-black/40 border border-gold-400/25 rounded-lg px-2.5 py-2 text-center tabular-nums">
-                                {sledCostCoins === 0 ? '✅ 免費驗票領登車順位籌' : `🍪 補繳 ${sledCostCoins} 枚薑餅幣即可驗票登車`}
-                              </div>
-                            </div>
-                          )}
-                        </div>
-                      )}
-
                     </div>
                   </div>
                 )}

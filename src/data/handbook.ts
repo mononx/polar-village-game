@@ -7,7 +7,7 @@ import { OFFICIAL_PLAYER_COUNT } from '../lib/playerConfig';
 export type RoundId = 'r1' | 'r2' | 'twist' | 'r3' | 'r4';
 export type PhaseKind = 'day' | 'dusk' | 'night' | 'twist' | 'final1' | 'final2';
 export type PlayerFactionView = 'unknown' | 'red' | 'blue';
-export type PlayerNightStatus = 'housed' | 'roaming' | 'jailed';
+export type PlayerNightStatus = 'overview' | 'housed' | 'roaming' | 'jailed';
 
 export type StaffRoleId =
   | 'command'
@@ -356,6 +356,11 @@ export function getPlayerNowGuide(
   if (step.phaseKind === 'night') {
     const isTwistNight = step.roundId === 'r3';
     const statusActions: Record<PlayerNightStatus, string[]> = {
+      overview: [
+        '🔥 屋內留宿：於煙囪屋內安全休息、自由交易、查線索與用「我諗諗先」（禁霸位外出）',
+        '🏃 戶外逃亡：4 條山道封鎖，限沿 1 號校巴主幹道移動避巡邏（禁入室內／廁所；1x 拍照＋叫名即捕）',
+        '🚨 被捕押送：高舉「押送中」標示證防重複被捕，下輪日間赴大學站 Inno 330 服刑／解填字越獄',
+      ],
       housed: [
         '🛡️ 留在煙囪屋內絕對安全，安心休息至下輪日間（禁霸位外出）',
         '🤝 屋內可自由交易薑餅幣、互換道具卡、查電子線索庫與用「我諗諗先」',
@@ -379,12 +384,19 @@ export function getPlayerNowGuide(
 
     return {
       headline:
-        nightStatus === 'housed'
+        nightStatus === 'overview'
+          ? '🦌 夜晚・留宿休息／戶外逃亡'
+          : nightStatus === 'housed'
           ? '🔥 夜晚・煙囪屋安全留宿'
           : nightStatus === 'jailed'
           ? '🚨 夜晚・押送中前往 Inno 330'
           : '🦌 夜晚・風雪亡命躲避巡邏',
-      moodBadge: nightStatus === 'housed' ? '安全免捕' : nightStatus === 'jailed' ? '押送護盾' : '追逐 10m＋緩衝 2m',
+      moodBadge:
+        nightStatus === 'housed'
+          ? '安全免捕'
+          : nightStatus === 'jailed'
+          ? '押送護盾'
+          : '追逐 10m＋緩衝 2m',
       actions: statusActions[nightStatus],
       routeStatus: [
         { label: '🛣️ 主幹道', open: true, detail: '1號線步行' },
