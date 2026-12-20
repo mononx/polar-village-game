@@ -16,7 +16,7 @@ import { unlockTaskAutoClueInCloud } from './personalPlot';
 import { OFFICIAL_CARD_RANGE_LABEL } from './playerConfig';
 import {
   bindPlayerCardInCloud,
-  ensurePlayerCloudAuth,
+  ensurePlayerAuthWithOwnerSync,
   isValidCardSerialFormat,
   normalizeCardSerial,
 } from './playerIdentity';
@@ -428,7 +428,7 @@ export async function submitSecretRiddleAnswer(params: {
   }
 
   // Cloud mode: ensure anonymous auth + card binding first
-  const authRes = await ensurePlayerCloudAuth();
+  const authRes = await ensurePlayerAuthWithOwnerSync(normCard);
   if (!authRes.ok) {
     return { status: 'error', error: authRes.error };
   }

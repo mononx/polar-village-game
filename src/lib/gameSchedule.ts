@@ -4,6 +4,8 @@ import {
   ensureCommandAuthReady,
   formatLiveSyncErrorZh,
   getFirebaseDatabaseLazy,
+  isFirebasePermissionDeniedError,
+  isRecentStaffSignOut,
 } from './liveSync';
 
 export const GAME_SCHEDULE_PATH = 'gameSystem/schedule';
@@ -439,6 +441,7 @@ export function subscribeGameSchedule(callbacks: {
         },
         (err) => {
           if (!disposed) {
+            if (isFirebasePermissionDeniedError(err) && isRecentStaffSignOut()) return;
             callbacks.onError?.(formatLiveSyncErrorZh(err));
           }
         },
@@ -446,6 +449,7 @@ export function subscribeGameSchedule(callbacks: {
     })
     .catch((err) => {
       if (!disposed) {
+        if (isFirebasePermissionDeniedError(err) && isRecentStaffSignOut()) return;
         callbacks.onError?.(formatLiveSyncErrorZh(err));
       }
     });

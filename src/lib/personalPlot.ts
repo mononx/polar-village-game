@@ -11,14 +11,18 @@ import {
   getFirebaseAuthLazy,
   getFirebaseDatabaseLazy,
   isFirebasePermissionDeniedError as isPermissionDeniedErr,
+  isRecentStaffSignOut,
   isStaffSignOutInProgress,
   subscribeAuthedRtdbValue,
 } from './liveSync';
 import {
   bindPlayerCardInCloud,
+  ensurePlayerAuthWithOwnerSync,
   ensurePlayerCloudAuth,
+  ensureSavedPlayerOwnerSynced,
   isValidCardSerialFormat,
   normalizeCardSerial,
+  resetSyncedPlayerOwnerCache,
 } from './playerIdentity';
 import { CARD_SERIAL_RE } from './playerConfig';
 
@@ -475,7 +479,7 @@ export function subscribePlotPublicState(callbacks: {
             callbacks.onConfig(parsePlotConfig(snap.val()));
           },
           (err) => {
-            if (disposed) return;
+            if (disposed || (isPermissionDeniedErr(err) && isRecentStaffSignOut())) return;
             callbacks.onError?.(formatLiveSyncErrorZh(err));
           },
         ),
@@ -488,14 +492,16 @@ export function subscribePlotPublicState(callbacks: {
             callbacks.onMissions(parsePublicPlotMissions(snap.val()));
           },
           (err) => {
-            if (disposed) return;
+            if (disposed || (isPermissionDeniedErr(err) && isRecentStaffSignOut())) return;
             callbacks.onError?.(formatLiveSyncErrorZh(err));
           },
         ),
       );
     })
     .catch((err) => {
-      if (!disposed) callbacks.onError?.(formatLiveSyncErrorZh(err));
+      if (!disposed && !(isPermissionDeniedErr(err) && isRecentStaffSignOut())) {
+        callbacks.onError?.(formatLiveSyncErrorZh(err));
+      }
     });
 
   return () => {
@@ -537,7 +543,11 @@ export function subscribePlayerClueUnlocks(
 
   return subscribeAuthedRtdbValue({
     path: `${PERSONAL_PLOT_ROOT}/unlocks/${normSerial}/clues`,
-    ensureAuth: ensurePlayerCloudAuth,
+    ensureAuth: () => ensurePlayerAuthWithOwnerSync(normSerial),
+    onPermissionDeniedRecover: async () => {
+      resetSyncedPlayerOwnerCache();
+      await ensureSavedPlayerOwnerSynced(normSerial);
+    },
     onSnapshot: (snap) => {
       callbacks.onClues(parsePlayerCluesList(snap.val()));
     },
@@ -801,14 +811,14 @@ export async function ensureTestTaskT000InCloud(
   }
   const ts = Math.max(1, Math.floor(Number.isFinite(nowMs) ? nowMs : Date.now()));
   try {
-    if (isStaffSignOutInProgress()) {
+    if (isRecentStaffSignOut()) {
       return { ok: true, created: false };
     }
     const auth = await getFirebaseAuthLazy();
     if (typeof auth.authStateReady === 'function') {
       await auth.authStateReady();
     }
-    if (isStaffSignOutInProgress()) {
+    if (isRecentStaffSignOut()) {
       return { ok: true, created: false };
     }
     if (!auth.currentUser) {

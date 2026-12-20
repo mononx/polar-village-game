@@ -4,12 +4,20 @@ import {
   getFirebaseAuthLazy,
   getFirebaseDatabaseLazy,
   isFirebasePermissionDeniedError,
+  isRecentStaffSignOut,
   isStaffSignOutInProgress,
   runTransactionWithLiveSeed,
   subscribeAuthedRtdbValue,
 } from './liveSync';
 import { getAllOfficialCardSerials, toPlayerProfileKey } from './playerConfig';
-import { ensurePlayerCloudAuth, isValidCardSerialFormat, normalizeCardSerial } from './playerIdentity';
+import {
+  ensurePlayerAuthWithOwnerSync,
+  ensurePlayerCloudAuth,
+  ensureSavedPlayerOwnerSynced,
+  isValidCardSerialFormat,
+  normalizeCardSerial,
+  resetSyncedPlayerOwnerCache,
+} from './playerIdentity';
 
 export const SNITCH_SYSTEM_ROOT = 'snitchSystem';
 export const DEFAULT_SNITCH_TARGET_COUNT = 3;
@@ -589,14 +597,14 @@ export function subscribeSnitchConfig(callbacks: {
           if (!disposed) callbacks.onConfig(parseSnitchConfig(snap.val()));
         },
         (err) => {
-          if (!disposed && !isStaffSignOutInProgress()) {
+          if (!disposed && !isRecentStaffSignOut()) {
             callbacks.onError?.(formatLiveSyncErrorZh(err));
           }
         },
       );
     })
     .catch((err) => {
-      if (!disposed && !isStaffSignOutInProgress()) {
+      if (!disposed && !isRecentStaffSignOut()) {
         callbacks.onError?.(formatLiveSyncErrorZh(err));
       }
     });
@@ -638,14 +646,14 @@ export function subscribeSnitchRoster(callbacks: {
           if (!disposed) callbacks.onRoster(parseSnitchRoster(snap.val()));
         },
         (err) => {
-          if (!disposed && !isStaffSignOutInProgress()) {
+          if (!disposed && !isRecentStaffSignOut()) {
             callbacks.onError?.(formatLiveSyncErrorZh(err));
           }
         },
       );
     })
     .catch((err) => {
-      if (!disposed && !isStaffSignOutInProgress()) {
+      if (!disposed && !isRecentStaffSignOut()) {
         callbacks.onError?.(formatLiveSyncErrorZh(err));
       }
     });
@@ -699,9 +707,15 @@ export function subscribePlayerSnitchStatus(
     callbacks.onStatus(latestSubmission, Boolean(hasAttempt && !latestSubmission));
   };
 
+  const recoverOwner = async () => {
+    resetSyncedPlayerOwnerCache();
+    await ensureSavedPlayerOwnerSynced(normCard);
+  };
+
   const unsubSub = subscribeAuthedRtdbValue({
     path: `${SNITCH_SYSTEM_ROOT}/submissions/${normCard}`,
-    ensureAuth: ensurePlayerCloudAuth,
+    ensureAuth: () => ensurePlayerAuthWithOwnerSync(normCard),
+    onPermissionDeniedRecover: recoverOwner,
     onSnapshot: (snap) => {
       if (disposed) return;
       latestSubmission = parseSnitchSubmission(normCard, snap.val());
@@ -717,7 +731,8 @@ export function subscribePlayerSnitchStatus(
 
   const unsubAttempt = subscribeAuthedRtdbValue({
     path: `${SNITCH_SYSTEM_ROOT}/attempts/${normCard}`,
-    ensureAuth: ensurePlayerCloudAuth,
+    ensureAuth: () => ensurePlayerAuthWithOwnerSync(normCard),
+    onPermissionDeniedRecover: recoverOwner,
     onSnapshot: (snap) => {
       if (disposed) return;
       hasAttempt = snap.exists();
@@ -880,7 +895,7 @@ export async function submitSnitchAttemptInCloud(params: {
     return { ok: true, record };
   }
 
-  const authRes = await ensurePlayerCloudAuth();
+  const authRes = await ensurePlayerAuthWithOwnerSync(normCard);
   if (!authRes.ok) {
     return {
       ok: false,

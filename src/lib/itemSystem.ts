@@ -11,10 +11,13 @@ import {
 } from './liveSync';
 import {
   bindPlayerCardInCloud,
+  ensurePlayerAuthWithOwnerSync,
   ensurePlayerCloudAuth,
+  ensureSavedPlayerOwnerSynced,
   isValidCardSerialFormat,
   NAME_MISMATCH_ERROR_MSG,
   normalizeCardSerial,
+  resetSyncedPlayerOwnerCache,
 } from './playerIdentity';
 import { OFFICIAL_CARD_RANGE_LABEL, toPlayerProfileKey } from './playerConfig';
 import { checkPlayerJailedInCloud, isPlayerJailedInLocalStore } from './snitchSystem';
@@ -851,7 +854,11 @@ export function subscribePlayerItemEffectInbox(
   let disposed = false;
   const unsub = subscribeAuthedRtdbValue({
     path: `${ITEM_SYSTEM_ROOT}/playerInbox/${normCard}`,
-    ensureAuth: ensurePlayerCloudAuth,
+    ensureAuth: () => ensurePlayerAuthWithOwnerSync(normCard),
+    onPermissionDeniedRecover: async () => {
+      resetSyncedPlayerOwnerCache();
+      await ensureSavedPlayerOwnerSynced(normCard);
+    },
     onSnapshot: (snap) => {
       if (disposed) return;
       callbacks.onEvents(parseItemEffectEventsList(snap.val()));

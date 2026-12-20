@@ -626,6 +626,8 @@ export const App: React.FC = () => {
     });
   }, [isGmMode, isRoleSwitching, route.view, playerCardSerial]);
 
+  const cloudTwistUnlockedRef = useRef<boolean | null>(null);
+
   // Mount once: persistent global Firebase Realtime Database listener (if configured)
   useEffect(() => {
     return subscribeLiveState({
@@ -633,6 +635,7 @@ export const App: React.FC = () => {
       onError: (err) => setLiveSyncError(err ?? ''),
       onServerTimeOffset: setServerTimeOffsetMs,
       onState: (cloudState) => {
+        cloudTwistUnlockedRef.current = cloudState ? cloudState.twistUnlocked : false;
         if (cloudState) {
           setCloudTwistUpdatedAtMs(cloudState.twistUpdatedAtMs);
         }
@@ -686,21 +689,26 @@ export const App: React.FC = () => {
   }, []);
 
   const handleGmLogout = useCallback(async () => {
-    // 1. Pause player listeners & unmount staff UI synchronously BEFORE signOut
+    // 1. Pause player listeners, clear errors, reset local-only twist preview & unmount staff UI BEFORE signOut
     setIsRoleSwitching(true);
+    setLiveSyncError('');
     setIsGmMode(false);
     isGmModeRef.current = false;
     clearGmSession();
+    if (isLiveSyncConfigured() && cloudTwistUnlockedRef.current === false) {
+      relockTwist();
+    }
     try {
       window.location.hash = '#/';
     } catch {
       // ignore
     }
     setRoute({ view: 'home' });
-    // 2. Detach all staff RTDB listeners, sign out, wait authStateReady(), then re-auth anonymously
+    // 2. Detach all staff RTDB listeners, sign out, wait authStateReady(), re-auth anonymously, and re-sync player ownerUid
     await switchFromStaffToPlayerCloud();
+    setLiveSyncError('');
     setIsRoleSwitching(false);
-  }, []);
+  }, [relockTwist]);
 
   const backToHomeOrGm = useCallback(() => {
     navigate(isGmModeRef.current ? '#/gm' : '#/');

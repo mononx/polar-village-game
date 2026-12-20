@@ -5,6 +5,8 @@ import {
   getFirebaseAuthLazy,
   getFirebaseDatabaseLazy,
   getStaffCloudRole,
+  isFirebasePermissionDeniedError,
+  isRecentStaffSignOut,
   isStaffSignOutInProgress,
   registerStaffRtdbCleanup,
   type LiveAuthUser,
@@ -324,12 +326,16 @@ export function subscribeSiteCopyPublic(callbacks: {
           callbacks.onData(parsed);
         },
         (err) => {
-          if (!disposed) callbacks.onError?.(formatLiveSyncErrorZh(err));
+          if (!disposed && !(isFirebasePermissionDeniedError(err) && isRecentStaffSignOut())) {
+            callbacks.onError?.(formatLiveSyncErrorZh(err));
+          }
         },
       );
     })
     .catch((err) => {
-      if (!disposed) callbacks.onError?.(formatLiveSyncErrorZh(err));
+      if (!disposed && !(isFirebasePermissionDeniedError(err) && isRecentStaffSignOut())) {
+        callbacks.onError?.(formatLiveSyncErrorZh(err));
+      }
     });
 
   return () => {

@@ -1,5 +1,11 @@
 import { isLiveSyncConfigured } from './firebaseConfig';
-import { ensureStaffAuthReady, formatLiveSyncErrorZh, getFirebaseDatabaseLazy } from './liveSync';
+import {
+  ensureStaffAuthReady,
+  formatLiveSyncErrorZh,
+  getFirebaseDatabaseLazy,
+  isFirebasePermissionDeniedError,
+  isRecentStaffSignOut,
+} from './liveSync';
 
 export const ANNOUNCEMENTS_ROOT = 'announcements';
 export const ANNOUNCEMENTS_LAST_READ_KEY = 'polar_announcements_last_read_ms_v1';
@@ -180,12 +186,14 @@ export function subscribeAnnouncements(callbacks: {
         },
         (err) => {
           if (disposed) return;
+          if (isFirebasePermissionDeniedError(err) && isRecentStaffSignOut()) return;
           callbacks.onError?.(formatLiveSyncErrorZh(err));
         },
       );
     })
     .catch((err) => {
       if (!disposed) {
+        if (isFirebasePermissionDeniedError(err) && isRecentStaffSignOut()) return;
         callbacks.onError?.(formatLiveSyncErrorZh(err));
       }
     });

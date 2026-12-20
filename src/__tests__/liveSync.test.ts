@@ -18,6 +18,7 @@ import {
   formatLiveSyncErrorZh,
   getStaffCloudRole,
   isFirebasePermissionDeniedError,
+  isRecentStaffSignOut,
   isStaffSignOutInProgress,
   isValidPlayerScoreId,
   parseCloudDuskAuctions,
@@ -364,9 +365,32 @@ describe('2-Tier Staff Auth Roles & Multi-Staff Dusk Auction Sync', () => {
     expect(playerIdentitySrc).toContain('authStateReady');
     expect(playerIdentitySrc).toContain('waitForStaffSignOutIdle');
     expect(playerIdentitySrc).toContain('switchFromStaffToPlayerCloud');
+    expect(playerIdentitySrc).toContain('ensurePlayerAuthWithOwnerSync');
+    expect(playerIdentitySrc).toContain('ensureSavedPlayerOwnerSynced');
+    expect(playerIdentitySrc).toContain('resetSyncedPlayerOwnerCache');
+    expect(playerIdentitySrc).toContain('getIdToken(true)');
     const liveSyncSrc = fs.readFileSync(path.resolve(__dirname, '../lib/liveSync.ts'), 'utf8');
     expect(liveSyncSrc).toContain('!fbUser.isAnonymous');
     expect(liveSyncSrc).toContain('ensureEditorOrCommandAuthReady');
+    expect(liveSyncSrc).toContain('onPermissionDeniedRecover');
+
+    for (const rel of [
+      '../lib/personalPlot.ts',
+      '../lib/snitchSystem.ts',
+      '../lib/itemSystem.ts',
+      '../lib/prizeRedemption.ts',
+      '../lib/gmEventLedger.ts',
+      '../lib/secretRiddles.ts',
+    ]) {
+      const modSrc = fs.readFileSync(path.resolve(__dirname, rel), 'utf8');
+      expect(modSrc).toContain('ensurePlayerAuthWithOwnerSync');
+    }
+
+    const appSrc = fs.readFileSync(path.resolve(__dirname, '../App.tsx'), 'utf8');
+    expect(appSrc).toContain('switchFromStaffToPlayerCloud');
+    expect(appSrc).toContain('cloudTwistUnlockedRef');
+    const editorSrc = fs.readFileSync(path.resolve(__dirname, '../pages/EditorPortalPage.tsx'), 'utf8');
+    expect(editorSrc).toContain('switchFromStaffToPlayerCloud');
 
     const prngSrc = fs.readFileSync(path.resolve(__dirname, '../lib/prng.ts'), 'utf8');
     expect(prngSrc).not.toContain('660125');
@@ -375,7 +399,7 @@ describe('2-Tier Staff Auth Roles & Multi-Staff Dusk Auction Sync', () => {
     expect(verifyJailerPin('000000')).toBe(false);
   });
 
-  it('synchronously detaches registered staff RTDB listeners on signOutStaffCloud and resets in-progress flag', async () => {
+  it('synchronously detaches registered staff RTDB listeners on signOutStaffCloud, marks recent sign-out window, and resets in-progress flag', async () => {
     let detached = 0;
     const unregister = registerStaffRtdbCleanup(() => {
       detached += 1;
@@ -384,6 +408,8 @@ describe('2-Tier Staff Auth Roles & Multi-Staff Dusk Auction Sync', () => {
       await signOutStaffCloud();
       expect(detached).toBe(1);
       expect(isStaffSignOutInProgress()).toBe(false);
+      expect(isRecentStaffSignOut()).toBe(true);
+      expect(isRecentStaffSignOut(0)).toBe(false);
     } finally {
       unregister();
     }

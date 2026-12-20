@@ -346,10 +346,17 @@ export async function getFirebaseDatabaseLazy(): Promise<FirebaseDatabaseType> {
 
 const activeStaffCleanups = new Set<() => void>();
 let staffSignOutInProgress = false;
+let lastStaffSignOutAtMs = 0;
 let pendingStaffSignOutPromise: Promise<void> | null = null;
 
 export function isStaffSignOutInProgress(): boolean {
   return staffSignOutInProgress;
+}
+
+export function isRecentStaffSignOut(windowMs = 1800): boolean {
+  if (staffSignOutInProgress) return true;
+  if (lastStaffSignOutAtMs <= 0) return false;
+  return Date.now() - lastStaffSignOutAtMs < windowMs;
 }
 
 export async function waitForStaffSignOutIdle(): Promise<void> {
@@ -657,7 +664,7 @@ export function subscribeStaffRtdbNodes(
       });
     })
     .catch((err) => {
-      if (!disposed && !staffSignOutInProgress) {
+      if (!disposed && !isRecentStaffSignOut()) {
         onError?.(formatLiveSyncErrorZh(err));
       }
     });
@@ -680,6 +687,7 @@ export interface AuthedRtdbValueOptions {
     | { ok: true; uid: string }
     | { ok: false; error: string; reason?: string }
   >;
+  onPermissionDeniedRecover?: () => Promise<void> | void;
   onSnapshot: (snap: import('firebase/database').DataSnapshot) => void;
   onError?: (err: unknown) => void;
   onAuthFailure?: (res: { error: string; reason?: string }) => void;
@@ -713,6 +721,8 @@ export function subscribeAuthedRtdbValue(options: AuthedRtdbValueOptions): () =>
   const start = () => {
     if (disposed) return;
     void (async () => {
+      await waitForStaffSignOutIdle();
+      if (disposed) return;
       const authRes = await options.ensureAuth();
       if (disposed) return;
       if (!authRes.ok) {
@@ -767,26 +777,36 @@ export function subscribeAuthedRtdbValue(options: AuthedRtdbValueOptions): () =>
           },
           (err) => {
             if (disposed || staffSignOutInProgress) return;
-            if (
-              !receivedData &&
+            const shouldRetry =
               options.retryOnInitialPermissionDenied !== false &&
               isFirebasePermissionDeniedError(err) &&
-              retryCount < 1
-            ) {
+              retryCount < 3 &&
+              (retryCount < 2 || (!receivedData && isRecentStaffSignOut()));
+            if (shouldRetry) {
               retryCount += 1;
+              const delayMs = retryCount === 1 ? 350 : 900;
               clearRetryTimer();
               retryTimer = setTimeout(() => {
                 retryTimer = null;
-                if (disposed) return;
-                const tokenPromise = auth.currentUser
-                  ? auth.currentUser.getIdToken().catch(() => {})
-                  : Promise.resolve();
-                void tokenPromise.finally(() => {
-                  if (!disposed) {
+                if (disposed || staffSignOutInProgress) return;
+                void (async () => {
+                  try {
+                    await options.onPermissionDeniedRecover?.();
+                  } catch {
+                    // ignore recovery errors and let retry proceed
+                  }
+                  if (disposed || staffSignOutInProgress) return;
+                  if (auth.currentUser) {
+                    await auth.currentUser.getIdToken(true).catch(() => {});
+                  }
+                  if (!disposed && !staffSignOutInProgress) {
                     attach();
                   }
-                });
-              }, 350);
+                })();
+              }, delayMs);
+              return;
+            }
+            if (isFirebasePermissionDeniedError(err) && isRecentStaffSignOut()) {
               return;
             }
             options.onError?.(err);
@@ -796,7 +816,7 @@ export function subscribeAuthedRtdbValue(options: AuthedRtdbValueOptions): () =>
 
       attach();
     })().catch((err) => {
-      if (!disposed) {
+      if (!disposed && !isRecentStaffSignOut()) {
         options.onError?.(err);
       }
     });
@@ -983,6 +1003,9 @@ export function subscribeLiveState(callbacks: LiveSyncCallbacks): () => void {
         },
         (err) => {
           if (disposed) return;
+          if (isFirebasePermissionDeniedError(err) && isRecentStaffSignOut()) {
+            return;
+          }
           liveStateError = formatLiveSyncErrorZh(err);
           callbacks.onError?.(liveStateError);
           if (!hasConnectedOnce) {
@@ -995,6 +1018,9 @@ export function subscribeLiveState(callbacks: LiveSyncCallbacks): () => void {
     })
     .catch((err) => {
       if (!disposed) {
+        if (isFirebasePermissionDeniedError(err) && isRecentStaffSignOut()) {
+          return;
+        }
         clearGraceTimer();
         callbacks.onStatus('offline');
         callbacks.onError?.(formatLiveSyncErrorZh(err));
@@ -1106,6 +1132,7 @@ export async function signOutStaffCloud(): Promise<void> {
     }
   }
   if (!isLiveSyncConfigured()) {
+    lastStaffSignOutAtMs = Date.now();
     staffSignOutInProgress = false;
     return;
   }
@@ -1119,6 +1146,7 @@ export async function signOutStaffCloud(): Promise<void> {
     } catch {
       // ignore
     } finally {
+      lastStaffSignOutAtMs = Date.now();
       staffSignOutInProgress = false;
       pendingStaffSignOutPromise = null;
     }

@@ -10,9 +10,11 @@ import {
 import { OFFICIAL_CARD_RANGE_LABEL, PRIZE_RECORD_KEY_RE } from './playerConfig';
 import {
   bindPlayerCardInCloud,
-  ensurePlayerCloudAuth,
+  ensurePlayerAuthWithOwnerSync,
+  ensureSavedPlayerOwnerSynced,
   isValidCardSerialFormat,
   normalizeCardSerial,
+  resetSyncedPlayerOwnerCache,
   toHalfWidthAscii,
 } from './playerIdentity';
 import { checkPlayerJailedInCloud } from './snitchSystem';
@@ -547,7 +549,11 @@ export function subscribePrizeRedemption(
 
   return subscribeAuthedRtdbValue({
     path: `${PRIZE_REDEMPTIONS_ROOT}/${canonicalKey}`,
-    ensureAuth: ensurePlayerCloudAuth,
+    ensureAuth: () => ensurePlayerAuthWithOwnerSync(),
+    onPermissionDeniedRecover: async () => {
+      resetSyncedPlayerOwnerCache();
+      await ensureSavedPlayerOwnerSynced();
+    },
     onSnapshot: (snap) => {
       callbacks.onRecord(parsePrizeRedemptionRecord(canonicalKey, snap.val()));
     },

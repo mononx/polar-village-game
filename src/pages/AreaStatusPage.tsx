@@ -112,12 +112,16 @@ export const AreaStatusPage: React.FC<AreaStatusPageProps> = ({
     const doneNow = Date.now() + serverTimeOffsetRef.current;
     setLastFetchedAtMs(doneNow);
     if (!res.ok) {
-      setSyncError(res.error);
+      if (res.permissionDenied && !isGmMode) {
+        setSyncError('據點現況將於第三回合反轉正式解封後開放查看（若總控尚未開啟全場反轉，請稍候再試）。');
+      } else {
+        setSyncError(res.error);
+      }
       return;
     }
     setSyncError('');
     setCloudPublic(res.state);
-  }, [syncConfigured]);
+  }, [syncConfigured, isGmMode]);
 
   useEffect(() => {
     if (!twistUnlocked && !isGmMode) return;

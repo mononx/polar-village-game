@@ -124,6 +124,13 @@ export type CloudAuthResult =
   | { ok: false; reason: 'unconfigured' | 'auth_disabled' | 'network'; error: string };
 
 let pendingAuthPromise: Promise<CloudAuthResult> | null = null;
+const syncedOwnerUidByCard = new Map<string, string>();
+const pendingOwnerSyncByCard = new Map<string, Promise<void>>();
+
+export function resetSyncedPlayerOwnerCache(): void {
+  syncedOwnerUidByCard.clear();
+  pendingOwnerSyncByCard.clear();
+}
 
 export async function ensurePlayerCloudAuth(): Promise<CloudAuthResult> {
   if (!isLiveSyncConfigured()) {
@@ -155,7 +162,7 @@ export async function ensurePlayerCloudAuth(): Promise<CloudAuthResult> {
         // fallback to session persistence in restricted browsers
       }
       const cred = await signInAnonymously(auth);
-      await cred.user.getIdToken().catch(() => {});
+      await cred.user.getIdToken(true).catch(() => {});
       return {
         ok: true,
         uid: cred.user.uid,
@@ -193,14 +200,105 @@ export async function ensurePlayerCloudAuth(): Promise<CloudAuthResult> {
 }
 
 /**
+ * Re-binds the locally saved PlayerIdentity to the current anonymous auth.uid
+ * whenever a GM/staff sign-out produced a fresh anonymous UID, preventing
+ * PERMISSION_DENIED on player-owned RTDB paths (`players/player_<N>/ownerUid`).
+ */
+export async function ensureSavedPlayerOwnerSynced(
+  cardSerial?: string,
+  knownAuth?: { uid: string; isAnonymous: boolean },
+): Promise<void> {
+  if (!isLiveSyncConfigured()) return;
+  const saved = loadPlayerIdentity();
+  if (!saved) return;
+  if (cardSerial && normalizeCardSerial(cardSerial) !== saved.cardSerial) return;
+
+  let activeAuth = knownAuth ?? null;
+  if (!activeAuth) {
+    const authRes = await ensurePlayerCloudAuth();
+    if (!authRes.ok) return;
+    activeAuth = { uid: authRes.uid, isAnonymous: authRes.isAnonymous };
+  }
+  if (!activeAuth.isAnonymous || !activeAuth.uid) return;
+  if (syncedOwnerUidByCard.get(saved.cardSerial) === activeAuth.uid) return;
+
+  const existingPending = pendingOwnerSyncByCard.get(saved.cardSerial);
+  if (existingPending) {
+    await existingPending;
+    return;
+  }
+
+  const uid = activeAuth.uid;
+  const serial = saved.cardSerial;
+  const savedName = saved.playerName;
+
+  const task = (async () => {
+    try {
+      const [db, { get, ref }] = await Promise.all([
+        getFirebaseDatabaseLazy(),
+        import('firebase/database'),
+      ]);
+      const snap = await get(ref(db, `${PLAYERS_ROOT}/${toPlayerProfileKey(serial)}`)).catch(
+        () => null,
+      );
+      if (snap && snap.exists()) {
+        const val = snap.val() as { ownerUid?: unknown; playerName?: unknown } | null;
+        const ownerUid = val && typeof val.ownerUid === 'string' ? val.ownerUid : '';
+        const existingName =
+          val && typeof val.playerName === 'string' ? val.playerName.trim() : '';
+        if (ownerUid === uid) {
+          syncedOwnerUidByCard.set(serial, uid);
+          return;
+        }
+        if (existingName && existingName !== savedName) {
+          clearPlayerIdentity();
+          return;
+        }
+      }
+      const bindRes = await bindPlayerCardInCloud({
+        cardSerial: serial,
+        playerName: savedName,
+      });
+      if (bindRes.ok) {
+        syncedOwnerUidByCard.set(serial, uid);
+      } else if (bindRes.reason === 'name_mismatch') {
+        clearPlayerIdentity();
+      }
+    } catch {
+      // Non-fatal: downstream listener retry will attempt recovery if needed
+    } finally {
+      pendingOwnerSyncByCard.delete(serial);
+    }
+  })();
+
+  pendingOwnerSyncByCard.set(serial, task);
+  await task;
+}
+
+export async function ensurePlayerAuthWithOwnerSync(
+  cardSerial?: string,
+): Promise<CloudAuthResult> {
+  const authRes = await ensurePlayerCloudAuth();
+  if (authRes.ok && authRes.isAnonymous) {
+    await ensureSavedPlayerOwnerSynced(cardSerial, authRes).catch(() => {});
+  }
+  return authRes;
+}
+
+/**
  * Cleanly transitions from a signed-in GM / staff / jailer cloud session back to
- * player mode: detaches all staff listeners, signs out, awaits authStateReady(),
- * and re-establishes anonymous player authentication before resuming player reads.
+ * player mode: resets cached owner sync, detaches all staff listeners, signs out,
+ * awaits authStateReady(), re-establishes anonymous player authentication, and
+ * re-syncs saved player ownerUid before resuming player reads.
  */
 export async function switchFromStaffToPlayerCloud(): Promise<void> {
+  resetSyncedPlayerOwnerCache();
   await signOutStaffCloud();
   if (!isLiveSyncConfigured()) return;
-  await ensurePlayerCloudAuth().catch(() => {});
+  const authRes = await ensurePlayerCloudAuth().catch(() => null);
+  if (authRes && authRes.ok && authRes.isAnonymous) {
+    await ensureSavedPlayerOwnerSynced(undefined, authRes).catch(() => {});
+  }
 }
 
 function readLocalPlayersStore(): Record<string, PlayerProfileRecord> {

@@ -4,7 +4,9 @@ import {
   ensureStaffAuthReady,
   formatLiveSyncErrorZh,
   getFirebaseDatabaseLazy,
+  isFirebasePermissionDeniedError,
   subscribeStaffRtdbNodes,
+  waitForStaffSignOutIdle,
 } from './liveSync';
 import { CHECKPOINT_MAX_BARRIER, clampBarrier } from './scoring';
 
@@ -325,12 +327,14 @@ export function formatCountdownMinSecZh(remainingMs: number): string {
 }
 
 export async function fetchPublicAreaControlOnce(): Promise<
-  { ok: true; state: PublicAreaControlState | null } | { ok: false; error: string }
+  | { ok: true; state: PublicAreaControlState | null }
+  | { ok: false; error: string; permissionDenied?: boolean }
 > {
   if (!isLiveSyncConfigured()) {
     return { ok: true, state: null };
   }
   try {
+    await waitForStaffSignOutIdle();
     const [db, { get, ref }] = await Promise.all([
       getFirebaseDatabaseLazy(),
       import('firebase/database'),
@@ -338,7 +342,11 @@ export async function fetchPublicAreaControlOnce(): Promise<
     const snap = await get(ref(db, AREA_CONTROL_PUBLIC_ROOT));
     return { ok: true, state: parsePublicAreaControl(snap.val()) };
   } catch (err) {
-    return { ok: false, error: formatLiveSyncErrorZh(err) };
+    return {
+      ok: false,
+      error: formatLiveSyncErrorZh(err),
+      ...(isFirebasePermissionDeniedError(err) ? { permissionDenied: true } : {}),
+    };
   }
 }
 

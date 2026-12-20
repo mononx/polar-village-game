@@ -14,7 +14,8 @@ import { useSiteCopy } from '../context/SiteCopyContext';
 import { FORMAL_MISSION_COUNT } from '../data/physicalPuzzles';
 import { audioFX } from '../lib/audio';
 import { getFirebaseConfig, isLiveSyncConfigured } from '../lib/firebaseConfig';
-import { signInStaffCloud, signOutStaffCloud } from '../lib/liveSync';
+import { signInStaffCloud } from '../lib/liveSync';
+import { switchFromStaffToPlayerCloud } from '../lib/playerIdentity';
 import { clearGmSession } from '../lib/roleSession';
 import { canUserEditSiteCopy } from '../lib/siteCopy';
 
@@ -77,7 +78,7 @@ export const EditorPortalPage: React.FC<EditorPortalPageProps> = ({
     audioFX.playTick();
     setEditMode(false);
     if (syncConfigured) {
-      await signOutStaffCloud();
+      await switchFromStaffToPlayerCloud();
     } else {
       clearGmSession();
     }

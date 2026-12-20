@@ -22,6 +22,7 @@ import { getFirebaseConfig, isLiveSyncConfigured } from '../lib/firebaseConfig';
 import {
   canStaffControlLiveSync,
   getStaffCloudRole,
+  isStaffSignOutInProgress,
   publishCloudLiveState,
   signInStaffCloud,
   signOutStaffCloud,
@@ -798,7 +799,9 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
         setCloudScoreError('');
         setCloudScoreReviews(rev);
       },
-      onError: (err) => setCloudScoreError(err),
+      onError: (err) => {
+        if (!isStaffSignOutInProgress()) setCloudScoreError(err);
+      },
     });
   }, [unlocked, syncConfigured, isCloudStaff]);
 
@@ -823,7 +826,9 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
         setCloudPlotError('');
         setPlayerPlotRecords(records);
       },
-      onError: (err) => setCloudPlotError(err),
+      onError: (err) => {
+        if (!isStaffSignOutInProgress()) setCloudPlotError(err);
+      },
     });
   }, [unlocked, syncConfigured, isCloudStaff]);
 
@@ -850,7 +855,9 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
         setCloudLedgerError('');
         setStationLedgerEvents(ev);
       },
-      onError: setCloudLedgerError,
+      onError: (err) => {
+        if (!isStaffSignOutInProgress()) setCloudLedgerError(err);
+      },
     });
   }, [unlocked, syncConfigured, isCloudStaff, isCloudCommand, roleId]);
 
@@ -1005,6 +1012,11 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
 
   const handleCloudSignOut = async () => {
     audioFX.playTick();
+    setCloudScoreError('');
+    setCloudPlotError('');
+    setCloudLedgerError('');
+    setCloudAuthError('');
+    setCloudTwistError('');
     await signOutStaffCloud();
     setCloudUser(null);
     setConfirmGlobalTwist(null);
@@ -1244,6 +1256,11 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
     setUnlocked(false);
     setConfirmGlobalTwist(null);
     setShowDeputyCloudLogin(false);
+    setCloudScoreError('');
+    setCloudPlotError('');
+    setCloudLedgerError('');
+    setCloudAuthError('');
+    setCloudTwistError('');
     setCloudUser(null);
     if (onGmLogout) {
       await onGmLogout();

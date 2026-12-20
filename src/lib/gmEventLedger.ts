@@ -12,7 +12,13 @@ import {
   subscribeStaffRtdbNodes,
   type StaffCloudRole,
 } from './liveSync';
-import { ensurePlayerCloudAuth, isValidCardSerialFormat, normalizeCardSerial } from './playerIdentity';
+import {
+  ensurePlayerAuthWithOwnerSync,
+  ensureSavedPlayerOwnerSynced,
+  isValidCardSerialFormat,
+  normalizeCardSerial,
+  resetSyncedPlayerOwnerCache,
+} from './playerIdentity';
 import { getAllOfficialCardSerials } from './playerConfig';
 
 export const GAME_LEDGER_ROOT = 'gameLedger';
@@ -735,7 +741,11 @@ export function subscribePlayerLedgerView(
     eventsListening = true;
     unsubPlayerEvents = subscribeAuthedRtdbValue({
       path: `${GAME_LEDGER_ROOT}/playerEvents/${normSerial}`,
-      ensureAuth: ensurePlayerCloudAuth,
+      ensureAuth: () => ensurePlayerAuthWithOwnerSync(normSerial),
+      onPermissionDeniedRecover: async () => {
+        resetSyncedPlayerOwnerCache();
+        await ensureSavedPlayerOwnerSynced(normSerial);
+      },
       onSnapshot: (snap) => {
         if (!disposed) callbacks.onEvents(parseLedgerEventsMap(snap.val()));
       },
