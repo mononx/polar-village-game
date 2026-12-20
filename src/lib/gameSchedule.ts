@@ -1,7 +1,7 @@
 import { TIMELINE_STEPS } from '../data/handbook';
 import { isLiveSyncConfigured } from './firebaseConfig';
 import {
-  ensureStaffAuthReady,
+  ensureCommandAuthReady,
   formatLiveSyncErrorZh,
   getFirebaseDatabaseLazy,
 } from './liveSync';
@@ -486,7 +486,7 @@ export async function saveGameScheduleInCloud(
     return { ok: true, schedule: cleanState };
   }
 
-  const staffAuth = await ensureStaffAuthReady();
+  const staffAuth = await ensureCommandAuthReady();
   if (!staffAuth.ok) {
     return { ok: false, error: '請先登入總控帳號後再同步全場回合時間表' };
   }

@@ -3,14 +3,11 @@ import {
   AlertTriangle,
   ArrowLeft,
   CheckCircle2,
-  Crown,
   IdCard,
   Lock,
   Send,
   Shield,
   ShieldAlert,
-  Trophy,
-  XCircle,
 } from 'lucide-react';
 import { isValidOfficialCardSerial } from '../data/cards';
 import { audioFX } from '../lib/audio';
@@ -26,16 +23,13 @@ import {
   isValidCardSerialFormat,
   loadPlayerIdentity,
   normalizeCardSerial,
-  renderQrDataUrl,
   savePlayerIdentity,
   type PlayerIdentity,
 } from '../lib/playerIdentity';
 import { OFFICIAL_CARD_RANGE_LABEL, formatPlayerLabel } from '../lib/playerConfig';
-import { verifyGmPin } from '../lib/prng';
 import {
   DEFAULT_SNITCH_CONFIG,
-  buildSnitchRedeemQrPayload,
-  claimSnitchRewardInCloud,
+  JAIL_THRESHOLD,
   submitSnitchAttemptInCloud,
   subscribePlayerSnitchStatus,
   subscribeSnitchConfig,
@@ -54,15 +48,14 @@ import { EditableText } from '../components/EditableText';
 export interface SnitchPageProps {
   isGmMode: boolean;
   twistUnlocked: boolean;
+  isPlayerJailed?: boolean;
   serverTimeOffsetMs?: number;
   liveStatus?: LiveConnectionStatus;
   liveSyncError?: string;
-  initialClaimCard?: string;
-  initialClaimToken?: string;
-  onClearInitialClaim?: () => void;
   onStatusChange?: (status: ReportStatus) => void;
   onBack: () => void;
   onGoToGmLogin?: () => void;
+  onNavigate?: (hash: string) => void;
 }
 
 interface DraftPickRow {
@@ -77,15 +70,14 @@ function createEmptyRows(count: number): DraftPickRow[] {
 export const SnitchPage: React.FC<SnitchPageProps> = ({
   isGmMode,
   twistUnlocked,
+  isPlayerJailed = false,
   serverTimeOffsetMs = 0,
   liveStatus = 'unconfigured',
   liveSyncError = '',
-  initialClaimCard,
-  initialClaimToken,
-  onClearInitialClaim,
   onStatusChange,
   onBack,
   onGoToGmLogin,
+  onNavigate,
 }) => {
   const syncConfigured = useMemo(() => isLiveSyncConfigured(), []);
   const firebaseCfg = useMemo(() => getFirebaseConfig(), []);
@@ -110,12 +102,6 @@ export const SnitchPage: React.FC<SnitchPageProps> = ({
   const [confirmSubmitOpen, setConfirmSubmitOpen] = useState<boolean>(false);
   const [submitBusy, setSubmitBusy] = useState<boolean>(false);
   const [formError, setFormError] = useState<string>('');
-
-  const [legendQrUrl, setLegendQrUrl] = useState<string>('');
-  const [redeemModalOpen, setRedeemModalOpen] = useState<boolean>(false);
-  const [gmPinInput, setGmPinInput] = useState<string>('');
-  const [gmPinErr, setGmPinErr] = useState<string>('');
-  const [redeemBusy, setRedeemBusy] = useState<boolean>(false);
 
   const serverTimeOffsetRef = useRef(serverTimeOffsetMs);
   serverTimeOffsetRef.current = serverTimeOffsetMs;
@@ -164,32 +150,15 @@ export const SnitchPage: React.FC<SnitchPageProps> = ({
       onStatus: (rec, attemptOnly) => {
         setSubmission(rec);
         setHasAttemptOnly(attemptOnly);
-        onStatusChange?.(rec ? rec.reportStatus : 'unused');
+        const derived: ReportStatus = rec?.reportStatus === 'used' || attemptOnly ? 'used' : 'unused';
+        onStatusChange?.(derived);
       },
       onError: (err) => setSyncError(err),
     });
   }, [isGmMode, identity, onStatusChange]);
 
-  const effectiveStatus: ReportStatus = submission?.reportStatus ?? (hasAttemptOnly ? 'failed' : 'unused');
-
-  useEffect(() => {
-    if (effectiveStatus !== 'won_unclaimed' || !submission?.redeemToken || !identity) {
-      setLegendQrUrl('');
-      return;
-    }
-    let cancelled = false;
-    const payload = buildSnitchRedeemQrPayload(identity.cardSerial, submission.redeemToken);
-    void renderQrDataUrl(payload, 220)
-      .then((url) => {
-        if (!cancelled) setLegendQrUrl(url);
-      })
-      .catch(() => {
-        if (!cancelled) setLegendQrUrl('');
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [effectiveStatus, submission?.redeemToken, identity]);
+  const effectiveStatus: ReportStatus =
+    submission?.reportStatus === 'used' || hasAttemptOnly ? 'used' : 'unused';
 
   const cardClass = twistUnlocked ? 'pv-twist-card' : 'pv-gold-card';
   const wellClass = twistUnlocked ? 'pv-twist-well' : 'pv-well';
@@ -198,41 +167,48 @@ export const SnitchPage: React.FC<SnitchPageProps> = ({
     e.preventDefault();
     if (identityBusy) return;
     audioFX.unlock();
+
     const normSerial = normalizeCardSerial(draftSerial);
     const cleanName = draftName.trim().slice(0, 32);
     if (!isValidCardSerialFormat(normSerial) || !isValidOfficialCardSerial(normSerial)) {
       audioFX.playError();
-      setIdentityError(`請輸入有效玩家數字編號（${OFFICIAL_CARD_RANGE_LABEL}）。`);
+      setIdentityError(`請輸入有效臨時村民證編號（${OFFICIAL_CARD_RANGE_LABEL}，例如 1）。`);
       return;
     }
     if (!cleanName) {
       audioFX.playError();
-      setIdentityError('請輸入你的姓名／稱呼。');
+      setIdentityError('請先輸入你的參加者名字／暱稱。');
       return;
     }
-    setIdentityError('');
+
     setIdentityBusy(true);
-    const bindRes = await bindPlayerCardInCloud({
+    setIdentityError('');
+    const nowMs = Date.now() + serverTimeOffsetRef.current;
+    const res = await bindPlayerCardInCloud({
       cardSerial: normSerial,
       playerName: cleanName,
-      nowMs: Date.now() + serverTimeOffsetRef.current,
+      nowMs,
     });
-    if (!bindRes.ok) {
-      setIdentityBusy(false);
+    setIdentityBusy(false);
+    if (!res.ok) {
       audioFX.playError();
-      setIdentityError(bindRes.error);
+      setIdentityError(res.error);
       return;
     }
-    setIdentityBusy(false);
-    const saved: PlayerIdentity = { cardSerial: normSerial, playerName: cleanName };
-    savePlayerIdentity(saved);
-    setIdentity(saved);
+    const next: PlayerIdentity = { cardSerial: normSerial, playerName: cleanName };
+    savePlayerIdentity(next);
+    setIdentity(next);
     audioFX.playTick();
   };
 
-  const handleOpenConfirm = (e: React.FormEvent) => {
+  const handleRowChange = (idx: number, patch: Partial<DraftPickRow>) => {
+    setFormError('');
+    setRows((prev) => prev.map((r, i) => (i === idx ? { ...r, ...patch } : r)));
+  };
+
+  const handlePrepareSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!identity || submitBusy || effectiveStatus !== 'unused') return;
+    if (!identity || effectiveStatus !== 'unused' || isPlayerJailed) return;
     audioFX.unlock();
     const check = validateSnitchPicksSelection({
       picks: rows,
@@ -249,79 +225,86 @@ export const SnitchPage: React.FC<SnitchPageProps> = ({
     setConfirmSubmitOpen(true);
   };
 
-  const handleConfirmedSubmit = async () => {
-    if (!identity || submitBusy) return;
-    setConfirmSubmitOpen(false);
+  const handleConfirmSubmit = async () => {
+    if (!identity || submitBusy || isPlayerJailed) return;
+    audioFX.unlock();
     setSubmitBusy(true);
     setFormError('');
+    const nowMs = Date.now() + serverTimeOffsetRef.current;
 
     const res = await submitSnitchAttemptInCloud({
       cardSerial: identity.cardSerial,
       playerName: identity.playerName,
       picks: rows,
       requiredCount: config.requiredCount,
-      nowMs: Date.now() + serverTimeOffsetRef.current,
+      nowMs,
     });
+
     setSubmitBusy(false);
+    setConfirmSubmitOpen(false);
 
     if (!res.ok) {
       audioFX.playError();
-      setFormError(res.error);
       if (res.existing) {
         setSubmission(res.existing);
-        onStatusChange?.(res.existing.reportStatus);
+        onStatusChange?.('used');
       }
+      setFormError(res.error);
       return;
     }
 
     setSubmission(res.record);
-    onStatusChange?.(res.record.reportStatus);
-    if (res.outcome === 'won_unclaimed') {
-      audioFX.playVictory();
-    } else {
-      audioFX.playError();
-    }
+    setHasAttemptOnly(false);
+    onStatusChange?.('used');
+    audioFX.playTick();
   };
 
-  const handleRedeemConfirm = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!identity || redeemBusy) return;
-    audioFX.unlock();
-    if (!verifyGmPin(gmPinInput)) {
-      audioFX.playError();
-      setGmPinErr('工作人員確認密碼不正確，請由 GM 出面輸入核銷。');
-      return;
-    }
-    setGmPinErr('');
-    setRedeemBusy(true);
-    const res = await claimSnitchRewardInCloud({
-      cardSerial: identity.cardSerial,
-      redeemedBy: 'GM現場密碼核銷',
-      nowMs: Date.now() + serverTimeOffsetRef.current,
-    });
-    setRedeemBusy(false);
-    if (!res.ok) {
-      audioFX.playError();
-      setGmPinErr(res.error);
-      return;
-    }
-    audioFX.playVictory();
-    setRedeemModalOpen(false);
-    setGmPinInput('');
-    setSubmission(res.record);
-    onStatusChange?.('won_claimed');
-  };
+  const selectableTargets = useMemo(() => {
+    const base =
+      roster.length > 0
+        ? roster
+        : Array.from({ length: 40 }, (_, i) => ({
+            cardSerial: String(i + 1),
+            playerName: `村民 ${i + 1}`,
+          }));
+    return base.filter((entry) => entry.cardSerial !== identity?.cardSerial);
+  }, [roster, identity]);
 
-  const selectedElsewhere = (rowIndex: number) =>
-    new Set(
-      rows
-        .map((r, i) => (i !== rowIndex ? normalizeCardSerial(r.targetCard) : ''))
-        .filter(Boolean),
+  if (isGmMode) {
+    return (
+      <div className="max-w-lg mx-auto px-3.5 pt-4 pb-8 space-y-4">
+        <header className="flex items-center justify-between gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              audioFX.playTick();
+              onBack();
+            }}
+            className="min-h-[44px] px-3 py-2 rounded-xl pv-btn-ghost text-xs font-extrabold flex items-center gap-1.5 shrink-0"
+          >
+            <ArrowLeft className="w-4 h-4 shrink-0" aria-hidden="true" />
+            <span>返回 GM</span>
+          </button>
+          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-gold-500/15 border border-gold-400/45 text-[10.5px] font-extrabold text-gold-200">
+            <Shield className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>GM 篤灰總覽</span>
+          </span>
+        </header>
+
+        <GmSnitchPanel
+          syncConfigured={syncConfigured}
+          liveStatus={liveStatus}
+          cloudRole={cloudRole}
+          serverTimeOffsetMs={serverTimeOffsetMs}
+          onOpenCloudLogin={onGoToGmLogin}
+          onNavigate={onNavigate}
+        />
+      </div>
     );
+  }
 
   return (
     <div className="max-w-lg mx-auto px-3.5 pt-4 pb-8 space-y-4">
-      {/* Top Bar */}
       <header className="flex items-center justify-between gap-2">
         <button
           type="button"
@@ -332,415 +315,336 @@ export const SnitchPage: React.FC<SnitchPageProps> = ({
           className="min-h-[44px] px-3 py-2 rounded-xl pv-btn-ghost text-xs font-extrabold flex items-center gap-1.5 shrink-0"
         >
           <ArrowLeft className="w-4 h-4 shrink-0" aria-hidden="true" />
-          <span>{isGmMode ? '返回 GM 控場台' : '返回'}</span>
+          <span>返回首頁</span>
         </button>
 
-        <EditableText
-          as="h1"
-          copyKey="page__snitch__title"
-          fallback="篤灰・陣營指認"
-          className="font-serif text-lg font-extrabold text-gold-200 tracking-wide truncate"
-        />
-
         <span
-          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[10.5px] font-bold shrink-0 ${
-            !syncConfigured
-              ? `${wellClass} border-white/15 text-[#b8d1c6]`
-              : liveStatus === 'connected'
-              ? 'bg-emerald-950/80 border-emerald-400/55 text-emerald-200'
-              : 'bg-amber-950/80 border-amber-400/55 text-amber-200'
+          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[10.5px] font-extrabold ${
+            effectiveStatus === 'used'
+              ? 'bg-crimson-950/85 border-rose-400/50 text-rose-200'
+              : `${wellClass} border-gold-400/35 text-gold-200`
           }`}
         >
-          {isGmMode && <Shield className="w-3 h-3 text-gold-300" aria-hidden="true" />}
-          <span>{isGmMode ? 'GM 管理' : '全場限 1 次'}</span>
+          {effectiveStatus === 'used' ? (
+            <>
+              <Lock className="w-3 h-3" aria-hidden="true" />
+              <span>已使用（已鎖定）</span>
+            </>
+          ) : (
+            <>
+              <ShieldAlert className="w-3 h-3" aria-hidden="true" />
+              <span>全場限用 1 次</span>
+            </>
+          )}
         </span>
       </header>
 
-      {(syncError || liveSyncError) && (
+      <section className={`rounded-2xl ${cardClass} pv-hero-plaque p-4 space-y-2 text-center`}>
+        <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-rose-950/60 border border-rose-400/40 text-[11px] font-extrabold text-rose-200">
+          <ShieldAlert className="w-3.5 h-3.5" aria-hidden="true" />
+          <span>陣營秘密指認・全場唯一一次機會</span>
+        </div>
+        <EditableText
+          as="h1"
+          copyKey="page__snitch__title"
+          fallback="篤灰（陣營指認）"
+          className="font-serif text-xl sm:text-2xl font-extrabold text-gold-200 tracking-wide"
+        />
+        <ChristmasGarlandDivider />
+        <p className="text-xs text-[#c5dcd2] leading-relaxed">
+          請秘密指認{' '}
+          <span className="font-mono font-extrabold text-gold-200">{config.requiredCount}</span>{' '}
+          位參加者及其陣營。送出後系統將在背景<span className="font-bold text-white">逐一核對</span>，不會向你透露猜中幾位或哪幾位對錯；被成功指證累計滿{' '}
+          <span className="font-mono font-extrabold text-rose-200">{JAIL_THRESHOLD} 次</span>{' '}
+          的參加者將立即觸發坐監封鎖。
+        </p>
+      </section>
+
+      {(liveSyncError || syncError) && (
         <div
           role="alert"
-          className="rounded-xl bg-crimson-900/80 border border-rose-400/55 px-3 py-2 text-xs font-bold text-rose-100 text-center"
+          className="rounded-2xl bg-amber-950/80 border border-amber-400/50 px-3.5 py-2.5 text-xs text-amber-100 font-semibold flex items-start gap-2"
         >
-          {syncError || liveSyncError}
+          <AlertTriangle className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" aria-hidden="true" />
+          <span>{syncError || liveSyncError}</span>
         </div>
       )}
 
-      {isGmMode ? (
-        <section className={`rounded-2xl ${cardClass} p-4`}>
-          <GmSnitchPanel
-            syncConfigured={syncConfigured}
-            liveStatus={liveStatus}
-            cloudRole={cloudRole}
-            serverTimeOffsetMs={serverTimeOffsetMs}
-            initialClaimCard={initialClaimCard}
-            initialClaimToken={initialClaimToken}
-            onClearInitialClaim={onClearInitialClaim}
-            onOpenCloudLogin={onGoToGmLogin}
-          />
-        </section>
-      ) : !identity ? (
-        <section className={`rounded-2xl ${cardClass} p-4 space-y-3 text-xs`}>
+      {!identity ? (
+        <section className={`rounded-2xl ${cardClass} p-4 space-y-3`}>
           <div className="flex items-center gap-2 font-serif text-base font-extrabold text-gold-200">
-            <IdCard className="w-5 h-5 text-gold-300" aria-hidden="true" />
-            <span>輸入玩家數字編號與名字以使用【篤灰】</span>
+            <IdCard className="w-5 h-5 text-gold-300 shrink-0" aria-hidden="true" />
+            <span>先綁定你的臨時村民證編號</span>
           </div>
-          <p className="text-[#b8d1c6] leading-relaxed">
-            <EditableText
-              copyKey="page__snitch__bind_desc"
-              fallback="篤灰機會與你的玩家編號綁定並受雲端鎖定（全場限用 1 次）。換手機時輸入相同「數字編號＋名字」即可找回紀錄。"
-            />
-          </p>
-          <form onSubmit={handleBindIdentity} className="space-y-2.5">
-            <input
-              type="text"
-              inputMode="numeric"
-              value={draftSerial}
-              onChange={(e) => setDraftSerial(e.target.value)}
-              placeholder={`輸入玩家數字編號（${OFFICIAL_CARD_RANGE_LABEL}，例如 5）`}
-              className={`w-full min-h-[46px] px-3 py-2 rounded-xl ${wellClass} border border-gold-500/40 font-mono text-sm font-bold text-white`}
-            />
-            <input
-              type="text"
-              value={draftName}
-              onChange={(e) => setDraftName(e.target.value)}
-              placeholder="輸入你的姓名／暱稱"
-              className={`w-full min-h-[46px] px-3 py-2 rounded-xl ${wellClass} border border-gold-500/40 text-sm font-bold text-white`}
-            />
-            {identityError && <div className="text-rose-300 font-bold">{identityError}</div>}
+          <EditableText
+            as="p"
+            copyKey="page__snitch__bind_desc"
+            fallback="為了確保每位參加者全場僅可使用 1 次篤灰機會，並即時監聽坐監封鎖狀態，請先輸入你的數字編號與姓名。"
+            className="text-xs text-[#c5dcd2] leading-relaxed"
+          />
+
+          <form onSubmit={(e) => void handleBindIdentity(e)} className="space-y-3 text-xs">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <label className="space-y-1">
+                <span className="block font-bold text-gold-200">
+                  臨時村民證編號（{OFFICIAL_CARD_RANGE_LABEL}）
+                </span>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  value={draftSerial}
+                  onChange={(e) => {
+                    setDraftSerial(e.target.value);
+                    setIdentityError('');
+                  }}
+                  placeholder="例如：1"
+                  className={`w-full min-h-[48px] px-3 py-2 rounded-xl ${wellClass} border border-gold-500/40 font-mono text-sm font-bold text-white`}
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="block font-bold text-gold-200">參加者名字／暱稱</span>
+                <input
+                  type="text"
+                  maxLength={32}
+                  value={draftName}
+                  onChange={(e) => {
+                    setDraftName(e.target.value);
+                    setIdentityError('');
+                  }}
+                  placeholder="輸入你的名字"
+                  className={`w-full min-h-[48px] px-3 py-2 rounded-xl ${wellClass} border border-gold-500/40 text-sm font-bold text-white`}
+                />
+              </label>
+            </div>
+
+            {identityError && (
+              <div
+                role="alert"
+                className="rounded-xl bg-crimson-900/80 border border-rose-400/55 px-3 py-2 text-rose-100 font-bold"
+              >
+                {identityError}
+              </div>
+            )}
+
             <button
               type="submit"
               disabled={identityBusy}
-              className="w-full min-h-[48px] rounded-xl pv-btn-brass font-extrabold text-sm"
+              className="w-full min-h-[48px] rounded-xl pv-btn-brass font-extrabold text-sm disabled:opacity-50"
             >
-              {identityBusy ? '驗證登入中…' : '確認登入並進入'}
+              {identityBusy ? '綁定驗證中…' : '確認綁定並進入篤灰'}
             </button>
           </form>
         </section>
       ) : (
         <>
-          {/* Player Identity Pill */}
-          <div className={`rounded-xl ${wellClass} px-3.5 py-2 flex items-center justify-between text-xs`}>
-            <span className="font-mono font-extrabold text-gold-200">
-              {formatPlayerLabel(identity.cardSerial)} · {identity.playerName}
+          <div
+            className={`rounded-xl ${wellClass} border border-gold-500/30 px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs`}
+          >
+            <span className="text-[#c5dcd2]">
+              舉報者：
+              <span className="font-mono font-extrabold text-gold-200 ml-1">
+                {formatPlayerLabel(identity.cardSerial)}
+              </span>{' '}
+              <span className="font-bold text-white">{identity.playerName}</span>
             </span>
-            <span className="text-[11px] font-bold text-[#a5c1b5]">
-              {effectiveStatus === 'unused'
-                ? '未使用（剩 1 次）'
-                : effectiveStatus === 'won_unclaimed'
-                ? '🏆 待領取 Legendary 獎勵'
-                : effectiveStatus === 'won_claimed'
-                ? '✅ 已完成兌獎'
-                : '🔒 已失敗（機會用完）'}
-            </span>
+            <span className="text-[10.5px] font-mono text-[#9dbab0]">已綁定</span>
           </div>
 
-          {/* STATE 1: unused -> Faction Identification Form */}
-          {effectiveStatus === 'unused' && (
-            <section className={`rounded-2xl ${cardClass} p-4 space-y-3.5 text-xs`}>
-              <div className="text-center space-y-1.5">
-                <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-crimson-900/80 border border-rose-400/50 text-[10px] font-extrabold text-rose-100">
-                  <ShieldAlert className="w-3 h-3" aria-hidden="true" />
-                  <span>全場限用 1 次・必須 {config.requiredCount} 位全部命中</span>
-                </div>
-                <h2 className="font-serif text-lg font-extrabold text-gold-200">
-                  指認 {config.requiredCount} 位參加者所屬陣營
-                </h2>
-                <ChristmasGarlandDivider twistUnlocked={twistUnlocked} />
-                <p className="text-[11px] text-[#cfe3da] leading-relaxed">
-                  送出後系統不會公開個別對錯，只有「全部命中」才可解鎖傳說級道具兌獎資格。
-                </p>
+          {effectiveStatus === 'used' ? (
+            <section
+              className={`rounded-2xl ${cardClass} border border-emerald-400/50 p-5 text-center space-y-3`}
+            >
+              <div className="mx-auto w-14 h-14 rounded-2xl bg-emerald-950/80 border border-emerald-400/55 flex items-center justify-center text-emerald-200">
+                <CheckCircle2 className="w-8 h-8" aria-hidden="true" />
               </div>
+              <h2 className="font-serif text-lg sm:text-xl font-extrabold text-gold-200">
+                ✅ 指認情報已秘密送出，系統已完成核對。
+              </h2>
+              <p className="text-xs text-[#c5dcd2] leading-relaxed">
+                為保護場上情報安全，系統不會顯示你猜中幾位或哪幾位目標的對錯結果。若你成功指證的對象累計被識破滿{' '}
+                <span className="font-mono font-bold text-gold-200">{JAIL_THRESHOLD} 次</span>
+                ，對方手機將立即觸發坐監封鎖。
+              </p>
+              {submission?.submittedAtMs ? (
+                <div className="text-[11px] font-mono text-[#9dbab0]">
+                  送出時間：{new Date(submission.submittedAtMs).toTimeString().slice(0, 8)}
+                </div>
+              ) : null}
+              <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/[0.06] border border-white/15 text-[11px] font-bold text-[#cfe3da]">
+                <Lock className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>本場唯一一次篤灰機會已使用，外層按鈕已鎖定</span>
+              </div>
+            </section>
+          ) : (
+            <form onSubmit={handlePrepareSubmit} className="space-y-3">
+              {isPlayerJailed && (
+                <div
+                  role="alert"
+                  className="rounded-xl bg-crimson-950/90 border border-rose-400/65 px-3.5 py-2.5 text-xs font-bold text-rose-100"
+                >
+                  🚨 你目前正在坐監封鎖期間，無法送出篤灰指認。
+                </div>
+              )}
 
-              <form onSubmit={handleOpenConfirm} className="space-y-2.5">
+              <div className="space-y-2.5">
                 {rows.map((row, idx) => {
-                  const excluded = selectedElsewhere(idx);
+                  const usedByOthers = new Set(
+                    rows
+                      .map((r, rIdx) => (rIdx === idx ? '' : r.targetCard))
+                      .filter(Boolean),
+                  );
                   return (
-                    <div key={idx} className={`rounded-xl ${wellClass} p-3 space-y-2 border border-white/10`}>
-                      <div className="flex items-center justify-between text-[11px] font-bold text-gold-300">
-                        <span>第 {idx + 1} 組指認對象</span>
-                        {row.targetCard && row.guessedFaction && (
-                          <span className="text-emerald-300">已填寫 ✓</span>
-                        )}
+                    <div
+                      key={idx}
+                      className={`rounded-2xl ${cardClass} p-3.5 space-y-2.5 text-xs`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-serif text-sm font-extrabold text-gold-200">
+                          指認對象 {idx + 1} / {config.requiredCount}
+                        </span>
+                        <span className="text-[10.5px] text-[#9ebbb0]">不可重複、不可選自己</span>
                       </div>
 
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                        <select
-                          aria-label={`第 ${idx + 1} 位參加者`}
-                          value={row.targetCard}
-                          onChange={(e) => {
-                            const val = e.target.value;
-                            setFormError('');
-                            setRows((prev) =>
-                              prev.map((item, i) => (i === idx ? { ...item, targetCard: val } : item)),
-                            );
-                          }}
-                          className="min-h-[44px] px-2.5 py-2 rounded-xl bg-pine-950/95 border border-gold-500/35 text-xs font-bold text-white"
-                        >
-                          <option value="">選擇參加者編號…</option>
-                          {roster
-                            .filter((p) => p.cardSerial !== identity.cardSerial)
-                            .map((p) => {
-                              const alreadyPicked = excluded.has(p.cardSerial);
-                              return (
-                                <option key={p.cardSerial} value={p.cardSerial} disabled={alreadyPicked}>
-                                  {formatPlayerLabel(p.cardSerial)}（{p.playerName}）{alreadyPicked ? '〔已選〕' : ''}
-                                </option>
-                              );
-                            })}
-                        </select>
+                      <select
+                        aria-label={`指認對象 ${idx + 1}`}
+                        disabled={isPlayerJailed || submitBusy}
+                        value={row.targetCard}
+                        onChange={(e) => handleRowChange(idx, { targetCard: e.target.value })}
+                        className={`w-full min-h-[46px] px-3 py-2 rounded-xl ${wellClass} border border-gold-500/40 text-xs font-bold text-white`}
+                      >
+                        <option value="">請選擇參加者編號與姓名…</option>
+                        {selectableTargets.map((entry) => {
+                          const disabled = usedByOthers.has(entry.cardSerial);
+                          return (
+                            <option key={entry.cardSerial} value={entry.cardSerial} disabled={disabled}>
+                              {entry.cardSerial} 號・{entry.playerName}
+                              {disabled ? '（已於其他組選取）' : ''}
+                            </option>
+                          );
+                        })}
+                      </select>
 
-                        <div className="grid grid-cols-2 gap-1.5" role="group" aria-label={`第 ${idx + 1} 位猜測陣營`}>
-                          <button
-                            type="button"
-                            aria-pressed={row.guessedFaction === 'red'}
-                            onClick={() => {
-                              audioFX.playTick();
-                              setFormError('');
-                              setRows((prev) =>
-                                prev.map((item, i) => (i === idx ? { ...item, guessedFaction: 'red' } : item)),
-                              );
-                            }}
-                            className={`min-h-[44px] px-2 rounded-xl border text-xs font-extrabold transition-colors ${
-                              row.guessedFaction === 'red'
-                                ? 'bg-crimson-800 border-rose-300 text-white shadow'
-                                : 'bg-black/35 border-white/15 text-[#cfe3da]'
-                            }`}
-                          >
-                            🔴 紅隊
-                          </button>
-                          <button
-                            type="button"
-                            aria-pressed={row.guessedFaction === 'blue'}
-                            onClick={() => {
-                              audioFX.playTick();
-                              setFormError('');
-                              setRows((prev) =>
-                                prev.map((item, i) => (i === idx ? { ...item, guessedFaction: 'blue' } : item)),
-                              );
-                            }}
-                            className={`min-h-[44px] px-2 rounded-xl border text-xs font-extrabold transition-colors ${
-                              row.guessedFaction === 'blue'
-                                ? 'bg-navy-700 border-sky-300 text-white shadow'
-                                : 'bg-black/35 border-white/15 text-[#cfe3da]'
-                            }`}
-                          >
-                            🔵 藍隊
-                          </button>
-                        </div>
+                      <div className="grid grid-cols-2 gap-2" role="group" aria-label={`猜測第 ${idx + 1} 位陣營`}>
+                        <button
+                          type="button"
+                          disabled={isPlayerJailed || submitBusy}
+                          aria-pressed={row.guessedFaction === 'red'}
+                          onClick={() => {
+                            audioFX.playTick();
+                            handleRowChange(idx, { guessedFaction: 'red' });
+                          }}
+                          className={`min-h-[44px] rounded-xl border text-xs font-extrabold transition-all active:scale-[0.98] ${
+                            row.guessedFaction === 'red'
+                              ? 'bg-crimson-800 border-rose-300 text-white shadow'
+                              : `${wellClass} border-white/15 text-[#cfe3da] hover:border-rose-400/50`
+                          }`}
+                        >
+                          🔴 猜測紅隊
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isPlayerJailed || submitBusy}
+                          aria-pressed={row.guessedFaction === 'blue'}
+                          onClick={() => {
+                            audioFX.playTick();
+                            handleRowChange(idx, { guessedFaction: 'blue' });
+                          }}
+                          className={`min-h-[44px] rounded-xl border text-xs font-extrabold transition-all active:scale-[0.98] ${
+                            row.guessedFaction === 'blue'
+                              ? 'bg-sky-800 border-sky-300 text-white shadow'
+                              : `${wellClass} border-white/15 text-[#cfe3da] hover:border-sky-400/50`
+                          }`}
+                        >
+                          🔵 猜測藍隊
+                        </button>
                       </div>
                     </div>
                   );
                 })}
+              </div>
 
-                {formError && (
-                  <div
-                    role="alert"
-                    className="rounded-xl bg-crimson-900/85 border border-rose-400/65 px-3 py-2 text-xs font-bold text-rose-100"
-                  >
-                    {formError}
-                  </div>
-                )}
-
-                <button
-                  type="submit"
-                  disabled={submitBusy}
-                  className="w-full min-h-[52px] px-4 py-3 rounded-xl pv-btn-brass text-sm font-extrabold flex items-center justify-center gap-2 disabled:opacity-45"
+              {formError && (
+                <div
+                  role="alert"
+                  className="rounded-xl bg-crimson-900/80 border border-rose-400/55 px-3.5 py-2.5 text-xs font-bold text-rose-100"
                 >
-                  <Send className="w-4 h-4 shrink-0" aria-hidden="true" />
-                  <span>{submitBusy ? '保密驗證送出中…' : '確認送出（全場限 1 次）'}</span>
-                </button>
-              </form>
-            </section>
-          )}
-
-          {/* STATE 2: won_unclaimed -> Legendary 傳說級道具兌獎畫面 */}
-          {effectiveStatus === 'won_unclaimed' && submission && (
-            <section
-              aria-label="Legendary 傳說級道具兌獎畫面"
-              className="rounded-3xl bg-gradient-to-b from-[#3d2506] via-[#261209] to-[#120914] border-2 border-gold-300/85 p-5 space-y-4 text-center shadow-[0_0_40px_rgba(245,196,81,0.28)] pv-pop-in"
-            >
-              <div className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full bg-gold-400/25 border border-gold-300 text-xs font-mono font-extrabold tracking-[0.2em] text-gold-200 animate-pulse">
-                <Crown className="w-4 h-4 text-gold-200" aria-hidden="true" />
-                <span>LEGENDARY REWARD</span>
-              </div>
-
-              <div className="space-y-1">
-                <h2 className="font-serif text-2xl font-extrabold text-gold-200 drop-shadow">
-                  🏆 傳說級道具兌獎資格
-                </h2>
-                <p className="text-xs font-bold text-amber-100">
-                  全部 {submission.requiredCount} 位陣營指認完全命中！
-                </p>
-              </div>
-
-              <div className="rounded-2xl bg-black/45 border border-gold-400/50 p-3 space-y-1">
-                <div className="text-[11px] text-[#d3c1cf]">獲獎參加者</div>
-                <div className="font-serif text-base font-extrabold text-white">
-                  {submission.cardSerial} ・ {submission.playerName}
-                </div>
-                {submission.redeemToken && (
-                  <div className="font-mono text-sm font-extrabold text-gold-300 tracking-widest pt-1">
-                    {submission.redeemToken}
-                  </div>
-                )}
-              </div>
-
-              {legendQrUrl && (
-                <div className="space-y-1.5">
-                  <img
-                    src={legendQrUrl}
-                    alt="Legendary 兌獎 QR Code"
-                    className="w-48 h-48 mx-auto rounded-2xl border-4 border-gold-300 shadow-2xl"
-                  />
-                  <div className="text-[11px] font-bold text-gold-200">
-                    請向現場工作人員 (GM) 出示此畫面與 QR Code 領取 Legendary 傳說級道具
-                  </div>
+                  {formError}
                 </div>
               )}
 
               <button
-                type="button"
-                onClick={() => {
-                  audioFX.playTick();
-                  setGmPinErr('');
-                  setGmPinInput('');
-                  setRedeemModalOpen(true);
-                }}
-                className="w-full min-h-[52px] px-4 py-3 rounded-xl pv-btn-brass text-sm font-extrabold flex items-center justify-center gap-2 shadow-lg"
+                type="submit"
+                disabled={isPlayerJailed || submitBusy}
+                className="w-full min-h-[52px] rounded-2xl pv-btn-brass font-extrabold text-sm flex items-center justify-center gap-2 disabled:opacity-45"
               >
-                <Trophy className="w-4 h-4 shrink-0" aria-hidden="true" />
-                <span>確認已向 GM 兌獎 / 核銷獎勵</span>
+                <Send className="w-4 h-4" aria-hidden="true" />
+                <span>送出秘密指認（全場限用 1 次）</span>
               </button>
-            </section>
-          )}
-
-          {/* STATE 3: won_claimed */}
-          {effectiveStatus === 'won_claimed' && (
-            <section className={`rounded-2xl ${cardClass} border border-emerald-400/60 p-6 text-center space-y-3`}>
-              <CheckCircle2 className="w-10 h-10 text-emerald-300 mx-auto" aria-hidden="true" />
-              <h2 className="font-serif text-xl font-extrabold text-emerald-200">篤灰已完成兌獎</h2>
-              <p className="text-xs text-[#cfe3da] leading-relaxed">
-                你已成功猜中全部陣營並完成 Legendary 傳說級道具核銷領取，全場篤灰機會已圓滿結束。
-              </p>
-              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-950/80 border border-emerald-400/50 text-[11px] font-bold text-emerald-200">
-                <Lock className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>獎勵核銷已鎖定（重整不可重複領取）</span>
-              </div>
-            </section>
-          )}
-
-          {/* STATE 4: failed -> Strictly concise, ZERO partial clues */}
-          {effectiveStatus === 'failed' && (
-            <section className={`rounded-2xl ${cardClass} border border-rose-400/60 p-6 text-center space-y-3`}>
-              <XCircle className="w-10 h-10 text-rose-300 mx-auto" aria-hidden="true" />
-              <h2 className="font-serif text-xl font-extrabold text-rose-200">指認錯誤，篤灰失敗</h2>
-              <p className="text-xs text-[#d5c3d1] leading-relaxed">
-                機會已用完，無法再次提交或修改。為確保遊戲機密性，系統不會公佈任何個別指認結果。
-              </p>
-              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-crimson-900/80 border border-rose-400/50 text-[11px] font-bold text-rose-200">
-                <Lock className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>篤灰按鈕已鎖定停用</span>
-              </div>
-            </section>
+            </form>
           )}
         </>
       )}
 
-      {/* Double Confirmation Dialog Before Sending */}
       <BottomSheetModal
         open={confirmSubmitOpen}
-        onClose={() => setConfirmSubmitOpen(false)}
-        variant={twistUnlocked ? 'twist' : 'gold'}
-        emoji="⚠️"
-        title="確定送出篤灰指認？"
-        subtitle="篤灰全場只能使用一次，送出後無法修改"
+        onClose={() => {
+          if (!submitBusy) setConfirmSubmitOpen(false);
+        }}
+        variant="twist"
+        emoji="🕵️"
+        title="確認送出秘密篤灰？"
+        subtitle="送出後立即鎖定，不可修改亦不會顯示對錯結果"
       >
-        <div className="space-y-3.5 text-xs">
-          <div className="rounded-xl bg-amber-950/80 border border-amber-400/55 p-3 text-amber-100 flex items-start gap-2 leading-relaxed">
-            <AlertTriangle className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" aria-hidden="true" />
-            <span>
-              <strong>篤灰全場只能使用一次，送出後無法修改</strong>，且必須全部 {config.requiredCount}{' '}
-              位皆猜對才算成功！確定要立即送出嗎？
-            </span>
+        <div className="space-y-3 text-xs">
+          <div className="rounded-xl bg-black/35 border border-rose-400/35 p-3 space-y-1.5 text-[#e4f2eb]">
+            {rows.map((row, idx) => {
+              const label =
+                roster.find((r) => r.cardSerial === row.targetCard)?.playerName || `村民 ${row.targetCard}`;
+              return (
+                <div key={idx} className="flex items-center justify-between gap-2">
+                  <span className="font-mono font-bold">
+                    {idx + 1}. {formatPlayerLabel(row.targetCard)}・{label}
+                  </span>
+                  <span
+                    className={`px-2 py-0.5 rounded-full text-[10.5px] font-extrabold border ${
+                      row.guessedFaction === 'red'
+                        ? 'bg-crimson-900/80 border-rose-400/55 text-rose-200'
+                        : 'bg-sky-950/80 border-sky-400/55 text-sky-200'
+                    }`}
+                  >
+                    {row.guessedFaction === 'red' ? '🔴 紅隊' : '🔵 藍隊'}
+                  </span>
+                </div>
+              );
+            })}
           </div>
 
-          <div className={`rounded-xl ${wellClass} p-3 space-y-1.5`}>
-            {rows.map((r, i) => (
-              <div key={i} className="flex items-center justify-between font-mono text-xs">
-                <span className="text-gold-200 font-bold">
-                  {i + 1}. {r.targetCard}
-                </span>
-                <span className={r.guessedFaction === 'red' ? 'text-rose-300 font-bold' : 'text-sky-300 font-bold'}>
-                  {r.guessedFaction === 'red' ? '🔴 紅隊' : '🔵 藍隊'}
-                </span>
-              </div>
-            ))}
-          </div>
+          <p className="text-[#c5dcd2] leading-relaxed">
+            每位參加者全場僅有 <span className="font-bold text-white">1 次</span> 篤灰機會。送出後系統會在背景逐一核對這{' '}
+            <span className="font-mono font-bold text-gold-200">{config.requiredCount}</span>{' '}
+            位目標，但畫面<span className="font-bold text-rose-200">絕對不會透露猜中幾位或哪幾位對錯</span>；被成功指證累計滿{' '}
+            <span className="font-mono font-bold text-gold-200">{JAIL_THRESHOLD} 次</span> 的玩家將觸發「坐監封鎖」。確定送出？
+          </p>
 
-          <div className="grid grid-cols-2 gap-2.5">
+          <div className="grid grid-cols-2 gap-2">
             <button
               type="button"
-              autoFocus
+              disabled={submitBusy}
               onClick={() => setConfirmSubmitOpen(false)}
-              className="min-h-[46px] rounded-xl pv-btn-ghost font-extrabold"
+              className="min-h-[46px] rounded-xl pv-btn-ghost font-extrabold text-xs text-[#cfe3da]"
             >
-              返回檢查
+              再檢查一下
             </button>
             <button
               type="button"
-              onClick={() => void handleConfirmedSubmit()}
-              className="min-h-[46px] rounded-xl pv-btn-brass font-extrabold"
+              disabled={submitBusy}
+              onClick={() => void handleConfirmSubmit()}
+              className="min-h-[46px] rounded-xl bg-rose-700 hover:bg-rose-600 border border-rose-300 text-white font-extrabold text-xs disabled:opacity-50"
             >
-              確定送出
+              {submitBusy ? '秘密核對中…' : '確定送出並鎖定'}
             </button>
           </div>
         </div>
-      </BottomSheetModal>
-
-      {/* GM PIN Redemption Confirmation Modal */}
-      <BottomSheetModal
-        open={redeemModalOpen}
-        onClose={() => setRedeemModalOpen(false)}
-        variant="twist"
-        emoji="🏆"
-        title="GM 核銷 Legendary 獎勵"
-        subtitle="請由工作人員確認發獎並輸入工作人員密碼"
-      >
-        <form onSubmit={(e) => void handleRedeemConfirm(e)} className="space-y-3.5 text-xs">
-          <p className="text-[#d5c3d1] leading-relaxed">
-            核銷完成後，此玩家的「篤灰」狀態會永久更新為已完成兌獎並關閉兌獎畫面。
-          </p>
-          <input
-            type="password"
-            inputMode="numeric"
-            autoFocus
-            maxLength={8}
-            value={gmPinInput}
-            onChange={(e) => {
-              setGmPinInput(e.target.value);
-              if (gmPinErr) setGmPinErr('');
-            }}
-            placeholder="請由 GM 輸入工作人員密碼"
-            className="w-full min-h-[48px] px-3.5 py-2.5 rounded-xl pv-twist-well border border-gold-400/50 font-mono text-base tracking-[0.2em] text-white"
-          />
-          {gmPinErr && <div className="text-rose-300 font-bold">{gmPinErr}</div>}
-          <div className="grid grid-cols-2 gap-2.5">
-            <button
-              type="button"
-              onClick={() => setRedeemModalOpen(false)}
-              className="min-h-[46px] rounded-xl pv-btn-ghost font-extrabold"
-            >
-              取消
-            </button>
-            <button
-              type="submit"
-              disabled={redeemBusy}
-              className="min-h-[46px] rounded-xl pv-btn-brass font-extrabold"
-            >
-              {redeemBusy ? '核銷中…' : '確認已向 GM 兌獎'}
-            </button>
-          </div>
-        </form>
       </BottomSheetModal>
     </div>
   );

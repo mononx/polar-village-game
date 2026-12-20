@@ -179,7 +179,7 @@ export interface GmDashboardPageProps {
   requestedOpsSub?: string;
   routeNavTick?: number;
   onActiveTabChange?: (tab: string) => void;
-  onGmLogout?: () => void;
+  onGmLogout?: () => Promise<void> | void;
   onGmNavStateChange?: (state: {
     unlocked: boolean;
     scoresActive: boolean;
@@ -467,10 +467,11 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
   roleShortTagRef.current = activeRoleShortTag;
 
   useEffect(() => {
+    if (!unlocked) return;
     if (!syncConfigured || isCloudCommand) {
       void ensureInitialWorkspaceFileInCloud(Date.now() + serverTimeOffsetRef.current);
     }
-  }, [syncConfigured, isCloudCommand]);
+  }, [unlocked, syncConfigured, isCloudCommand]);
 
   const baseUrl = useMemo(() => buildBaseUrl(), []);
   const awakenUrl = useMemo(() => buildTwistUnlockUrl(), []);
@@ -956,7 +957,13 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
     const next = updater(clockRef.current);
     clockRef.current = next;
     onChangeClock(next);
-    if (shouldSync && isCloudCommandRef.current && liveStatus !== 'unconfigured') {
+    if (
+      shouldSync &&
+      unlocked &&
+      isGmSessionUnlocked() &&
+      isCloudCommandRef.current &&
+      liveStatus !== 'unconfigured'
+    ) {
       const serverNow = Date.now() + serverTimeOffsetRef.current;
       void publishCloudLiveState({
         twistUnlocked: twistUnlockedRef.current,
@@ -1226,7 +1233,7 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
     }
   };
 
-  const handleLogoutTap = () => {
+  const handleLogoutTap = async () => {
     if (!confirmLogout) {
       audioFX.playWarningTick();
       setConfirmLogout(true);
@@ -1238,9 +1245,12 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
     setConfirmGlobalTwist(null);
     setShowDeputyCloudLogin(false);
     setCloudUser(null);
-    void signOutStaffCloud();
-    clearGmSession();
-    onGmLogout?.();
+    if (onGmLogout) {
+      await onGmLogout();
+    } else {
+      await signOutStaffCloud();
+      clearGmSession();
+    }
   };
 
   const activeStep = resolvedTimelineSteps[clock.stepIdx] ?? resolvedTimelineSteps[0];
@@ -1570,6 +1580,22 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
               </div>
             )
           )}
+          <div className="pt-2 border-t border-white/10">
+            <button
+              type="button"
+              onClick={() => {
+                audioFX.playTick();
+                if (onNavigate) {
+                  onNavigate('#/jailer');
+                } else {
+                  window.location.hash = '#/jailer';
+                }
+              }}
+              className="w-full min-h-[44px] px-3 py-2 rounded-xl pv-btn-ghost text-xs font-extrabold text-rose-200 border-rose-400/35"
+            >
+              🔒 獄卒專用放人入口（#/jailer）→
+            </button>
+          </div>
         </div>
       </div>
     );
@@ -3007,7 +3033,7 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
                       ? '🗝️ 永久解題（暗號輸入管理）'
                       : opsSubTab === 'workspace'
                       ? '◈ 異空間檔案管理（/workspace）'
-                      : '🕵️ 篤灰（陣營指認）總覽與核銷'}
+                      : '🕵️ 篤灰總覽與坐監控管'}
                   </h2>
                   <p className="text-[11px] text-[#d5c3d1] truncate">
                     {opsSubTab === 'redeem'
@@ -3020,7 +3046,7 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
                       ? '新增暗號密碼・自動寫入個人線索或綁定道具・查看領獎紀錄'
                       : opsSubTab === 'workspace'
                       ? '新增或修改 /workspace 機密檔案標題、多行內文與額外提示'
-                      : '設定需猜對人數、同步保密陣營庫與核銷 Legendary 獎勵'}
+                      : '被指證排行、坐監解鎖與篤灰紀錄流水帳'}
                   </p>
                 </div>
               </div>
@@ -3086,6 +3112,7 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
                 roleShortTag={activeRoleShortTag}
                 serverTimeOffsetMs={serverTimeOffsetMs}
                 onOpenCloudLogin={() => openModal('settings')}
+                onNavigate={onNavigate}
                 onToast={showToast}
               />
             )}
@@ -4244,11 +4271,11 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
             )}
           </div>
 
-          {/* 5. 2-Tap Logout */}
+          {/* 5. 2-Tap Logout / Switch back to player */}
           <div className="pt-1 border-t border-white/10">
             <button
               type="button"
-              onClick={handleLogoutTap}
+              onClick={() => void handleLogoutTap()}
               className={`w-full min-h-[46px] py-2.5 px-3 rounded-xl font-extrabold border flex items-center justify-center gap-1.5 transition-colors active:scale-[0.98] ${
                 confirmLogout
                   ? 'bg-crimson-700 border-amber-300 text-white shadow'
@@ -4256,7 +4283,11 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
               }`}
             >
               <LogOut className="w-4 h-4 shrink-0" aria-hidden="true" />
-              <span>{confirmLogout ? '⚠️ 再點一次確認登出工作人員模式' : '登出工作人員模式'}</span>
+              <span>
+                {confirmLogout
+                  ? '⚠️ 再點一次確認切換回玩家身份'
+                  : '切換回玩家身份（登出工作人員模式）'}
+              </span>
             </button>
           </div>
         </div>

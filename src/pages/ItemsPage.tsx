@@ -68,6 +68,7 @@ export interface ItemsPageProps {
   initialEventId?: string;
   isGmMode: boolean;
   twistUnlocked: boolean;
+  isPlayerJailed?: boolean;
   serverTimeOffsetMs?: number;
   liveStatus?: LiveConnectionStatus;
   liveSyncError?: string;
@@ -123,6 +124,7 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
   initialEventId = '',
   isGmMode,
   twistUnlocked,
+  isPlayerJailed = false,
   serverTimeOffsetMs = 0,
   liveStatus = 'unconfigured',
   liveSyncError = '',
@@ -296,7 +298,7 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
   }, [tabMode, useActiveId, statusActiveId, isGmMode, parsedInitialId, initialMode, initialEventId]);
 
   useEffect(() => {
-    if (!syncConfigured || (isGmMode && cloudRole !== 'none')) {
+    if (!syncConfigured || (isGmMode && (cloudRole === 'command' || cloudRole === 'staff'))) {
       void ensureTestingItemsInitializedInCloud(Date.now() + serverTimeOffsetRef.current);
     }
   }, [syncConfigured, isGmMode, cloudRole]);
@@ -684,6 +686,10 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
   };
 
   const handleFaceToFaceConfirmUse = async () => {
+    if (isPlayerJailed && !isGmMode) {
+      setConfirmUseError('🚨 你目前正在坐監封鎖期間，無法使用道具，請等待獄卒解除封鎖。');
+      return;
+    }
     if (
       needsGmCloudLogin ||
       !useItemData ||
@@ -711,7 +717,8 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
             ? 'GM 總控'
             : '關主'
           : effectivePlayerIdentity?.playerName,
-        isGmStaff: isGmMode && (!syncConfigured || cloudRole !== 'none'),
+        isGmStaff:
+          isGmMode && (!syncConfigured || cloudRole === 'command' || cloudRole === 'staff'),
         faceToFaceConfirmed: true,
         nowMs: now,
       });

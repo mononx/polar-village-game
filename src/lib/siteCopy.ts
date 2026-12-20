@@ -1,9 +1,12 @@
 import { getFirebaseConfig, isLiveSyncConfigured } from './firebaseConfig';
 import {
-  ensureStaffAuthReady,
+  ensureEditorOrCommandAuthReady,
   formatLiveSyncErrorZh,
   getFirebaseAuthLazy,
   getFirebaseDatabaseLazy,
+  getStaffCloudRole,
+  isStaffSignOutInProgress,
+  registerStaffRtdbCleanup,
   type LiveAuthUser,
 } from './liveSync';
 import {
@@ -370,6 +373,8 @@ export function subscribeSiteCopyStaff(callbacks: {
     attachedUid = null;
   };
 
+  const unregisterCleanup = registerStaffRtdbCleanup(detachNode);
+
   void Promise.all([
     getFirebaseAuthLazy(),
     getFirebaseDatabaseLazy(),
@@ -381,7 +386,20 @@ export function subscribeSiteCopyStaff(callbacks: {
       unsubscribeAuth = onIdTokenChanged(auth, (fbUser) => {
         if (disposed) return;
         const cleanEmail = typeof fbUser?.email === 'string' ? fbUser.email.trim() : '';
-        if (!fbUser || fbUser.isAnonymous || !cleanEmail) {
+        if (!fbUser || fbUser.isAnonymous || !cleanEmail || isStaffSignOutInProgress()) {
+          detachNode();
+          callbacks.onData({ puzzles: {} });
+          return;
+        }
+        const liveUser: LiveAuthUser = {
+          uid: fbUser.uid,
+          email: cleanEmail,
+          isAnonymous: false,
+        };
+        const staffRole = getStaffCloudRole(liveUser);
+        const canReadSiteCopyStaff =
+          staffRole === 'command' || staffRole === 'staff' || canUserEditSiteCopy(liveUser);
+        if (!canReadSiteCopyStaff) {
           detachNode();
           callbacks.onData({ puzzles: {} });
           return;
@@ -393,27 +411,41 @@ export function subscribeSiteCopyStaff(callbacks: {
           .getIdToken()
           .catch(() => {})
           .finally(() => {
-            if (disposed || auth.currentUser?.uid !== fbUser.uid) return;
+            if (disposed || isStaffSignOutInProgress() || auth.currentUser?.uid !== fbUser.uid) {
+              return;
+            }
             unsubNode = onValue(
               ref(db, `${SITE_COPY_ROOT}/staff`),
               (snap) => {
-                if (!disposed) {
+                if (!disposed && !isStaffSignOutInProgress()) {
                   callbacks.onData(parseSiteCopyStaffState(snap.val()));
                 }
               },
               (err) => {
-                if (!disposed) callbacks.onError?.(formatLiveSyncErrorZh(err));
+                if (
+                  disposed ||
+                  isStaffSignOutInProgress() ||
+                  !auth.currentUser ||
+                  auth.currentUser.isAnonymous
+                ) {
+                  detachNode();
+                  return;
+                }
+                callbacks.onError?.(formatLiveSyncErrorZh(err));
               },
             );
           });
       });
     })
     .catch((err) => {
-      if (!disposed) callbacks.onError?.(formatLiveSyncErrorZh(err));
+      if (!disposed && !isStaffSignOutInProgress()) {
+        callbacks.onError?.(formatLiveSyncErrorZh(err));
+      }
     });
 
   return () => {
     disposed = true;
+    unregisterCleanup();
     detachNode();
     try {
       unsubscribeAuth?.();
@@ -773,7 +805,7 @@ export async function saveSiteCopyTextOverride(
   }
 
   try {
-    const authRes = await ensureStaffAuthReady();
+    const authRes = await ensureEditorOrCommandAuthReady();
     if (!authRes.ok || !canUserEditSiteCopy(authRes.user)) {
       return { ok: false, error: '只有「總控」或「文案編輯」帳號可修改全站文案' };
     }
@@ -815,7 +847,7 @@ export async function resetSiteCopyTextOverride(
   }
 
   try {
-    const authRes = await ensureStaffAuthReady();
+    const authRes = await ensureEditorOrCommandAuthReady();
     if (!authRes.ok || !canUserEditSiteCopy(authRes.user)) {
       return { ok: false, error: '只有「總控」或「文案編輯」帳號可還原文案' };
     }
@@ -861,7 +893,7 @@ export async function savePuzzleOverrideInCloud(
   }
 
   try {
-    const authRes = await ensureStaffAuthReady();
+    const authRes = await ensureEditorOrCommandAuthReady();
     if (!authRes.ok || !canUserEditSiteCopy(authRes.user)) {
       return { ok: false, error: '只有「總控」或「文案編輯」帳號可儲存題目修改' };
     }
@@ -905,7 +937,7 @@ export async function resetPuzzleOverrideInCloud(
   }
 
   try {
-    const authRes = await ensureStaffAuthReady();
+    const authRes = await ensureEditorOrCommandAuthReady();
     if (!authRes.ok || !canUserEditSiteCopy(authRes.user)) {
       return { ok: false, error: '只有「總控」或「文案編輯」帳號可還原題目預設' };
     }
@@ -972,7 +1004,7 @@ export async function bulkSaveSiteCopyInCloud(
   }
 
   try {
-    const authRes = await ensureStaffAuthReady();
+    const authRes = await ensureEditorOrCommandAuthReady();
     if (!authRes.ok || !canUserEditSiteCopy(authRes.user)) {
       return { ok: false, error: '只有「總控」或「文案編輯」帳號可批量同步文案與題庫' };
     }

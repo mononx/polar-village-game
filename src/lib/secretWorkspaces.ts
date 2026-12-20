@@ -1,13 +1,16 @@
 import { getFirebaseConfig, isLiveSyncConfigured } from './firebaseConfig';
 import {
+  ensureCommandAuthReady,
   ensureStaffAuthReady,
   formatLiveSyncErrorZh,
   getFirebaseAuthLazy,
   getFirebaseDatabaseLazy,
   isFirebasePermissionDeniedError,
+  isStaffSignOutInProgress,
   subscribeStaffRtdbNodes,
 } from './liveSync';
 import { ensurePlayerCloudAuth } from './playerIdentity';
+import { isGmSessionUnlocked } from './roleSession';
 
 export const SECRET_WORKSPACES_ROOT = 'secretWorkspaces';
 export const SECRET_WORKSPACES_GM_ROOT = 'secretWorkspacesGm';
@@ -168,11 +171,14 @@ export async function ensureInitialWorkspaceFileInCloud(
   }
 
   try {
+    if (isStaffSignOutInProgress() || !isGmSessionUnlocked()) {
+      return { ok: true, created: false };
+    }
     const auth = await getFirebaseAuthLazy();
     if (typeof auth.authStateReady === 'function') {
       await auth.authStateReady();
     }
-    if (!isCommandGmEmail(auth.currentUser)) {
+    if (isStaffSignOutInProgress() || !isCommandGmEmail(auth.currentUser)) {
       return { ok: true, created: false };
     }
 
@@ -405,7 +411,7 @@ export async function saveGmSecretWorkspaceFileInCloud(input: {
   }
 
   try {
-    const staffAuth = await ensureStaffAuthReady();
+    const staffAuth = await ensureCommandAuthReady();
     if (!staffAuth.ok) {
       return { ok: false, error: '請先登入總控雲端帳號（gm@polar-village.hk）後再儲存檔案。' };
     }
@@ -443,7 +449,7 @@ export async function deleteGmSecretWorkspaceFileInCloud(
   }
 
   try {
-    const staffAuth = await ensureStaffAuthReady();
+    const staffAuth = await ensureCommandAuthReady();
     if (!staffAuth.ok) {
       return { ok: false, error: '請先登入總控雲端帳號後再刪除檔案。' };
     }

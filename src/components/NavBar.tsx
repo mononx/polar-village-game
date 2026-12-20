@@ -16,11 +16,10 @@ import {
   Shield,
   ShieldAlert,
   Sparkles,
-  Trophy,
 } from 'lucide-react';
 import { audioFX } from '../lib/audio';
 import { withRoleQuery } from '../lib/roleSession';
-import type { ReportStatus } from '../lib/snitchSystem';
+import { DEFAULT_SNITCH_TARGET_COUNT, type ReportStatus } from '../lib/snitchSystem';
 import { BottomSheetModal } from './ui/BottomSheetModal';
 
 export type AppRoute =
@@ -31,12 +30,13 @@ export type AppRoute =
   | { view: 'verify' }
   | { view: 'clues'; scriptCode?: string }
   | { view: 'items'; mode?: 'status' | 'use' | 'settle'; itemId?: string; eventId?: string }
-  | { view: 'snitch'; claimCard?: string; claimToken?: string }
+  | { view: 'snitch' }
   | { view: 'riddle' }
   | { view: 'area' }
   | { view: 'announcements' }
   | { view: 'editor' }
   | { view: 'workspace'; fileId?: string }
+  | { view: 'jailer' }
   | { view: 'gm'; tab?: string; sub?: string };
 
 interface NavBarProps {
@@ -46,6 +46,7 @@ interface NavBarProps {
   twistUnlocked: boolean;
   unreadAnnouncementsCount?: number;
   playerSnitchStatus?: ReportStatus;
+  isPlayerJailed?: boolean;
   onNavigate: (hash: string) => void;
 }
 
@@ -59,6 +60,7 @@ export const NavBar: React.FC<NavBarProps> = ({
   twistUnlocked,
   unreadAnnouncementsCount = 0,
   playerSnitchStatus = 'unused',
+  isPlayerJailed = false,
   onNavigate,
 }) => {
   const [openSheet, setOpenSheet] = useState<SheetKind>(null);
@@ -68,6 +70,12 @@ export const NavBar: React.FC<NavBarProps> = ({
     setOpenSheet(null);
     setInteractLevel('root');
   }, [activeView, activeGmTab, isGmMode]);
+
+  useEffect(() => {
+    if (isPlayerJailed && !isGmMode) {
+      setInteractLevel('root');
+    }
+  }, [isPlayerJailed, isGmMode]);
 
   const closeSheet = () => {
     setOpenSheet(null);
@@ -116,9 +124,7 @@ export const NavBar: React.FC<NavBarProps> = ({
 
   const isAnnouncementsActive = activeView === 'announcements';
 
-  const snitchRewardBadge =
-    !isGmMode && playerSnitchStatus === 'won_unclaimed' ? 1 : undefined;
-
+  const jailLocked = !isGmMode && isPlayerJailed;
   const showAreaTab = isGmMode || twistUnlocked;
 
   const topTabs = [
@@ -128,14 +134,20 @@ export const NavBar: React.FC<NavBarProps> = ({
       icon: <BookOpen className="w-[18px] h-[18px]" strokeWidth={2.1} aria-hidden="true" />,
       isActive: isInfoActive,
       badge: undefined as number | undefined,
+      lockedDot: false,
       onClick: toggleInfoSheet,
     },
     {
       id: 'interact',
       label: '遊戲互動',
-      icon: <Compass className="w-[18px] h-[18px]" strokeWidth={2.1} aria-hidden="true" />,
+      icon: jailLocked ? (
+        <Lock className="w-[18px] h-[18px] text-rose-300" strokeWidth={2.2} aria-hidden="true" />
+      ) : (
+        <Compass className="w-[18px] h-[18px]" strokeWidth={2.1} aria-hidden="true" />
+      ),
       isActive: isInteractActive,
-      badge: snitchRewardBadge,
+      badge: undefined as number | undefined,
+      lockedDot: jailLocked,
       onClick: toggleInteractSheet,
     },
     ...(showAreaTab
@@ -146,6 +158,7 @@ export const NavBar: React.FC<NavBarProps> = ({
             icon: <MapPin className="w-[18px] h-[18px]" strokeWidth={2.1} aria-hidden="true" />,
             isActive: isAreaActive,
             badge: undefined as number | undefined,
+            lockedDot: false,
             onClick: () => navigateAndClose(isGmMode ? '#/gm?tab=area' : '#/area', false),
           },
         ]
@@ -156,53 +169,48 @@ export const NavBar: React.FC<NavBarProps> = ({
       icon: <Megaphone className="w-[18px] h-[18px]" strokeWidth={2.1} aria-hidden="true" />,
       isActive: isAnnouncementsActive,
       badge: unreadAnnouncementsCount > 0 ? unreadAnnouncementsCount : undefined,
+      lockedDot: false,
       onClick: () => navigateAndClose('#/announcements', true),
     },
   ];
 
-  const snitchDisabled =
-    !isGmMode && (playerSnitchStatus === 'won_claimed' || playerSnitchStatus === 'failed');
+  const snitchDisabled = jailLocked || (!isGmMode && playerSnitchStatus === 'used');
 
   const snitchOptionMeta = (() => {
     if (isGmMode) {
       return {
-        title: '3. 篤灰（GM 管理與核銷）',
-        desc: '設定指認人數、同步陣營保密庫與核銷獎勵',
-        badge: 'GM',
+        title: '3. 篤灰（GM 總覽）',
+        desc: '檢視被指證排行、篤灰流水帳與解除坐監',
+        badge: 'GM 管理',
         badgeClass: 'bg-gold-500/20 border-gold-400/50 text-gold-200',
       };
     }
-    if (playerSnitchStatus === 'won_unclaimed') {
+    if (jailLocked) {
       return {
-        title: '3. 篤灰（可兌獎 🏆）',
-        desc: '你已成功命中全部陣營！點此領取傳說級道具兌獎畫面',
-        badge: '可兌獎',
-        badgeClass: 'bg-amber-500/25 border-amber-300 text-amber-200',
+        title: '3. 篤灰',
+        desc: '坐監期間已鎖定所有遊戲互動功能',
+        badge: '坐監封鎖',
+        badgeClass: 'bg-crimson-900/90 border-rose-400/60 text-rose-200',
       };
     }
-    if (playerSnitchStatus === 'won_claimed') {
+    if (playerSnitchStatus === 'used') {
       return {
-        title: '3. 篤灰已完成兌獎',
-        desc: '獎勵已核銷領取（全場僅限一次）',
-        badge: '已兌獎',
-        badgeClass: 'bg-emerald-950/80 border-emerald-400/50 text-emerald-200',
-      };
-    }
-    if (playerSnitchStatus === 'failed') {
-      return {
-        title: '3. 篤灰已失敗（機會已用完）',
-        desc: '全場僅限使用一次，已鎖定不可再填寫',
-        badge: '已失效',
+        title: '3. 篤灰',
+        desc: '你已送出本場唯一一次篤灰指認',
+        badge: '已使用',
         badgeClass: 'bg-crimson-900/80 border-rose-400/50 text-rose-200',
       };
     }
     return {
       title: '3. 篤灰',
-      desc: '全場限用 1 次，指認 5 位參加者並送出驗證',
-      badge: '限 1 次',
+      desc: `秘密指認 ${DEFAULT_SNITCH_TARGET_COUNT} 位參加者與陣營（背景核對不透露對錯）`,
+      badge: '限用 1 次',
       badgeClass: 'bg-white/10 border-white/20 text-[#d3e4dc]',
     };
   })();
+
+  const lockedTileClass =
+    'w-full min-h-[58px] rounded-2xl p-4 py-3 flex items-center justify-between gap-3 text-left border bg-white/[0.04] border-white/10 opacity-55 cursor-not-allowed';
 
   return (
     <>
@@ -250,6 +258,14 @@ export const NavBar: React.FC<NavBarProps> = ({
                 )}
                 <span className="relative inline-flex items-center justify-center">
                   {t.icon}
+                  {t.lockedDot && (
+                    <span
+                      aria-label="坐監封鎖中"
+                      className="absolute -top-1.5 -right-2.5 px-1 rounded-full bg-rose-600 text-white text-[8px] font-extrabold leading-tight shadow ring-1 ring-black/50"
+                    >
+                      鎖
+                    </span>
+                  )}
                   {typeof t.badge === 'number' && t.badge > 0 && (
                     <span
                       aria-label={`${t.badge} 項通知`}
@@ -271,7 +287,7 @@ export const NavBar: React.FC<NavBarProps> = ({
         open={openSheet !== null}
         onClose={closeSheet}
         variant={twistUnlocked ? 'twist' : 'gold'}
-        emoji={openSheet === 'info' ? '📖' : interactLevel === 'items' ? '🎒' : '🎮'}
+        emoji={openSheet === 'info' ? '📖' : interactLevel === 'items' ? '🎒' : jailLocked ? '🔒' : '🎮'}
         title={
           openSheet === 'info'
             ? '資訊查詢'
@@ -284,10 +300,12 @@ export const NavBar: React.FC<NavBarProps> = ({
             ? isGmMode
               ? 'GM 身分保留・選擇要查閱的資料'
               : '選擇要查閱的線索或規則手冊'
+            : jailLocked
+            ? '坐監封鎖中・請等待獄卒解除封鎖'
             : interactLevel === 'items'
             ? '即時驗證道具狀態或消耗使用次數'
             : isGmMode
-            ? 'GM 任務控場、獨立道具與篤灰管理'
+            ? 'GM 任務控場、獨立道具與篤灰總覽'
             : '解謎任務、查驗道具或陣營篤灰'
         }
       >
@@ -307,7 +325,7 @@ export const NavBar: React.FC<NavBarProps> = ({
                     1. 線索冊
                   </div>
                   <div className="text-[11px] text-[#bfd7cd] truncate">
-                    {isGmMode ? '查看全場個人劇情總控與解鎖進度' : '輸入驗證碼解鎖個人劇情與幕後劇本'}
+                    {isGmMode ? '查看全場個人劇情總控與解鎖進度' : '查看已解鎖線索與個人劇情'}
                   </div>
                 </div>
               </div>
@@ -358,77 +376,125 @@ export const NavBar: React.FC<NavBarProps> = ({
 
         {openSheet === 'interact' && interactLevel === 'root' && (
           <div className="space-y-2.5 text-xs">
+            {jailLocked && (
+              <div
+                role="alert"
+                className="rounded-xl bg-crimson-950/90 border border-rose-400/65 px-3 py-2.5 text-[11px] font-bold text-rose-100 leading-relaxed"
+              >
+                🚨 你目前正在監獄「坐監」，所有遊戲互動功能已強制鎖死；僅允許查閱【資訊查詢】與【公告欄】，等待獄卒解除封鎖後自動恢復。
+              </div>
+            )}
+
             <button
               type="button"
+              disabled={jailLocked}
               onClick={() => navigateAndClose(isGmMode ? '#/gm?tab=handbook' : '#/puzzles', !isGmMode)}
-              className="w-full min-h-[58px] rounded-2xl pv-gold-card pv-tile px-4 py-3 flex items-center justify-between gap-3 text-left"
+              className={
+                jailLocked
+                  ? lockedTileClass
+                  : 'w-full min-h-[58px] rounded-2xl pv-gold-card pv-tile px-4 py-3 flex items-center justify-between gap-3 text-left'
+              }
             >
               <div className="flex items-center gap-3 min-w-0">
-                <span className="w-10 h-10 rounded-xl bg-gold-400/15 border border-gold-400/40 flex items-center justify-center text-gold-200 shrink-0">
-                  <QrCode className="w-5 h-5" aria-hidden="true" />
+                <span
+                  className={`w-10 h-10 rounded-xl border flex items-center justify-center shrink-0 ${
+                    jailLocked
+                      ? 'bg-black/30 border-white/15 text-[#8ea99d]'
+                      : 'bg-gold-400/15 border-gold-400/40 text-gold-200'
+                  }`}
+                >
+                  {jailLocked ? (
+                    <Lock className="w-5 h-5" aria-hidden="true" />
+                  ) : (
+                    <QrCode className="w-5 h-5" aria-hidden="true" />
+                  )}
                 </span>
                 <div className="min-w-0">
-                  <div className="font-serif text-[15px] font-extrabold text-gold-200">
-                    1. 進行任務
+                  <div className="font-serif text-[15px] font-extrabold text-gold-200 flex items-center gap-1.5 flex-wrap">
+                    <span>1. 進行任務</span>
+                    {jailLocked && (
+                      <span className="px-2 py-0.5 rounded-full border text-[10px] font-mono bg-crimson-900/90 border-rose-400/60 text-rose-200">
+                        坐監封鎖
+                      </span>
+                    )}
                   </div>
                   <div className="text-[11px] text-[#bfd7cd] truncate">
-                    {isGmMode ? '切換工作人員任務、全場計時與兌獎核銷' : '掃碼解謎與輸入題目編號領獎'}
+                    {jailLocked
+                      ? '坐監期間禁止進行任務'
+                      : isGmMode
+                      ? '切換工作人員任務、全場計時與兌獎核銷'
+                      : '掃碼解謎與輸入題目編號領獎'}
                   </div>
                 </div>
               </div>
-              <ChevronRight className="w-4 h-4 text-gold-300 shrink-0" aria-hidden="true" />
+              {!jailLocked && <ChevronRight className="w-4 h-4 text-gold-300 shrink-0" aria-hidden="true" />}
             </button>
 
             <button
               type="button"
+              disabled={jailLocked}
               onClick={() => {
+                if (jailLocked) return;
                 audioFX.playTick();
                 setInteractLevel('items');
               }}
-              className="w-full min-h-[58px] rounded-2xl pv-gold-card pv-tile px-4 py-3 flex items-center justify-between gap-3 text-left"
+              className={
+                jailLocked
+                  ? lockedTileClass
+                  : 'w-full min-h-[58px] rounded-2xl pv-gold-card pv-tile px-4 py-3 flex items-center justify-between gap-3 text-left'
+              }
             >
               <div className="flex items-center gap-3 min-w-0">
-                <span className="w-10 h-10 rounded-xl bg-sky-400/15 border border-sky-400/40 flex items-center justify-center text-sky-200 shrink-0">
-                  <Backpack className="w-5 h-5" aria-hidden="true" />
+                <span
+                  className={`w-10 h-10 rounded-xl border flex items-center justify-center shrink-0 ${
+                    jailLocked
+                      ? 'bg-black/30 border-white/15 text-[#8ea99d]'
+                      : 'bg-sky-400/15 border-sky-400/40 text-sky-200'
+                  }`}
+                >
+                  {jailLocked ? (
+                    <Lock className="w-5 h-5" aria-hidden="true" />
+                  ) : (
+                    <Backpack className="w-5 h-5" aria-hidden="true" />
+                  )}
                 </span>
                 <div className="min-w-0">
-                  <div className="font-serif text-[15px] font-extrabold text-gold-200">
-                    2. 道具
+                  <div className="font-serif text-[15px] font-extrabold text-gold-200 flex items-center gap-1.5 flex-wrap">
+                    <span>2. 道具</span>
+                    {jailLocked && (
+                      <span className="px-2 py-0.5 rounded-full border text-[10px] font-mono bg-crimson-900/90 border-rose-400/60 text-rose-200">
+                        坐監封鎖
+                      </span>
+                    )}
                   </div>
                   <div className="text-[11px] text-[#bfd7cd] truncate">
-                    進入道具選單（查詢道具狀態／使用道具）
+                    {jailLocked ? '坐監期間禁止查詢或使用道具' : '進入道具選單（查詢道具狀態／使用道具）'}
                   </div>
                 </div>
               </div>
-              <ChevronRight className="w-4 h-4 text-sky-300 shrink-0" aria-hidden="true" />
+              {!jailLocked && <ChevronRight className="w-4 h-4 text-sky-300 shrink-0" aria-hidden="true" />}
             </button>
 
             <button
               type="button"
               disabled={snitchDisabled}
               onClick={() => navigateAndClose('#/snitch', true)}
-              className={`w-full min-h-[58px] rounded-2xl p-4 py-3 flex items-center justify-between gap-3 text-left border transition-all ${
+              className={
                 snitchDisabled
-                  ? 'bg-white/[0.04] border-white/10 opacity-55 cursor-not-allowed'
-                  : playerSnitchStatus === 'won_unclaimed' && !isGmMode
-                  ? 'bg-gradient-to-r from-amber-950/90 to-[#2b1807] border-gold-300 shadow-lg active:scale-[0.98]'
-                  : 'pv-gold-card pv-tile'
-              }`}
+                  ? lockedTileClass
+                  : 'w-full min-h-[58px] rounded-2xl pv-gold-card pv-tile px-4 py-3 flex items-center justify-between gap-3 text-left'
+              }
             >
               <div className="flex items-center gap-3 min-w-0">
                 <span
                   className={`w-10 h-10 rounded-xl border flex items-center justify-center shrink-0 ${
                     snitchDisabled
                       ? 'bg-black/30 border-white/15 text-[#8ea99d]'
-                      : playerSnitchStatus === 'won_unclaimed' && !isGmMode
-                      ? 'bg-gold-400/25 border-gold-300 text-gold-200'
                       : 'bg-rose-400/15 border-rose-400/40 text-rose-200'
                   }`}
                 >
                   {snitchDisabled ? (
                     <Lock className="w-5 h-5" aria-hidden="true" />
-                  ) : playerSnitchStatus === 'won_unclaimed' && !isGmMode ? (
-                    <Trophy className="w-5 h-5" aria-hidden="true" />
                   ) : (
                     <ShieldAlert className="w-5 h-5" aria-hidden="true" />
                   )}
@@ -448,25 +514,49 @@ export const NavBar: React.FC<NavBarProps> = ({
 
             <button
               type="button"
+              disabled={jailLocked}
               onClick={() =>
                 navigateAndClose(isGmMode ? '#/gm?tab=ops&sub=riddles' : '#/riddle', !isGmMode)
               }
-              className="w-full min-h-[58px] rounded-2xl pv-gold-card pv-tile px-4 py-3 flex items-center justify-between gap-3 text-left"
+              className={
+                jailLocked
+                  ? lockedTileClass
+                  : 'w-full min-h-[58px] rounded-2xl pv-gold-card pv-tile px-4 py-3 flex items-center justify-between gap-3 text-left'
+              }
             >
               <div className="flex items-center gap-3 min-w-0">
-                <span className="w-10 h-10 rounded-xl bg-amber-400/15 border border-amber-400/40 flex items-center justify-center text-amber-200 shrink-0">
-                  <KeyRound className="w-5 h-5" aria-hidden="true" />
+                <span
+                  className={`w-10 h-10 rounded-xl border flex items-center justify-center shrink-0 ${
+                    jailLocked
+                      ? 'bg-black/30 border-white/15 text-[#8ea99d]'
+                      : 'bg-amber-400/15 border-amber-400/40 text-amber-200'
+                  }`}
+                >
+                  {jailLocked ? (
+                    <Lock className="w-5 h-5" aria-hidden="true" />
+                  ) : (
+                    <KeyRound className="w-5 h-5" aria-hidden="true" />
+                  )}
                 </span>
                 <div className="min-w-0">
-                  <div className="font-serif text-[15px] font-extrabold text-gold-200">
-                    4. ◈ ─── ◈
+                  <div className="font-serif text-[15px] font-extrabold text-gold-200 flex items-center gap-1.5 flex-wrap">
+                    <span>4. ◈ ─── ◈</span>
+                    {jailLocked && (
+                      <span className="px-2 py-0.5 rounded-full border text-[10px] font-mono bg-crimson-900/90 border-rose-400/60 text-rose-200">
+                        坐監封鎖
+                      </span>
+                    )}
                   </div>
                   <div className="text-[11px] text-[#bfd7cd] leading-snug">
-                    {isGmMode ? '新增與管理暗號題庫與發獎紀錄' : '聆聽低語中的暗號，窺探被掩埋的真相。'}
+                    {jailLocked
+                      ? '坐監期間禁止輸入暗號'
+                      : isGmMode
+                      ? '新增與管理暗號題庫與發獎紀錄'
+                      : '聆聽低語中的暗號，窺探被掩埋的真相。'}
                   </div>
                 </div>
               </div>
-              <ChevronRight className="w-4 h-4 text-amber-300 shrink-0" aria-hidden="true" />
+              {!jailLocked && <ChevronRight className="w-4 h-4 text-amber-300 shrink-0" aria-hidden="true" />}
             </button>
 
             {isGmMode && (
@@ -485,7 +575,7 @@ export const NavBar: React.FC<NavBarProps> = ({
           </div>
         )}
 
-        {openSheet === 'interact' && interactLevel === 'items' && (
+        {openSheet === 'interact' && interactLevel === 'items' && !jailLocked && (
           <div className="space-y-2.5 text-xs">
             <button
               type="button"

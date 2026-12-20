@@ -31,6 +31,14 @@ export function verifyGmPin(pin: string): boolean {
   return fnv1aHash(`${GM_SALT}${pin.trim()}`) === GM_PIN_HASH;
 }
 
+const JAILER_SALT = 'POLAR_JAILER_2026:';
+// Precomputed salted FNV-1a hash of the production local Jailer passcode (zero plaintext in source)
+export const JAILER_PIN_HASH = 'cb0f26de';
+
+export function verifyJailerPin(pin: string): boolean {
+  return fnv1aHash(`${JAILER_SALT}${pin.trim()}`) === JAILER_PIN_HASH;
+}
+
 const TWIST_SALT = 'POLAR_TWIST_2026:';
 // Precomputed salted FNV-1a hash of the production midgame twist token
 export const TWIST_CODE_HASHES = new Set<string>([

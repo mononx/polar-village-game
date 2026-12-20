@@ -7,7 +7,7 @@ import {
 } from './scoring';
 
 export type LiveConnectionStatus = 'unconfigured' | 'connecting' | 'connected' | 'offline';
-export type StaffCloudRole = 'none' | 'staff' | 'command';
+export type StaffCloudRole = 'none' | 'jailer' | 'staff' | 'command';
 
 export interface CloudLiveState {
   twistUnlocked: boolean;
@@ -101,11 +101,21 @@ export function canStaffControlLiveSync(params: {
 export function getStaffCloudRole(
   user: LiveAuthUser | null,
   commandEmail = getFirebaseConfig().defaultStaffEmail,
+  jailerEmail = getFirebaseConfig().defaultJailerEmail ?? 'jailer@polar-village.hk',
+  editorEmail = getFirebaseConfig().defaultEditorEmail ?? 'editor@polar-village.hk',
 ): StaffCloudRole {
   if (!user || user.isAnonymous === true) return 'none';
   const cleanEmail = typeof user.email === 'string' ? user.email.trim().toLowerCase() : '';
   if (!cleanEmail) return 'none';
-  return cleanEmail === commandEmail.trim().toLowerCase() ? 'command' : 'staff';
+  if (cleanEmail === commandEmail.trim().toLowerCase()) return 'command';
+  if (jailerEmail.trim() && cleanEmail === jailerEmail.trim().toLowerCase()) return 'jailer';
+  if (editorEmail.trim() && cleanEmail === editorEmail.trim().toLowerCase()) return 'none';
+  return 'staff';
+}
+
+export function canUserOperateJailer(user: LiveAuthUser | null): boolean {
+  const role = getStaffCloudRole(user);
+  return role === 'command' || role === 'jailer';
 }
 
 export function canStaffCollaborate(params: {
@@ -334,24 +344,118 @@ export async function getFirebaseDatabaseLazy(): Promise<FirebaseDatabaseType> {
   return dbPromise;
 }
 
-export async function ensureStaffAuthReady(): Promise<
-  | { ok: true; user: LiveAuthUser }
+const activeStaffCleanups = new Set<() => void>();
+let staffSignOutInProgress = false;
+let pendingStaffSignOutPromise: Promise<void> | null = null;
+
+export function isStaffSignOutInProgress(): boolean {
+  return staffSignOutInProgress;
+}
+
+export async function waitForStaffSignOutIdle(): Promise<void> {
+  if (pendingStaffSignOutPromise) {
+    await pendingStaffSignOutPromise.catch(() => {});
+  }
+}
+
+export function registerStaffRtdbCleanup(detach: () => void): () => void {
+  activeStaffCleanups.add(detach);
+  return () => {
+    activeStaffCleanups.delete(detach);
+  };
+}
+
+export async function ensureStaffAuthReady(options?: {
+  allowedRoles?: readonly StaffCloudRole[];
+}): Promise<
+  | { ok: true; user: LiveAuthUser; role: StaffCloudRole }
   | { ok: false }
 > {
-  if (!isLiveSyncConfigured()) {
+  if (!isLiveSyncConfigured() || staffSignOutInProgress) {
     return { ok: false };
   }
+  const allowedRoles = options?.allowedRoles ?? ['command', 'staff'];
   try {
     const auth = await getFirebaseAuthLazy();
+    if (staffSignOutInProgress) {
+      return { ok: false };
+    }
     if (typeof auth.authStateReady === 'function') {
       await auth.authStateReady();
+    }
+    if (staffSignOutInProgress) {
+      return { ok: false };
     }
     const fbUser = auth.currentUser;
     const cleanEmail = typeof fbUser?.email === 'string' ? fbUser.email.trim() : '';
     if (!fbUser || fbUser.isAnonymous || !cleanEmail) {
       return { ok: false };
     }
+    const user: LiveAuthUser = {
+      uid: fbUser.uid,
+      email: cleanEmail,
+      isAnonymous: false,
+    };
+    const role = getStaffCloudRole(user);
+    if (!allowedRoles.includes(role)) {
+      return { ok: false };
+    }
     await fbUser.getIdToken().catch(() => {});
+    if (staffSignOutInProgress) {
+      return { ok: false };
+    }
+    return {
+      ok: true,
+      user,
+      role,
+    };
+  } catch {
+    return { ok: false };
+  }
+}
+
+export async function ensureCommandAuthReady(): Promise<
+  | { ok: true; user: LiveAuthUser; role: StaffCloudRole }
+  | { ok: false }
+> {
+  return ensureStaffAuthReady({ allowedRoles: ['command'] });
+}
+
+export async function ensureJailerOrCommandAuthReady(): Promise<
+  | { ok: true; user: LiveAuthUser; role: StaffCloudRole }
+  | { ok: false }
+> {
+  return ensureStaffAuthReady({ allowedRoles: ['command', 'jailer'] });
+}
+
+export async function ensureEditorOrCommandAuthReady(): Promise<
+  | { ok: true; user: LiveAuthUser }
+  | { ok: false }
+> {
+  if (!isLiveSyncConfigured() || staffSignOutInProgress) {
+    return { ok: false };
+  }
+  try {
+    const auth = await getFirebaseAuthLazy();
+    if (staffSignOutInProgress) return { ok: false };
+    if (typeof auth.authStateReady === 'function') {
+      await auth.authStateReady();
+    }
+    if (staffSignOutInProgress) return { ok: false };
+    const fbUser = auth.currentUser;
+    const cleanEmail = typeof fbUser?.email === 'string' ? fbUser.email.trim() : '';
+    if (!fbUser || fbUser.isAnonymous || !cleanEmail) {
+      return { ok: false };
+    }
+    const cfg = getFirebaseConfig();
+    const lowerEmail = cleanEmail.toLowerCase();
+    const commandEmail = cfg.defaultStaffEmail.trim().toLowerCase();
+    const editorEmail = (cfg.defaultEditorEmail ?? 'editor@polar-village.hk').trim().toLowerCase();
+    if (lowerEmail !== commandEmail && (!editorEmail || lowerEmail !== editorEmail)) {
+      return { ok: false };
+    }
+    await fbUser.getIdToken().catch(() => {});
+    if (staffSignOutInProgress) return { ok: false };
     return {
       ok: true,
       user: {
@@ -374,11 +478,13 @@ export interface StaffRtdbNodeBinding {
 export function subscribeStaffRtdbNodes(
   bindings: StaffRtdbNodeBinding[],
   onError?: (err: string) => void,
+  options?: { allowedRoles?: readonly StaffCloudRole[] },
 ): () => void {
   if (!isLiveSyncConfigured() || bindings.length === 0) {
     return () => {};
   }
 
+  const allowedRoles = options?.allowedRoles ?? ['command', 'staff'];
   let disposed = false;
   let unsubscribeAuth: (() => void) | null = null;
   let attachedUid: string | null = null;
@@ -397,13 +503,16 @@ export function subscribeStaffRtdbNodes(
     erroredOut = false;
   };
 
+  const unregisterCleanup = registerStaffRtdbCleanup(detachNodes);
+
   const attachNodes = (
+    auth: FirebaseAuthType,
     db: FirebaseDatabaseType,
     onValueFn: (typeof import('firebase/database'))['onValue'],
     refFn: (typeof import('firebase/database'))['ref'],
     fbUser: NonNullable<FirebaseAuthType['currentUser']>,
   ) => {
-    if (disposed) return;
+    if (disposed || staffSignOutInProgress) return;
     for (const binding of bindings) {
       let nodeDisposed = false;
       let receivedData = false;
@@ -419,7 +528,7 @@ export function subscribeStaffRtdbNodes(
       };
 
       const attachOne = () => {
-        if (disposed || nodeDisposed) return;
+        if (disposed || nodeDisposed || staffSignOutInProgress) return;
         try {
           currentUnsub?.();
         } catch {
@@ -428,26 +537,54 @@ export function subscribeStaffRtdbNodes(
         currentUnsub = onValueFn(
           refFn(db, binding.path),
           (snap) => {
-            if (disposed || nodeDisposed) return;
+            if (disposed || nodeDisposed || staffSignOutInProgress) return;
             receivedData = true;
             retryCount = 0;
             clearRetry();
             binding.onSnapshot(snap);
           },
           (err) => {
-            if (disposed || nodeDisposed) return;
+            if (
+              disposed ||
+              nodeDisposed ||
+              staffSignOutInProgress ||
+              !auth.currentUser ||
+              auth.currentUser.isAnonymous
+            ) {
+              nodeDisposed = true;
+              clearRetry();
+              try {
+                currentUnsub?.();
+              } catch {
+                // ignore
+              }
+              return;
+            }
             if (!receivedData && isFirebasePermissionDeniedError(err) && retryCount < 2) {
               const delayMs = retryCount === 0 ? 350 : 900;
               retryCount += 1;
               clearRetry();
               retryTimer = setTimeout(() => {
                 retryTimer = null;
-                if (disposed || nodeDisposed) return;
+                if (
+                  disposed ||
+                  nodeDisposed ||
+                  staffSignOutInProgress ||
+                  !auth.currentUser ||
+                  auth.currentUser.isAnonymous
+                ) {
+                  return;
+                }
                 void fbUser
                   .getIdToken()
                   .catch(() => {})
                   .finally(() => {
-                    if (!disposed && !nodeDisposed) {
+                    if (
+                      !disposed &&
+                      !nodeDisposed &&
+                      !staffSignOutInProgress &&
+                      auth.currentUser?.uid === fbUser.uid
+                    ) {
                       attachOne();
                     }
                   });
@@ -488,7 +625,17 @@ export function subscribeStaffRtdbNodes(
       unsubscribeAuth = onIdTokenChanged(auth, (fbUser) => {
         if (disposed) return;
         const cleanEmail = typeof fbUser?.email === 'string' ? fbUser.email.trim() : '';
-        if (!fbUser || fbUser.isAnonymous || !cleanEmail) {
+        if (!fbUser || fbUser.isAnonymous || !cleanEmail || staffSignOutInProgress) {
+          generation += 1;
+          detachNodes();
+          return;
+        }
+        const role = getStaffCloudRole({
+          uid: fbUser.uid,
+          email: cleanEmail,
+          isAnonymous: false,
+        });
+        if (!allowedRoles.includes(role)) {
           generation += 1;
           detachNodes();
           return;
@@ -504,19 +651,20 @@ export function subscribeStaffRtdbNodes(
           .getIdToken()
           .catch(() => {})
           .finally(() => {
-            if (disposed || generation !== myGen) return;
-            attachNodes(db, onValue, ref, fbUser);
+            if (disposed || generation !== myGen || staffSignOutInProgress) return;
+            attachNodes(auth, db, onValue, ref, fbUser);
           });
       });
     })
     .catch((err) => {
-      if (!disposed) {
+      if (!disposed && !staffSignOutInProgress) {
         onError?.(formatLiveSyncErrorZh(err));
       }
     });
 
   return () => {
     disposed = true;
+    unregisterCleanup();
     try {
       unsubscribeAuth?.();
     } catch {
@@ -618,7 +766,7 @@ export function subscribeAuthedRtdbValue(options: AuthedRtdbValueOptions): () =>
             options.onSnapshot(snap);
           },
           (err) => {
-            if (disposed) return;
+            if (disposed || staffSignOutInProgress) return;
             if (
               !receivedData &&
               options.retryOnInitialPermissionDenied !== false &&
@@ -944,13 +1092,38 @@ export async function signInStaffCloud(
 }
 
 export async function signOutStaffCloud(): Promise<void> {
-  if (!isLiveSyncConfigured()) return;
-  try {
-    const [auth, { signOut }] = await Promise.all([getFirebaseAuthLazy(), import('firebase/auth')]);
-    await signOut(auth);
-  } catch {
-    // ignore
+  if (pendingStaffSignOutPromise) {
+    return pendingStaffSignOutPromise;
   }
+  staffSignOutInProgress = true;
+  // Synchronously detach all active staff RTDB listeners BEFORE calling Firebase signOut()
+  // so no live listener emits PERMISSION_DENIED during the auth transition.
+  for (const detach of Array.from(activeStaffCleanups)) {
+    try {
+      detach();
+    } catch {
+      // ignore
+    }
+  }
+  if (!isLiveSyncConfigured()) {
+    staffSignOutInProgress = false;
+    return;
+  }
+  pendingStaffSignOutPromise = (async () => {
+    try {
+      const [auth, { signOut }] = await Promise.all([getFirebaseAuthLazy(), import('firebase/auth')]);
+      await signOut(auth);
+      if (typeof auth.authStateReady === 'function') {
+        await auth.authStateReady();
+      }
+    } catch {
+      // ignore
+    } finally {
+      staffSignOutInProgress = false;
+      pendingStaffSignOutPromise = null;
+    }
+  })();
+  return pendingStaffSignOutPromise;
 }
 
 export async function publishCloudLiveState(
@@ -961,7 +1134,7 @@ export async function publishCloudLiveState(
   }
 
   try {
-    const staffAuth = await ensureStaffAuthReady();
+    const staffAuth = await ensureCommandAuthReady();
     if (!staffAuth.ok) {
       return { ok: false, error: '請先登入總控雲端帳號後再同步到全場' };
     }
@@ -1597,7 +1770,7 @@ export async function clearAllPlayerScoresInCloud(): Promise<{ ok: true } | { ok
   }
 
   try {
-    const staffAuth = await ensureStaffAuthReady();
+    const staffAuth = await ensureCommandAuthReady();
     if (!staffAuth.ok) {
       return { ok: false, error: '請先登入總控雲端帳號後再清空全部雲端分數' };
     }

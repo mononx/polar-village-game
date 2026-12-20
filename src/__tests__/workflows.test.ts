@@ -155,7 +155,7 @@ import {
 } from '../data/handbook';
 import {
   DEFAULT_SNITCH_TARGET_COUNT,
-  EXPOSE_PUNISHMENT_THRESHOLD,
+  JAIL_THRESHOLD,
   applyExposureIncrement,
   onTriggerExposePunishment,
   parseSnitchConfig,
@@ -168,7 +168,11 @@ import {
   validateSnitchPicksSelection,
   writeLocalSnitchStore,
 } from '../lib/snitchSystem';
-import { parseAllSnitchExposures } from '../lib/snitchSystemGm';
+import {
+  parseAllSnitchAttempts,
+  parseAllSnitchExposures,
+  releaseJailedPlayerInCloud,
+} from '../lib/snitchSystemGm';
 import {
   clearGmSession,
   isGmSessionUnlocked,
@@ -477,63 +481,72 @@ describe('Workflow 3: Independent Anti-Cheat Item System (replaces removed secre
 });
 
 describe('Workflow 4: Snitch System (篤灰), Role Persistence, Announcements & Public Area Status', () => {
-  it('validates snitch picks with configurable target count (default 5), blocking duplicates and self', () => {
-    expect(DEFAULT_SNITCH_TARGET_COUNT).toBe(5);
+  it('validates snitch picks with configurable target count (default 3), blocking duplicates and self', () => {
+    expect(DEFAULT_SNITCH_TARGET_COUNT).toBe(3);
     expect(parseSnitchConfig({ requiredCount: 99 }).requiredCount).toBe(8);
     expect(parseSnitchRoster({ 'pv-03': { playerName: '阿明' } }).find((r) => r.cardSerial === '3')?.playerName).toBe(
       '阿明',
     );
 
     const dup = validateSnitchPicksSelection({
-      requiredCount: 5,
+      requiredCount: 3,
       selfCard: 'PV-01',
       picks: [
         { targetCard: 'PV-02', guessedFaction: 'red' },
         { targetCard: 'PV-02', guessedFaction: 'blue' },
         { targetCard: 'PV-04', guessedFaction: 'red' },
-        { targetCard: 'PV-05', guessedFaction: 'blue' },
-        { targetCard: 'PV-06', guessedFaction: 'red' },
       ],
     });
     expect(dup.ok).toBe(false);
 
     const selfErr = validateSnitchPicksSelection({
-      requiredCount: 5,
+      requiredCount: 3,
       selfCard: 'PV-03',
       picks: [
         { targetCard: 'PV-03', guessedFaction: 'red' },
         { targetCard: 'PV-04', guessedFaction: 'blue' },
         { targetCard: 'PV-05', guessedFaction: 'red' },
-        { targetCard: 'PV-06', guessedFaction: 'blue' },
-        { targetCard: 'PV-07', guessedFaction: 'red' },
       ],
     });
     expect(selfErr.ok).toBe(false);
 
     const valid = validateSnitchPicksSelection({
-      requiredCount: 5,
+      requiredCount: 3,
       selfCard: 'PV-01',
       picks: [
         { targetCard: 'PV-02', guessedFaction: 'red' },
         { targetCard: 'PV-03', guessedFaction: 'blue' },
         { targetCard: 'PV-04', guessedFaction: 'red' },
-        { targetCard: 'PV-05', guessedFaction: 'blue' },
-        { targetCard: 'PV-06', guessedFaction: 'red' },
       ],
     });
     expect(valid.ok).toBe(true);
 
+    // Legacy statuses normalize cleanly to 'used' without Legendary redeemToken
     const sub = parseSnitchSubmission('PV-01', {
       cardSerial: 'PV-01',
       playerName: '測試',
       ownerUid: 'uid1',
       reportStatus: 'won_unclaimed',
-      requiredCount: 5,
-      redeemToken: 'LEG-ABCD-2345',
+      requiredCount: 3,
       submittedAtMs: 1000,
     });
-    expect(sub?.reportStatus).toBe('won_unclaimed');
-    expect(sub?.redeemToken).toBe('LEG-ABCD-2345');
+    expect(sub?.reportStatus).toBe('used');
+    expect(parseSnitchSubmission('PV-01', {
+      cardSerial: 'PV-01',
+      playerName: '測試',
+      ownerUid: 'uid1',
+      reportStatus: 'failed',
+      requiredCount: 3,
+      submittedAtMs: 1000,
+    })?.reportStatus).toBe('used');
+    expect(parseSnitchSubmission('PV-01', {
+      cardSerial: 'PV-01',
+      playerName: '測試',
+      ownerUid: 'uid1',
+      reportStatus: 'unused',
+      requiredCount: 3,
+      submittedAtMs: 1000,
+    })?.reportStatus).toBe('unused');
   });
 
   it('preserves GM role state across shared pages (#/?role=gm, announcements, items) when unlocked', () => {
@@ -805,14 +818,21 @@ describe('Security, Zero-Spoiler, Zero-Leak & RTDB Rules Contracts', () => {
     const snitch = r.snitchSystem as {
       gmFactions: { '.read': unknown };
       attempts: { $cardSerial: { '.write': string; picks: { $idx: { '.validate': string } } } };
-      submissions: { $cardSerial: { '.write': string; '.validate': string; verifiedPicks: { $idx: { '.validate': string } } } };
-      exposures: { $targetCard: { '.read': string; '.write': string; '.validate': string } };
+      submissions: { $cardSerial: { '.write': string; '.validate': string } };
+      exposures: { '.read': string; $targetCard: { '.read': string; '.write': string; '.validate': string } };
     };
     expect(snitch.gmFactions['.read']).not.toBe(true);
     expect(String(snitch.gmFactions['.read'])).toContain('gm@polar-village.hk');
+    expect(String(snitch.gmFactions['.read'])).not.toContain('jailer@polar-village.hk');
     expect(snitch.attempts.$cardSerial['.write']).toContain('!data.exists()');
-    expect(snitch.submissions.$cardSerial.verifiedPicks.$idx['.validate']).toContain('gmFactions');
+    expect(snitch.attempts.$cardSerial['.write']).toContain('isJailed');
+    expect(snitch.attempts.$cardSerial['.write']).toContain("requiredCount').val() == 3");
+    expect(snitch.submissions.$cardSerial['.write']).toContain("reportStatus').val() == 'used'");
+    expect(snitch.submissions.$cardSerial['.write']).toContain('isJailed');
+    expect(snitch.exposures['.read']).toContain('jailer@polar-village.hk');
     expect(snitch.exposures.$targetCard['.read']).toBe('auth != null');
+    expect(snitch.exposures.$targetCard['.write']).toContain('gmFactions');
+    expect(snitch.exposures.$targetCard['.write']).toContain('jailer@polar-village.hk');
   });
 
   it('completely removes 終局積分試算 page, route, and navigation buttons', () => {
@@ -1124,7 +1144,8 @@ describe('Security, Zero-Spoiler, Zero-Leak & RTDB Rules Contracts', () => {
     expect(secPinRule['.write']).not.toContain('UNCLAIMED');
     expect(secPinRule['.write']).toContain('TEST-ITEM-01');
     expect(secPinRule['.write']).toContain('TEST-ITEM-02');
-    expect(secPinRule['.write']).toContain('(data.exists() && newData.exists())');
+    expect(secPinRule['.write']).toContain('data.exists() && newData.exists()');
+    expect(secPinRule['.write']).toContain('isJailed');
     expect(secPinRule).not.toHaveProperty('ownerId');
     expect(secPinRule.usedCount['.validate']).toContain("data.parent().child('status').val() == 'valid'");
     expect(secPinRule.usedCount['.validate']).toContain('newData.val() == data.val() + 1');
@@ -2402,8 +2423,8 @@ describe('Workflow 13: Face-to-Face Item Confirmation, Urgent Timer Visuals, Num
     }
   });
 
-  it('tracks deduplicated snitch exposures, flips isExposedPunished at EXPOSE_PUNISHMENT_THRESHOLD=3, triggers hook, and hardens RTDB rules', async () => {
-    expect(EXPOSE_PUNISHMENT_THRESHOLD).toBe(3);
+  it('tracks independent per-pick snitch exposures, triggers decoupled jail at JAIL_THRESHOLD=5, supports Jailer release without re-jail, blocks jailed actions, and hardens RTDB rules', async () => {
+    expect(JAIL_THRESHOLD).toBe(5);
 
     const store = new Map<string, string>();
     vi.stubGlobal('localStorage', {
@@ -2416,9 +2437,13 @@ describe('Workflow 13: Face-to-Face Item Confirmation, Urgent Timer Visuals, Num
       },
     });
 
-    const hookCalls: Array<{ playerId: string; exposedCount?: number }> = [];
+    const hookCalls: Array<{ playerId: string; exposedCount?: number; jailCount?: number }> = [];
     const unregister = registerExposePunishmentHandler((playerId, record) => {
-      hookCalls.push({ playerId, exposedCount: record?.exposedCount });
+      hookCalls.push({
+        playerId,
+        exposedCount: record?.exposedCount,
+        jailCount: record?.jailCount,
+      });
     });
 
     try {
@@ -2427,69 +2452,142 @@ describe('Workflow 13: Face-to-Face Item Confirmation, Urgent Timer Visuals, Num
         '7': 'red',
         '8': 'blue',
         '9': 'red',
-        '10': 'blue',
-        '11': 'red',
       };
       writeLocalSnitchStore(localSnitch);
 
-      const picks = [
+      // Partial match: 7 is RIGHT (red), 8 & 9 are WRONG -> ONLY 7 increments!
+      const partialPicks = [
         { targetCard: '7', guessedFaction: 'red' },
-        { targetCard: '8', guessedFaction: 'blue' },
-        { targetCard: '9', guessedFaction: 'red' },
-        { targetCard: '10', guessedFaction: 'blue' },
-        { targetCard: '11', guessedFaction: 'red' },
+        { targetCard: '8', guessedFaction: 'red' },
+        { targetCard: '9', guessedFaction: 'blue' },
       ];
 
-      // Reporter 1 wins -> exposedCount = 1, not yet punished
-      const win1 = await submitSnitchAttemptInCloud({
-        cardSerial: '1',
-        playerName: '一號',
-        picks,
-        requiredCount: 5,
-        nowMs: 1_765_820_001_000,
-      });
-      expect(win1.ok).toBe(true);
-      expect(readLocalSnitchStore().exposures['7']?.exposedCount).toBe(1);
-      expect(readLocalSnitchStore().exposures['7']?.isExposedPunished).toBe(false);
+      for (const reporter of ['1', '2', '3', '4']) {
+        const res = await submitSnitchAttemptInCloud({
+          cardSerial: reporter,
+          playerName: `${reporter}號`,
+          picks: partialPicks,
+          requiredCount: 3,
+          nowMs: 1_765_820_000_000 + Number(reporter) * 1000,
+        });
+        expect(res.ok).toBe(true);
+        if (res.ok) {
+          // Strict secrecy: reporter only receives reportStatus: 'used', zero hit/outcome leakage
+          expect(res.record.reportStatus).toBe('used');
+          expect('outcome' in res).toBe(false);
+        }
+      }
 
-      // Reporter 2 wins -> exposedCount = 2, still below threshold
-      await submitSnitchAttemptInCloud({
-        cardSerial: '2',
-        playerName: '二號',
-        picks,
-        requiredCount: 5,
-        nowMs: 1_765_820_002_000,
-      });
-      expect(readLocalSnitchStore().exposures['7']?.exposedCount).toBe(2);
-      expect(readLocalSnitchStore().exposures['7']?.isExposedPunished).toBe(false);
+      expect(readLocalSnitchStore().exposures['7']?.exposedCount).toBe(4);
+      expect(readLocalSnitchStore().exposures['7']?.isJailed).toBe(false);
+      expect(readLocalSnitchStore().exposures['7']?.jailCount).toBe(0);
+      expect(readLocalSnitchStore().exposures['8']).toBeUndefined();
+      expect(readLocalSnitchStore().exposures['9']).toBeUndefined();
 
-      // Reporter 3 wins -> exposedCount = 3 -> isExposedPunished: true!
-      await submitSnitchAttemptInCloud({
-        cardSerial: '3',
-        playerName: '三號',
-        picks,
-        requiredCount: 5,
-        nowMs: 1_765_820_003_000,
+      // Audit log captures all 4 submitted attempts
+      const attempts = parseAllSnitchAttempts(readLocalSnitchStore().attempts);
+      expect(attempts).toHaveLength(4);
+      expect(attempts[0]?.picks).toHaveLength(3);
+
+      // 5th unique hit -> triggers jail!
+      const fifth = await submitSnitchAttemptInCloud({
+        cardSerial: '5',
+        playerName: '五號',
+        picks: partialPicks,
+        requiredCount: 3,
+        nowMs: 1_765_820_005_000,
       });
-      const exp7 = readLocalSnitchStore().exposures['7'];
-      expect(exp7?.exposedCount).toBe(3);
-      expect(exp7?.isExposedPunished).toBe(true);
-      expect(Object.keys(exp7?.exposedBy ?? {}).sort()).toEqual(['player_1', 'player_2', 'player_3']);
+      expect(fifth.ok).toBe(true);
+
+      const exp7Jailed = readLocalSnitchStore().exposures['7'];
+      expect(exp7Jailed?.exposedCount).toBe(5);
+      expect(exp7Jailed?.isJailed).toBe(true);
+      expect(exp7Jailed?.isExposedPunished).toBe(true);
+      expect(exp7Jailed?.jailCount).toBe(1);
+      expect(exp7Jailed?.jailedAtMs).toBe(1_765_820_005_000);
+      expect(Object.keys(exp7Jailed?.exposedBy ?? {}).sort()).toEqual([
+        'player_1',
+        'player_2',
+        'player_3',
+        'player_4',
+        'player_5',
+      ]);
+
+      // Jailed player #7 is blocked from submitting snitch AND from using items
+      const blockedSnitch = await submitSnitchAttemptInCloud({
+        cardSerial: '7',
+        playerName: '七號',
+        picks: [
+          { targetCard: '1', guessedFaction: 'red' },
+          { targetCard: '2', guessedFaction: 'blue' },
+          { targetCard: '3', guessedFaction: 'red' },
+        ],
+        requiredCount: 3,
+        nowMs: 1_765_820_006_000,
+      });
+      expect(blockedSnitch.ok).toBe(false);
+      if (!blockedSnitch.ok) {
+        expect(blockedSnitch.reason).toBe('jailed');
+      }
+
+      await ensureTestingItemsInitializedInCloud(1_765_820_006_000);
+      const blockedItem = await useGameItemInCloud({
+        itemId: 'TEST-ITEM-01',
+        actorCard: '7',
+        actorName: '七號',
+        nowMs: 1_765_820_006_500,
+      });
+      expect(blockedItem.ok).toBe(false);
 
       // Deduplication prevents double-counting the same reporter
-      const dupIncrement = applyExposureIncrement(exp7!, {
+      const dupIncrement = applyExposureIncrement(exp7Jailed!, {
         targetCard: '7',
         reporterCard: '1',
-        nowMs: 1_765_820_004_000,
+        nowMs: 1_765_820_007_000,
       });
       expect(dupIncrement.changed).toBe(false);
-      expect(dupIncrement.next.exposedCount).toBe(3);
+      expect(dupIncrement.next.exposedCount).toBe(5);
 
-      const deduped = parseSnitchExposure('7', exp7);
-      expect(deduped?.exposedCount).toBe(3);
+      onTriggerExposePunishment('player_7', exp7Jailed);
+      expect(hookCalls).toEqual([{ playerId: 'player_7', exposedCount: 5, jailCount: 1 }]);
 
-      onTriggerExposePunishment('player_7', exp7);
-      expect(hookCalls).toEqual([{ playerId: 'player_7', exposedCount: 3 }]);
+      // Jailer releases player #7 -> isJailed becomes false, exposedCount STAYS 5 (never re-jails!)
+      const rel = await releaseJailedPlayerInCloud('7', '獄卒', 1_765_820_010_000);
+      expect(rel.ok).toBe(true);
+      if (rel.ok) {
+        expect(rel.record.isJailed).toBe(false);
+        expect(rel.record.exposedCount).toBe(5);
+        expect(rel.record.jailCount).toBe(1);
+        expect(rel.record.releasedAtMs).toBe(1_765_820_010_000);
+        expect(rel.record.releasedBy).toBe('獄卒');
+      }
+
+      const reparsedAfterRelease = parseSnitchExposure('7', readLocalSnitchStore().exposures['7']);
+      expect(reparsedAfterRelease?.isJailed).toBe(false);
+      expect(reparsedAfterRelease?.isExposedPunished).toBe(false);
+      expect(reparsedAfterRelease?.exposedCount).toBe(5);
+
+      // 6th unique exposure keeps released player free; 10th triggers 2nd jail
+      let rolling = reparsedAfterRelease!;
+      for (let r = 6; r <= 9; r += 1) {
+        const inc = applyExposureIncrement(rolling, {
+          targetCard: '7',
+          reporterCard: String(r),
+          nowMs: 1_765_820_010_000 + r,
+        });
+        expect(inc.changed).toBe(true);
+        rolling = inc.next;
+        expect(rolling.isJailed).toBe(false);
+        expect(rolling.jailCount).toBe(1);
+      }
+      const tenth = applyExposureIncrement(rolling, {
+        targetCard: '7',
+        reporterCard: '10',
+        nowMs: 1_765_820_020_000,
+      });
+      expect(tenth.next.exposedCount).toBe(10);
+      expect(tenth.next.isJailed).toBe(true);
+      expect(tenth.next.jailCount).toBe(2);
 
       // Firebase RTDB array coercion handling for numeric exposure keys
       const coerced = parseAllSnitchExposures([
@@ -2500,10 +2598,10 @@ describe('Workflow 13: Face-to-Face Item Confirmation, Urgent Timer Visuals, Num
         null,
         null,
         null,
-        exp7,
+        exp7Jailed,
       ]);
-      expect(coerced['7']?.exposedCount).toBe(3);
-      expect(coerced['7']?.isExposedPunished).toBe(true);
+      expect(coerced['7']?.exposedCount).toBe(5);
+      expect(coerced['7']?.isJailed).toBe(true);
     } finally {
       unregister();
       vi.unstubAllGlobals();
@@ -2512,29 +2610,56 @@ describe('Workflow 13: Face-to-Face Item Confirmation, Urgent Timer Visuals, Num
     const appSrc = fs.readFileSync(path.resolve(__dirname, '../App.tsx'), 'utf8');
     expect(appSrc).toContain('subscribePlayerExposureStatus');
     expect(appSrc).toContain('onTriggerExposePunishment');
-    expect(appSrc).toContain('你的陣營已被多人識破，已觸發曝光懲罰！');
+    expect(appSrc).toContain('JailLockoutModal');
+    expect(appSrc).toContain('JailerDashboardPage');
+    expect(appSrc).toContain('switchFromStaffToPlayerCloud');
 
     const md = fs.readFileSync(path.resolve(__dirname, '../..', 'FIREBASE_SETUP.md'), 'utf8');
     const jsonMatch = md.match(/```json\s*([\s\S]*?)```/);
     const parsed = JSON.parse(jsonMatch![1]) as {
       rules: {
-        players: { $playerId: { '.read': string; '.write': string; '.validate': string } };
+        players: { '.read': string; $playerId: { '.read': string; '.write': string; '.validate': string } };
+        prizeRedemptions: { $recordKey: { '.write': string } };
+        itemSystem: {
+          secretItems: { $secretPin: { '.write': string } };
+          usageLogs: { $logId: { '.write': string } };
+          effectEvents: { $eventId: { '.write': string } };
+        };
+        secretRiddles: {
+          claims: { $cardSerial: { $riddleId: { '.write': string } } };
+        };
         snitchSystem: {
+          attempts: { $cardSerial: { '.write': string } };
+          submissions: { $cardSerial: { '.write': string } };
           exposures: {
+            '.read': string;
             $targetCard: {
               '.read': string;
               '.write': string;
               '.validate': string;
-              exposedBy: { $reporterKey: { '.validate': string } };
+              exposedCount: { '.validate': string };
+              isJailed: { '.validate': string };
+              jailCount: { '.validate': string };
+              isExposedPunished: { '.validate': string };
+              exposedBy: { '.validate': string; $reporterKey: { '.validate': string } };
             };
           };
         };
       };
     };
+    expect(parsed.rules.players['.read']).toContain('jailer@polar-village.hk');
     expect(parsed.rules.players.$playerId['.write']).toContain('player_');
-    expect(parsed.rules.players.$playerId['.write']).toContain("data.child('playerName').val() == newData.child('playerName').val()");
+    expect(parsed.rules.prizeRedemptions.$recordKey['.write']).toContain('isJailed');
+    expect(parsed.rules.itemSystem.secretItems.$secretPin['.write']).toContain('isJailed');
+    expect(parsed.rules.itemSystem.usageLogs.$logId['.write']).toContain('isJailed');
+    expect(parsed.rules.itemSystem.effectEvents.$eventId['.write']).toContain('isJailed');
+    expect(parsed.rules.secretRiddles.claims.$cardSerial.$riddleId['.write']).toContain('isJailed');
     expect(parsed.rules.snitchSystem.exposures.$targetCard['.read']).toBe('auth != null');
-    expect(parsed.rules.snitchSystem.exposures.$targetCard['.write']).toContain("data.child('exposedCount').val() + 1");
+    expect(parsed.rules.snitchSystem.exposures.$targetCard.exposedCount['.validate']).toContain('data.val() + 1');
+    expect(parsed.rules.snitchSystem.exposures.$targetCard.isJailed['.validate']).toContain('>= 5');
+    expect(parsed.rules.snitchSystem.exposures.$targetCard.isJailed['.validate']).toContain('jailer@polar-village.hk');
+    expect(parsed.rules.snitchSystem.exposures.$targetCard['.write']).toContain('jailer@polar-village.hk');
+    expect(parsed.rules.snitchSystem.exposures.$targetCard['.write']).toContain('gmFactions');
     expect(parsed.rules.snitchSystem.exposures.$targetCard.exposedBy.$reporterKey['.validate']).toContain('player_');
   });
 });

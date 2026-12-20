@@ -1,6 +1,6 @@
 import { isLiveSyncConfigured } from './firebaseConfig';
 import {
-  ensureStaffAuthReady,
+  ensureCommandAuthReady,
   formatLiveSyncErrorZh,
   getFirebaseDatabaseLazy,
   subscribeStaffRtdbNodes,
@@ -261,7 +261,7 @@ export async function saveGmSecretScriptCardInCloud(
   }
 
   try {
-    const staffAuth = await ensureStaffAuthReady();
+    const staffAuth = await ensureCommandAuthReady();
     if (!staffAuth.ok) {
       return { ok: false, error: '請先登入總控雲端帳號後再儲存《幕後劇本》實體卡' };
     }
@@ -304,7 +304,7 @@ export async function deleteGmSecretScriptCardInCloud(
   }
 
   try {
-    const staffAuth = await ensureStaffAuthReady();
+    const staffAuth = await ensureCommandAuthReady();
     if (!staffAuth.ok) {
       return { ok: false, error: '請先登入總控雲端帳號後再刪除劇本卡' };
     }
@@ -352,7 +352,7 @@ export async function seedDemoSecretScriptsInCloud(params: {
   }
 
   try {
-    const staffAuth = await ensureStaffAuthReady();
+    const staffAuth = await ensureCommandAuthReady();
     if (!staffAuth.ok) {
       return { ok: false, error: '請先登入總控雲端帳號後再載入示範《幕後劇本》卡' };
     }
@@ -409,7 +409,7 @@ export async function resetSecretScriptClaimInCloud(params: {
   }
 
   try {
-    const staffAuth = await ensureStaffAuthReady();
+    const staffAuth = await ensureCommandAuthReady();
     if (!staffAuth.ok) {
       return { ok: false, error: '請先登入總控雲端帳號後再重設領取狀態' };
     }
@@ -449,7 +449,7 @@ export async function clearAllSecretScriptClaimsInCloud(): Promise<
   }
 
   try {
-    const staffAuth = await ensureStaffAuthReady();
+    const staffAuth = await ensureCommandAuthReady();
     if (!staffAuth.ok) {
       return { ok: false, error: '請先登入總控雲端帳號後再清空領取紀錄' };
     }

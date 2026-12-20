@@ -6,7 +6,7 @@ import {
   type GameItemRecord,
 } from './itemSystem';
 import {
-  ensureStaffAuthReady,
+  ensureCommandAuthReady,
   formatLiveSyncErrorZh,
   getFirebaseDatabaseLazy,
   isFirebasePermissionDeniedError,
@@ -20,6 +20,7 @@ import {
   isValidCardSerialFormat,
   normalizeCardSerial,
 } from './playerIdentity';
+import { checkPlayerJailedInCloud, isPlayerJailedInLocalStore } from './snitchSystem';
 
 export const SECRET_RIDDLES_ROOT = 'secretRiddles';
 export const RIDDLE_COOLDOWN_MS = 3000;
@@ -306,6 +307,12 @@ export async function submitSecretRiddleAnswer(params: {
 
   // Offline / Local simulation mode
   if (!isLiveSyncConfigured()) {
+    if (isPlayerJailedInLocalStore(normCard)) {
+      return {
+        status: 'error',
+        error: '🚨 你目前正在坐監封鎖期間，無法使用暗號功能，請等待獄卒解除封鎖。',
+      };
+    }
     const store = readLocalRiddlesStore();
     const matched = Object.values(store.gmList).find(
       (r) => r.active && r.normalizedCode === normalized,
@@ -432,6 +439,12 @@ export async function submitSecretRiddleAnswer(params: {
   });
   if (!bindRes.ok) {
     return { status: 'error', error: bindRes.error };
+  }
+  if (await checkPlayerJailedInCloud(normCard)) {
+    return {
+      status: 'error',
+      error: '🚨 你目前正在坐監封鎖期間，無法使用暗號功能，請等待獄卒解除封鎖。',
+    };
   }
 
   try {
@@ -730,7 +743,7 @@ export async function saveGmSecretRiddleInCloud(
     return { ok: true, riddle: gmRecord };
   }
 
-  const staffAuth = await ensureStaffAuthReady();
+  const staffAuth = await ensureCommandAuthReady();
   if (!staffAuth.ok) {
     return { ok: false, error: '請先登入總控帳號後再儲存暗號題目' };
   }
@@ -793,7 +806,7 @@ export async function deleteGmSecretRiddleInCloud(
     return { ok: true };
   }
 
-  const staffAuth = await ensureStaffAuthReady();
+  const staffAuth = await ensureCommandAuthReady();
   if (!staffAuth.ok) {
     return { ok: false, error: '請先登入總控帳號後再刪除暗號' };
   }
@@ -826,7 +839,7 @@ export async function clearAllRiddleClaimsInCloud(): Promise<
     return { ok: true };
   }
 
-  const staffAuth = await ensureStaffAuthReady();
+  const staffAuth = await ensureCommandAuthReady();
   if (!staffAuth.ok) {
     return { ok: false, error: '請先登入總控帳號後再清空領取紀錄' };
   }

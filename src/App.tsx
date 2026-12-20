@@ -4,6 +4,7 @@ import { NavBar, type AppRoute } from './components/NavBar';
 import { ChristmasSnowOverlay } from './components/ChristmasAtmosphere';
 import { GlobalScheduleTimerBar } from './components/GlobalScheduleTimerBar';
 import { ItemEffectInboxModal } from './components/ItemEffectInboxModal';
+import { JailLockoutModal } from './components/JailLockoutModal';
 import { HomePage } from './pages/HomePage';
 import { verifyTwistCode } from './lib/prng';
 import { audioFX } from './lib/audio';
@@ -25,14 +26,16 @@ import { formatPlayerLabel } from './lib/playerConfig';
 import {
   PLAYER_IDENTITY_EVENT,
   loadPlayerIdentity,
+  switchFromStaffToPlayerCloud,
 } from './lib/playerIdentity';
 import {
+  clearGmSession,
   readActiveRoleMode,
   subscribeRoleModeChange,
   withRoleQuery,
 } from './lib/roleSession';
 import {
-  EXPOSE_PUNISHMENT_THRESHOLD,
+  JAIL_THRESHOLD,
   onTriggerExposePunishment,
   subscribePlayerExposureStatus,
   subscribePlayerSnitchStatus,
@@ -85,6 +88,9 @@ const EditorPortalPage = lazy(() =>
 );
 const WorkspacePage = lazy(() =>
   import('./pages/WorkspacePage').then((m) => ({ default: m.WorkspacePage })),
+);
+const JailerDashboardPage = lazy(() =>
+  import('./pages/JailerDashboardPage').then((m) => ({ default: m.JailerDashboardPage })),
 );
 const GmDashboardPage = lazy(() =>
   import('./pages/GmDashboardPage').then((m) => ({ default: m.GmDashboardPage })),
@@ -327,12 +333,13 @@ function parseHash(rawHash: string): AppRoute {
     return { view: 'items', mode: 'status' };
   }
   if (clean === 'snitch') {
-    const claimCard = query?.get('claim')?.trim() || undefined;
-    const claimToken = query?.get('t')?.trim() || undefined;
-    return { view: 'snitch', claimCard, claimToken };
+    return { view: 'snitch' };
   }
   if (clean === 'riddle') {
     return { view: 'riddle' };
+  }
+  if (clean === 'jailer') {
+    return { view: 'jailer' };
   }
   if (clean === 'gm' || clean === 'staff') {
     const tab = query?.get('tab')?.trim() || undefined;
@@ -369,6 +376,7 @@ export const App: React.FC = () => {
   const [isGmMode, setIsGmMode] = useState<boolean>(
     () => readActiveRoleMode(window.location.hash) === 'gm',
   );
+  const [isRoleSwitching, setIsRoleSwitching] = useState<boolean>(false);
   const [justAwakened, setJustAwakened] = useState<boolean>(false);
   const [twistUnlocked, setTwistUnlocked] = useState<boolean>(() => {
     const initialToken = extractAwakenToken(window.location.hash, window.location.search);
@@ -404,7 +412,10 @@ export const App: React.FC = () => {
   const [playerSnitchStatus, setPlayerSnitchStatus] = useState<ReportStatus>('unused');
   const [playerExposure, setPlayerExposure] = useState<SnitchExposureRecord | null>(null);
   const [playerEffectInbox, setPlayerEffectInbox] = useState<ItemEffectEventRecord[]>([]);
+  const [jailAlertPending, setJailAlertPending] = useState<boolean>(false);
+  const [jailReleasedNotice, setJailReleasedNotice] = useState<boolean>(false);
   const punishmentFiredKeyRef = useRef<string>('');
+  const prevIsJailedRef = useRef<boolean>(false);
 
   const routeViewRef = useRef<AppRoute['view']>(route.view);
   routeViewRef.current = route.view;
@@ -530,9 +541,9 @@ export const App: React.FC = () => {
     });
   }, []);
 
-  // Subscribe globally to Participant's 4-state Snitch reportStatus
+  // Subscribe globally to Participant's 2-state Snitch reportStatus ('unused' | 'used')
   useEffect(() => {
-    if (isGmMode || !playerCardSerial) {
+    if (isGmMode || isRoleSwitching || route.view === 'jailer' || !playerCardSerial) {
       setPlayerSnitchStatus('unused');
       return;
     }
@@ -541,46 +552,79 @@ export const App: React.FC = () => {
         if (rec) {
           setPlayerSnitchStatus(rec.reportStatus);
         } else {
-          setPlayerSnitchStatus(hasAttemptOnly ? 'failed' : 'unused');
+          setPlayerSnitchStatus(hasAttemptOnly ? 'used' : 'unused');
         }
       },
     });
-  }, [isGmMode, playerCardSerial]);
+  }, [isGmMode, isRoleSwitching, route.view, playerCardSerial]);
 
-  // Subscribe globally to Participant's cumulative exposedCount & real-time punishment state
+  // Subscribe globally to Participant's cumulative exposedCount & real-time jail state
   useEffect(() => {
-    if (isGmMode || !playerCardSerial) {
+    if (isGmMode || isRoleSwitching || route.view === 'jailer' || !playerCardSerial) {
       setPlayerExposure(null);
       return;
     }
     return subscribePlayerExposureStatus(playerCardSerial, {
       onExposure: setPlayerExposure,
     });
-  }, [isGmMode, playerCardSerial]);
+  }, [isGmMode, isRoleSwitching, route.view, playerCardSerial]);
 
-  // Trigger onTriggerExposePunishment hook once per punished state transition
+  const isPlayerJailed =
+    !isGmMode &&
+    route.view !== 'jailer' &&
+    Boolean(playerCardSerial && playerExposure?.isJailed);
+
+  // Trigger full-screen alert on jail entry, hook callback per jailCount, and release toast on unlock
   useEffect(() => {
-    if (isGmMode || !playerCardSerial || !playerExposure?.isExposedPunished) {
+    const wasJailed = prevIsJailedRef.current;
+    prevIsJailedRef.current = isPlayerJailed;
+
+    if (isPlayerJailed && !wasJailed) {
+      setJailAlertPending(true);
+      setJailReleasedNotice(false);
+      try {
+        audioFX.playError();
+        navigator.vibrate?.([80, 40, 80]);
+      } catch {
+        // ignore
+      }
+    } else if (!isPlayerJailed && wasJailed) {
+      setJailAlertPending(false);
+      setJailReleasedNotice(true);
+      try {
+        audioFX.playVictory();
+      } catch {
+        // ignore
+      }
+    }
+
+    if (!isPlayerJailed || !playerExposure) {
       punishmentFiredKeyRef.current = '';
       return;
     }
-    const key = `${playerExposure.playerId}:punished`;
+    const key = `${playerExposure.playerId}:jail:${Math.max(1, playerExposure.jailCount)}`;
     if (punishmentFiredKeyRef.current !== key) {
       punishmentFiredKeyRef.current = key;
       onTriggerExposePunishment(playerExposure.playerId, playerExposure);
     }
-  }, [isGmMode, playerCardSerial, playerExposure]);
+  }, [isPlayerJailed, playerExposure]);
+
+  useEffect(() => {
+    if (!jailReleasedNotice) return;
+    const id = window.setTimeout(() => setJailReleasedNotice(false), 5000);
+    return () => window.clearTimeout(id);
+  }, [jailReleasedNotice]);
 
   // Subscribe globally to incoming item effects targeting this participant
   useEffect(() => {
-    if (isGmMode || !playerCardSerial) {
+    if (isGmMode || isRoleSwitching || route.view === 'jailer' || !playerCardSerial) {
       setPlayerEffectInbox([]);
       return;
     }
     return subscribePlayerItemEffectInbox(playerCardSerial, {
       onEvents: setPlayerEffectInbox,
     });
-  }, [isGmMode, playerCardSerial]);
+  }, [isGmMode, isRoleSwitching, route.view, playerCardSerial]);
 
   // Mount once: persistent global Firebase Realtime Database listener (if configured)
   useEffect(() => {
@@ -597,7 +641,7 @@ export const App: React.FC = () => {
           currentUnlocked: twistUnlockedRef.current,
           cloudState,
           localManualAwakenAtMs: readManualAwakenAtMs(),
-          isGmRoute: routeViewRef.current === 'gm',
+          isGmRoute: routeViewRef.current === 'gm' || routeViewRef.current === 'jailer',
         });
 
         if (decision.action === 'unlock') {
@@ -641,6 +685,23 @@ export const App: React.FC = () => {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, []);
 
+  const handleGmLogout = useCallback(async () => {
+    // 1. Pause player listeners & unmount staff UI synchronously BEFORE signOut
+    setIsRoleSwitching(true);
+    setIsGmMode(false);
+    isGmModeRef.current = false;
+    clearGmSession();
+    try {
+      window.location.hash = '#/';
+    } catch {
+      // ignore
+    }
+    setRoute({ view: 'home' });
+    // 2. Detach all staff RTDB listeners, sign out, wait authStateReady(), then re-auth anonymously
+    await switchFromStaffToPlayerCloud();
+    setIsRoleSwitching(false);
+  }, []);
+
   const backToHomeOrGm = useCallback(() => {
     navigate(isGmModeRef.current ? '#/gm' : '#/');
   }, [navigate]);
@@ -651,7 +712,12 @@ export const App: React.FC = () => {
       : route.view;
 
   const isInPuzzleScreen = route.view === 'puzzle' || route.view === 'physical';
-  const showFloatingAwakenBanner = justAwakened && twistUnlocked && route.view !== 'home' && route.view !== 'gm';
+  const showFloatingAwakenBanner =
+    justAwakened &&
+    twistUnlocked &&
+    route.view !== 'home' &&
+    route.view !== 'gm' &&
+    route.view !== 'jailer';
 
   const unreadAnnouncementsCount =
     route.view === 'announcements'
@@ -684,7 +750,7 @@ export const App: React.FC = () => {
   ) : null;
 
   const globalItemInbox =
-    !isGmMode && playerCardSerial ? (
+    !isGmMode && !isPlayerJailed && route.view !== 'jailer' && playerCardSerial ? (
       <ItemEffectInboxModal
         events={playerEffectInbox}
         playerCardSerial={playerCardSerial}
@@ -693,8 +759,44 @@ export const App: React.FC = () => {
       />
     ) : null;
 
-  const exposurePunishmentBanner =
-    !isGmMode && playerCardSerial && playerExposure?.isExposedPunished ? (
+  const isOnBlockedInteractiveRoute =
+    route.view === 'puzzles' ||
+    route.view === 'puzzle' ||
+    route.view === 'physical' ||
+    route.view === 'items' ||
+    route.view === 'snitch' ||
+    route.view === 'riddle' ||
+    route.view === 'verify';
+
+  const jailLockoutModal =
+    isPlayerJailed && playerExposure && (isOnBlockedInteractiveRoute || jailAlertPending) ? (
+      <JailLockoutModal
+        cardSerial={playerCardSerial}
+        exposedCount={playerExposure.exposedCount}
+        jailCount={playerExposure.jailCount}
+        jailedAtMs={playerExposure.jailedAtMs}
+        onGoToInfo={(hash) => {
+          setJailAlertPending(false);
+          navigate(hash);
+        }}
+        onGoToAnnouncements={() => {
+          setJailAlertPending(false);
+          navigate('#/announcements');
+        }}
+      />
+    ) : null;
+
+  const jailReleasedToast = jailReleasedNotice ? (
+    <div
+      role="status"
+      className="fixed top-[calc(env(safe-area-inset-top)+0.5rem)] left-1/2 -translate-x-1/2 w-[calc(100%-1.5rem)] max-w-lg z-50 rounded-2xl bg-emerald-950/95 border border-emerald-400/75 px-4 py-3 text-xs font-extrabold text-emerald-100 shadow-2xl text-center backdrop-blur-md"
+    >
+      🔓 獄卒已解除你的坐監封鎖，所有遊戲互動功能已恢復！
+    </div>
+  ) : null;
+
+  const jailStatusBanner =
+    isPlayerJailed && playerExposure ? (
       <div
         role="alert"
         className="w-full bg-gradient-to-r from-[#8b0f24] via-[#b91c1c] to-[#8b0f24] border-b-2 border-rose-300/90 text-white shadow-[0_6px_22px_rgba(220,38,38,0.55)] px-3 py-2.5 backdrop-blur-md"
@@ -703,10 +805,10 @@ export const App: React.FC = () => {
           <AlertTriangle className="w-4 h-4 sm:w-5 sm:h-5 text-amber-200 shrink-0 animate-pulse" aria-hidden="true" />
           <div className="min-w-0 leading-snug">
             <div className="text-xs sm:text-sm font-extrabold tracking-wide text-white">
-              ⚠️ 你的陣營已被多人識破，已觸發曝光懲罰！
+              🚨 坐監封鎖中｜你的陣營已被多人識破，所有【遊戲互動】已鎖定！
             </div>
             <div className="text-[10.5px] sm:text-[11px] font-mono text-rose-100/95">
-              {formatPlayerLabel(playerCardSerial)} · 累計被成功指認 {playerExposure.exposedCount} 次（懲罰閾值：{EXPOSE_PUNISHMENT_THRESHOLD} 次）
+              {formatPlayerLabel(playerCardSerial)} · 累計被指證 {playerExposure.exposedCount} 次（門檻 {JAIL_THRESHOLD} 次）· 僅可查閱規則／線索／公告，等待獄卒解鎖…
             </div>
           </div>
         </div>
@@ -718,9 +820,11 @@ export const App: React.FC = () => {
   if (route.view === 'puzzle') {
     return (
       <>
-        {exposurePunishmentBanner ? (
+        {jailLockoutModal}
+        {jailReleasedToast}
+        {jailStatusBanner ? (
           <div className="sticky top-[env(safe-area-inset-top)] z-40 w-full">
-            {exposurePunishmentBanner}
+            {jailStatusBanner}
           </div>
         ) : null}
         {floatingAwakenBanner}
@@ -754,9 +858,11 @@ export const App: React.FC = () => {
   if (route.view === 'physical') {
     return (
       <>
-        {exposurePunishmentBanner ? (
+        {jailLockoutModal}
+        {jailReleasedToast}
+        {jailStatusBanner ? (
           <div className="sticky top-[env(safe-area-inset-top)] z-40 w-full">
-            {exposurePunishmentBanner}
+            {jailStatusBanner}
           </div>
         ) : null}
         {floatingAwakenBanner}
@@ -802,11 +908,13 @@ export const App: React.FC = () => {
         twistUnlocked ? 'pv-bg-twist' : 'pv-bg-grid'
       }`}
     >
+      {jailLockoutModal}
+      {jailReleasedToast}
       {floatingAwakenBanner}
       {globalItemInbox}
       <ChristmasSnowOverlay twistUnlocked={twistUnlocked} />
       <div className="sticky top-[env(safe-area-inset-top)] z-30 w-full">
-        {exposurePunishmentBanner}
+        {jailStatusBanner}
         <GlobalScheduleTimerBar
           schedule={gameSchedule}
           serverTimeOffsetMs={serverTimeOffsetMs}
@@ -840,6 +948,7 @@ export const App: React.FC = () => {
                 onNavigate={navigate}
                 twistUnlocked={twistUnlocked}
                 isGmMode={isGmMode}
+                isPlayerJailed={isPlayerJailed}
                 onBack={backToHomeOrGm}
               />
             )}
@@ -863,6 +972,7 @@ export const App: React.FC = () => {
                 initialEventId={route.view === 'items' ? route.eventId : undefined}
                 isGmMode={isGmMode}
                 twistUnlocked={twistUnlocked}
+                isPlayerJailed={isPlayerJailed}
                 serverTimeOffsetMs={serverTimeOffsetMs}
                 liveStatus={liveStatus}
                 liveSyncError={liveSyncError}
@@ -874,21 +984,21 @@ export const App: React.FC = () => {
               <SnitchPage
                 isGmMode={isGmMode}
                 twistUnlocked={twistUnlocked}
+                isPlayerJailed={isPlayerJailed}
                 serverTimeOffsetMs={serverTimeOffsetMs}
                 liveStatus={liveStatus}
                 liveSyncError={liveSyncError}
-                initialClaimCard={route.view === 'snitch' ? route.claimCard : undefined}
-                initialClaimToken={route.view === 'snitch' ? route.claimToken : undefined}
-                onClearInitialClaim={() => navigate('#/snitch')}
                 onStatusChange={setPlayerSnitchStatus}
                 onBack={backToHomeOrGm}
                 onGoToGmLogin={() => navigate('#/gm')}
+                onNavigate={navigate}
               />
             )}
             {effectiveView === 'riddle' && (
               <PermanentRiddlePage
                 twistUnlocked={twistUnlocked}
                 isGmMode={isGmMode}
+                isPlayerJailed={isPlayerJailed}
                 serverTimeOffsetMs={serverTimeOffsetMs}
                 onBack={backToHomeOrGm}
                 onNavigate={navigate}
@@ -916,6 +1026,15 @@ export const App: React.FC = () => {
                 onReadAnnouncements={setLastReadAnnMs}
               />
             )}
+            {effectiveView === 'jailer' && (
+              <JailerDashboardPage
+                twistUnlocked={twistUnlocked}
+                liveStatus={liveStatus}
+                serverTimeOffsetMs={serverTimeOffsetMs}
+                onReturnToPlayer={handleGmLogout}
+                onNavigate={navigate}
+              />
+            )}
             {effectiveView === 'gm' && (
               <GmDashboardPage
                 twistUnlocked={twistUnlocked}
@@ -932,7 +1051,7 @@ export const App: React.FC = () => {
                 requestedOpsSub={effectiveGmSub}
                 routeNavTick={gmRouteNavTick}
                 onActiveTabChange={setGmActiveTab}
-                onGmLogout={() => setIsGmMode(false)}
+                onGmLogout={handleGmLogout}
                 onNavigate={navigate}
               />
             )}
@@ -957,15 +1076,18 @@ export const App: React.FC = () => {
           </Suspense>
         </RouteErrorBoundary>
       </div>
-      <NavBar
-        activeView={effectiveView}
-        activeGmTab={gmActiveTab}
-        isGmMode={isGmMode}
-        twistUnlocked={twistUnlocked}
-        unreadAnnouncementsCount={unreadAnnouncementsCount}
-        playerSnitchStatus={playerSnitchStatus}
-        onNavigate={navigate}
-      />
+      {effectiveView !== 'jailer' && (
+        <NavBar
+          activeView={effectiveView}
+          activeGmTab={gmActiveTab}
+          isGmMode={isGmMode}
+          twistUnlocked={twistUnlocked}
+          unreadAnnouncementsCount={unreadAnnouncementsCount}
+          playerSnitchStatus={playerSnitchStatus}
+          isPlayerJailed={isPlayerJailed}
+          onNavigate={navigate}
+        />
+      )}
     </div>
   );
   })();

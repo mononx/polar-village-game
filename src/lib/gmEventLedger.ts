@@ -2,6 +2,7 @@ import { isValidOfficialCardSerial } from '../data/cards';
 import { STAFF_ROLES, type StaffRoleId } from '../data/handbook';
 import { isLiveSyncConfigured } from './firebaseConfig';
 import {
+  ensureCommandAuthReady,
   ensureStaffAuthReady,
   formatLiveSyncErrorZh,
   getFirebaseDatabaseLazy,
@@ -802,7 +803,7 @@ export async function setLedgerVisibilityConfigInCloud(params: {
   }
 
   try {
-    const staffAuth = await ensureStaffAuthReady();
+    const staffAuth = await ensureCommandAuthReady();
     if (!staffAuth.ok) {
       return { ok: false, error: '請先登入總控雲端帳號後再更改玩家公開設定' };
     }
@@ -842,7 +843,7 @@ export async function clearAllGameLedgerInCloud(): Promise<{ ok: true } | { ok: 
   }
 
   try {
-    const staffAuth = await ensureStaffAuthReady();
+    const staffAuth = await ensureCommandAuthReady();
     if (!staffAuth.ok) {
       return { ok: false, error: '請先登入總控雲端帳號後再清空現場事件總帳' };
     }

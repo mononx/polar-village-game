@@ -11,6 +11,7 @@ interface PuzzlesHubPageProps {
   onNavigate: (hash: string) => void;
   twistUnlocked?: boolean;
   isGmMode?: boolean;
+  isPlayerJailed?: boolean;
   onBack?: () => void;
 }
 
@@ -18,6 +19,7 @@ export const PuzzlesHubPage: React.FC<PuzzlesHubPageProps> = ({
   onNavigate,
   twistUnlocked = false,
   isGmMode = false,
+  isPlayerJailed = false,
   onBack,
 }) => {
   const { publicState } = useSiteCopy();
@@ -30,6 +32,11 @@ export const PuzzlesHubPage: React.FC<PuzzlesHubPageProps> = ({
   const wellClass = twistUnlocked ? 'pv-twist-well' : 'pv-well';
 
   const resolveAndOpenCode = (raw: string, fromScanner: boolean) => {
+    if (isPlayerJailed && !isGmMode) {
+      setScannerOpen(false);
+      setErrorMsg('🚨 你目前正在坐監封鎖期間，禁止進行任何任務。');
+      return;
+    }
     const trimmed = raw.trim();
     if (!trimmed) {
       setErrorMsg('請先輸入任務識別碼或題目編號（例：4rhf46、逃1-1、T000）。');

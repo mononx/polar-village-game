@@ -15,6 +15,7 @@ import {
   normalizeCardSerial,
   toHalfWidthAscii,
 } from './playerIdentity';
+import { checkPlayerJailedInCloud } from './snitchSystem';
 
 export const PRIZE_REDEMPTIONS_ROOT = 'prizeRedemptions';
 export const REDEEM_TOKEN_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -315,6 +316,13 @@ export async function ensurePrizeRedemptionRecordInCloud(
       ok: false,
       reason: bindRes.reason,
       error: bindRes.error,
+    };
+  }
+  if (await checkPlayerJailedInCloud(normSerial)) {
+    return {
+      ok: false,
+      reason: 'network',
+      error: '🚨 你目前正在坐監封鎖期間，無法完成任務或建立兌獎紀錄，請等待獄卒解除封鎖。',
     };
   }
 

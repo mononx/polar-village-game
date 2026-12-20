@@ -6,6 +6,8 @@ import {
   getFirebaseAuthLazy,
   getFirebaseDatabaseLazy,
   isFirebasePermissionDeniedError,
+  signOutStaffCloud,
+  waitForStaffSignOutIdle,
 } from './liveSync';
 import {
   CARD_SERIAL_RE,
@@ -131,6 +133,7 @@ export async function ensurePlayerCloudAuth(): Promise<CloudAuthResult> {
 
   pendingAuthPromise = (async (): Promise<CloudAuthResult> => {
     try {
+      await waitForStaffSignOutIdle();
       const [auth, { browserLocalPersistence, setPersistence, signInAnonymously }] = await Promise.all([
         getFirebaseAuthLazy(),
         import('firebase/auth'),
@@ -187,6 +190,17 @@ export async function ensurePlayerCloudAuth(): Promise<CloudAuthResult> {
   })();
 
   return pendingAuthPromise;
+}
+
+/**
+ * Cleanly transitions from a signed-in GM / staff / jailer cloud session back to
+ * player mode: detaches all staff listeners, signs out, awaits authStateReady(),
+ * and re-establishes anonymous player authentication before resuming player reads.
+ */
+export async function switchFromStaffToPlayerCloud(): Promise<void> {
+  await signOutStaffCloud();
+  if (!isLiveSyncConfigured()) return;
+  await ensurePlayerCloudAuth().catch(() => {});
 }
 
 function readLocalPlayersStore(): Record<string, PlayerProfileRecord> {

@@ -12,20 +12,25 @@ import { computeRemainingSec, sanitizeLiveClock, type LiveClockState } from '../
 import {
   canStaffCollaborate,
   canStaffControlLiveSync,
+  canUserOperateJailer,
   classifyLiveSyncError,
   evaluateSubmittedPlayerScore,
   formatLiveSyncErrorZh,
   getStaffCloudRole,
   isFirebasePermissionDeniedError,
+  isStaffSignOutInProgress,
   isValidPlayerScoreId,
   parseCloudDuskAuctions,
   parseCloudLiveState,
   parseCloudPlayerScores,
   parseCloudScoreReviews,
+  registerStaffRtdbCleanup,
   resolveTwistSyncDecision,
   sanitizePlayerScoreSubmission,
+  signOutStaffCloud,
   sortEvaluatedPlayerScores,
 } from '../lib/liveSync';
+import { verifyJailerPin } from '../lib/prng';
 import { TIMELINE_STEPS } from '../data/handbook';
 import {
   normalizeVerificationCode,
@@ -333,16 +338,55 @@ describe('2-Tier Staff Auth Roles & Multi-Staff Dusk Auction Sync', () => {
     expect(getStaffCloudRole({ uid: '2', email: 'staff@polar-village.hk' }, 'gm@polar-village.hk')).toBe(
       'staff',
     );
+    expect(
+      getStaffCloudRole({ uid: '3', email: 'jailer@polar-village.hk' }, 'gm@polar-village.hk'),
+    ).toBe('jailer');
+    expect(
+      getStaffCloudRole({ uid: '4', email: 'editor@polar-village.hk' }, 'gm@polar-village.hk'),
+    ).toBe('none');
+
+    expect(canUserOperateJailer(null)).toBe(false);
+    expect(canUserOperateJailer({ uid: 'a', email: 'staff@polar-village.hk' })).toBe(false);
+    expect(canUserOperateJailer({ uid: 'e', email: 'editor@polar-village.hk' })).toBe(false);
+    expect(canUserOperateJailer({ uid: 'anon', email: 'jailer@polar-village.hk', isAnonymous: true })).toBe(
+      false,
+    );
+    expect(canUserOperateJailer({ uid: 'j', email: 'JAILER@POLAR-VILLAGE.HK' })).toBe(true);
+    expect(canUserOperateJailer({ uid: 'g', email: 'gm@polar-village.hk' })).toBe(true);
 
     expect(canStaffCollaborate({ syncConfigured: false, cloudRole: 'none' })).toBe(true);
     expect(canStaffCollaborate({ syncConfigured: true, cloudRole: 'none' })).toBe(false);
+    expect(canStaffCollaborate({ syncConfigured: true, cloudRole: 'jailer' })).toBe(false);
     expect(canStaffCollaborate({ syncConfigured: true, cloudRole: 'staff' })).toBe(true);
     expect(canStaffCollaborate({ syncConfigured: true, cloudRole: 'command' })).toBe(true);
 
     const playerIdentitySrc = fs.readFileSync(path.resolve(__dirname, '../lib/playerIdentity.ts'), 'utf8');
     expect(playerIdentitySrc).toContain('authStateReady');
+    expect(playerIdentitySrc).toContain('waitForStaffSignOutIdle');
+    expect(playerIdentitySrc).toContain('switchFromStaffToPlayerCloud');
     const liveSyncSrc = fs.readFileSync(path.resolve(__dirname, '../lib/liveSync.ts'), 'utf8');
     expect(liveSyncSrc).toContain('!fbUser.isAnonymous');
+    expect(liveSyncSrc).toContain('ensureEditorOrCommandAuthReady');
+
+    const prngSrc = fs.readFileSync(path.resolve(__dirname, '../lib/prng.ts'), 'utf8');
+    expect(prngSrc).not.toContain('660125');
+    expect(verifyJailerPin('660125')).toBe(true);
+    expect(verifyJailerPin(' 660125 ')).toBe(true);
+    expect(verifyJailerPin('000000')).toBe(false);
+  });
+
+  it('synchronously detaches registered staff RTDB listeners on signOutStaffCloud and resets in-progress flag', async () => {
+    let detached = 0;
+    const unregister = registerStaffRtdbCleanup(() => {
+      detached += 1;
+    });
+    try {
+      await signOutStaffCloud();
+      expect(detached).toBe(1);
+      expect(isStaffSignOutInProgress()).toBe(false);
+    } finally {
+      unregister();
+    }
   });
 
   it('parses valid /duskAuctions payloads, clamps bounds, ignores invalid keys, and returns null when empty', () => {

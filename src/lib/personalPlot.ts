@@ -11,6 +11,7 @@ import {
   getFirebaseAuthLazy,
   getFirebaseDatabaseLazy,
   isFirebasePermissionDeniedError as isPermissionDeniedErr,
+  isStaffSignOutInProgress,
   subscribeAuthedRtdbValue,
 } from './liveSync';
 import {
@@ -800,7 +801,16 @@ export async function ensureTestTaskT000InCloud(
   }
   const ts = Math.max(1, Math.floor(Number.isFinite(nowMs) ? nowMs : Date.now()));
   try {
+    if (isStaffSignOutInProgress()) {
+      return { ok: true, created: false };
+    }
     const auth = await getFirebaseAuthLazy();
+    if (typeof auth.authStateReady === 'function') {
+      await auth.authStateReady();
+    }
+    if (isStaffSignOutInProgress()) {
+      return { ok: true, created: false };
+    }
     if (!auth.currentUser) {
       const authRes = await ensurePlayerCloudAuth();
       if (!authRes.ok) {

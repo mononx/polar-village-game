@@ -1,5 +1,6 @@
 import { isLiveSyncConfigured } from './firebaseConfig';
 import {
+  ensureCommandAuthReady,
   ensureStaffAuthReady,
   formatLiveSyncErrorZh,
   getFirebaseDatabaseLazy,
@@ -232,7 +233,7 @@ export async function saveGameItemInCloud(params: {
   }
 
   try {
-    const staffAuth = await ensureStaffAuthReady();
+    const staffAuth = await ensureCommandAuthReady();
     if (!staffAuth.ok) {
       return { ok: false, error: '請先登入總控雲端帳號後再儲存道具' };
     }
@@ -404,7 +405,7 @@ export async function resetGameItemUsesInCloud(
   }
 
   try {
-    const staffAuth = await ensureStaffAuthReady();
+    const staffAuth = await ensureCommandAuthReady();
     if (!staffAuth.ok) {
       return { ok: false, error: '請先登入總控雲端帳號後再重設使用次數' };
     }
@@ -454,7 +455,7 @@ export async function deleteGameItemInCloud(
   }
 
   try {
-    const staffAuth = await ensureStaffAuthReady();
+    const staffAuth = await ensureCommandAuthReady();
     if (!staffAuth.ok) {
       return { ok: false, error: '請先登入總控雲端帳號後再刪除道具' };
     }
@@ -507,7 +508,7 @@ export async function seedDemoGameItemsInCloud(
   }
 
   try {
-    const staffAuth = await ensureStaffAuthReady();
+    const staffAuth = await ensureCommandAuthReady();
     if (!staffAuth.ok) {
       return { ok: false, error: '請先登入總控雲端帳號後再載入示範道具' };
     }

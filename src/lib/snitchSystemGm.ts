@@ -1,27 +1,37 @@
 import { getOfficialVillagerSerialsByFaction } from '../data/cards';
 import { isLiveSyncConfigured } from './firebaseConfig';
 import {
-  ensureStaffAuthReady,
+  ensureCommandAuthReady,
+  ensureJailerOrCommandAuthReady,
   formatLiveSyncErrorZh,
   getFirebaseDatabaseLazy,
+  runTransactionWithLiveSeed,
   subscribeStaffRtdbNodes,
 } from './liveSync';
 import { getAllOfficialCardSerials } from './playerConfig';
-import { isValidCardSerialFormat, normalizeCardSerial } from './playerIdentity';
 import {
+  LOCAL_PLAYERS_STORAGE_KEY,
+  isValidCardSerialFormat,
+  normalizeCardSerial,
+} from './playerIdentity';
+import {
+  DEFAULT_SNITCH_TARGET_COUNT,
   LOCAL_SNITCH_EVENT,
   SNITCH_SYSTEM_ROOT,
   clampSnitchTargetCount,
-  claimSnitchRewardInCloud,
+  parseSnitchAttempt,
   parseSnitchConfig,
   parseSnitchExposure,
+  parseSnitchRoster,
   parseSnitchSubmission,
   readLocalSnitchStore,
   sanitizeSnitchFaction,
   writeLocalSnitchStore,
+  type SnitchAttemptRecord,
   type SnitchConfig,
   type SnitchExposureRecord,
   type SnitchFaction,
+  type SnitchRosterEntry,
   type SnitchSubmissionRecord,
 } from './snitchSystem';
 
@@ -58,22 +68,66 @@ export function parseAllSnitchExposures(raw: unknown): Record<string, SnitchExpo
   return map;
 }
 
+export function parseAllSnitchAttempts(raw: unknown): SnitchAttemptRecord[] {
+  if (!raw || typeof raw !== 'object') return [];
+  const list: SnitchAttemptRecord[] = [];
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    if (v === null || v === undefined) continue;
+    const parsed = parseSnitchAttempt(k, v);
+    if (parsed) {
+      list.push(parsed);
+    }
+  }
+  list.sort((a, b) => b.submittedAtMs - a.submittedAtMs || Number(a.cardSerial) - Number(b.cardSerial));
+  return list;
+}
+
+export function parsePlayerNamesMap(raw: unknown): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (!raw || typeof raw !== 'object') return out;
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    if (!v || typeof v !== 'object' || Array.isArray(v)) continue;
+    const obj = v as Record<string, unknown>;
+    const num = normalizeCardSerial(
+      typeof obj.playerNumber === 'string' ? obj.playerNumber : k,
+    );
+    const name = typeof obj.playerName === 'string' ? obj.playerName.trim().slice(0, 32) : '';
+    if (isValidCardSerialFormat(num) && name) {
+      out[num] = name;
+    }
+  }
+  return out;
+}
+
+function readLocalPlayerNamesMap(): Record<string, string> {
+  try {
+    const raw = localStorage.getItem(LOCAL_PLAYERS_STORAGE_KEY);
+    if (!raw) return {};
+    return parsePlayerNamesMap(JSON.parse(raw));
+  } catch {
+    return {};
+  }
+}
+
 export function subscribeGmSnitchOverview(callbacks: {
   onConfig: (config: SnitchConfig) => void;
   onFactions: (entries: GmFactionEntry[]) => void;
   onSubmissions: (subs: SnitchSubmissionRecord[]) => void;
+  onAttempts?: (attempts: SnitchAttemptRecord[]) => void;
   onExposures?: (exposures: Record<string, SnitchExposureRecord>) => void;
+  onPlayerNames?: (names: Record<string, string>) => void;
   onError?: (err: string) => void;
 }): () => void {
   if (!isLiveSyncConfigured()) {
     const emitLocal = () => {
       const store = readLocalSnitchStore();
+      const playerNames = readLocalPlayerNamesMap();
       callbacks.onConfig(store.config);
       const factionsList: GmFactionEntry[] = Object.entries(store.factions)
         .filter(([k]) => isValidCardSerialFormat(k))
         .map(([cardSerial, faction]) => ({
           cardSerial,
-          playerName: store.rosterNames[cardSerial] || `村民 ${cardSerial}`,
+          playerName: playerNames[cardSerial] || store.rosterNames[cardSerial] || `村民 ${cardSerial}`,
           faction,
           updatedAtMs: store.config.updatedAtMs,
         }));
@@ -83,7 +137,13 @@ export function subscribeGmSnitchOverview(callbacks: {
       const subs = Object.values(store.submissions).filter(Boolean);
       subs.sort((a, b) => b.submittedAtMs - a.submittedAtMs);
       callbacks.onSubmissions(subs);
+
+      const attempts = Object.values(store.attempts ?? {}).filter(Boolean);
+      attempts.sort((a, b) => b.submittedAtMs - a.submittedAtMs);
+      callbacks.onAttempts?.(attempts);
+
       callbacks.onExposures?.(store.exposures ?? {});
+      callbacks.onPlayerNames?.(playerNames);
     };
     emitLocal();
     if (typeof window === 'undefined') return () => {};
@@ -143,16 +203,20 @@ export function subscribeGmSnitchOverview(callbacks: {
               if (parsed) list.push(parsed);
             }
           }
-          list.sort((a, b) => {
-            const priority = (s: SnitchSubmissionRecord['reportStatus']) =>
-              s === 'won_unclaimed' ? 0 : s === 'won_claimed' ? 1 : 2;
-            const diff = priority(a.reportStatus) - priority(b.reportStatus);
-            if (diff !== 0) return diff;
-            return b.submittedAtMs - a.submittedAtMs;
-          });
+          list.sort((a, b) => b.submittedAtMs - a.submittedAtMs);
           callbacks.onSubmissions(list);
         },
       },
+      ...(callbacks.onAttempts
+        ? [
+            {
+              path: `${SNITCH_SYSTEM_ROOT}/attempts`,
+              onSnapshot: (snap: import('firebase/database').DataSnapshot) => {
+                callbacks.onAttempts?.(parseAllSnitchAttempts(snap.val()));
+              },
+            },
+          ]
+        : []),
       ...(callbacks.onExposures
         ? [
             {
@@ -163,9 +227,153 @@ export function subscribeGmSnitchOverview(callbacks: {
             },
           ]
         : []),
+      ...(callbacks.onPlayerNames
+        ? [
+            {
+              path: 'players',
+              onSnapshot: (snap: import('firebase/database').DataSnapshot) => {
+                callbacks.onPlayerNames?.(parsePlayerNamesMap(snap.val()));
+              },
+            },
+          ]
+        : []),
     ],
     callbacks.onError,
   );
+}
+
+/**
+ * Least-privilege subscription for the Jailer (`獄卒`) console.
+ * Reads ONLY `exposures`, `roster`, and `players` — NEVER accesses `gmFactions` or `attempts`.
+ */
+export function subscribeJailerOverview(callbacks: {
+  onExposures: (exposures: Record<string, SnitchExposureRecord>) => void;
+  onRoster: (roster: SnitchRosterEntry[]) => void;
+  onPlayerNames: (names: Record<string, string>) => void;
+  onError?: (err: string) => void;
+}): () => void {
+  if (!isLiveSyncConfigured()) {
+    const emitLocal = () => {
+      const store = readLocalSnitchStore();
+      callbacks.onExposures(store.exposures ?? {});
+      callbacks.onRoster(parseSnitchRoster(store.rosterNames));
+      callbacks.onPlayerNames(readLocalPlayerNamesMap());
+    };
+    emitLocal();
+    if (typeof window === 'undefined') return () => {};
+    window.addEventListener(LOCAL_SNITCH_EVENT, emitLocal);
+    window.addEventListener('storage', emitLocal);
+    return () => {
+      window.removeEventListener(LOCAL_SNITCH_EVENT, emitLocal);
+      window.removeEventListener('storage', emitLocal);
+    };
+  }
+
+  return subscribeStaffRtdbNodes(
+    [
+      {
+        path: `${SNITCH_SYSTEM_ROOT}/exposures`,
+        onSnapshot: (snap) => {
+          callbacks.onExposures(parseAllSnitchExposures(snap.val()));
+        },
+      },
+      {
+        path: `${SNITCH_SYSTEM_ROOT}/roster`,
+        onSnapshot: (snap) => {
+          callbacks.onRoster(parseSnitchRoster(snap.val()));
+        },
+      },
+      {
+        path: 'players',
+        onSnapshot: (snap) => {
+          callbacks.onPlayerNames(parsePlayerNamesMap(snap.val()));
+        },
+      },
+    ],
+    callbacks.onError,
+    { allowedRoles: ['command', 'jailer'] },
+  );
+}
+
+/**
+ * Releases a jailed player (`isJailed: false`, records `releasedAtMs` & `releasedBy`)
+ * WITHOUT resetting `exposedCount`, `exposedBy`, or `jailCount`.
+ * Accessible to both Jailer (`jailer@polar-village.hk`) and Command GM (`gm@polar-village.hk`).
+ */
+export async function releaseJailedPlayerInCloud(
+  cardSerial: string,
+  releasedBy: string,
+  nowMs = Date.now(),
+): Promise<{ ok: true; record: SnitchExposureRecord } | { ok: false; error: string }> {
+  const serial = normalizeCardSerial(cardSerial);
+  if (!isValidCardSerialFormat(serial)) {
+    return { ok: false, error: '無效玩家編號' };
+  }
+  const actor = releasedBy.trim().slice(0, 32) || '獄卒';
+  const ts = Math.max(1, Math.floor(Number.isFinite(nowMs) ? nowMs : Date.now()));
+
+  if (!isLiveSyncConfigured()) {
+    const store = readLocalSnitchStore();
+    const cur = store.exposures[serial];
+    if (!cur) {
+      return { ok: false, error: '找不到該玩家的監禁紀錄' };
+    }
+    const next: SnitchExposureRecord = {
+      ...cur,
+      isJailed: false,
+      isExposedPunished: false,
+      releasedAtMs: ts,
+      releasedBy: actor,
+      updatedAtMs: ts,
+    };
+    store.exposures[serial] = next;
+    writeLocalSnitchStore(store);
+    return { ok: true, record: next };
+  }
+
+  try {
+    const auth = await ensureJailerOrCommandAuthReady();
+    if (!auth.ok) {
+      return { ok: false, error: '請先登入獄卒或總控雲端帳號後再解除坐監' };
+    }
+    const [db, { ref }] = await Promise.all([
+      getFirebaseDatabaseLazy(),
+      import('firebase/database'),
+    ]);
+    const expRef = ref(db, `${SNITCH_SYSTEM_ROOT}/exposures/${serial}`);
+    let missing = false;
+    const tx = await runTransactionWithLiveSeed(expRef, (currentRaw) => {
+      const current = parseSnitchExposure(serial, currentRaw);
+      if (!current) {
+        missing = true;
+        return undefined;
+      }
+      return {
+        cardSerial: current.cardSerial,
+        playerId: current.playerId,
+        exposedCount: current.exposedCount,
+        isJailed: false,
+        jailCount: current.jailCount,
+        ...(current.jailedAtMs !== undefined ? { jailedAtMs: current.jailedAtMs } : {}),
+        releasedAtMs: ts,
+        releasedBy: actor,
+        isExposedPunished: false,
+        exposedBy: current.exposedBy,
+        ...(current.lastBy ? { lastBy: current.lastBy } : {}),
+        updatedAtMs: ts,
+      };
+    });
+    if (!tx.committed) {
+      return { ok: false, error: missing ? '找不到該玩家的監禁紀錄' : '未能更新釋放狀態，請確認權限' };
+    }
+    const parsed = parseSnitchExposure(serial, tx.snapshot.val());
+    if (!parsed) {
+      return { ok: false, error: '讀取釋放後狀態失敗' };
+    }
+    return { ok: true, record: parsed };
+  } catch (err) {
+    return { ok: false, error: formatLiveSyncErrorZh(err) };
+  }
 }
 
 export async function updateSnitchRequiredCountInCloud(
@@ -183,7 +391,7 @@ export async function updateSnitchRequiredCountInCloud(
   }
 
   try {
-    const staffAuth = await ensureStaffAuthReady();
+    const staffAuth = await ensureCommandAuthReady();
     if (!staffAuth.ok) {
       return { ok: false, error: '請先登入總控雲端帳號後再設定篤灰人數上限' };
     }
@@ -215,14 +423,17 @@ export async function syncOfficialFactionsToCloud(
       store.rosterNames[e.cardSerial] = e.playerName;
     }
     if (!store.config.updatedAtMs) {
-      store.config = { requiredCount: store.config.requiredCount || 5, updatedAtMs: ts };
+      store.config = {
+        requiredCount: store.config.requiredCount || DEFAULT_SNITCH_TARGET_COUNT,
+        updatedAtMs: ts,
+      };
     }
     writeLocalSnitchStore(store);
     return { ok: true, count: entries.length };
   }
 
   try {
-    const staffAuth = await ensureStaffAuthReady();
+    const staffAuth = await ensureCommandAuthReady();
     if (!staffAuth.ok) {
       return { ok: false, error: '請先登入總控雲端帳號後再同步官方陣營名單' };
     }
@@ -279,7 +490,7 @@ export async function savePlayerFactionInCloud(
   }
 
   try {
-    const staffAuth = await ensureStaffAuthReady();
+    const staffAuth = await ensureCommandAuthReady();
     if (!staffAuth.ok) {
       return { ok: false, error: '請先登入總控雲端帳號後再更新玩家陣營' };
     }
@@ -305,14 +516,6 @@ export async function savePlayerFactionInCloud(
   }
 }
 
-export async function gmRedeemSnitchRewardInCloud(
-  cardSerial: string,
-  actorTag: string,
-  nowMs = Date.now(),
-) {
-  return claimSnitchRewardInCloud({ cardSerial, redeemedBy: actorTag, nowMs });
-}
-
 export async function resetPlayerSnitchInCloud(
   cardSerial: string,
 ): Promise<{ ok: true } | { ok: false; error: string }> {
@@ -321,13 +524,14 @@ export async function resetPlayerSnitchInCloud(
 
   if (!isLiveSyncConfigured()) {
     const store = readLocalSnitchStore();
+    delete store.attempts[serial];
     delete store.submissions[serial];
     writeLocalSnitchStore(store);
     return { ok: true };
   }
 
   try {
-    const staffAuth = await ensureStaffAuthReady();
+    const staffAuth = await ensureCommandAuthReady();
     if (!staffAuth.ok) {
       return { ok: false, error: '請先登入總控雲端帳號後再重設玩家篤灰狀態' };
     }
@@ -350,6 +554,7 @@ export async function clearAllSnitchSubmissionsInCloud(): Promise<
 > {
   if (!isLiveSyncConfigured()) {
     const store = readLocalSnitchStore();
+    store.attempts = {};
     store.submissions = {};
     store.exposures = {};
     writeLocalSnitchStore(store);
@@ -357,7 +562,7 @@ export async function clearAllSnitchSubmissionsInCloud(): Promise<
   }
 
   try {
-    const staffAuth = await ensureStaffAuthReady();
+    const staffAuth = await ensureCommandAuthReady();
     if (!staffAuth.ok) {
       return { ok: false, error: '請先登入總控雲端帳號後再清空全部篤灰紀錄' };
     }

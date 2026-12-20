@@ -5,6 +5,7 @@ import {
   getFirebaseAuthLazy,
   getFirebaseDatabaseLazy,
   isFirebasePermissionDeniedError as isPermissionDeniedError,
+  isStaffSignOutInProgress,
   runTransactionWithLiveSeed,
   subscribeAuthedRtdbValue,
 } from './liveSync';
@@ -16,6 +17,7 @@ import {
   normalizeCardSerial,
 } from './playerIdentity';
 import { OFFICIAL_CARD_RANGE_LABEL, toPlayerProfileKey } from './playerConfig';
+import { checkPlayerJailedInCloud, isPlayerJailedInLocalStore } from './snitchSystem';
 
 export const ITEM_SYSTEM_ROOT = 'itemSystem';
 export const LOCAL_ITEMS_FALLBACK_KEY = 'polar_items_local_v2';
@@ -1156,6 +1158,13 @@ export async function useGameItemInCloud(params: {
           error: '請先輸入您的玩家數字編號，才可使用道具。',
         };
       }
+      if (isPlayerJailedInLocalStore(normActorCard)) {
+        return {
+          ok: false,
+          reason: 'network',
+          error: '🚨 你目前正在坐監封鎖期間，無法使用道具，請等待獄卒解除封鎖。',
+        };
+      }
     }
     const eff = resolveEffectiveItemStatus(current, nowMs);
     if (eff === 'expired') {
@@ -1241,6 +1250,13 @@ export async function useGameItemInCloud(params: {
         };
       }
       actorUid = boundRes.uid;
+      if (await checkPlayerJailedInCloud(normActorCard)) {
+        return {
+          ok: false,
+          reason: 'network',
+          error: '🚨 你目前正在坐監封鎖期間，無法使用道具，請等待獄卒解除封鎖。',
+        };
+      }
     }
   } catch (err) {
     return { ok: false, reason: 'network', error: formatLiveSyncErrorZh(err) };
@@ -1289,6 +1305,9 @@ export async function useGameItemInCloud(params: {
         maxUses: current.maxUses,
         lastUsedAt: nowMs,
         lastUsedBy: actorLabel.slice(0, 48),
+        ...(!params.isGmStaff && isValidCardSerialFormat(normActorCard)
+          ? { lastActorCard: normActorCard }
+          : {}),
         ...(typeof rawObj.expiresAt === 'number' && Number.isFinite(rawObj.expiresAt)
           ? { expiresAt: rawObj.expiresAt }
           : {}),
@@ -1571,9 +1590,15 @@ export async function ensureTestingItemsInitializedInCloud(
   }
 
   try {
+    if (isStaffSignOutInProgress()) {
+      return { ok: true, createdIds: [] };
+    }
     const auth = await getFirebaseAuthLazy();
     if (typeof auth.authStateReady === 'function') {
       await auth.authStateReady();
+    }
+    if (isStaffSignOutInProgress()) {
+      return { ok: true, createdIds: [] };
     }
     if (!auth.currentUser) {
       const authRes = await ensurePlayerCloudAuth();

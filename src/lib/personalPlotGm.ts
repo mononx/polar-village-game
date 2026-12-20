@@ -1,7 +1,7 @@
 import { getOfficialVillagerSerialsByFaction } from '../data/cards';
 import { isLiveSyncConfigured } from './firebaseConfig';
 import {
-  ensureStaffAuthReady,
+  ensureCommandAuthReady,
   formatLiveSyncErrorZh,
   getFirebaseDatabaseLazy,
   subscribeStaffRtdbNodes,
@@ -265,7 +265,7 @@ export async function setFinalClueOpenInCloud(params: {
     return { ok: false, error: '尚未設定 Firebase 雲端資料庫' };
   }
   try {
-    const staffAuth = await ensureStaffAuthReady();
+    const staffAuth = await ensureCommandAuthReady();
     if (!staffAuth.ok) {
       return { ok: false, error: '請先登入總控雲端帳號後再操作最終線索開關' };
     }
@@ -304,7 +304,7 @@ export async function setPlotRoundOverrideInCloud(params: {
     return { ok: false, error: '尚未設定 Firebase 雲端資料庫' };
   }
   try {
-    const staffAuth = await ensureStaffAuthReady();
+    const staffAuth = await ensureCommandAuthReady();
     if (!staffAuth.ok) {
       return { ok: false, error: '請先登入總控雲端帳號後再切換線索回合放行' };
     }
@@ -404,7 +404,7 @@ export async function saveGmPlotMissionInCloud(
   const vaultKeysCount = Object.keys(vaultMap).length;
 
   try {
-    const staffAuth = await ensureStaffAuthReady();
+    const staffAuth = await ensureCommandAuthReady();
     if (!staffAuth.ok) {
       return { ok: false, error: '請先登入總控雲端帳號後再儲存任務與線索' };
     }
@@ -435,7 +435,7 @@ export async function deleteGmPlotMissionInCloud(
   }
 
   try {
-    const staffAuth = await ensureStaffAuthReady();
+    const staffAuth = await ensureCommandAuthReady();
     if (!staffAuth.ok) {
       return { ok: false, error: '請先登入總控雲端帳號後再刪除任務' };
     }
@@ -462,7 +462,7 @@ export async function seedDemoPlotMissionsInCloud(params: {
     return { ok: false, error: '尚未設定 Firebase 雲端資料庫' };
   }
   try {
-    const staffAuth = await ensureStaffAuthReady();
+    const staffAuth = await ensureCommandAuthReady();
     if (!staffAuth.ok) {
       return { ok: false, error: '請先登入總控雲端帳號後再載入示範任務' };
     }
@@ -522,7 +522,7 @@ export async function clearAllPlotUnlocksInCloud(): Promise<{ ok: true } | { ok:
     return { ok: false, error: '尚未設定 Firebase 雲端資料庫' };
   }
   try {
-    const staffAuth = await ensureStaffAuthReady();
+    const staffAuth = await ensureCommandAuthReady();
     if (!staffAuth.ok) {
       return { ok: false, error: '請先登入總控雲端帳號後再清空玩家解鎖紀錄' };
     }

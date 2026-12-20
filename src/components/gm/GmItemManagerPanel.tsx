@@ -102,7 +102,7 @@ export const GmItemManagerPanel: React.FC<GmItemManagerPanelProps> = ({
   }, [items]);
 
   useEffect(() => {
-    if (syncConfigured && cloudRole === 'none') {
+    if (syncConfigured && cloudRole !== 'command' && cloudRole !== 'staff') {
       setItems([]);
       setLogs([]);
       setEffects([]);

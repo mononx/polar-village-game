@@ -33,6 +33,7 @@ import {
 export interface PermanentRiddlePageProps {
   twistUnlocked: boolean;
   isGmMode?: boolean;
+  isPlayerJailed?: boolean;
   serverTimeOffsetMs?: number;
   onBack: () => void;
   onNavigate?: (hash: string) => void;
@@ -41,6 +42,7 @@ export interface PermanentRiddlePageProps {
 export const PermanentRiddlePage: React.FC<PermanentRiddlePageProps> = ({
   twistUnlocked,
   isGmMode = false,
+  isPlayerJailed = false,
   serverTimeOffsetMs = 0,
   onBack,
   onNavigate,
@@ -148,7 +150,7 @@ export const PermanentRiddlePage: React.FC<PermanentRiddlePageProps> = ({
 
   const handleSubmitRiddle = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!effectiveIdentity || submitting || cooldownSecLeft > 0) return;
+    if (!effectiveIdentity || submitting || cooldownSecLeft > 0 || (isPlayerJailed && !isGmMode)) return;
 
     audioFX.unlock();
     const raw = answerInput;
