@@ -1124,11 +1124,11 @@ export const HomePage: React.FC<HomePageProps> = ({
                 {/* MODAL 3: 山村輿圖 (Full CUHK 5 Checkpoints + Special Locations + Shortcuts/Bus Ban) */}
                 {activeModal === 'map' && (
                   <div className="space-y-4">
-                    {/* Group A: 本部上層（解謎每人多 +1 幣） */}
+                    {/* Group A: 本部上層據點 */}
                     <section className="space-y-2">
                       <div className="flex items-center justify-between gap-2 px-0.5">
                         <h3 className="font-serif text-[13.5px] font-extrabold text-gold-200">
-                          ⛰️ 本部上層（解謎每人多 +1 幣）
+                          ⛰️ 本部上層據點
                         </h3>
                         <span className="px-2 py-0.5 rounded-full bg-gold-400/15 border border-gold-400/40 text-[10px] font-mono font-bold text-gold-200 tabular-nums shrink-0">
                           CP 01–02
@@ -1151,9 +1151,6 @@ export const HomePage: React.FC<HomePageProps> = ({
                                 <EditableText copyKey={`lore__cp_${cp.id}_location`} fallback={cp.location} />
                               </div>
                             </div>
-                            <span className="px-2 py-1 rounded-lg bg-gold-500/20 border border-gold-400/50 text-[11px] font-mono font-extrabold text-gold-200 shrink-0 tabular-nums">
-                              +1 幣
-                            </span>
                           </div>
                         ))}
                       </div>

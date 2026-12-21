@@ -22,7 +22,6 @@ import {
   setPlotRoundOverrideInCloud,
 } from '../../lib/personalPlotGm';
 import { resetPlayerCardBindingInCloud } from '../../lib/playerIdentity';
-import { GmSecretScriptsSection } from './GmSecretScriptsSection';
 import {
   CheckCircle2,
   ChevronDown,
@@ -144,7 +143,7 @@ export const GmCluesPanel: React.FC<GmCluesPanelProps> = ({
   onOpenCloudLogin,
   onToast,
 }) => {
-  const [subTab, setSubTab] = useState<'missions' | 'unlocks' | 'scripts'>('missions');
+  const [subTab, setSubTab] = useState<'missions' | 'unlocks'>('missions');
   const [editingDraft, setEditingDraft] = useState<MissionDraftForm | null>(null);
   const [previewClueIds, setPreviewClueIds] = useState<Record<string, boolean>>({});
   const [expandedCardSerial, setExpandedCardSerial] = useState<string | null>(null);
@@ -596,8 +595,8 @@ export const GmCluesPanel: React.FC<GmCluesPanelProps> = ({
         )}
       </div>
 
-      {/* 3-Tab Switcher: Mission Manager vs Player Unlock Log vs Tool-H Secret Scripts */}
-      <div className="grid grid-cols-3 gap-1 p-1 rounded-xl pv-twist-well" role="tablist" aria-label="個人劇情功能切換">
+      {/* 2-Tab Switcher: Mission Manager vs Player Unlock Log */}
+      <div className="grid grid-cols-2 gap-1 p-1 rounded-xl pv-twist-well" role="tablist" aria-label="個人劇情功能切換">
         <button
           type="button"
           role="tab"
@@ -629,22 +628,6 @@ export const GmCluesPanel: React.FC<GmCluesPanelProps> = ({
           }`}
         >
           📊 紀錄 ({unlockStats.totalClues})
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={subTab === 'scripts'}
-          onClick={() => {
-            audioFX.playTick();
-            setSubTab('scripts');
-          }}
-          className={`min-h-[44px] py-2 px-1 rounded-lg text-[11px] font-extrabold border whitespace-nowrap transition-colors ${
-            subTab === 'scripts'
-              ? 'pv-btn-brass'
-              : 'bg-transparent border-transparent text-[#d3c1cf] hover:text-white'
-          }`}
-        >
-          🔐 幕後劇本
         </button>
       </div>
 
@@ -1359,19 +1342,6 @@ export const GmCluesPanel: React.FC<GmCluesPanelProps> = ({
             </div>
           )}
         </div>
-      )}
-
-      {/* TAB 3: Tool-H Secret Script Cards Manager */}
-      {subTab === 'scripts' && (
-        <GmSecretScriptsSection
-          syncConfigured={syncConfigured}
-          liveStatus={liveStatus}
-          cloudRole={cloudRole}
-          roleShortTag={roleShortTag}
-          serverTimeOffsetMs={serverTimeOffsetMs}
-          onOpenCloudLogin={onOpenCloudLogin}
-          onToast={onToast}
-        />
       )}
     </div>
   );

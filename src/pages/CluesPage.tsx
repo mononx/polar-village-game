@@ -37,7 +37,6 @@ import {
 import { OFFICIAL_CARD_RANGE_LABEL, formatPlayerLabel } from '../lib/playerConfig';
 import { audioFX } from '../lib/audio';
 import { ChristmasGarlandDivider } from '../components/ChristmasAtmosphere';
-import { SecretScriptsPlayerSection } from '../components/SecretScriptsPlayerSection';
 import { EditableText } from '../components/EditableText';
 import {
   ArrowLeft,
@@ -75,16 +74,12 @@ export const CluesPage: React.FC<CluesPageProps> = ({
   liveStatus,
   liveSyncError = '',
   serverTimeOffsetMs,
-  initialScriptCode,
   isGmMode = false,
   onBack,
 }) => {
   const syncConfigured = useMemo(() => isLiveSyncConfigured(), []);
   const initialIdentity = useMemo(() => loadPlayerIdentity(), []);
 
-  const [clueTab, setClueTab] = useState<'missions' | 'scripts'>(() =>
-    initialScriptCode ? 'scripts' : 'missions',
-  );
   const [identity, setIdentity] = useState<PlayerIdentity | null>(initialIdentity);
   const [draftSerial, setDraftSerial] = useState<string>(initialIdentity?.cardSerial ?? '');
   const [draftName, setDraftName] = useState<string>(initialIdentity?.playerName ?? '');
@@ -160,12 +155,6 @@ export const CluesPage: React.FC<CluesPageProps> = ({
     () => resolveEffectiveGameRound(liveClock, twistUnlocked, config.currentRoundOverride),
     [liveClock, twistUnlocked, config.currentRoundOverride],
   );
-
-  useEffect(() => {
-    if (initialScriptCode) {
-      setClueTab('scripts');
-    }
-  }, [initialScriptCode]);
 
   // Keep player identity reactive when updated in T000 or other views
   useEffect(() => {
@@ -596,57 +585,8 @@ export const CluesPage: React.FC<CluesPageProps> = ({
         )}
       </section>
 
-      {/* Sub-tab Switcher: Task Missions vs Tool-H Private Scripts */}
-      <div
-        role="tablist"
-        aria-label="線索簿模式切換"
-        className={`grid grid-cols-2 gap-1.5 p-1 rounded-2xl ${wellSurfaceClass}`}
-      >
-        <button
-          type="button"
-          role="tab"
-          aria-selected={clueTab === 'missions'}
-          onClick={() => {
-            audioFX.playTick();
-            setClueTab('missions');
-          }}
-          className={`min-h-[44px] py-2 px-2 rounded-xl text-xs font-extrabold border whitespace-nowrap transition-colors ${
-            clueTab === 'missions'
-              ? 'pv-btn-brass'
-              : `bg-transparent border-transparent ${subTextClass} hover:text-white`
-          }`}
-        >
-          📖 任務線索 ({unlockedClues.length})
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={clueTab === 'scripts'}
-          onClick={() => {
-            audioFX.playTick();
-            setClueTab('scripts');
-          }}
-          className={`min-h-[44px] py-2 px-2 rounded-xl text-xs font-extrabold border whitespace-nowrap transition-colors ${
-            clueTab === 'scripts'
-              ? 'pv-btn-brass'
-              : `bg-transparent border-transparent ${subTextClass} hover:text-white`
-          }`}
-        >
-          🔐 私有劇本
-        </button>
-      </div>
-
-      {clueTab === 'scripts' ? (
-        <SecretScriptsPlayerSection
-          identity={identity}
-          initialScriptCode={initialScriptCode}
-          twistUnlocked={twistUnlocked}
-          serverTimeOffsetMs={serverTimeOffsetMs}
-        />
-      ) : (
-        <>
-          {/* Section 2: Task Selection & Code Verification */}
-          <section aria-labelledby="clue-redeem-heading" className={`rounded-2xl ${cardSurfaceClass} p-4 space-y-3`}>
+      {/* Section 2: Task Selection & Code Verification */}
+      <section aria-labelledby="clue-redeem-heading" className={`rounded-2xl ${cardSurfaceClass} p-4 space-y-3`}>
         <h2
           id="clue-redeem-heading"
           className="font-serif text-base font-extrabold text-gold-200 flex items-center gap-1.5"
@@ -1032,8 +972,6 @@ export const CluesPage: React.FC<CluesPageProps> = ({
           </div>
         )}
       </section>
-        </>
-      )}
     </div>
   );
 };

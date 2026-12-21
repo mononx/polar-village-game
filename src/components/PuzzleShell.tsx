@@ -199,7 +199,7 @@ export function PuzzleShell<TState>({
   const isHighReward = meta.category === '願力匯聚';
   const gmRewardSummary = isHighReward
     ? '👥 1–2人：每人 🍪6 幣｜3–5人：全隊共 🍪32 幣 ＋ 🃏普通技能卡'
-    : '👥 1–2人：每人 🍪3 幣｜3–5人：全隊共 🍪20 幣（本部上層 1–2 每人 +1 幣）＋ 📜線索卡 ＋ 🃏普通技能卡';
+    : '👥 1–2人：每人 🍪3 幣｜3–5人：全隊共 🍪20 幣 ＋ 📜線索卡 ＋ 🃏普通技能卡';
   const effectiveRewardText = meta.directComplete
     ? meta.autoClue
       ? `${meta.autoClue.clueTitle}（測試任務獎勵，免派實體幣）`
