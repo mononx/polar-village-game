@@ -15,11 +15,6 @@ import { ChristmasGarlandDivider } from '../components/ChristmasAtmosphere';
 import { useSiteCopy } from '../context/SiteCopyContext';
 import { EditableText } from '../components/EditableText';
 import {
-  OFFICIAL_BLUE_COUNT,
-  OFFICIAL_PLAYER_COUNT,
-  OFFICIAL_RED_COUNT,
-} from '../lib/playerConfig';
-import {
   resolveAsymmetricControlTable,
   resolveCheckpoints,
   resolveTimelineSteps,
@@ -142,19 +137,6 @@ const RULES_STAT_TILES = [
   { icon: '🏠', title: '5屋×3床位', sub: '全場 15 床位' },
   { icon: '🚌', title: '嚴禁校巴', sub: '全程徒步禁躲廁' },
 ];
-
-function formatLivePhaseBadge(round: RoundId, phase: PhaseKind): string {
-  const roundShort = ROUND_OPTIONS.find((r) => r.id === round)?.short ?? '第1回';
-  if (round === 'twist' || phase === 'twist') return '真相・⚡ 魔法失效';
-  if (phase === 'final1') return '第4回・☀️ 日間';
-  if (phase === 'final2') return '第4回・🛷 最後決戰';
-  const phaseLabelMap: Record<string, string> = {
-    day: '☀️ 日間',
-    dusk: '🌇 黃昏',
-    night: '🦌 夜晚',
-  };
-  return `${roundShort}・${phaseLabelMap[phase] ?? '☀️ 日間'}`;
-}
 
 export const HomePage: React.FC<HomePageProps> = ({
   twistUnlocked,
@@ -374,15 +356,6 @@ export const HomePage: React.FC<HomePageProps> = ({
     syncFollowStateForSelection(selectedRound, phase);
   };
 
-  const snapToLivePhase = () => {
-    if (!syncedLiveStep) return;
-    audioFX.unlock();
-    audioFX.playTick();
-    setFollowLivePhase(true);
-    setSelectedRound(syncedLiveStep.roundId);
-    setSelectedPhase(syncedLiveStep.phaseKind);
-  };
-
   const cardClass = twistUnlocked ? 'pv-twist-card' : 'pv-gold-card';
   const wellClass = twistUnlocked ? 'pv-twist-well' : 'pv-well';
   const activeStepMinutes =
@@ -394,7 +367,7 @@ export const HomePage: React.FC<HomePageProps> = ({
     story: {
       emoji: '📖',
       title: twistUnlocked ? '遊戲背景・真相揭曉' : '遊戲背景',
-      subtitle: twistUnlocked ? '極地惡童感化村・陣營終局' : '暴雪封山・極地山村傳說',
+      subtitle: twistUnlocked ? '極地感化村・陣營終局' : '暴雪封山・極地山村傳說',
     },
     map: {
       emoji: '🗺️',
@@ -770,17 +743,6 @@ export const HomePage: React.FC<HomePageProps> = ({
               ))}
             </div>
           )}
-
-          {syncedLiveStep && !followLivePhase && (
-            <button
-              type="button"
-              onClick={snapToLivePhase}
-              className="w-full min-h-[44px] px-3 py-1.5 rounded-xl bg-emerald-950/75 hover:bg-emerald-900/80 border border-emerald-400/50 text-[11px] font-extrabold text-emerald-200 flex items-center justify-center gap-1.5 active:scale-[0.98]"
-            >
-              <span aria-hidden="true" className="w-2 h-2 rounded-full bg-emerald-400 pv-live-dot shrink-0" />
-              <span>● 回到現場進度（{formatLivePhaseBadge(syncedLiveStep.roundId, syncedLiveStep.phaseKind)}）</span>
-            </button>
-          )}
         </div>
       </section>
 
@@ -934,9 +896,9 @@ export const HomePage: React.FC<HomePageProps> = ({
                       </div>
                       <ol className="space-y-2 text-[13px] text-[#f1f8f4] leading-relaxed">
                         {[
-                          '日間探索 5 處據點解謎賺薑餅幣、技能卡與線索，到炎公雪具補裝備。',
-                          '黃昏趕往 5 間煙囪屋暗拍 20 張安全床位，落選者享 2 分鐘逃生緩衝。',
-                          '入夜避開溫迪哥夜巡；被捕押送大學站反省室，下輪日間首 15 分鐘可越獄。',
+                          '日間 40 分鐘探索 5 處據點解題賺「薑餅幣」、實體道具卡與自動入冊的電子線索（第 1 回合固定 5 人組隊，第 2 回合起 1–5 人自由組隊），並到龐萬倫 202「炎公雪具」選購道具。',
+                          '黃昏（5 分鐘入住＋3 分鐘緩衝）趕往 5 間「煙囪屋」領籌暗拍安全床位，每屋僅 3 床（全場 15 床）；落選者享 3 分鐘逃生緩衝撤往主幹道。',
+                          '入夜（10 分鐘追逐＋2 分鐘轉場）沿 1 號校巴主幹道避開「溫迪哥部隊」夜巡；被捕須高舉「押送中」證，並於下輪日間赴大學站 Inno 330 反省室報到服刑（解填字可減刑）。',
                         ].map((summary, idx) => (
                           <li key={idx} className="flex items-start gap-2.5">
                             <span className="w-5 h-5 rounded-full bg-gold-400/20 border border-gold-400/55 text-gold-200 font-mono text-[11px] font-extrabold flex items-center justify-center shrink-0 mt-0.5 tabular-nums">
@@ -964,7 +926,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                       <p className="text-[13.5px] leading-[1.75] text-[#eef6f2]">
                         <EditableText
                           copyKey="home__story_pre_ch1_body"
-                          fallback="刺骨寒風拍打著結霜的木窗，你在昏黃燭火與漫天暴雪中緩緩甦醒——腦海一片空白，既記不起自己的過去，也不知道為何會與這群陌生人一同流落於這座極寒暴雪籠罩的「極地山村」。四周大雪封山、通訊斷絕、與世隔絕，放眼望去盡是白茫茫的荒嶺與殘舊木屋，彷彿整座村落早已被世界徹底遺忘……"
+                          fallback="刺骨寒風拍打著結霜的木窗，你與眾人一覺醒來全數失憶，發現自己被困於大雪封山、與世隔絕的「極地山村」。腦海一片空白，無人記得自己為何流落此地，只知道眼前白茫茫的山嶺與殘舊木屋之間，暗藏著令人不安的異象……"
                         />
                       </p>
                     </article>
@@ -976,7 +938,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                       <p className="text-[13.5px] leading-[1.75] text-[#f6e8eb]">
                         <EditableText
                           copyKey="home__story_pre_ch2_body"
-                          fallback="山村之間流傳著令人不寒而慄的傳說：這片極寒之地由冷酷無情的「血腥老翁」暗中統治。每當夜幕降臨、寒風裡響起清脆而詭異的鈴鐺聲，長著發光鹿角的恐怖「溫迪哥部隊」便會傾巢而出，在漆黑的山道與巷弄間巡邏捕獵！凡是入夜後流落街頭、未能躲進安全屋簷下的人，一經溫迪哥發現即會當場被捕，押送往大學站旁的「監獄反省室」嚴加看管。"
+                          fallback="山村傳說這片極寒之地由冷酷無情的「血腥老翁」暗中統治。每逢入夜、四條山道大雪封山，長有發光鹿角的恐怖「溫迪哥部隊」便會傾巢而出，沿主幹道分段巡邏捕獵！凡流落街頭被捕之人須全程高舉「押送中」標示證，並於下一輪日間尚餘足夠刑期前赴大學站 Inno 330「反省室（監獄）」報到（保底 10 分鐘＋$5，破解縱橫填字可即減 10 分鐘刑期）。"
                         />
                       </p>
                     </article>
@@ -988,19 +950,19 @@ export const HomePage: React.FC<HomePageProps> = ({
                       <p className="text-[13.5px] leading-[1.75] text-[#eef6f2]">
                         <EditableText
                           copyKey="home__story_pre_ch3_body"
-                          fallback="黑夜來臨前，白晝是你們唯一的喘息與生機。你們必須於日間冒險探索山村五處據點，聯手破解前人遺留的機關與謎題，賺取「薑餅幣」、神秘技能卡與失落線索，並前往「炎公雪具」添置保命道具。每逢黃昏，全村唯有五間「煙囪屋」會點燃溫暖爐火，每屋卻僅有四個床位——唯有及早趕往競投僅有的溫暖席位，方能在漫漫寒夜中存活下來！"
+                          fallback="白晝 40 分鐘是探索與求生的唯一時段（第 1 回合固定 5 人同行，第 2 回合起可 1–5 人自由拆夥結盟）：走訪五處據點限時 5 分鐘解題（每點每輪限訪 1 次），賺取「薑餅幣」、實體道具卡與自動保存的網上電子線索，並前往龐萬倫 202「炎公雪具」（公開貨架 7 件）添置道具。每逢黃昏，五處據點同步化身為「煙囪屋」，每屋僅設 3 個床位（全場共 15 床）——首 5 分鐘領籌暗拍留宿，落選者須把握 3 分鐘逃生緩衝撤入主幹道熬過寒夜！"
                         />
                       </p>
                     </article>
 
                     <article className="rounded-2xl pv-well border-l-2 border-l-emerald-400 p-4 space-y-2">
                       <h3 className="font-serif text-[13.5px] font-extrabold text-emerald-300 tracking-wide">
-                        <EditableText copyKey="home__story_pre_ch4_title" fallback="🧭 懸念・拼湊真相，逃離極地山村" />
+                        <EditableText copyKey="home__story_pre_ch4_title" fallback="🧭 懸念・拼湊記憶，找出逃離之路" />
                       </h3>
                       <p className="text-[13.5px] leading-[1.75] text-[#e7f5ee]">
                         <EditableText
                           copyKey="home__story_pre_ch4_body"
-                          fallback="散落在山村各處的殘破報紙與零散線索，正悄悄勾勒出一個被掩蓋已久的秘密。活過寒夜、善用每一次合作與交易，在真假難辨的傳聞裡逐步拼湊失去的記憶，找出逃離極地山村的方法！"
+                          fallback="散落在山村各處的電子線索、神秘暗語與零碎傳聞，正悄悄勾勒出一個被掩蓋已久的秘密。活過寒夜、善用每一次合作與交易，逐步尋回失去的記憶，找出逃離極地山村的方法！"
                         />
                       </p>
                     </article>
@@ -1020,9 +982,9 @@ export const HomePage: React.FC<HomePageProps> = ({
                       </div>
                       <ol className="space-y-2 text-[13px] text-[#f7eef5] leading-relaxed">
                         {[
-                          '忘憂魔法失效：這裡是聖誕老人的「極地惡童感化村」，立即刮卡確認紅／藍陣營。',
-                          '5 處據點由 0 分中立起步：紅隊拉低結界（−）擴充座位，藍隊單人高倍加固（＋）守 ≥3 點即勝。',
-                          '第 4 回合決戰大學站 Inno 330，紅隊憑 2 件部件（缺 1 補 8 幣）搶奪限額雪橇逃離！',
+                          '記憶迷霧散去！這裡實為聖誕老人設立的「極地感化村」——立即刮開身份卡，確認自己屬於紅隊「壞小孩」或藍隊「乖孩子」（紅藍比例約 2:1）。',
+                          '5 處據點翻轉為「封印魔法陣」（0 分中立起步，範圍 −10 至 +10），採組隊申報＋「混藍全劫」投幣拔河（單次上限 3 格）；戰況每 10 分鐘自動於網頁更新。',
+                          '每推動 1 格即獲 2 張金色榮譽貼紙（每張 +1 分）；第 4 回合不設黃昏與夜間，終局佔領 3 個或以上據點一方奪得團隊勝利——而暗藏山村各處的秘密線索，或許還指向意想不到的逆轉與退路……',
                         ].map((summary, idx) => (
                           <li key={idx} className="flex items-start gap-2.5">
                             <span className="w-5 h-5 rounded-full bg-gold-400/20 border border-gold-400/55 text-gold-200 font-mono text-[11px] font-extrabold flex items-center justify-center shrink-0 mt-0.5 tabular-nums">
@@ -1045,24 +1007,24 @@ export const HomePage: React.FC<HomePageProps> = ({
 
                     <article className="rounded-2xl pv-twist-well border-l-2 border-l-gold-400 p-4 space-y-2">
                       <h3 className="font-serif text-[13.5px] font-extrabold text-gold-300 tracking-wide">
-                        <EditableText copyKey="home__story_post_ch1_title" fallback="🎄 真相揭曉・極地惡童感化村" />
+                        <EditableText copyKey="home__story_post_ch1_title" fallback="🎄 真相揭曉・極地感化村與現實污染" />
                       </h3>
                       <p className="text-[13.5px] leading-[1.75] text-[#f5edf3]">
                         <EditableText
                           copyKey="home__story_post_ch1_body"
-                          fallback="忘憂魔法徹底失效！這裡從來不是「血腥老翁」的牢籠，而是慈悲的聖誕老人親手建立的「極地惡童感化村」，專門收容史上最頑劣的壞細路。聖誕老人不忍懲罰，便施展溫柔的「忘憂魔法」抹去眾人的惡行記憶，希望讓大家在雪村互助求生之中重新學懂善良與合作。"
+                          fallback="記憶迷霧徹底散去！「極地山村」從來不是「血腥老翁」的牢籠，而是慈悲的聖誕老人親手設立的「極地感化村」，專門收容史上最頑劣的「壞小孩」（聖誕惡魔爪牙）。上個聖誕，聖誕老人擊敗突襲村落的聖誕惡魔「坎卜斯」並將其封印於大冰湖底，卻因此重傷力衰。"
                         />
                       </p>
                     </article>
 
                     <article className="rounded-2xl pv-twist-well border-l-2 border-l-rose-400 p-4 space-y-2">
                       <h3 className="font-serif text-[13.5px] font-extrabold text-rose-300 tracking-wide">
-                        <EditableText copyKey="home__story_post_ch2_title" fallback="🦌 結界鬆動・神聖馴鹿巡邏隊" />
+                        <EditableText copyKey="home__story_post_ch2_title" fallback="🦌 封印鬆動・神聖馴鹿巡邏隊" />
                       </h3>
                       <p className="text-[13.5px] leading-[1.75] text-[#f5edf3]">
                         <EditableText
                           copyKey="home__story_post_ch2_body"
-                          fallback={`然而今年魔力減弱、封印結界日漸鬆動！你們聞風喪膽的「溫迪哥部隊」，實為對聖誕老人忠心耿耿的「神聖馴鹿巡邏隊」；而你們日間在五處據點破解的謎題，竟一直在悄悄削弱並破壞鎮壓感化村的守護結界！隨著記憶湧回，全村 ${OFFICIAL_PLAYER_COUNT} 人正式分裂為兩大陣營：`}
+                          fallback="今年惡魔勢力暗中偷襲令湖底封印鬆動，湧出的魔力造成「現實污染」，使溫馨山村在眾人眼中扭曲成血腥孤村——聖誕老人被誤認為「血腥老翁」，忠心守護山村的「神聖馴鹿巡邏隊」則被誤認為「溫迪哥部隊」。忘憂魔法與現實污染對撞的迷霧如今散去，眾人終於記起真正本心，正式分裂為兩大陣營："
                         />
                       </p>
                     </article>
@@ -1071,29 +1033,29 @@ export const HomePage: React.FC<HomePageProps> = ({
                     <div className="grid grid-cols-2 gap-2.5">
                       <div className="rounded-2xl bg-crimson-900/80 border border-rose-400/55 p-3.5 space-y-1.5">
                         <div className="font-serif text-[13px] font-extrabold text-rose-200">
-                          <EditableText copyKey="home__faction_red_title" fallback="🔴 紅隊「壞細路」" />
+                          <EditableText copyKey="home__faction_red_title" fallback="🔴 紅隊「壞小孩」" />
                         </div>
                         <div className="inline-block px-2 py-0.5 rounded-full bg-black/30 border border-rose-400/35 text-[11px] font-mono font-bold text-gold-200 tabular-nums">
-                          <EditableText copyKey="home__faction_red_count" fallback={`${OFFICIAL_RED_COUNT} 名玩家`} />
+                          <EditableText copyKey="home__faction_red_count" fallback="多數陣營（比例 2:1）" />
                         </div>
                         <p className="text-xs text-rose-100/95 leading-relaxed">
                           <EditableText
                             copyKey="home__faction_red_body"
-                            fallback="拉低據點結界（−）擴充雪橇座位，第 4 回合湊齊 2 件雪橇部件逃離感化村！"
+                            fallback="本性難移！協力拉低據點封印結界（−），終局佔領 3 個或以上據點（< 0）衝破感化村枷鎖；同時留意散落各處的隱秘線索，為自己謀求脫身之計！"
                           />
                         </p>
                       </div>
                       <div className="rounded-2xl bg-navy-900/85 border border-sky-400/55 p-3.5 space-y-1.5">
                         <div className="font-serif text-[13px] font-extrabold text-sky-200">
-                          <EditableText copyKey="home__faction_blue_title" fallback="🔵 藍隊「洗心者」" />
+                          <EditableText copyKey="home__faction_blue_title" fallback="🔵 藍隊「乖孩子」" />
                         </div>
                         <div className="inline-block px-2 py-0.5 rounded-full bg-black/30 border border-sky-400/35 text-[11px] font-mono font-bold text-gold-200 tabular-nums">
-                          <EditableText copyKey="home__faction_blue_count" fallback={`${OFFICIAL_BLUE_COUNT} 名玩家`} />
+                          <EditableText copyKey="home__faction_blue_count" fallback="少數陣營（比例 1:2）" />
                         </div>
                         <p className="text-xs text-sky-100/95 leading-relaxed">
                           <EditableText
                             copyKey="home__faction_blue_body"
-                            fallback="各自單獨投幣享高倍率加固封印（＋），終局守住 3 個以上據點（>0）即全員勝利！"
+                            fallback="真心悔改覺醒！善用單人投幣與「混藍全劫」機制加固封印（＋），終局守住 3 個或以上據點（> 0）即奪得團隊與個人勝利！"
                           />
                         </p>
                       </div>
@@ -1107,7 +1069,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                       <p className="text-[13px] text-[#eadde7] leading-relaxed">
                         <EditableText
                           copyKey="home__story_post_rules_body"
-                          fallback="5 處據點由 0 分中立起步，紅藍暗箱投幣拔河並即時領取金色榮譽貼紙（+2 分）；第 4 回合依紅隊佔點數決定大學站雪橇座位（3／8／14／無限席）。"
+                          fallback="5 處據點翻轉為「封印魔法陣」（0 分中立起步，範圍 −10 至 +10），採組隊申報＋「混藍全劫」投幣拔河（3–5 人每 2 幣推 1 格、1–2 人每 3 幣推 1 格、藍隊單人每 2 幣推 1 格；只要隊伍含藍隊即全轉為藍方 +1 格，單次上限 3 格）。每推動 1 格獲發 2 張金色榮譽貼紙（每張 +1 分），戰況每 10 分鐘整點於網頁刷新；第 4 回合不設黃昏與夜間，展開終局總決戰！"
                         />
                       </p>
                       <button
@@ -1115,7 +1077,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                         onClick={() => openModal('rules')}
                         className="w-full min-h-[44px] py-2.5 px-3 rounded-xl pv-btn-ghost font-extrabold text-xs flex items-center justify-center gap-1.5"
                       >
-                        🎒 查看暗箱佔點效率表與雪橇座位
+                        🎒 查看據點投幣效率表與下半場規則
                       </button>
                     </div>
                   </div>
