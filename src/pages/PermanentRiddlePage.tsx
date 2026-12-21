@@ -497,7 +497,7 @@ export const PermanentRiddlePage: React.FC<PermanentRiddlePageProps> = ({
             >
               <div className="flex items-center gap-2 font-bold text-gold-200">
                 <CheckCircle2 className="w-4 h-4 text-emerald-300 shrink-0" aria-hidden="true" />
-                <span>此暗號獎勵你已領取過（{outcome.claim.rewardTitle}）</span>
+                <span>此謎題的獎勵已領取過（{outcome.claim.rewardTitle}）</span>
               </div>
               {outcome.claim.rewardType === 'clue' && onNavigate && (
                 <button

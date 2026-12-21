@@ -12,6 +12,11 @@ import { isLiveSyncConfigured } from './lib/firebaseConfig';
 import { loadLiveClock, saveLiveClock, type LiveClockState } from './lib/gameClock';
 import { subscribeGameSchedule, type GameScheduleState } from './lib/gameSchedule';
 import {
+  DEFAULT_DEV_CONFIG,
+  subscribeDevConfig,
+  type DevConfigState,
+} from './lib/gmGodMode';
+import {
   resolveTwistSyncDecision,
   subscribeLiveState,
   type LiveConnectionStatus,
@@ -399,6 +404,7 @@ export const App: React.FC = () => {
   const [cloudClockReady, setCloudClockReady] = useState<boolean>(false);
   const [cloudTwistUpdatedAtMs, setCloudTwistUpdatedAtMs] = useState<number>(0);
   const [gameSchedule, setGameSchedule] = useState<GameScheduleState | null>(null);
+  const [devConfig, setDevConfig] = useState<DevConfigState>(() => ({ ...DEFAULT_DEV_CONFIG }));
 
   const [gmActiveTab, setGmActiveTab] = useState<string>('handbook');
   const [gmRouteNavTick, setGmRouteNavTick] = useState<number>(0);
@@ -539,6 +545,13 @@ export const App: React.FC = () => {
   useEffect(() => {
     return subscribeGameSchedule({
       onData: setGameSchedule,
+    });
+  }, []);
+
+  // Subscribe globally to GM Dev Config (gameSystem/devConfig -> showT000 toggle)
+  useEffect(() => {
+    return subscribeDevConfig({
+      onConfig: setDevConfig,
     });
   }, []);
 
@@ -980,6 +993,7 @@ export const App: React.FC = () => {
                 twistUnlocked={twistUnlocked}
                 isGmMode={isGmMode}
                 isPlayerJailed={isPlayerJailed}
+                showT000Entry={devConfig.showT000}
                 onBack={backToHomeOrGm}
               />
             )}
@@ -1078,6 +1092,7 @@ export const App: React.FC = () => {
                 serverTimeOffsetMs={serverTimeOffsetMs}
                 cloudTwistUpdatedAtMs={cloudTwistUpdatedAtMs}
                 gameSchedule={gameSchedule}
+                showT000Entry={devConfig.showT000}
                 requestedTab={effectiveGmTab}
                 requestedOpsSub={effectiveGmSub}
                 routeNavTick={gmRouteNavTick}

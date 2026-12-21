@@ -12,6 +12,7 @@ interface PuzzlesHubPageProps {
   twistUnlocked?: boolean;
   isGmMode?: boolean;
   isPlayerJailed?: boolean;
+  showT000Entry?: boolean;
   onBack?: () => void;
 }
 
@@ -20,6 +21,7 @@ export const PuzzlesHubPage: React.FC<PuzzlesHubPageProps> = ({
   twistUnlocked = false,
   isGmMode = false,
   isPlayerJailed = false,
+  showT000Entry = true,
   onBack,
 }) => {
   const { publicState } = useSiteCopy();
@@ -30,6 +32,7 @@ export const PuzzlesHubPage: React.FC<PuzzlesHubPageProps> = ({
 
   const cardClass = twistUnlocked ? 'pv-twist-card' : 'pv-gold-card';
   const wellClass = twistUnlocked ? 'pv-twist-well' : 'pv-well';
+  const exampleCodesHint = showT000Entry ? '例：4rhf46、逃1-1、T000' : '例：4rhf46、逃1-1';
 
   const resolveAndOpenCode = (raw: string, fromScanner: boolean) => {
     if (isPlayerJailed && !isGmMode) {
@@ -39,7 +42,7 @@ export const PuzzlesHubPage: React.FC<PuzzlesHubPageProps> = ({
     }
     const trimmed = raw.trim();
     if (!trimmed) {
-      setErrorMsg('請先輸入任務識別碼或題目編號（例：4rhf46、逃1-1、T000）。');
+      setErrorMsg(`請先輸入任務識別碼或題目編號（${exampleCodesHint}）。`);
       audioFX.playTick();
       return;
     }
@@ -74,7 +77,7 @@ export const PuzzlesHubPage: React.FC<PuzzlesHubPageProps> = ({
     if (fromScanner) {
       setCodeInput(extracted || trimmed);
     }
-    setErrorMsg('找不到這個任務，請核對識別碼或題目編號（例：4rhf46、逃1-1、T000）並改以手動輸入。');
+    setErrorMsg(`找不到這個任務，請核對識別碼或題目編號（${exampleCodesHint}）並改以手動輸入。`);
     audioFX.playError();
     navigator.vibrate?.(35);
   };
@@ -197,7 +200,7 @@ export const PuzzlesHubPage: React.FC<PuzzlesHubPageProps> = ({
                   setCodeInput(e.target.value);
                   if (errorMsg) setErrorMsg(null);
                 }}
-                placeholder="例：4rhf46、逃1-1、T000"
+                placeholder={exampleCodesHint}
                 autoComplete="off"
                 autoCorrect="off"
                 autoCapitalize="characters"
@@ -224,19 +227,21 @@ export const PuzzlesHubPage: React.FC<PuzzlesHubPageProps> = ({
             )}
           </form>
 
-          <button
-            type="button"
-            onClick={() => {
-              audioFX.unlock();
-              audioFX.playTick();
-              const t000 = findPuzzleRouteByCode('T000');
-              if (t000) onNavigate(t000.route);
-            }}
-            className="w-full min-h-[44px] px-3.5 py-2 rounded-xl pv-btn-ghost text-xs font-extrabold text-gold-200 flex items-center justify-between gap-2"
-          >
-            <span>🧪 開始測試任務 T000（免解謎全流程測試）</span>
-            <ArrowRight className="w-3.5 h-3.5 text-gold-300 shrink-0" aria-hidden="true" />
-          </button>
+          {showT000Entry && (
+            <button
+              type="button"
+              onClick={() => {
+                audioFX.unlock();
+                audioFX.playTick();
+                const t000 = findPuzzleRouteByCode('T000');
+                if (t000) onNavigate(t000.route);
+              }}
+              className="w-full min-h-[44px] px-3.5 py-2 rounded-xl pv-btn-ghost text-xs font-extrabold text-gold-200 flex items-center justify-between gap-2"
+            >
+              <span>🧪 開始測試任務 T000（免解謎全流程測試）</span>
+              <ArrowRight className="w-3.5 h-3.5 text-gold-300 shrink-0" aria-hidden="true" />
+            </button>
+          )}
         </section>
       </div>
 

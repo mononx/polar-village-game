@@ -71,6 +71,7 @@ import { GmWorkspacePanel } from '../components/gm/GmWorkspacePanel';
 import { GmCluesPanel } from '../components/gm/GmCluesPanel';
 import { GmPrizeRedeemPanel } from '../components/gm/GmPrizeRedeemPanel';
 import { GmSchedulePanel } from '../components/gm/GmSchedulePanel';
+import { GmDevModePanel } from '../components/gm/GmDevModePanel';
 import { StaffHandbookPanel } from '../components/gm/StaffHandbookPanel';
 import type { GameScheduleState } from '../lib/gameSchedule';
 import { ensureInitialWorkspaceFileInCloud } from '../lib/secretWorkspaces';
@@ -135,7 +136,7 @@ const GM_BACKUP_KEYS = [
 ] as const;
 
 type MainTab = 'overview' | 'rescue' | 'broadcast';
-type GearTab = 'items' | 'content' | 'schedule' | 'maintenance';
+type GearTab = 'items' | 'content' | 'schedule' | 'maintenance' | 'dev';
 type GearContentSub = 'riddles' | 'workspace' | 'clues' | 'redeem';
 type ConsoleRole = 'gm' | 'staff' | 'jailer';
 type DirectPuzzleKind = 'all' | 'web' | 'physical';
@@ -170,6 +171,7 @@ export interface GmDashboardPageProps {
   serverTimeOffsetMs: number;
   cloudTwistUpdatedAtMs: number;
   gameSchedule?: GameScheduleState | null;
+  showT000Entry?: boolean;
   openScoresSignal?: number;
   openCluesSignal?: number;
   requestedTab?: string;
@@ -323,6 +325,7 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
   serverTimeOffsetMs,
   cloudTwistUpdatedAtMs,
   gameSchedule = null,
+  showT000Entry = true,
   requestedTab,
   requestedOpsSub,
   routeNavTick = 0,
@@ -2048,7 +2051,7 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
               </button>
             </div>
 
-            <div className="grid grid-cols-4 gap-1.5 text-[10.5px]">
+            <div className="grid grid-cols-3 gap-1.5 text-[10.5px]">
               <button
                 type="button"
                 disabled={!canControlGlobalProgress}
@@ -2076,14 +2079,60 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
               >
                 🌠 事件卡
               </button>
-              <button
-                type="button"
-                onClick={() => openModal('twist')}
-                className="min-h-[38px] px-1 rounded-lg pv-btn-ghost border border-amber-400/35 text-amber-200 font-bold"
-              >
-                ⚡ 反轉
-              </button>
             </div>
+          </div>
+
+          {/* 1A-2. Prominent Mid-Game Twist Control Card (GM ONLY) */}
+          <div className="rounded-2xl pv-gold-card border border-amber-400/55 p-4 space-y-2.5">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <div className="font-serif text-base font-extrabold text-gold-200 flex items-center gap-1.5">
+                <span aria-hidden="true">⚡</span>
+                <span>中場反轉・一鍵切換</span>
+              </div>
+              <span
+                className={`px-2.5 py-0.5 rounded-full border text-[11px] font-extrabold shrink-0 ${
+                  twistUnlocked
+                    ? 'bg-emerald-950/85 border-emerald-400/60 text-emerald-200'
+                    : 'bg-amber-950/85 border-amber-400/55 text-amber-200'
+                }`}
+              >
+                {twistUnlocked ? '下半場已開啟' : '上半場・尚未反轉'}
+              </span>
+            </div>
+            <p className="text-[11px] text-[#c7ddd3] leading-relaxed">
+              開啟後將立即解鎖全場玩家手機的下半場劇情與「據點現況」，內建二次確認防誤觸（一般工作人員不可見）。
+            </p>
+            <button
+              type="button"
+              disabled={cloudSyncBusy || !canControlGlobalProgress}
+              onClick={() => void handleGlobalTwistTap(!twistUnlocked)}
+              className={`w-full min-h-[48px] px-4 py-2.5 rounded-xl font-extrabold text-sm border transition-colors active:scale-[0.98] disabled:opacity-45 ${
+                confirmGlobalTwist
+                  ? 'bg-amber-400 border-amber-200 text-pine-950 shadow-lg'
+                  : twistUnlocked
+                  ? 'bg-crimson-800 border-rose-400/65 text-white'
+                  : 'pv-btn-brass'
+              }`}
+            >
+              {confirmGlobalTwist
+                ? '⚠️ 再點一次確認同步全場反轉'
+                : twistUnlocked
+                ? '🔒 切回上半場（鎖定據點現況）'
+                : '⚡ 一鍵反轉（開啟下半場）'}
+            </button>
+            <button
+              type="button"
+              onClick={() => openModal('twist')}
+              className="w-full min-h-[40px] px-3 py-1.5 rounded-xl pv-btn-ghost border border-gold-400/35 text-gold-200 text-xs font-extrabold flex items-center justify-center gap-1.5"
+            >
+              <QrCode className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span>顯示反轉 QR 與廣播稿</span>
+            </button>
+            {cloudTwistError && (
+              <div role="alert" className="rounded-xl bg-crimson-950/85 border border-rose-400/50 px-3 py-2 text-[11px] font-bold text-rose-100 text-center">
+                {cloudTwistError}
+              </div>
+            )}
           </div>
 
           {/* 1B. Live Area Control Panel */}
@@ -2510,17 +2559,18 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
         onClose={closeModal}
         emoji="⚙️"
         title="總控設定與維護"
-        subtitle="道具庫・題庫暗號・回合時長・系統維護"
+        subtitle="道具庫・題庫暗號・回合時長・系統維護・開發者模式"
       >
         <div className="space-y-3.5 text-xs">
-          {/* 4-Tab Internal Switcher */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 p-1 rounded-xl pv-well">
+          {/* 5-Tab Internal Switcher */}
+          <div className="grid grid-cols-3 sm:grid-cols-5 gap-1.5 p-1 rounded-xl pv-well">
             {(
               [
                 { id: 'items', label: '🎒 道具庫' },
                 { id: 'content', label: '🗝️ 題庫暗號' },
                 { id: 'schedule', label: '⏱️ 回合時長' },
                 { id: 'maintenance', label: '🛠️ 系統維護' },
+                { id: 'dev', label: '⚡ 開發者' },
               ] as const
             ).map((gt) => (
               <button
@@ -2531,9 +2581,13 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
                   audioFX.playTick();
                   setGearTab(gt.id);
                 }}
-                className={`min-h-[40px] px-2 py-1.5 rounded-lg text-[11px] font-extrabold border whitespace-nowrap ${
+                className={`min-h-[40px] px-1.5 py-1.5 rounded-lg text-[10.5px] font-extrabold border whitespace-nowrap ${
                   gearTab === gt.id
-                    ? 'bg-gold-400 text-pine-950 border-gold-200'
+                    ? gt.id === 'dev'
+                      ? 'bg-amber-400 text-pine-950 border-amber-200'
+                      : 'bg-gold-400 text-pine-950 border-gold-200'
+                    : gt.id === 'dev'
+                    ? 'border-amber-400/35 text-amber-200 hover:text-amber-100'
                     : 'border-transparent text-[#bfd7cd] hover:text-white'
                 }`}
               >
@@ -2954,6 +3008,20 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
                 </span>
               </button>
             </div>
+          )}
+
+          {/* Gear 5: 總控開發者救援模式（God Mode — GM 專用） */}
+          {isGmView && gearTab === 'dev' && (
+            <GmDevModePanel
+              syncConfigured={syncConfigured}
+              liveStatus={liveStatus}
+              cloudRole={cloudRole}
+              cloudEmail={cloudUser?.email || ''}
+              serverTimeOffsetMs={serverTimeOffsetMs}
+              showT000Entry={showT000Entry}
+              gmPlotMissions={gmPlotMissions}
+              onToast={showToast}
+            />
           )}
         </div>
       </BottomSheetModal>

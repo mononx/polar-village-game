@@ -1,4 +1,4 @@
-const CACHE_NAME = 'polar-village-cache-v43';
+const CACHE_NAME = 'polar-village-cache-v44';
 
 const APP_SHELL_ASSETS = [
   './',

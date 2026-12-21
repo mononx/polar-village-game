@@ -672,15 +672,17 @@ describe('Player Score Submission, Review Parsing, Leaderboard Sorting & RTDB Ru
       rules: Record<string, Record<string, unknown>>;
     };
 
-    expect(rulesDoc.rules['.read']).toBe(false);
-    expect(rulesDoc.rules['.write']).toBe(false);
+    expect(rulesDoc.rules['.read']).toBe("auth != null && auth.token.email == 'gm@polar-village.hk'");
+    expect(rulesDoc.rules['.write']).toBe("auth != null && auth.token.email == 'gm@polar-village.hk'");
     expect(rulesDoc.rules.liveState).toBeDefined();
     expect(rulesDoc.rules.duskAuctions).toBeDefined();
     expect(rulesDoc.rules.playerScores).toBeDefined();
     expect(rulesDoc.rules.scoreReviews).toBeDefined();
 
     const playerNodeRule = (rulesDoc.rules.playerScores as Record<string, Record<string, unknown>>).$playerId;
-    expect(playerNodeRule.$other).toEqual({ '.validate': false });
+    expect(playerNodeRule.$other).toEqual({
+      '.validate': "auth != null && auth.token.email == 'gm@polar-village.hk'",
+    });
     for (const field of [
       'playerName',
       'playerGroup',
@@ -989,7 +991,9 @@ describe('Personal Plot & Clue Vault (Zero-Spoiler Crypto, Parsers & RTDB Rules)
     ]) {
       expect(missionClueRule).toHaveProperty(childKey);
     }
-    expect(missionClueRule.$other).toEqual({ '.validate': false });
+    expect(missionClueRule.$other).toEqual({
+      '.validate': "auth != null && auth.token.email == 'gm@polar-village.hk'",
+    });
 
     const sc = parsed.rules.siteCopy;
     expect(sc).toBeDefined();

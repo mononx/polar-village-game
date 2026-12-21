@@ -9,7 +9,10 @@ import {
   Trash2,
 } from 'lucide-react';
 import {
+  ANNOUNCEMENT_CATEGORY_META,
+  ANNOUNCEMENT_CATEGORY_ORDER,
   deleteAnnouncementInCloud,
+  getAnnouncementCategoryMeta,
   markAnnouncementsRead,
   publishAnnouncementInCloud,
   subscribeAnnouncements,
@@ -38,32 +41,6 @@ export interface AnnouncementsPageProps {
   onGoToGmLogin?: () => void;
   onReadAnnouncements?: (latestMs: number) => void;
 }
-
-const CATEGORY_META: Record<
-  AnnouncementCategory,
-  { label: string; emoji: string; badgeClass: string }
-> = {
-  broadcast: {
-    label: '全場廣播',
-    emoji: '📢',
-    badgeClass: 'bg-gold-500/20 border-gold-400/50 text-gold-200',
-  },
-  omen: {
-    label: '事件通知',
-    emoji: '🌠',
-    badgeClass: 'bg-purple-900/60 border-purple-400/50 text-purple-200',
-  },
-  urgent: {
-    label: '緊急警報',
-    emoji: '⚠️',
-    badgeClass: 'bg-crimson-900/80 border-rose-400/60 text-rose-100',
-  },
-  info: {
-    label: '活動資訊',
-    emoji: 'ℹ️',
-    badgeClass: 'bg-emerald-950/80 border-emerald-400/50 text-emerald-200',
-  },
-};
 
 function formatTimeHM(ms: number): string {
   if (!Number.isFinite(ms) || ms <= 0) return '剛剛';
@@ -308,8 +285,8 @@ export const AnnouncementsPage: React.FC<AnnouncementsPageProps> = ({
 
           <form onSubmit={handlePublish} className="space-y-2.5">
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
-              {(['broadcast', 'urgent', 'omen', 'info'] as const).map((cat) => {
-                const meta = CATEGORY_META[cat];
+              {ANNOUNCEMENT_CATEGORY_ORDER.map((cat) => {
+                const meta = ANNOUNCEMENT_CATEGORY_META[cat];
                 const selected = category === cat;
                 return (
                   <button
@@ -322,11 +299,11 @@ export const AnnouncementsPage: React.FC<AnnouncementsPageProps> = ({
                     }}
                     className={`min-h-[40px] px-2 py-1.5 rounded-xl border text-[11px] font-extrabold transition-colors ${
                       selected
-                        ? 'pv-btn-brass'
+                        ? meta.buttonActiveClass
                         : `${wellClass} border-white/15 text-[#cfe3da] hover:text-white`
                     }`}
                   >
-                    {meta.emoji} {meta.label}
+                    {meta.emoji} {meta.shortLabel}
                   </button>
                 );
               })}
@@ -420,15 +397,13 @@ export const AnnouncementsPage: React.FC<AnnouncementsPageProps> = ({
           </div>
         ) : (
           items.map((item) => {
-            const cat = CATEGORY_META[item.category];
+            const cat = getAnnouncementCategoryMeta(item.category);
             const isDeletingConfirm = confirmDeleteId === item.id;
             return (
               <article
                 key={item.id}
-                className={`rounded-2xl p-4 space-y-2.5 border ${
-                  item.pinned
-                    ? `${cardClass} border-gold-300/65 shadow-lg`
-                    : `${cardClass} border-white/15`
+                className={`rounded-2xl p-4 space-y-2.5 border ${cat.cardClass} ${
+                  item.pinned ? 'ring-1 ring-gold-300/65 shadow-lg' : ''
                 }`}
               >
                 <div className="flex items-start justify-between gap-2">
@@ -446,12 +421,12 @@ export const AnnouncementsPage: React.FC<AnnouncementsPageProps> = ({
                       <span>{cat.label}</span>
                     </span>
                   </div>
-                  <span className="font-mono tabular-nums text-[10.5px] text-[#9bb8ab] shrink-0">
+                  <span className="font-mono tabular-nums text-[10.5px] text-[#b4ccc1] shrink-0">
                     {formatTimeHM(item.createdAtMs)} · {item.authorTag}
                   </span>
                 </div>
 
-                <h3 className="font-serif text-[15px] font-extrabold text-gold-200 leading-snug">
+                <h3 className={`font-serif text-[15px] font-extrabold leading-snug ${cat.titleClass}`}>
                   {item.title}
                 </h3>
 

@@ -14,6 +14,71 @@ export const LOCAL_ANNOUNCEMENTS_EVENT = 'polar-local-announcements-change';
 
 export type AnnouncementCategory = 'broadcast' | 'omen' | 'urgent' | 'info';
 
+export interface AnnouncementCategoryMeta {
+  id: AnnouncementCategory;
+  label: string;
+  shortLabel: string;
+  emoji: string;
+  cardClass: string;
+  badgeClass: string;
+  titleClass: string;
+  buttonActiveClass: string;
+}
+
+export const ANNOUNCEMENT_CATEGORY_ORDER: readonly AnnouncementCategory[] = [
+  'urgent',
+  'broadcast',
+  'info',
+  'omen',
+];
+
+export const ANNOUNCEMENT_CATEGORY_META: Record<AnnouncementCategory, AnnouncementCategoryMeta> = {
+  urgent: {
+    id: 'urgent',
+    label: '緊急警報',
+    shortLabel: '緊急警報',
+    emoji: '🚨',
+    cardClass: 'bg-gradient-to-br from-[#3d0e1a]/95 to-[#220710]/95 border-rose-400/75',
+    badgeClass: 'bg-crimson-800/90 border-rose-300/75 text-rose-100',
+    titleClass: 'text-rose-100',
+    buttonActiveClass: 'bg-crimson-700 border-rose-300 text-white shadow-sm',
+  },
+  broadcast: {
+    id: 'broadcast',
+    label: '回合／系統通知',
+    shortLabel: '回合系統',
+    emoji: '📢',
+    cardClass: 'bg-gradient-to-br from-[#2d230d]/95 to-[#17160a]/95 border-gold-400/70',
+    badgeClass: 'bg-gold-500/25 border-gold-300/70 text-gold-200',
+    titleClass: 'text-gold-200',
+    buttonActiveClass: 'bg-gold-400 border-gold-200 text-pine-950 shadow-sm',
+  },
+  info: {
+    id: 'info',
+    label: '一般情報／提示',
+    shortLabel: '一般情報',
+    emoji: '💡',
+    cardClass: 'bg-gradient-to-br from-[#0b2f2a]/95 to-[#071d1b]/95 border-teal-400/70',
+    badgeClass: 'bg-teal-900/85 border-teal-300/70 text-teal-100',
+    titleClass: 'text-teal-100',
+    buttonActiveClass: 'bg-teal-400 border-teal-200 text-pine-950 shadow-sm',
+  },
+  omen: {
+    id: 'omen',
+    label: '事件通知',
+    shortLabel: '事件通知',
+    emoji: '🌠',
+    cardClass: 'bg-gradient-to-br from-[#25153a]/95 to-[#140b24]/95 border-purple-400/70',
+    badgeClass: 'bg-purple-900/80 border-purple-300/70 text-purple-100',
+    titleClass: 'text-purple-100',
+    buttonActiveClass: 'bg-purple-500 border-purple-200 text-white shadow-sm',
+  },
+};
+
+export function getAnnouncementCategoryMeta(cat: AnnouncementCategory): AnnouncementCategoryMeta {
+  return ANNOUNCEMENT_CATEGORY_META[cat] ?? ANNOUNCEMENT_CATEGORY_META.broadcast;
+}
+
 export interface AnnouncementItem {
   id: string;
   title: string;

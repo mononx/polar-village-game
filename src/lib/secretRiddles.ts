@@ -50,6 +50,8 @@ export interface SecretRiddleAnswerRecord {
 export interface SecretRiddleGmRecord extends SecretRiddleAnswerRecord {
   code: string;
   normalizedCode: string;
+  codes: string[];
+  normalizedCodes: string[];
   active: boolean;
   updatedBy?: string;
 }
@@ -107,6 +109,37 @@ export function normalizeRiddleCode(raw: string): string {
 export function isValidRiddleKey(normalized: string): boolean {
   if (!normalized || normalized.length > 64) return false;
   return !FORBIDDEN_RTDB_KEY_RE.test(normalized);
+}
+
+export const MAX_ANSWERS_PER_RIDDLE = 30;
+
+export function parseRiddleCodesInput(raw: string): {
+  codes: string[];
+  normalizedCodes: string[];
+  invalidCodes: string[];
+} {
+  const parts = raw.split(/[,\uFF0C\r\n]+/);
+  const codes: string[] = [];
+  const normalizedCodes: string[] = [];
+  const invalidCodes: string[] = [];
+  const seen = new Set<string>();
+
+  for (const part of parts) {
+    const trimmed = part.trim().slice(0, 64);
+    if (!trimmed) continue;
+    const norm = normalizeRiddleCode(trimmed);
+    if (!isValidRiddleKey(norm)) {
+      invalidCodes.push(trimmed);
+      continue;
+    }
+    if (seen.has(norm)) continue;
+    if (normalizedCodes.length >= MAX_ANSWERS_PER_RIDDLE) break;
+    seen.add(norm);
+    codes.push(trimmed);
+    normalizedCodes.push(norm);
+  }
+
+  return { codes, normalizedCodes, invalidCodes };
 }
 
 export function generateRiddleId(nowMs = Date.now()): string {
@@ -168,16 +201,43 @@ export function parseRiddleGmRecord(fallbackId: string, raw: unknown): SecretRid
   const id = base?.id || (RIDDLE_ID_RE.test(fallbackId.trim().toLowerCase()) ? fallbackId.trim().toLowerCase() : '');
   if (!id || !base) return null;
 
-  const code = sanitizeStr(obj.code, 64) || sanitizeStr(obj.normalizedCode, 64);
-  const normalizedCode = normalizeRiddleCode(sanitizeStr(obj.normalizedCode, 64) || code);
-  if (!isValidRiddleKey(normalizedCode)) return null;
+  const rawCodes: string[] = [];
+  if (Array.isArray(obj.codes)) {
+    for (const item of obj.codes) {
+      if (typeof item === 'string' && item.trim()) rawCodes.push(item.trim().slice(0, 64));
+    }
+  }
+  if (Array.isArray(obj.normalizedCodes)) {
+    for (const item of obj.normalizedCodes) {
+      if (typeof item === 'string' && item.trim()) rawCodes.push(item.trim().slice(0, 64));
+    }
+  }
+  const legacyCode = sanitizeStr(obj.code, 64);
+  const legacyNorm = sanitizeStr(obj.normalizedCode, 64);
+  if (legacyCode) rawCodes.push(legacyCode);
+  if (legacyNorm) rawCodes.push(legacyNorm);
+
+  const codes: string[] = [];
+  const normalizedCodes: string[] = [];
+  const seen = new Set<string>();
+  for (const candidate of rawCodes) {
+    const norm = normalizeRiddleCode(candidate);
+    if (!isValidRiddleKey(norm) || seen.has(norm)) continue;
+    if (normalizedCodes.length >= MAX_ANSWERS_PER_RIDDLE) break;
+    seen.add(norm);
+    codes.push(candidate);
+    normalizedCodes.push(norm);
+  }
+  if (normalizedCodes.length === 0) return null;
 
   const updatedBy = sanitizeStr(obj.updatedBy, 32);
   return {
     ...base,
     id,
-    code: code || normalizedCode,
-    normalizedCode,
+    code: codes[0] || normalizedCodes[0],
+    normalizedCode: normalizedCodes[0],
+    codes,
+    normalizedCodes,
     active: obj.active !== false,
     ...(updatedBy ? { updatedBy } : {}),
   };
@@ -315,7 +375,7 @@ export async function submitSecretRiddleAnswer(params: {
     }
     const store = readLocalRiddlesStore();
     const matched = Object.values(store.gmList).find(
-      (r) => r.active && r.normalizedCode === normalized,
+      (r) => r.active && r.normalizedCodes.includes(normalized),
     );
     if (!matched) {
       return { status: 'miss' };
@@ -494,17 +554,28 @@ export async function submitSecretRiddleAnswer(params: {
     if (answer.rewardType === 'clue') {
       const clueTitle = answer.clueTitle || answer.title;
       const clueBody = answer.clueBody || '';
-      await set(claimRef, {
-        riddleId: answer.id,
-        cardSerial: normCard,
-        playerName: cleanName,
-        ownerUid: bindRes.uid,
-        codeProof: normalized,
-        rewardType: 'clue',
-        rewardTitle: clueTitle,
-        rewardDetail: clueBody,
-        claimedAtMs: serverTimestamp(),
-      });
+      try {
+        await set(claimRef, {
+          riddleId: answer.id,
+          cardSerial: normCard,
+          playerName: cleanName,
+          ownerUid: bindRes.uid,
+          codeProof: normalized,
+          rewardType: 'clue',
+          rewardTitle: clueTitle,
+          rewardDetail: clueBody,
+          claimedAtMs: serverTimestamp(),
+        });
+      } catch (err) {
+        if (isFirebasePermissionDeniedError(err)) {
+          const retrySnap = await get(claimRef).catch(() => null);
+          if (retrySnap?.exists()) {
+            const parsedClaim = parseRiddleClaimRecord(normCard, answer.id, retrySnap.val());
+            if (parsedClaim) return { status: 'already_claimed', answer, claim: parsedClaim };
+          }
+        }
+        throw err;
+      }
 
       const clueRes = await unlockTaskAutoClueInCloud({
         cardSerial: normCard,
@@ -544,17 +615,28 @@ export async function submitSecretRiddleAnswer(params: {
         return { status: 'item_unavailable', answer, error: '此獎勵道具目前已失效或次數已用盡。' };
       }
 
-      await set(claimRef, {
-        riddleId: answer.id,
-        cardSerial: normCard,
-        playerName: cleanName,
-        ownerUid: bindRes.uid,
-        codeProof: normalized,
-        rewardType: 'item',
-        rewardTitle: itemRes.item.name,
-        rewardDetail: itemRes.item.id,
-        claimedAtMs: serverTimestamp(),
-      });
+      try {
+        await set(claimRef, {
+          riddleId: answer.id,
+          cardSerial: normCard,
+          playerName: cleanName,
+          ownerUid: bindRes.uid,
+          codeProof: normalized,
+          rewardType: 'item',
+          rewardTitle: itemRes.item.name,
+          rewardDetail: itemRes.item.id,
+          claimedAtMs: serverTimestamp(),
+        });
+      } catch (err) {
+        if (isFirebasePermissionDeniedError(err)) {
+          const retrySnap = await get(claimRef).catch(() => null);
+          if (retrySnap?.exists()) {
+            const parsedClaim = parseRiddleClaimRecord(normCard, answer.id, retrySnap.val());
+            if (parsedClaim) return { status: 'already_claimed', answer, claim: parsedClaim };
+          }
+        }
+        throw err;
+      }
 
       return {
         status: 'claimed',
@@ -566,17 +648,28 @@ export async function submitSecretRiddleAnswer(params: {
 
     const msgTitle = answer.rewardTitle || answer.title;
     const msgBody = answer.rewardMessage || '';
-    await set(claimRef, {
-      riddleId: answer.id,
-      cardSerial: normCard,
-      playerName: cleanName,
-      ownerUid: bindRes.uid,
-      codeProof: normalized,
-      rewardType: 'message',
-      rewardTitle: msgTitle,
-      rewardDetail: msgBody,
-      claimedAtMs: serverTimestamp(),
-    });
+    try {
+      await set(claimRef, {
+        riddleId: answer.id,
+        cardSerial: normCard,
+        playerName: cleanName,
+        ownerUid: bindRes.uid,
+        codeProof: normalized,
+        rewardType: 'message',
+        rewardTitle: msgTitle,
+        rewardDetail: msgBody,
+        claimedAtMs: serverTimestamp(),
+      });
+    } catch (err) {
+      if (isFirebasePermissionDeniedError(err)) {
+        const retrySnap = await get(claimRef).catch(() => null);
+        if (retrySnap?.exists()) {
+          const parsedClaim = parseRiddleClaimRecord(normCard, answer.id, retrySnap.val());
+          if (parsedClaim) return { status: 'already_claimed', answer, claim: parsedClaim };
+        }
+      }
+      throw err;
+    }
 
     return {
       status: 'claimed',
@@ -652,6 +745,7 @@ export function subscribeGmSecretRiddles(callbacks: {
 export interface SaveSecretRiddleInput {
   id?: string;
   code: string;
+  codes?: string[];
   title: string;
   rewardType: RiddleRewardType;
   clueTitle?: string;
@@ -667,14 +761,22 @@ export interface SaveSecretRiddleInput {
 
 export async function saveGmSecretRiddleInCloud(
   input: SaveSecretRiddleInput,
-  prevNormalizedCode?: string,
+  prevNormalizedCodes?: string | string[],
   existingRiddles?: SecretRiddleGmRecord[],
 ): Promise<{ ok: true; riddle: SecretRiddleGmRecord } | { ok: false; error: string }> {
-  const normalizedCode = normalizeRiddleCode(input.code);
-  if (!isValidRiddleKey(normalizedCode)) {
+  const rawCodesSource =
+    Array.isArray(input.codes) && input.codes.length > 0 ? input.codes.join('\n') : input.code;
+  const { codes, normalizedCodes, invalidCodes } = parseRiddleCodesInput(rawCodesSource);
+  if (invalidCodes.length > 0) {
     return {
       ok: false,
-      error: '暗號格式無效：不可為空、上限 64 字元，且不可包含 . # $ [ ] / 符號',
+      error: `以下暗號格式無效（上限 64 字元且不可含 . # $ [ ] / 符號）：${invalidCodes.join('、')}`,
+    };
+  }
+  if (normalizedCodes.length === 0) {
+    return {
+      ok: false,
+      error: '請至少輸入一組有效暗號答案（可用逗號 , 或換行分隔多組答案）',
     };
   }
 
@@ -713,8 +815,10 @@ export async function saveGmSecretRiddleInCloud(
 
   const gmRecord: SecretRiddleGmRecord = {
     id,
-    code: input.code.trim().slice(0, 64),
-    normalizedCode,
+    code: codes[0],
+    normalizedCode: normalizedCodes[0],
+    codes,
+    normalizedCodes,
     title,
     rewardType,
     ...(rewardType === 'clue' ? { clueTitle, clueBody, clueTag } : {}),
@@ -729,14 +833,16 @@ export async function saveGmSecretRiddleInCloud(
 
   if (!isLiveSyncConfigured()) {
     const store = readLocalRiddlesStore();
-    const conflict = Object.values(store.gmList).find(
-      (r) => r.normalizedCode === normalizedCode && r.id !== id,
-    );
-    if (conflict) {
-      return {
-        ok: false,
-        error: `暗號「${normalizedCode}」已被「${conflict.title}」使用，請改用其他暗號`,
-      };
+    for (const nc of normalizedCodes) {
+      const conflict = Object.values(store.gmList).find(
+        (r) => r.id !== id && r.normalizedCodes.includes(nc),
+      );
+      if (conflict) {
+        return {
+          ok: false,
+          error: `暗號「${nc}」已被「${conflict.title}」使用，請改用其他暗號`,
+        };
+      }
     }
     store.gmList[id] = gmRecord;
     writeLocalRiddlesStore(store);
@@ -759,12 +865,14 @@ export async function saveGmSecretRiddleInCloud(
       const snap = await get(ref(db, `${SECRET_RIDDLES_ROOT}/gmList`));
       allList = parseAllGmRiddles(snap.val());
     }
-    const conflict = allList.find((r) => r.normalizedCode === normalizedCode && r.id !== id);
-    if (conflict) {
-      return {
-        ok: false,
-        error: `暗號「${normalizedCode}」已被「${conflict.title}」使用，請改用其他暗號`,
-      };
+    for (const nc of normalizedCodes) {
+      const conflict = allList.find((r) => r.id !== id && r.normalizedCodes.includes(nc));
+      if (conflict) {
+        return {
+          ok: false,
+          error: `暗號「${nc}」已被「${conflict.title}」使用，請改用其他暗號`,
+        };
+      }
     }
 
     const answerPayload: SecretRiddleAnswerRecord = {
@@ -783,11 +891,32 @@ export async function saveGmSecretRiddleInCloud(
     const updates: Record<string, unknown> = {
       [`gmList/${id}`]: gmRecord,
     };
-    const prevNorm = prevNormalizedCode ? normalizeRiddleCode(prevNormalizedCode) : '';
-    if (prevNorm && isValidRiddleKey(prevNorm) && prevNorm !== normalizedCode) {
-      updates[`answers/${prevNorm}`] = null;
+    const prevSet = new Set<string>();
+    const prevList = Array.isArray(prevNormalizedCodes)
+      ? prevNormalizedCodes
+      : prevNormalizedCodes
+      ? [prevNormalizedCodes]
+      : [];
+    for (const rawPrev of prevList) {
+      const normPrev = normalizeRiddleCode(rawPrev);
+      if (isValidRiddleKey(normPrev)) prevSet.add(normPrev);
     }
-    updates[`answers/${normalizedCode}`] = gmRecord.active ? answerPayload : null;
+    const existingSelf = allList.find((r) => r.id === id);
+    if (existingSelf) {
+      for (const oldKey of existingSelf.normalizedCodes) {
+        if (isValidRiddleKey(oldKey)) prevSet.add(oldKey);
+      }
+    }
+
+    const nextSet = new Set(normalizedCodes);
+    for (const oldKey of prevSet) {
+      if (!nextSet.has(oldKey)) {
+        updates[`answers/${oldKey}`] = null;
+      }
+    }
+    for (const nc of normalizedCodes) {
+      updates[`answers/${nc}`] = gmRecord.active ? answerPayload : null;
+    }
 
     await update(ref(db, SECRET_RIDDLES_ROOT), updates);
     return { ok: true, riddle: gmRecord };
@@ -797,7 +926,7 @@ export async function saveGmSecretRiddleInCloud(
 }
 
 export async function deleteGmSecretRiddleInCloud(
-  riddle: Pick<SecretRiddleGmRecord, 'id' | 'normalizedCode'>,
+  riddle: Pick<SecretRiddleGmRecord, 'id' | 'normalizedCode'> & { normalizedCodes?: string[] },
 ): Promise<{ ok: true } | { ok: false; error: string }> {
   if (!isLiveSyncConfigured()) {
     const store = readLocalRiddlesStore();
@@ -819,8 +948,15 @@ export async function deleteGmSecretRiddleInCloud(
     const updates: Record<string, unknown> = {
       [`gmList/${riddle.id}`]: null,
     };
-    if (isValidRiddleKey(riddle.normalizedCode)) {
-      updates[`answers/${riddle.normalizedCode}`] = null;
+    const keysToDelete = new Set<string>([
+      riddle.normalizedCode,
+      ...(Array.isArray(riddle.normalizedCodes) ? riddle.normalizedCodes : []),
+    ]);
+    for (const key of keysToDelete) {
+      const norm = normalizeRiddleCode(key);
+      if (isValidRiddleKey(norm)) {
+        updates[`answers/${norm}`] = null;
+      }
     }
     await update(ref(db, SECRET_RIDDLES_ROOT), updates);
     return { ok: true };

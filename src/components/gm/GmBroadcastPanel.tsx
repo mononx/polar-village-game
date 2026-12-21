@@ -1,7 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Copy, Megaphone, Pin, PinOff, Send, Trash2 } from 'lucide-react';
 import {
+  ANNOUNCEMENT_CATEGORY_META,
+  ANNOUNCEMENT_CATEGORY_ORDER,
   deleteAnnouncementInCloud,
+  getAnnouncementCategoryMeta,
   publishAnnouncementInCloud,
   subscribeAnnouncements,
   togglePinAnnouncementInCloud,
@@ -23,20 +26,6 @@ export interface GmBroadcastPanelProps {
   onCopy: (text: string, msg: string) => void;
   onToast?: (msg: string) => void;
 }
-
-const CATEGORY_OPTIONS: { id: AnnouncementCategory; label: string }[] = [
-  { id: 'broadcast', label: '📢 廣播' },
-  { id: 'urgent', label: '⚠️ 緊急' },
-  { id: 'omen', label: '🌠 事件' },
-  { id: 'info', label: 'ℹ️ 資訊' },
-];
-
-const CATEGORY_BADGE: Record<AnnouncementCategory, string> = {
-  broadcast: 'bg-gold-500/20 border-gold-400/50 text-gold-200',
-  urgent: 'bg-crimson-900/80 border-rose-400/60 text-rose-100',
-  omen: 'bg-purple-900/60 border-purple-400/50 text-purple-200',
-  info: 'bg-emerald-950/80 border-emerald-400/50 text-emerald-200',
-};
 
 function formatTimeHM(ms: number): string {
   if (!Number.isFinite(ms) || ms <= 0) return '剛剛';
@@ -262,36 +251,35 @@ export const GmBroadcastPanel: React.FC<GmBroadcastPanelProps> = ({
         </div>
       ) : (
         <div className="space-y-2 max-h-[400px] overflow-y-auto pr-0.5">
-          {items.map((item) => (
-            <article
-              key={item.id}
-              className={`rounded-xl border p-3 space-y-1.5 ${
-                item.pinned
-                  ? 'bg-emerald-950/55 border-gold-400/55'
-                  : 'pv-well border-white/10'
-              }`}
-            >
-              <div className="flex items-start justify-between gap-2">
-                <div className="min-w-0 space-y-1">
-                  <div className="flex items-center gap-1.5 flex-wrap">
-                    {item.pinned && (
-                      <span className="px-1.5 py-0.5 rounded bg-gold-400/20 border border-gold-300/50 text-[9.5px] font-extrabold text-gold-200">
-                        置頂
+          {items.map((item) => {
+            const cat = getAnnouncementCategoryMeta(item.category);
+            return (
+              <article
+                key={item.id}
+                className={`rounded-xl border p-3 space-y-1.5 ${cat.cardClass} ${
+                  item.pinned ? 'ring-1 ring-gold-300/55 shadow-lg' : ''
+                }`}
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0 space-y-1">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      {item.pinned && (
+                        <span className="px-1.5 py-0.5 rounded bg-gold-400/20 border border-gold-300/50 text-[9.5px] font-extrabold text-gold-200">
+                          置頂
+                        </span>
+                      )}
+                      <span
+                        className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[9.5px] font-extrabold ${cat.badgeClass}`}
+                      >
+                        <span>{cat.emoji}</span>
+                        <span>{cat.label}</span>
                       </span>
-                    )}
-                    <span
-                      className={`px-1.5 py-0.5 rounded border text-[9.5px] font-bold ${
-                        CATEGORY_BADGE[item.category] ?? CATEGORY_BADGE.broadcast
-                      }`}
-                    >
-                      {item.authorTag}
-                    </span>
-                    <span className="font-mono text-[10px] text-[#9ebbb0]">
-                      {formatTimeHM(item.createdAtMs)}
-                    </span>
+                      <span className="font-mono text-[10px] text-[#b4ccc1]">
+                        {formatTimeHM(item.createdAtMs)} · {item.authorTag}
+                      </span>
+                    </div>
+                    <h3 className={`font-bold text-sm break-words ${cat.titleClass}`}>{item.title}</h3>
                   </div>
-                  <h3 className="font-bold text-sm text-white break-words">{item.title}</h3>
-                </div>
                 {mode === 'gm' && canPublish && (
                   <div className="flex items-center gap-1 shrink-0">
                     <button
@@ -324,11 +312,12 @@ export const GmBroadcastPanel: React.FC<GmBroadcastPanelProps> = ({
                   </div>
                 )}
               </div>
-              <p className="text-xs text-[#d6e7df] whitespace-pre-wrap leading-relaxed break-words">
-                {item.body}
-              </p>
-            </article>
-          ))}
+                <p className="text-xs text-[#e4f0ea] whitespace-pre-wrap leading-relaxed break-words">
+                  {item.body}
+                </p>
+              </article>
+            );
+          })}
         </div>
       )}
     </section>
@@ -353,24 +342,29 @@ export const GmBroadcastPanel: React.FC<GmBroadcastPanelProps> = ({
         </h2>
 
         <form onSubmit={(e) => void handlePublish(e)} className="space-y-2.5">
-          <div className="grid grid-cols-4 gap-1.5">
-            {CATEGORY_OPTIONS.map((opt) => (
-              <button
-                key={opt.id}
-                type="button"
-                onClick={() => {
-                  audioFX.playTick();
-                  setCategory(opt.id);
-                }}
-                className={`min-h-[36px] px-1.5 py-1 rounded-lg border text-[10.5px] font-extrabold ${
-                  category === opt.id
-                    ? 'bg-gold-400 text-pine-950 border-gold-200'
-                    : 'pv-well border-white/15 text-[#bfd7cd]'
-                }`}
-              >
-                {opt.label}
-              </button>
-            ))}
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+            {ANNOUNCEMENT_CATEGORY_ORDER.map((catId) => {
+              const meta = ANNOUNCEMENT_CATEGORY_META[catId];
+              const selected = category === catId;
+              return (
+                <button
+                  key={catId}
+                  type="button"
+                  aria-pressed={selected}
+                  onClick={() => {
+                    audioFX.playTick();
+                    setCategory(catId);
+                  }}
+                  className={`min-h-[38px] px-2 py-1 rounded-xl border text-[11px] font-extrabold transition-colors ${
+                    selected
+                      ? meta.buttonActiveClass
+                      : 'pv-well border-white/15 text-[#bfd7cd] hover:text-white'
+                  }`}
+                >
+                  {meta.emoji} {meta.shortLabel}
+                </button>
+              );
+            })}
           </div>
 
           <input

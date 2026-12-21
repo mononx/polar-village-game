@@ -51,12 +51,25 @@ import {
 } from '../lib/areaControlSync';
 import {
   RIDDLE_COOLDOWN_MS,
+  deleteGmSecretRiddleInCloud,
   generateRiddleId,
   isValidRiddleKey,
   normalizeRiddleCode,
+  parseRiddleCodesInput,
   saveGmSecretRiddleInCloud,
   submitSecretRiddleAnswer,
 } from '../lib/secretRiddles';
+import {
+  fetchPlayerDebugStateInCloud,
+  gmClearPlayerRiddleClaimsInCloud,
+  gmForceUnbindPlayerInCloud,
+  gmGrantPlayerClueInCloud,
+  gmReadRawPathInCloud,
+  gmRemovePlayerClueInCloud,
+  gmSetPlayerExposureAndJailInCloud,
+  gmWriteRawPathInCloud,
+  setShowT000InCloud,
+} from '../lib/gmGodMode';
 import {
   URGENT_COUNTDOWN_THRESHOLD_MS,
   buildDefaultScheduleFromTimeline,
@@ -70,6 +83,7 @@ import {
   type ScheduleEvaluation,
 } from '../lib/gameSchedule';
 import {
+  ANNOUNCEMENT_CATEGORY_META,
   countUnreadAnnouncements,
   parseAnnouncementsList,
 } from '../lib/announcements';
@@ -2724,8 +2738,11 @@ describe('Workflow 13: Face-to-Face Item Confirmation, Urgent Timer Visuals, Num
     expect(jailedWrite).toContain("gm@polar-village.hk");
     expect(jailedWrite).toContain("staff@polar-village.hk");
     expect(jailedWrite).toContain("jailer@polar-village.hk");
-    expect(jailedWrite).toContain("newData.val() == false && auth.token.email == 'jailer@polar-village.hk'");
+    expect(jailedWrite).toContain("newData.val() == false && (auth.token.email == 'jailer@polar-village.hk' || auth.token.email == 'gm@polar-village.hk')");
+    const falseBranch = jailedWrite.slice(jailedWrite.indexOf("newData.val() == false"));
+    expect(falseBranch).not.toContain("staff@polar-village.hk");
     const jailedValidate = parsed.rules.snitchSystem.exposures.$targetCard.isJailed['.validate'];
+    expect(jailedValidate).toContain('gm@polar-village.hk');
     expect(jailedValidate).toContain('>= 5');
     expect(jailedValidate).toContain('jailer@polar-village.hk');
     expect(jailedValidate).toContain('jailedAtMs');
@@ -2973,6 +2990,227 @@ describe('Workflow 15: Hidden /workspace Secret Archive, Zero-Bulk-Read Rules & 
     expect(spa404Html).toContain('#/workspace');
   });
 });
+
+describe('Announcements Colors, GM Twist Card, Multi-Answer Riddles, and GM God Mode', () => {
+  it('applies distinct color palettes per announcement category on player and GM views', () => {
+    expect(ANNOUNCEMENT_CATEGORY_META.urgent.cardClass).toContain('rose');
+    expect(ANNOUNCEMENT_CATEGORY_META.broadcast.cardClass).toContain('gold');
+    expect(ANNOUNCEMENT_CATEGORY_META.info.cardClass).toContain('teal');
+    expect(ANNOUNCEMENT_CATEGORY_META.omen.cardClass).toContain('purple');
+
+    const annPageSrc = fs.readFileSync(path.resolve(__dirname, '../pages/AnnouncementsPage.tsx'), 'utf8');
+    expect(annPageSrc).toContain('getAnnouncementCategoryMeta');
+    expect(annPageSrc).toContain('cat.cardClass');
+    expect(annPageSrc).toContain('meta.buttonActiveClass');
+
+    const gmBroadcastSrc = fs.readFileSync(
+      path.resolve(__dirname, '../components/gm/GmBroadcastPanel.tsx'),
+      'utf8',
+    );
+    expect(gmBroadcastSrc).toContain('getAnnouncementCategoryMeta');
+    expect(gmBroadcastSrc).toContain('cat.cardClass');
+    expect(gmBroadcastSrc).toContain('meta.buttonActiveClass');
+    expect(gmBroadcastSrc).toContain('cat.label');
+  });
+
+  it('places a prominent one-click twist card inside GM Tab 1 (overview) strictly hidden from staff/jailer', () => {
+    const gmSrc = fs.readFileSync(path.resolve(__dirname, '../pages/GmDashboardPage.tsx'), 'utf8');
+    const overviewStart = gmSrc.indexOf("{isGmView && tab === 'overview' && (");
+    const rescueStart = gmSrc.indexOf("{tab === 'rescue' && (");
+    expect(overviewStart).toBeGreaterThan(-1);
+    expect(rescueStart).toBeGreaterThan(overviewStart);
+    const overviewSlice = gmSrc.slice(overviewStart, rescueStart);
+    expect(overviewSlice).toContain('中場反轉・一鍵切換');
+    expect(overviewSlice).toContain('handleGlobalTwistTap(!twistUnlocked)');
+    expect(overviewSlice).toContain('顯示反轉 QR 與廣播稿');
+  });
+
+  it('supports multi-answer secret riddles and blocks duplicate claims across aliases by riddleId', async () => {
+    const parsedInput = parseRiddleCodesInput('APPLE, 蘋果，red apple\napple\nBAD.KEY');
+    expect(parsedInput.normalizedCodes).toEqual(['APPLE', '蘋果', 'RED APPLE']);
+    expect(parsedInput.invalidCodes).toEqual(['BAD.KEY']);
+
+    const store = new Map<string, string>();
+    vi.stubGlobal('localStorage', {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        store.set(k, v);
+      },
+      removeItem: (k: string) => {
+        store.delete(k);
+      },
+    });
+    try {
+      const saveRes = await saveGmSecretRiddleInCloud({
+        id: 'riddle_multi_01',
+        code: 'APPLE, 蘋果, RED APPLE',
+        title: '蘋果謎題',
+        rewardType: 'message',
+        rewardTitle: '秘密提示',
+        rewardMessage: '鐘樓三樓左轉。',
+        active: true,
+        nowMs: 1_765_700_000_000,
+      });
+      expect(saveRes.ok).toBe(true);
+      if (saveRes.ok) {
+        expect(saveRes.riddle.normalizedCodes).toEqual(['APPLE', '蘋果', 'RED APPLE']);
+        expect(saveRes.riddle.code).toBe('APPLE');
+        expect(saveRes.riddle.normalizedCode).toBe('APPLE');
+      }
+
+      // First claim using alias 蘋果 succeeds
+      const claim1 = await submitSecretRiddleAnswer({
+        rawAnswer: ' 蘋果 ',
+        cardSerial: '9',
+        playerName: '阿九',
+        nowMs: 1_765_700_001_000,
+      });
+      expect(claim1.status).toBe('claimed');
+
+      // Second attempt using a DIFFERENT accepted alias RED APPLE is blocked by riddleId
+      const claim2 = await submitSecretRiddleAnswer({
+        rawAnswer: 'red apple',
+        cardSerial: '9',
+        playerName: '阿九',
+        nowMs: 1_765_700_002_000,
+      });
+      expect(claim2.status).toBe('already_claimed');
+
+      // Delete works cleanly
+      const delRes = await deleteGmSecretRiddleInCloud({
+        id: 'riddle_multi_01',
+        normalizedCode: 'APPLE',
+        normalizedCodes: ['APPLE', '蘋果', 'RED APPLE'],
+      });
+      expect(delRes.ok).toBe(true);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+
+    const riddlePageSrc = fs.readFileSync(
+      path.resolve(__dirname, '../pages/PermanentRiddlePage.tsx'),
+      'utf8',
+    );
+    expect(riddlePageSrc).toContain('此謎題的獎勵已領取過');
+  });
+
+  it('supports GM God Mode rescue helpers, raw inspector guardrails, T000 toggle, and FIREBASE_SETUP.md root bypass', async () => {
+    const store = new Map<string, string>();
+    vi.stubGlobal('localStorage', {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        store.set(k, v);
+      },
+      removeItem: (k: string) => {
+        store.delete(k);
+      },
+    });
+    try {
+      // T000 toggle
+      const toggleOff = await setShowT000InCloud(false, 1_765_700_000_000);
+      expect(toggleOff.ok).toBe(true);
+      const readDev = await gmReadRawPathInCloud('gameSystem/devConfig');
+      expect(readDev.ok).toBe(true);
+      if (readDev.ok) {
+        expect((readDev.value as { showT000: boolean }).showT000).toBe(false);
+      }
+
+      // Root overwrite must be rejected
+      const badWrite = await gmWriteRawPathInCloud('/', '{}');
+      expect(badWrite.ok).toBe(false);
+
+      // Grant & remove clue
+      const grant = await gmGrantPlayerClueInCloud({
+        cardSerial: '5',
+        missionId: 'gm_rescue_1',
+        missionTitle: '救場補發',
+        clueTitle: '補發線索標題',
+        clueBody: '補發線索內文',
+        nowMs: 1_765_700_001_000,
+      });
+      expect(grant.ok).toBe(true);
+
+      // Jail & release via God Mode
+      const jailRes = await gmSetPlayerExposureAndJailInCloud({
+        cardSerial: '5',
+        exposedCount: 5,
+        isJailed: true,
+        nowMs: 1_765_700_002_000,
+      });
+      expect(jailRes.ok).toBe(true);
+      if (jailRes.ok) expect(jailRes.record.isJailed).toBe(true);
+
+      const relRes = await gmSetPlayerExposureAndJailInCloud({
+        cardSerial: '5',
+        exposedCount: 2,
+        isJailed: false,
+        clearExposedBy: true,
+        nowMs: 1_765_700_003_000,
+      });
+      expect(relRes.ok).toBe(true);
+      if (relRes.ok) {
+        expect(relRes.record.isJailed).toBe(false);
+        expect(relRes.record.exposedCount).toBe(2);
+      }
+
+      const snap = await fetchPlayerDebugStateInCloud('5');
+      expect(snap.ok).toBe(true);
+      if (snap.ok) {
+        expect(snap.snapshot.clues.some((c) => c.missionId === 'gm_rescue_1')).toBe(true);
+        expect(snap.snapshot.exposure?.isJailed).toBe(false);
+        expect(snap.snapshot.exposure?.exposedCount).toBe(2);
+      }
+
+      const rmClue = await gmRemovePlayerClueInCloud('5', 'gm_rescue_1');
+      expect(rmClue.ok).toBe(true);
+      const rmRiddles = await gmClearPlayerRiddleClaimsInCloud('5');
+      expect(rmRiddles.ok).toBe(true);
+      const unbind = await gmForceUnbindPlayerInCloud('5');
+      expect(unbind.ok).toBe(true);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+
+    // Verify FIREBASE_SETUP.md root God Mode, devConfig, and every .validate bypass
+    const setupMd = fs.readFileSync(path.resolve(__dirname, '../../FIREBASE_SETUP.md'), 'utf8');
+    const jsonMatch = setupMd.match(/```json\s*([\s\S]*?)```/);
+    expect(jsonMatch).not.toBeNull();
+    const parsed = JSON.parse(jsonMatch![1]) as { rules: Record<string, unknown> };
+    expect(parsed.rules['.read']).toBe("auth != null && auth.token.email == 'gm@polar-village.hk'");
+    expect(parsed.rules['.write']).toBe("auth != null && auth.token.email == 'gm@polar-village.hk'");
+    const gameSys = parsed.rules.gameSystem as { devConfig?: { '.read': boolean; '.write': string } };
+    expect(gameSys.devConfig?.['.read']).toBe(true);
+    expect(gameSys.devConfig?.['.write']).toContain('gm@polar-village.hk');
+
+    const checkValidate = (node: unknown, p = ''): void => {
+      if (!node || typeof node !== 'object') return;
+      for (const [k, v] of Object.entries(node as Record<string, unknown>)) {
+        const cur = p ? `${p}/${k}` : k;
+        if (k === '.validate') {
+          expect(typeof v, cur).toBe('string');
+          expect(String(v), cur).toContain("auth.token.email == 'gm@polar-village.hk'");
+        } else if (v && typeof v === 'object') {
+          checkValidate(v, cur);
+        }
+      }
+    };
+    checkValidate(parsed.rules);
+
+    // Zero 破曉 & zero plaintext PINs in new files
+    for (const rel of [
+      '../lib/gmGodMode.ts',
+      '../components/gm/GmDevModePanel.tsx',
+      '../../FIREBASE_SETUP.md',
+    ]) {
+      const src = fs.readFileSync(path.resolve(__dirname, rel), 'utf8');
+      expect(src).not.toContain('破曉');
+      if (!rel.endsWith('.md')) {
+        expect(src).not.toContain('660125');
+      }
+    }
+  });
+});
+
 
 
 

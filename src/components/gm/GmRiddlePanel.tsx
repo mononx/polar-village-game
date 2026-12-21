@@ -19,8 +19,7 @@ import type { LiveConnectionStatus, StaffCloudRole } from '../../lib/liveSync';
 import {
   clearAllRiddleClaimsInCloud,
   deleteGmSecretRiddleInCloud,
-  isValidRiddleKey,
-  normalizeRiddleCode,
+  parseRiddleCodesInput,
   saveGmSecretRiddleInCloud,
   subscribeGmSecretRiddles,
   type RiddleRewardType,
@@ -39,7 +38,7 @@ export interface GmRiddlePanelProps {
 
 interface RiddleDraft {
   id?: string;
-  prevNormalizedCode?: string;
+  prevNormalizedCodes?: string[];
   code: string;
   title: string;
   rewardType: RiddleRewardType;
@@ -143,8 +142,9 @@ export const GmRiddlePanel: React.FC<GmRiddlePanelProps> = ({
     return map;
   }, [claims]);
 
-  const normalizedDraftCode = editingDraft ? normalizeRiddleCode(editingDraft.code) : '';
-  const draftCodeValid = editingDraft ? isValidRiddleKey(normalizedDraftCode) : true;
+  const parsedDraftCodes = editingDraft
+    ? parseRiddleCodesInput(editingDraft.code)
+    : { codes: [], normalizedCodes: [], invalidCodes: [] };
 
   const handleSaveDraft = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -169,7 +169,7 @@ export const GmRiddlePanel: React.FC<GmRiddlePanelProps> = ({
         nowMs: Date.now() + serverTimeOffsetRef.current,
         updatedBy: cloudRole === 'command' ? '總控' : '本機',
       },
-      editingDraft.prevNormalizedCode,
+      editingDraft.prevNormalizedCodes,
       riddles,
     );
 
@@ -182,7 +182,7 @@ export const GmRiddlePanel: React.FC<GmRiddlePanelProps> = ({
 
     audioFX.playVictory();
     setEditingDraft(null);
-    const okMsg = `✅ 已儲存永久解題暗號「${res.riddle.normalizedCode}」（${res.riddle.title}）`;
+    const okMsg = `✅ 已儲存永久解題暗號「${res.riddle.normalizedCodes.join(' / ')}」（${res.riddle.title}）`;
     setFeedback({ ok: true, msg: okMsg });
     onToast?.(okMsg);
   };
@@ -204,7 +204,7 @@ export const GmRiddlePanel: React.FC<GmRiddlePanelProps> = ({
       return;
     }
     audioFX.playTick();
-    onToast?.(`已刪除暗號「${r.normalizedCode}」`);
+    onToast?.(`已刪除暗號「${r.normalizedCodes.join(' / ')}」`);
   };
 
   const handleClearClaims = async () => {
@@ -315,23 +315,42 @@ export const GmRiddlePanel: React.FC<GmRiddlePanelProps> = ({
             </button>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <div className="space-y-2.5">
             <div>
               <label className="block text-[10.5px] font-bold text-gold-300 mb-1">
-                暗號密碼（自動去頭尾空白轉大寫）
+                可接受的正確答案（逗號 , 或換行分隔多組答案，自動去空格轉大寫）
               </label>
-              <input
-                type="text"
+              <textarea
+                rows={2}
                 value={editingDraft.code}
                 onChange={(e) => setEditingDraft({ ...editingDraft, code: e.target.value })}
-                placeholder="輸入正確答案字串…"
-                className="w-full min-h-[40px] px-3 py-1.5 rounded-xl pv-well border border-gold-500/35 font-mono text-xs font-bold text-white"
+                placeholder="APPLE, 蘋果, RED APPLE"
+                className="w-full min-h-[60px] px-3 py-2 rounded-xl pv-well border border-gold-500/35 font-mono text-xs font-bold text-white leading-relaxed"
               />
-              {editingDraft.code && (
-                <div className={`text-[10px] mt-1 font-mono ${draftCodeValid ? 'text-emerald-300' : 'text-rose-300'}`}>
-                  {draftCodeValid
-                    ? `Firebase Key：${normalizedDraftCode}`
-                    : '⚠️ 不可包含 . # $ [ ] / 符號'}
+              {editingDraft.code.trim() && (
+                <div className="mt-1.5 space-y-1">
+                  {parsedDraftCodes.invalidCodes.length > 0 && (
+                    <div className="text-[10px] font-mono text-rose-300">
+                      ⚠️ 以下答案含禁用字元（. # $ [ ] /）或過長：{parsedDraftCodes.invalidCodes.join('、')}
+                    </div>
+                  )}
+                  {parsedDraftCodes.normalizedCodes.length > 0 && (
+                    <div className="space-y-1">
+                      <div className="text-[10px] text-emerald-300 font-bold">
+                        將寫入 {parsedDraftCodes.normalizedCodes.length} 組索引鍵（皆指向同一題 ID，防重複領獎）：
+                      </div>
+                      <div className="flex flex-wrap gap-1">
+                        {parsedDraftCodes.normalizedCodes.map((nc) => (
+                          <span
+                            key={nc}
+                            className="px-2 py-0.5 rounded bg-emerald-950/80 border border-emerald-400/45 font-mono text-[10px] font-bold text-emerald-200"
+                          >
+                            {nc}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                 </div>
               )}
             </div>
@@ -497,9 +516,19 @@ export const GmRiddlePanel: React.FC<GmRiddlePanelProps> = ({
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0 space-y-1">
                     <div className="flex items-center gap-1.5 flex-wrap">
-                      <span className="px-2 py-0.5 rounded bg-gold-500/20 border border-gold-400/50 font-mono text-[11px] font-extrabold text-gold-200">
-                        {r.normalizedCode}
-                      </span>
+                      {r.normalizedCodes.map((nc) => (
+                        <span
+                          key={nc}
+                          className="px-2 py-0.5 rounded bg-gold-500/20 border border-gold-400/50 font-mono text-[11px] font-extrabold text-gold-200"
+                        >
+                          {nc}
+                        </span>
+                      ))}
+                      {r.normalizedCodes.length > 1 && (
+                        <span className="px-1.5 py-0.5 rounded bg-sky-950/80 border border-sky-400/45 text-[10px] font-bold text-sky-200">
+                          {r.normalizedCodes.length} 組答案
+                        </span>
+                      )}
                       <span
                         className={`px-2 py-0.5 rounded text-[10px] font-bold border ${
                           r.active
@@ -528,8 +557,8 @@ export const GmRiddlePanel: React.FC<GmRiddlePanelProps> = ({
                           audioFX.playTick();
                           setEditingDraft({
                             id: r.id,
-                            prevNormalizedCode: r.normalizedCode,
-                            code: r.code,
+                            prevNormalizedCodes: r.normalizedCodes,
+                            code: r.codes.join(', '),
                             title: r.title,
                             rewardType: r.rewardType,
                             clueTitle: r.clueTitle ?? '',
