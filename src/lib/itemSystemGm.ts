@@ -1,7 +1,7 @@
 import { isLiveSyncConfigured } from './firebaseConfig';
 import {
+  ensureAnyManagementAuthReady,
   ensureCommandAuthReady,
-  ensureStaffAuthReady,
   formatLiveSyncErrorZh,
   getFirebaseDatabaseLazy,
   runTransactionWithLiveSeed,
@@ -343,9 +343,9 @@ export async function setGameItemStatusInCloud(
   }
 
   try {
-    const staffAuth = await ensureStaffAuthReady();
+    const staffAuth = await ensureAnyManagementAuthReady();
     if (!staffAuth.ok) {
-      return { ok: false, error: '請先登入總控或關主雲端帳號' };
+      return { ok: false, error: '請先登入總控、關主或獄卒雲端帳號' };
     }
     const [db, { get, ref, update }] = await Promise.all([
       getFirebaseDatabaseLazy(),
@@ -547,4 +547,67 @@ export async function seedDemoGameItemsInCloud(
   } catch (err) {
     return { ok: false, error: formatLiveSyncErrorZh(err) };
   }
+}
+
+export async function lookupItemByPublicCodeForStaff(
+  rawCode: string,
+  nowMs = Date.now(),
+): Promise<{ ok: true; item: GameItemRecord | null } | { ok: false; error: string }> {
+  const norm = normalizeItemId(rawCode);
+  if (!isValidItemId(norm)) {
+    return { ok: false, error: '請輸入有效卡面公開碼（3–32 位英文字母、數字或橫線，例如 PUB-XXXX）' };
+  }
+  const ts = Math.max(1, Math.floor(Number.isFinite(nowMs) ? nowMs : Date.now()));
+
+  if (!isLiveSyncConfigured()) {
+    const map = readLocalFallbackItemsMap(ts);
+    const found =
+      Object.values(map).find((item) => item.publicCode === norm || item.id === norm) ?? null;
+    return { ok: true, item: found };
+  }
+
+  try {
+    const staffAuth = await ensureAnyManagementAuthReady();
+    if (!staffAuth.ok) {
+      return { ok: false, error: '請先登入總控、關主或獄卒雲端帳號後再查驗道具' };
+    }
+    const [db, { get, ref }] = await Promise.all([
+      getFirebaseDatabaseLazy(),
+      import('firebase/database'),
+    ]);
+    const mapSnap = await get(ref(db, `${ITEM_SYSTEM_ROOT}/publicToSecret/${norm}`));
+    const mappedVal = mapSnap.val();
+    const secretPin =
+      typeof mappedVal === 'string' && mappedVal.trim() ? normalizeItemId(mappedVal) : norm;
+    const itemSnap = await get(ref(db, `${ITEM_SYSTEM_ROOT}/secretItems/${secretPin}`));
+    if (!itemSnap.exists()) {
+      return { ok: true, item: null };
+    }
+    const parsed = parseGameItemRecord(secretPin, itemSnap.val(), ts);
+    return { ok: true, item: parsed };
+  } catch (err) {
+    return { ok: false, error: formatLiveSyncErrorZh(err) };
+  }
+}
+
+function escapeCsvCell(value: string | number): string {
+  const s = String(value ?? '');
+  if (/[",\r\n]/.test(s)) {
+    return `"${s.replace(/"/g, '""')}"`;
+  }
+  return s;
+}
+
+export function exportDualCodeItemsCsv(items: GameItemRecord[]): string {
+  const header = ['私密核銷碼', '公開驗證碼', '道具名稱', '狀態', '已用次數', '最大次數', '功能說明'];
+  const rows = items.map((item) => [
+    item.id,
+    item.publicCode || item.id,
+    item.name,
+    item.status,
+    item.usedCount,
+    item.maxUses,
+    item.description || '',
+  ]);
+  return [header, ...rows].map((r) => r.map(escapeCsvCell).join(',')).join('\r\n');
 }

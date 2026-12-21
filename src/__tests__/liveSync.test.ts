@@ -12,6 +12,7 @@ import { computeRemainingSec, sanitizeLiveClock, type LiveClockState } from '../
 import {
   canStaffCollaborate,
   canStaffControlLiveSync,
+  canUserForceJail,
   canUserOperateJailer,
   classifyLiveSyncError,
   evaluateSubmittedPlayerScore,
@@ -313,12 +314,14 @@ describe('Twist Sync Decision & Clock Offset Math', () => {
       'utf8',
     );
     expect(gmDash).toContain('canStaffControlLiveSync');
-    expect(gmDash).toContain('🔒 全場計時由總控統一操作');
-    expect(gmDash).toContain('查看全場時段（${TIMELINE_STEPS.length} 步總表・唯讀）');
-    expect(gmDash).toContain('🔑 我是總控／後備接手：展開主控登入');
     expect(gmDash).toContain('isCloudCommand');
-    expect(gmDash).toContain('PlayerScoreOverviewPanel');
-    expect(gmDash).toContain('DuskAuctionPanel');
+    expect(gmDash).toContain('戰況總覽');
+    expect(gmDash).toContain('現場救援與查驗');
+    expect(gmDash).toContain('公告與廣播');
+    expect(gmDash).toContain('AreaControlPanel');
+    expect(gmDash).toContain('GmSnitchPanel');
+    expect(gmDash).toContain('FrontlineJailPanel');
+    expect(gmDash).not.toContain('PlayerScoreOverviewPanel');
   });
 });
 
@@ -346,6 +349,7 @@ describe('2-Tier Staff Auth Roles & Multi-Staff Dusk Auction Sync', () => {
       getStaffCloudRole({ uid: '4', email: 'editor@polar-village.hk' }, 'gm@polar-village.hk'),
     ).toBe('none');
 
+    // Strictly ONLY jailer may release jailed players
     expect(canUserOperateJailer(null)).toBe(false);
     expect(canUserOperateJailer({ uid: 'a', email: 'staff@polar-village.hk' })).toBe(false);
     expect(canUserOperateJailer({ uid: 'e', email: 'editor@polar-village.hk' })).toBe(false);
@@ -353,7 +357,14 @@ describe('2-Tier Staff Auth Roles & Multi-Staff Dusk Auction Sync', () => {
       false,
     );
     expect(canUserOperateJailer({ uid: 'j', email: 'JAILER@POLAR-VILLAGE.HK' })).toBe(true);
-    expect(canUserOperateJailer({ uid: 'g', email: 'gm@polar-village.hk' })).toBe(true);
+    expect(canUserOperateJailer({ uid: 'g', email: 'gm@polar-village.hk' })).toBe(false);
+
+    // ALL management accounts (gm, staff, jailer) may force-jail
+    expect(canUserForceJail(null)).toBe(false);
+    expect(canUserForceJail({ uid: 'e', email: 'editor@polar-village.hk' })).toBe(false);
+    expect(canUserForceJail({ uid: 'g', email: 'gm@polar-village.hk' })).toBe(true);
+    expect(canUserForceJail({ uid: 's', email: 'staff@polar-village.hk' })).toBe(true);
+    expect(canUserForceJail({ uid: 'j', email: 'jailer@polar-village.hk' })).toBe(true);
 
     expect(canStaffCollaborate({ syncConfigured: false, cloudRole: 'none' })).toBe(true);
     expect(canStaffCollaborate({ syncConfigured: true, cloudRole: 'none' })).toBe(false);
@@ -699,19 +710,16 @@ describe('Player Score Submission, Review Parsing, Leaderboard Sorting & RTDB Ru
     expect(navBar).not.toContain('#/score');
 
     const gmDash = fs.readFileSync(path.resolve(__dirname, '..', 'pages/GmDashboardPage.tsx'), 'utf8');
-    expect(gmDash).toContain("tab === 'scores'");
-    expect(gmDash).toContain('玩家分數總覽');
-    expect(gmDash).toContain('PlayerScoreOverviewPanel');
+    expect(gmDash).not.toContain('PlayerScoreOverviewPanel');
     expect(gmDash).not.toContain('終局結算算盤');
     expect(gmDash).not.toContain('單人手動算盤');
     expect(gmDash).not.toContain('帶入算盤');
+    expect(gmDash).toContain('戰況總覽');
+    expect(gmDash).toContain('總控設定與維護');
 
-    const overviewPanel = fs.readFileSync(
-      path.resolve(__dirname, '..', 'components/gm/PlayerScoreOverviewPanel.tsx'),
-      'utf8',
-    );
-    expect(overviewPanel).not.toContain('帶入算盤');
-    expect(overviewPanel).toContain('全場唯一隱藏加分核實狀態');
+    expect(
+      fs.existsSync(path.resolve(__dirname, '..', 'components/gm/PlayerScoreOverviewPanel.tsx')),
+    ).toBe(false);
   });
 });
 
@@ -873,7 +881,8 @@ describe('Personal Plot & Clue Vault (Zero-Spoiler Crypto, Parsers & RTDB Rules)
 
     const allUnlocks = parseAllPlayersUnlocks({
       'PV-99': { profile: { playerName: '假卡' } },
-      'pv-03': {
+      'PV-03': { profile: { playerName: '舊格式不應蓋過' } },
+      '3': {
         profile: { playerName: '小明', updatedAtMs: 300 },
         clues: {
           m_ok_1: {

@@ -931,12 +931,11 @@ describe('Zero-Spoiler Participant Guarantees & Twist Auto-Unlock Validation', (
 
     const gmDash = readSrc('pages/GmDashboardPage.tsx');
     expect(gmDash).toContain('BottomSheetModal');
-    expect(gmDash).toContain('我的任務');
-    expect(gmDash).toContain('全場計時');
-    expect(gmDash).toContain('煙囪暗拍');
-    expect(gmDash).toContain('據點佔領');
-    expect(gmDash).toContain('查答案');
-    expect(gmDash).toContain('重設這部手機的測試紀錄');
+    expect(gmDash).toContain('戰況總覽');
+    expect(gmDash).toContain('現場救援與查驗');
+    expect(gmDash).toContain('公告與廣播');
+    expect(gmDash).toContain('總控設定與維護');
+    expect(gmDash).toContain('僅重設這部手機的測試紀錄');
 
     const staffHandbook = readSrc('components/gm/StaffHandbookPanel.tsx');
     expect(staffHandbook).toContain('BottomSheetModal');
@@ -1107,7 +1106,7 @@ describe('Progressive Disclosure UX Contracts (Participant & Staff)', () => {
     expect(shell).toContain('請關主核對時間紀錄');
   });
 
-  it('GmDashboardPage.tsx enforces Privacy Veil on answers and lifted role-aware smart staff tabs', () => {
+  it('GmDashboardPage.tsx enforces Privacy Veil on answers and simplified role-scoped tabs', () => {
     const gmDash = readSrc('pages/GmDashboardPage.tsx');
     // Privacy Veil defaults & controls
     expect(gmDash).toContain('const ANSWER_VEIL_AUTO_HIDE_SEC = 25');
@@ -1119,15 +1118,16 @@ describe('Progressive Disclosure UX Contracts (Participant & Staff)', () => {
     // Auto-re-veil on switch, QR, and tab change while QR stays 1-tap
     expect(gmDash).toContain('hideAnswerVeil()');
     expect(gmDash).toContain('📱 顯示此題 QR（大圖給玩家掃）');
-    expect(gmDash).toContain("if (tab !== 'tools')");
+    expect(gmDash).toContain("if (tab !== 'rescue')");
 
-    // Lifted roleId + smart role/phase-aware tab bar + 1-tap all-tools toggle
-    expect(gmDash).toContain("const STAFF_ROLE_STORAGE_KEY = 'polar_staff_selected_role_v1'");
-    expect(gmDash).toContain("const STAFF_SHOW_ALL_TABS_KEY = 'polar_staff_show_all_tabs_v1'");
-    expect(gmDash).toContain('roleId={roleId}');
-    expect(gmDash).toContain('onChangeRole={setRoleId}');
-    expect(gmDash).toContain('twistUnlocked || clock.stepIdx >= TWIST_STEP_IDX');
-    expect(gmDash).toContain('＋ 全部工具');
+    // Simplified 3-tab GM / 2-tab frontline + gear modal isolation
+    expect(gmDash).toContain('戰況總覽');
+    expect(gmDash).toContain('現場救援與查驗');
+    expect(gmDash).toContain('公告與廣播');
+    expect(gmDash).toContain("isGmView ? 'grid-cols-3' : 'grid-cols-2'");
+    expect(gmDash).toContain('open={isGmView && activeModal === \'settings\'}');
+    expect(gmDash).not.toContain('STAFF_SHOW_ALL_TABS_KEY');
+    expect(gmDash).not.toContain('＋ 全部工具');
     expect(gmDash).not.toContain('1225');
   });
 

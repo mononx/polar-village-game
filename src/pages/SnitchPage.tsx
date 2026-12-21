@@ -43,6 +43,7 @@ import {
 import { ChristmasGarlandDivider } from '../components/ChristmasAtmosphere';
 import { BottomSheetModal } from '../components/ui/BottomSheetModal';
 import { GmSnitchPanel } from '../components/gm/GmSnitchPanel';
+import { FrontlineJailPanel } from '../components/gm/FrontlineJailPanel';
 import { EditableText } from '../components/EditableText';
 
 export interface SnitchPageProps {
@@ -271,6 +272,7 @@ export const SnitchPage: React.FC<SnitchPageProps> = ({
   }, [roster, identity]);
 
   if (isGmMode) {
+    const isCommandCloud = !syncConfigured || cloudRole === 'command';
     return (
       <div className="max-w-lg mx-auto px-3.5 pt-4 pb-8 space-y-4">
         <header className="flex items-center justify-between gap-2">
@@ -283,22 +285,36 @@ export const SnitchPage: React.FC<SnitchPageProps> = ({
             className="min-h-[44px] px-3 py-2 rounded-xl pv-btn-ghost text-xs font-extrabold flex items-center gap-1.5 shrink-0"
           >
             <ArrowLeft className="w-4 h-4 shrink-0" aria-hidden="true" />
-            <span>返回 GM</span>
+            <span>返回控場台</span>
           </button>
           <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-gold-500/15 border border-gold-400/45 text-[10.5px] font-extrabold text-gold-200">
             <Shield className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>GM 篤灰總覽</span>
+            <span>{isCommandCloud ? 'GM 篤灰總覽' : '前線坐監控管'}</span>
           </span>
         </header>
 
-        <GmSnitchPanel
-          syncConfigured={syncConfigured}
-          liveStatus={liveStatus}
-          cloudRole={cloudRole}
-          serverTimeOffsetMs={serverTimeOffsetMs}
-          onOpenCloudLogin={onGoToGmLogin}
-          onNavigate={onNavigate}
-        />
+        {isCommandCloud ? (
+          <GmSnitchPanel
+            syncConfigured={syncConfigured}
+            liveStatus={liveStatus}
+            cloudRole={cloudRole}
+            serverTimeOffsetMs={serverTimeOffsetMs}
+            hideMaintenanceSection
+            onOpenCloudLogin={onGoToGmLogin}
+            onNavigate={onNavigate}
+          />
+        ) : (
+          <FrontlineJailPanel
+            syncConfigured={syncConfigured}
+            liveStatus={liveStatus}
+            cloudRole={cloudRole}
+            canRelease={cloudRole === 'jailer'}
+            canForceJail={cloudRole === 'staff' || cloudRole === 'jailer'}
+            actorLabel={cloudRole === 'jailer' ? '獄卒強制收押' : '關主強制收押'}
+            serverTimeOffsetMs={serverTimeOffsetMs}
+            onOpenCloudLogin={onGoToGmLogin}
+          />
+        )}
       </div>
     );
   }

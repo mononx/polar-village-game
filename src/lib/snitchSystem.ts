@@ -9,7 +9,7 @@ import {
   runTransactionWithLiveSeed,
   subscribeAuthedRtdbValue,
 } from './liveSync';
-import { getAllOfficialCardSerials, toPlayerProfileKey } from './playerConfig';
+import { getAllOfficialCardSerials, isCanonicalCardSerialKey, toPlayerProfileKey } from './playerConfig';
 import {
   ensurePlayerAuthWithOwnerSync,
   ensurePlayerCloudAuth,
@@ -166,6 +166,8 @@ export function parseSnitchRoster(raw: unknown): SnitchRosterEntry[] {
   const map = new Map<string, string>();
   for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
     if (v === null || v === undefined) continue;
+    // Skip legacy alias keys (e.g. `PV-01`) so they never overwrite canonical `1`.
+    if (!isCanonicalCardSerialKey(k)) continue;
     const serial = normalizeCardSerial(k);
     if (!isValidCardSerialFormat(serial)) continue;
     let name = '';

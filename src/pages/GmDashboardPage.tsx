@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 // @ts-expect-error qrcode has no bundled TypeScript declaration file
 import QRCode from 'qrcode';
-import { STAFF_ROLES, TIMELINE_STEPS, TWIST_STEP_IDX, type StaffRoleId, type TimelineStep } from '../data/handbook';
+import { STAFF_ROLES, TIMELINE_STEPS, type StaffRoleId, type TimelineStep } from '../data/handbook';
 import { useSiteCopy } from '../context/SiteCopyContext';
 import { OFFICIAL_PLAYER_COUNT } from '../lib/playerConfig';
 import {
@@ -21,15 +21,13 @@ import {
 import { getFirebaseConfig, isLiveSyncConfigured } from '../lib/firebaseConfig';
 import {
   canStaffControlLiveSync,
+  clearAllPlayerScoresInCloud,
   getStaffCloudRole,
   isStaffSignOutInProgress,
   publishCloudLiveState,
   signInStaffCloud,
   signOutStaffCloud,
-  subscribePlayerScoresAndReviews,
   subscribeStaffCloudAuth,
-  type CloudPlayerScore,
-  type CloudScoreReviewsState,
   type LiveAuthUser,
   type LiveConnectionStatus,
 } from '../lib/liveSync';
@@ -39,38 +37,44 @@ import {
   type PlayerPlotRecord,
   type PlotConfig,
 } from '../lib/personalPlot';
-import { subscribeGmPersonalPlot } from '../lib/personalPlotGm';
+import {
+  clearAllPlotUnlocksInCloud,
+  subscribeGmPersonalPlot,
+} from '../lib/personalPlotGm';
+import { clearAllPrizeRedemptionsInCloud } from '../lib/prizeRedemptionGm';
+import { clearAllRiddleClaimsInCloud } from '../lib/secretRiddles';
+import { clearAllGameLedgerInCloud } from '../lib/gmEventLedger';
+import { clearAllSecretScriptClaimsInCloud } from '../lib/secretScriptsGm';
+import { resetCloudAreaControl } from '../lib/areaControlSync';
+import {
+  clearAllSnitchSubmissionsInCloud,
+  savePlayerFactionInCloud,
+  subscribeGmSnitchOverview,
+  syncOfficialFactionsToCloud,
+  type GmFactionEntry,
+} from '../lib/snitchSystemGm';
 import { clearPuzzleSession, formatMMSS } from '../lib/storage';
 import { audioFX } from '../lib/audio';
 import { OMEN_CARDS } from '../data/lore';
 import { PUZZLE_REGISTRY } from '../puzzles/registry';
 import { FORMAL_MISSION_COUNT, PHYSICAL_PUZZLES } from '../data/physicalPuzzles';
 import { SeededAnswerPreview } from '../components/GmPinModal';
-import {
-  DEFAULT_LEDGER_CONFIG,
-  roleIdToDefaultStationId,
-  subscribeGameLedger,
-  setLedgerVisibilityConfigInCloud,
-  type GmLedgerEvent,
-  type LedgerConfig,
-} from '../lib/gmEventLedger';
 import { ChristmasGarlandDivider } from '../components/ChristmasAtmosphere';
-import { StaffHandbookPanel } from '../components/gm/StaffHandbookPanel';
-import { DuskAuctionPanel } from '../components/gm/DuskAuctionPanel';
 import { AreaControlPanel } from '../components/gm/AreaControlPanel';
-import { GmCluesPanel } from '../components/gm/GmCluesPanel';
-import { GmPrizeRedeemPanel } from '../components/gm/GmPrizeRedeemPanel';
-import { GmEventConfirmPanel } from '../components/gm/GmEventConfirmPanel';
-import { GmItemManagerPanel } from '../components/gm/GmItemManagerPanel';
 import { GmSnitchPanel } from '../components/gm/GmSnitchPanel';
+import { FrontlineJailPanel } from '../components/gm/FrontlineJailPanel';
+import { StaffItemQuickCheckCard } from '../components/gm/StaffItemQuickCheckCard';
+import { GmBroadcastPanel } from '../components/gm/GmBroadcastPanel';
+import { GmItemManagerPanel } from '../components/gm/GmItemManagerPanel';
 import { GmRiddlePanel } from '../components/gm/GmRiddlePanel';
 import { GmWorkspacePanel } from '../components/gm/GmWorkspacePanel';
+import { GmCluesPanel } from '../components/gm/GmCluesPanel';
+import { GmPrizeRedeemPanel } from '../components/gm/GmPrizeRedeemPanel';
 import { GmSchedulePanel } from '../components/gm/GmSchedulePanel';
-import { PlayerScoreOverviewPanel } from '../components/gm/PlayerScoreOverviewPanel';
+import { StaffHandbookPanel } from '../components/gm/StaffHandbookPanel';
 import type { GameScheduleState } from '../lib/gameSchedule';
 import { ensureInitialWorkspaceFileInCloud } from '../lib/secretWorkspaces';
 import { BottomSheetModal } from '../components/ui/BottomSheetModal';
-import { publishAnnouncementInCloud } from '../lib/announcements';
 import {
   clearGmSession,
   isGmSessionUnlocked,
@@ -78,16 +82,14 @@ import {
 } from '../lib/roleSession';
 import {
   AlertTriangle,
-  Award,
-  Backpack,
+  BarChart3,
+  BookOpen,
   ChevronDown,
   ChevronRight,
   ChevronUp,
-  ClipboardCheck,
   Cloud,
   Copy,
   ExternalLink,
-  Gift,
   KeyRound,
   Lock,
   LogOut,
@@ -98,16 +100,14 @@ import {
   Printer,
   QrCode,
   RotateCcw,
-  ScrollText,
   Settings,
-  ShieldAlert,
   ShieldCheck,
   SkipBack,
   SkipForward,
   Sparkles,
-  Terminal,
-  Unlock,
+  Trash2,
   Upload,
+  Wrench,
   X,
 } from 'lucide-react';
 
@@ -115,7 +115,7 @@ const GM_LOGIN_CD_UNTIL_KEY = 'polar_gm_login_cd_until_v1';
 const GM_DRAWN_OMEN_KEY = 'polar_gm_drawn_omen_v1';
 const GM_ACTIVE_TAB_KEY = 'polar_gm_active_tab_v1';
 const STAFF_ROLE_STORAGE_KEY = 'polar_staff_selected_role_v1';
-const STAFF_SHOW_ALL_TABS_KEY = 'polar_staff_show_all_tabs_v1';
+const OFFLINE_CONSOLE_ROLE_KEY = 'polar_offline_console_role_v1';
 const GM_LOGIN_MAX_ATTEMPTS = 3;
 const GM_LOGIN_LOCKOUT_MS = 5000;
 const ANSWER_VEIL_AUTO_HIDE_SEC = 25;
@@ -134,18 +134,14 @@ const GM_BACKUP_KEYS = [
   'polar_gm_area_decree_target_v1',
 ] as const;
 
-type GmTab = 'handbook' | 'clock' | 'dusk' | 'area' | 'tools' | 'scores' | 'clues' | 'ops';
-type GmOpsSubTab = 'redeem' | 'events' | 'items' | 'snitch' | 'riddles' | 'workspace';
+type MainTab = 'overview' | 'rescue' | 'broadcast';
+type GearTab = 'items' | 'content' | 'schedule' | 'maintenance';
+type GearContentSub = 'riddles' | 'workspace' | 'clues' | 'redeem';
+type ConsoleRole = 'gm' | 'staff' | 'jailer';
 type DirectPuzzleKind = 'all' | 'web' | 'physical';
-type GmModalId = 'steps' | 'omen' | 'twist' | 'puzzleQr' | 'verify' | 'settings' | null;
+type GmModalId = 'steps' | 'omen' | 'twist' | 'puzzleQr' | 'verify' | 'settings' | 'account' | null;
 
-const ALL_GM_TABS: readonly { id: GmTab; label: string; emoji: string }[] = [
-  { id: 'handbook', label: '我的任務', emoji: '🎯' },
-  { id: 'clock', label: '全場計時', emoji: '⏱️' },
-  { id: 'dusk', label: '煙囪暗拍', emoji: '🏠' },
-  { id: 'area', label: '據點佔領', emoji: '⚖️' },
-  { id: 'tools', label: '查答案', emoji: '🔍' },
-];
+const VALID_MAIN_TABS: readonly MainTab[] = ['overview', 'rescue', 'broadcast'];
 
 interface DirectPuzzleEntry {
   key: string;
@@ -194,19 +190,8 @@ export interface GmDashboardPageProps {
 interface PendingClockAction {
   key: string;
   label: string;
-  source: 'controls' | 'list';
   run: () => void;
 }
-
-const VALID_GM_TABS: readonly GmTab[] = ['handbook', 'clock', 'dusk', 'area', 'tools', 'scores', 'clues', 'ops'];
-const VALID_OPS_SUBS: readonly GmOpsSubTab[] = [
-  'redeem',
-  'events',
-  'items',
-  'snitch',
-  'riddles',
-  'workspace',
-];
 
 function formatStaffStepPill(step: TimelineStep): string {
   if (step.phaseKind === 'twist') return '中場反轉・真相揭曉';
@@ -228,14 +213,36 @@ function formatStaffStepPill(step: TimelineStep): string {
   return `${roundMap[step.roundId]}・${phaseMap[step.phaseKind]}`;
 }
 
-function loadSavedGmTab(): GmTab {
+function mapLegacyRouteToTab(requestedTab?: string, requestedOpsSub?: string): MainTab | null {
+  if (requestedOpsSub === 'snitch') return 'overview';
+  if (requestedTab === 'overview' || requestedTab === 'area' || requestedTab === 'clock') {
+    return 'overview';
+  }
+  if (requestedTab === 'rescue' || requestedTab === 'tools' || requestedTab === 'handbook') {
+    return 'rescue';
+  }
+  if (requestedTab === 'broadcast') return 'broadcast';
+  return null;
+}
+
+function loadSavedMainTab(): MainTab {
   try {
-    const saved = localStorage.getItem(GM_ACTIVE_TAB_KEY) as GmTab | null;
-    if (saved && VALID_GM_TABS.includes(saved)) return saved;
+    const saved = localStorage.getItem(GM_ACTIVE_TAB_KEY) as MainTab | null;
+    if (saved && VALID_MAIN_TABS.includes(saved)) return saved;
   } catch {
     // ignore
   }
-  return 'handbook';
+  return 'overview';
+}
+
+function loadSavedOfflineRole(): ConsoleRole {
+  try {
+    const saved = sessionStorage.getItem(OFFLINE_CONSOLE_ROLE_KEY) as ConsoleRole | null;
+    if (saved === 'gm' || saved === 'staff' || saved === 'jailer') return saved;
+  } catch {
+    // ignore
+  }
+  return 'gm';
 }
 
 function loadSavedStaffRole(): StaffRoleId {
@@ -273,20 +280,12 @@ function loadSavedOmen(): (typeof OMEN_CARDS)[number] | null {
     const parsed = JSON.parse(raw) as Partial<(typeof OMEN_CARDS)[number]>;
     if (parsed && typeof parsed === 'object') {
       const matched = OMEN_CARDS.find((c) => c.id === parsed.id || c.title === parsed.title);
-      if (matched) return matched;
+      return matched ?? null;
     }
   } catch {
     // ignore
   }
   return null;
-}
-
-function loadShowAllTabs(): boolean {
-  try {
-    return localStorage.getItem(STAFF_SHOW_ALL_TABS_KEY) === '1';
-  } catch {
-    return false;
-  }
 }
 
 function buildBaseUrl(): string {
@@ -295,37 +294,23 @@ function buildBaseUrl(): string {
 }
 
 function buildTwistBroadcast(awakenUrl: string): string {
-  return `🎄⚡【緊急廣播・忘憂魔法失效！極地山村真相揭曉】
-這裡從來不是牢籠，而是聖誕老人設立的「極地惡童感化村」！
-「溫迪哥部隊」實為忠心耿耿的神聖馴鹿巡邏隊；你們日間破解機關，其實一直在破壞鎮壓惡魔的結界！
-
-🔔 請全體玩家立即刮開銀色身份卡確認真實陣營：
-• 🔴 紅隊「壞細路」（20人）：拉低據點結界（−）並搶奪 Round 4 大學站雪橇逃離！
-• 🔵 藍隊「洗心者」（10人）：加固據點封印（＋），守住 ≥3 據點全員勝利！
-
-📱 請直接點擊以下連結立即解鎖下半場規則手冊（點擊即自動解封，10 分鐘重組時間開始）：
-${awakenUrl}`;
+  return [
+    '【全體村民緊急召集・忘憂魔法失效】',
+    '各位村民，風雪突然靜止，剛剛村內響起一陣奇怪的鐘聲……',
+    '請大家立即用手機掃描以下 QR Code（或點擊連結），',
+    '解除記憶封鎖，查看真正發生的事情！',
+    '',
+    `立即前往：${awakenUrl}`,
+  ].join('\n');
 }
 
 const generateQrDataUrl = (text: string): Promise<string> =>
-  (
-    QRCode as {
-      toDataURL: (
-        value: string,
-        opts?: {
-          width?: number;
-          margin?: number;
-          errorCorrectionLevel?: 'L' | 'M' | 'Q' | 'H';
-          color?: { dark?: string; light?: string };
-        },
-      ) => Promise<string>;
-    }
-  ).toDataURL(text, {
-    width: 280,
+  QRCode.toDataURL(text, {
+    width: 300,
     margin: 2,
-    errorCorrectionLevel: 'M',
-    color: { dark: '#0b221a', light: '#fffdf7' },
-  });
+    errorCorrectionLevel: 'H',
+    color: { dark: '#04120c', light: '#f8fafc' },
+  }) as Promise<string>;
 
 export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
   twistUnlocked,
@@ -338,8 +323,6 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
   serverTimeOffsetMs,
   cloudTwistUpdatedAtMs,
   gameSchedule = null,
-  openScoresSignal = 0,
-  openCluesSignal = 0,
   requestedTab,
   requestedOpsSub,
   routeNavTick = 0,
@@ -354,64 +337,67 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
   const [wrongPinCount, setWrongPinCount] = useState(0);
   const [loginCdUntil, setLoginCdUntil] = useState<number>(loadLoginCdUntil);
   const [loginNowMs, setLoginNowMs] = useState<number>(() => Date.now());
-  const [tab, setTab] = useState<GmTab>(() => {
-    if (requestedTab && VALID_GM_TABS.includes(requestedTab as GmTab)) {
-      return requestedTab as GmTab;
-    }
-    return loadSavedGmTab();
+
+  const [tab, setTab] = useState<MainTab>(() => {
+    const mapped = mapLegacyRouteToTab(requestedTab, requestedOpsSub);
+    return mapped ?? loadSavedMainTab();
   });
-  const [opsSubTab, setOpsSubTab] = useState<GmOpsSubTab>(() => {
-    if (requestedOpsSub && VALID_OPS_SUBS.includes(requestedOpsSub as GmOpsSubTab)) {
-      return requestedOpsSub as GmOpsSubTab;
-    }
-    return 'events';
-  });
+  const [gearTab, setGearTab] = useState<GearTab>('items');
+  const [gearContentSub, setGearContentSub] = useState<GearContentSub>('riddles');
+  const [offlineRole, setOfflineRole] = useState<ConsoleRole>(loadSavedOfflineRole);
   const [roleId, setRoleId] = useState<StaffRoleId>(loadSavedStaffRole);
-  const [showAllTabs, setShowAllTabs] = useState<boolean>(loadShowAllTabs);
+  const [frontlineHandbookOpen, setFrontlineHandbookOpen] = useState<boolean>(false);
   const [activeModal, setActiveModal] = useState<GmModalId>(null);
 
-  // Firebase Cloud Realtime Sync Auth & Control state
   const firebaseCfg = useMemo(() => getFirebaseConfig(), []);
   const defaultFieldStaffEmail = firebaseCfg.defaultFieldStaffEmail || 'staff@polar-village.hk';
+  const defaultJailerEmail = firebaseCfg.defaultJailerEmail || 'jailer@polar-village.hk';
   const syncConfigured = useMemo(() => isLiveSyncConfigured(), []);
+
   const [cloudUser, setCloudUser] = useState<LiveAuthUser | null>(null);
-  const [cloudEmail, setCloudEmail] = useState<string>(() =>
-    roleId === 'command' ? firebaseCfg.defaultStaffEmail : defaultFieldStaffEmail,
-  );
+  const [cloudEmail, setCloudEmail] = useState<string>(firebaseCfg.defaultStaffEmail);
   const [cloudPassword, setCloudPassword] = useState<string>('');
   const [cloudAuthBusy, setCloudAuthBusy] = useState<boolean>(false);
   const [cloudAuthError, setCloudAuthError] = useState<string>('');
   const [cloudSyncBusy, setCloudSyncBusy] = useState<boolean>(false);
   const [cloudTwistError, setCloudTwistError] = useState<string>('');
   const [confirmGlobalTwist, setConfirmGlobalTwist] = useState<'unlock' | 'relock' | null>(null);
-  const [showDeputyCloudLogin, setShowDeputyCloudLogin] = useState<boolean>(false);
-  const [cloudPlayerScores, setCloudPlayerScores] = useState<CloudPlayerScore[]>([]);
-  const [cloudScoreReviews, setCloudScoreReviews] = useState<CloudScoreReviewsState>({
-    officialWinner: 'auto',
-    players: {},
-  });
-  const [cloudScoreError, setCloudScoreError] = useState<string>('');
+
+  // Personal Plot state (Command GM only — for clue progress & Gear content manager)
   const [plotConfig, setPlotConfig] = useState<PlotConfig>({ ...DEFAULT_PLOT_CONFIG });
   const [gmPlotMissions, setGmPlotMissions] = useState<GmPlotMission[]>([]);
   const [playerPlotRecords, setPlayerPlotRecords] = useState<PlayerPlotRecord[]>([]);
   const [cloudPlotError, setCloudPlotError] = useState<string>('');
-  const [ledgerConfig, setLedgerConfig] = useState<LedgerConfig>({ ...DEFAULT_LEDGER_CONFIG });
-  const [ledgerEvents, setLedgerEvents] = useState<GmLedgerEvent[]>([]);
-  const [stationLedgerEvents, setStationLedgerEvents] = useState<GmLedgerEvent[]>([]);
-  const [cloudLedgerError, setCloudLedgerError] = useState<string>('');
-  const isCommandRole = roleId === 'command';
+
+  // Faction Vault state for Gear Maintenance tab
+  const [vaultFactions, setVaultFactions] = useState<GmFactionEntry[]>([]);
+  const [vaultExpanded, setVaultExpanded] = useState<boolean>(false);
+  const [confirmSyncFactions, setConfirmSyncFactions] = useState<boolean>(false);
+  const [confirmResetAllGame, setConfirmResetAllGame] = useState<boolean>(false);
+  const [maintenanceBusy, setMaintenanceBusy] = useState<boolean>(false);
+  const [maintenanceNotice, setMaintenanceNotice] = useState<string>('');
+
   const cloudRole = useMemo(
     () => getStaffCloudRole(cloudUser, firebaseCfg.defaultStaffEmail),
     [cloudUser, firebaseCfg.defaultStaffEmail],
   );
   const isCloudCommand = cloudRole === 'command';
-  const isCloudStaff = cloudRole === 'command' || cloudRole === 'staff';
+  const effectiveConsoleRole: ConsoleRole = syncConfigured
+    ? cloudRole === 'command'
+      ? 'gm'
+      : cloudRole === 'jailer'
+      ? 'jailer'
+      : 'staff'
+    : offlineRole;
+  const isGmView = effectiveConsoleRole === 'gm';
+  const isFrontlineView = !isGmView;
+  const isJailerView = effectiveConsoleRole === 'jailer';
+
   const canControlGlobalProgress = canStaffControlLiveSync({
     syncConfigured,
     isCloudAuthenticated: isCloudCommand,
   });
 
-  // Persistent Wall-Clock Global Round/Phase Timer (synced from parent App state)
   const [remainingSec, setRemainingSec] = useState<number>(() =>
     computeRemainingSec(clock, Date.now() + serverTimeOffsetMs),
   );
@@ -419,28 +405,26 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
   const [copyToast, setCopyToast] = useState('');
   const [qrDataUrl, setQrDataUrl] = useState('');
   const [showTwistPreview, setShowTwistPreview] = useState(false);
-  const [showClockBroadcastPreview, setShowClockBroadcastPreview] = useState(false);
 
-  // 2-Tap Confirmation Guards
+  // 2-tap confirmations
   const [confirmLogout, setConfirmLogout] = useState(false);
   const [confirmClockReset, setConfirmClockReset] = useState(false);
   const [pendingClockAction, setPendingClockAction] = useState<PendingClockAction | null>(null);
   const [confirmWipe, setConfirmWipe] = useState(false);
   const [confirmRestore, setConfirmRestore] = useState(false);
 
-  // JSON Backup & Restore state
+  // Backup / restore JSON state
   const [backupJsonInput, setBackupJsonInput] = useState('');
   const [backupNotice, setBackupNotice] = useState('');
   const [backupError, setBackupError] = useState('');
   const [restoreRevision, setRestoreRevision] = useState(0);
 
-  // Wake Lock, toast timeout & single-fire 60s warning chime refs
   const wakeLockRef = useRef<{ release: () => Promise<void> } | null>(null);
   const prevRemRef = useRef<number>(remainingSec);
   const warnedStepKeyRef = useRef<string>('');
   const copyToastTimerRef = useRef<number | null>(null);
 
-  // Unified Puzzle Answer / Seeded Reverse-Lookup / Instant QR + Privacy Veil state
+  // Puzzle answer lookup & Privacy Veil state
   const [answerSeed, setAnswerSeed] = useState('4829');
   const [wipeNotice, setWipeNotice] = useState('');
   const [directFilter, setDirectFilter] = useState<DirectPuzzleKind>('all');
@@ -450,10 +434,7 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
   const [answerPinned, setAnswerPinned] = useState(false);
   const [answerHideLeftSec, setAnswerHideLeftSec] = useState(ANSWER_VEIL_AUTO_HIDE_SEC);
 
-  const lastOpenScoresSignalRef = useRef<number>(openScoresSignal);
-  const lastOpenCluesSignalRef = useRef<number>(openCluesSignal);
-
-  const activeRoleShortTag = STAFF_ROLES.find((r) => r.id === roleId)?.shortTag ?? '總控';
+  const activeRoleShortTag = isGmView ? '總控' : isJailerView ? '獄卒' : '關主';
   const clockRef = useRef<LiveClockState>(clock);
   clockRef.current = clock;
   const isCloudCommandRef = useRef<boolean>(isCloudCommand);
@@ -468,31 +449,22 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
   roleShortTagRef.current = activeRoleShortTag;
 
   useEffect(() => {
-    if (!unlocked) return;
-    if (!syncConfigured || isCloudCommand) {
-      void ensureInitialWorkspaceFileInCloud(Date.now() + serverTimeOffsetRef.current);
-    }
+    if (!unlocked || !syncConfigured || !isCloudCommand) return;
+    void ensureInitialWorkspaceFileInCloud(Date.now() + serverTimeOffsetRef.current);
   }, [unlocked, syncConfigured, isCloudCommand]);
+
+  useEffect(() => {
+    try {
+      sessionStorage.setItem(OFFLINE_CONSOLE_ROLE_KEY, offlineRole);
+    } catch {
+      // ignore
+    }
+  }, [offlineRole]);
 
   const baseUrl = useMemo(() => buildBaseUrl(), []);
   const awakenUrl = useMemo(() => buildTwistUnlockUrl(), []);
   const verifyUrl = useMemo(() => `${baseUrl}#/verify`, [baseUrl]);
   const twistBroadcastText = useMemo(() => buildTwistBroadcast(awakenUrl), [awakenUrl]);
-
-  const visibleTabs = useMemo(() => {
-    if (roleId === 'command' || showAllTabs) {
-      return ALL_GM_TABS;
-    }
-    const tabMap = new Map(ALL_GM_TABS.map((t) => [t.id, t]));
-    if (roleId === 'cp_upper' || roleId === 'cp_lower') {
-      const ids: GmTab[] =
-        twistUnlocked || clock.stepIdx >= TWIST_STEP_IDX
-          ? ['handbook', 'tools', 'dusk', 'area']
-          : ['handbook', 'tools', 'dusk'];
-      return ids.map((id) => tabMap.get(id)!);
-    }
-    return (['handbook', 'tools'] as const).map((id) => tabMap.get(id)!);
-  }, [roleId, showAllTabs, twistUnlocked, clock.stepIdx]);
 
   const { publicState, staffState, canEdit, editMode, toggleEditMode, openStudio } = useSiteCopy();
   const resolvedTimelineSteps = useMemo(() => resolveTimelineSteps(publicState), [publicState]);
@@ -561,25 +533,6 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
     [baseUrl, selectedDirectPuzzle],
   );
 
-  const totalPlotUnlocksCount = useMemo(
-    () => playerPlotRecords.reduce((sum, r) => sum + r.clues.length, 0),
-    [playerPlotRecords],
-  );
-
-  const openScoresTab = () => {
-    audioFX.playTick();
-    setActiveModal(null);
-    setTab('scores');
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-  };
-
-  const openCluesTab = () => {
-    audioFX.playTick();
-    setActiveModal(null);
-    setTab('clues');
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-  };
-
   const hideAnswerVeil = () => {
     setAnswerRevealed(false);
     setAnswerPinned(false);
@@ -593,15 +546,15 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
     setAnswerHideLeftSec(ANSWER_VEIL_AUTO_HIDE_SEC);
   };
 
-  const handleJumpToClock = () => {
+  const openGearModal = (target: GearTab = 'items') => {
+    if (!isGmView) return;
+    audioFX.unlock();
     audioFX.playTick();
-    if (roleId !== 'command' && !showAllTabs) {
-      setShowAllTabs(true);
-    }
-    setTab('clock');
+    setGearTab(target);
+    setActiveModal('settings');
   };
 
-  // Persist active tab, selected role, and showAllTabs across navigation (post-login only)
+  // Persist active tab & role
   useEffect(() => {
     if (!unlocked) return;
     try {
@@ -620,92 +573,73 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
     }
   }, [roleId, unlocked]);
 
+  // Strict frontline isolation: coerce away from overview tab and close gear modal if not GM
   useEffect(() => {
     if (!unlocked) return;
-    try {
-      localStorage.setItem(STAFF_SHOW_ALL_TABS_KEY, showAllTabs ? '1' : '0');
-    } catch {
-      // ignore
+    if (isFrontlineView) {
+      if (tab === 'overview') {
+        setTab('rescue');
+      }
+      if (activeModal === 'settings' || activeModal === 'twist' || activeModal === 'steps' || activeModal === 'omen') {
+        setActiveModal(null);
+      }
     }
-  }, [showAllTabs, unlocked]);
+  }, [unlocked, isFrontlineView, tab, activeModal]);
 
-  // Gracefully switch to 'handbook' if current tab is not in the visible subset ('scores'/'clues'/'ops' are accessed via bottom bar / quick strip)
-  useEffect(() => {
-    if (!unlocked) return;
-    if (tab !== 'scores' && tab !== 'clues' && tab !== 'ops' && !visibleTabs.some((t) => t.id === tab)) {
-      setTab('handbook');
-    }
-  }, [visibleTabs, tab, unlocked]);
-
-  // Sync active tab when navigated from bottom NavBar (?tab=...&sub=...)
+  // Sync active tab / gear shortcut from route query params
   useEffect(() => {
     if (!unlocked || routeNavTick <= 0) return;
-    if (requestedOpsSub && VALID_OPS_SUBS.includes(requestedOpsSub as GmOpsSubTab)) {
-      setOpsSubTab(requestedOpsSub as GmOpsSubTab);
+    if (isGmView && requestedOpsSub === 'items') {
+      setGearTab('items');
+      setActiveModal('settings');
+      return;
     }
-    if (requestedTab && VALID_GM_TABS.includes(requestedTab as GmTab)) {
+    if (isGmView && (requestedOpsSub === 'riddles' || requestedOpsSub === 'workspace' || requestedTab === 'clues')) {
+      setGearTab('content');
+      setGearContentSub(
+        requestedOpsSub === 'workspace' ? 'workspace' : requestedTab === 'clues' ? 'clues' : 'riddles',
+      );
+      setActiveModal('settings');
+      return;
+    }
+    if (isGmView && requestedOpsSub === 'redeem') {
+      setGearTab('content');
+      setGearContentSub('redeem');
+      setActiveModal('settings');
+      return;
+    }
+    const mapped = mapLegacyRouteToTab(requestedTab, requestedOpsSub);
+    if (mapped) {
       setActiveModal(null);
-      setTab(requestedTab as GmTab);
+      setTab(isFrontlineView && mapped === 'overview' ? 'rescue' : mapped);
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }
-  }, [unlocked, requestedTab, requestedOpsSub, routeNavTick]);
+  }, [unlocked, isGmView, isFrontlineView, requestedTab, requestedOpsSub, routeNavTick]);
 
-  // Report unlocked/active/count state and active tab to App bottom NavBar
+  // Report nav state to App
   useEffect(() => {
     if (unlocked) {
       onActiveTabChange?.(tab);
     }
     onGmNavStateChange?.({
       unlocked,
-      scoresActive: unlocked && tab === 'scores',
-      scoresCount: unlocked && isCloudStaff ? cloudPlayerScores.length : 0,
-      cluesActive: unlocked && tab === 'clues',
-      cluesCount: unlocked && isCloudStaff ? totalPlotUnlocksCount : 0,
+      scoresActive: false,
+      scoresCount: 0,
+      cluesActive: unlocked && isGmView && activeModal === 'settings' && gearTab === 'content' && gearContentSub === 'clues',
+      cluesCount: 0,
     });
-  }, [
-    unlocked,
-    tab,
-    isCloudStaff,
-    cloudPlayerScores.length,
-    totalPlotUnlocksCount,
-    onActiveTabChange,
-    onGmNavStateChange,
-  ]);
+  }, [unlocked, tab, isGmView, activeModal, gearTab, gearContentSub, onActiveTabChange, onGmNavStateChange]);
 
-  // Open full-page Player Score Overview when bottom bar tab is clicked
+  // Auto-re-veil answer when leaving the rescue tab
   useEffect(() => {
-    if (openScoresSignal > lastOpenScoresSignalRef.current) {
-      lastOpenScoresSignalRef.current = openScoresSignal;
-      if (unlocked) {
-        setActiveModal(null);
-        setTab('scores');
-        window.scrollTo({ top: 0, behavior: 'smooth' });
-      }
-    }
-  }, [openScoresSignal, unlocked]);
-
-  // Open full-page Personal Plot & Clue Console when bottom bar tab is clicked
-  useEffect(() => {
-    if (openCluesSignal > lastOpenCluesSignalRef.current) {
-      lastOpenCluesSignalRef.current = openCluesSignal;
-      if (unlocked) {
-        setActiveModal(null);
-        setTab('clues');
-        window.scrollTo({ top: 0, behavior: 'smooth' });
-      }
-    }
-  }, [openCluesSignal, unlocked]);
-
-  // Auto-re-veil answer when leaving the 查答案 tab
-  useEffect(() => {
-    if (tab !== 'tools') {
+    if (tab !== 'rescue') {
       setAnswerRevealed(false);
       setAnswerPinned(false);
       setAnswerHideLeftSec(ANSWER_VEIL_AUTO_HIDE_SEC);
     }
   }, [tab]);
 
-  // 25-second auto-re-veil countdown while revealed and unpinned
+  // 25-second auto-re-veil countdown
   useEffect(() => {
     if (!answerRevealed || answerPinned) return;
     if (answerHideLeftSec <= 0) {
@@ -720,42 +654,47 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
     return () => window.clearTimeout(id);
   }, [answerRevealed, answerPinned, answerHideLeftSec]);
 
-  // Auto-cancel 2-tap confirmations after 4 seconds
+  // Auto-cancel 2-tap confirmations
   useEffect(() => {
     if (!confirmLogout) return;
     const id = window.setTimeout(() => setConfirmLogout(false), 4000);
     return () => window.clearTimeout(id);
   }, [confirmLogout]);
-
   useEffect(() => {
     if (!confirmClockReset) return;
     const id = window.setTimeout(() => setConfirmClockReset(false), 4000);
     return () => window.clearTimeout(id);
   }, [confirmClockReset]);
-
   useEffect(() => {
     if (!pendingClockAction) return;
     const id = window.setTimeout(() => setPendingClockAction(null), 4000);
     return () => window.clearTimeout(id);
   }, [pendingClockAction]);
-
   useEffect(() => {
     if (!confirmWipe) return;
     const id = window.setTimeout(() => setConfirmWipe(false), 4000);
     return () => window.clearTimeout(id);
   }, [confirmWipe]);
-
   useEffect(() => {
     if (!confirmRestore) return;
     const id = window.setTimeout(() => setConfirmRestore(false), 4000);
     return () => window.clearTimeout(id);
   }, [confirmRestore]);
-
   useEffect(() => {
     if (!confirmGlobalTwist) return;
     const id = window.setTimeout(() => setConfirmGlobalTwist(null), 4000);
     return () => window.clearTimeout(id);
   }, [confirmGlobalTwist]);
+  useEffect(() => {
+    if (!confirmSyncFactions) return;
+    const id = window.setTimeout(() => setConfirmSyncFactions(false), 4000);
+    return () => window.clearTimeout(id);
+  }, [confirmSyncFactions]);
+  useEffect(() => {
+    if (!confirmResetAllGame) return;
+    const id = window.setTimeout(() => setConfirmResetAllGame(false), 4500);
+    return () => window.clearTimeout(id);
+  }, [confirmResetAllGame]);
 
   useEffect(() => {
     return () => {
@@ -778,35 +717,9 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
     });
   }, [unlocked, syncConfigured]);
 
+  // Subscribe personal plot ONLY for Command GM
   useEffect(() => {
-    if (cloudUser || cloudPassword) return;
-    setCloudEmail(roleId === 'command' ? firebaseCfg.defaultStaffEmail : defaultFieldStaffEmail);
-  }, [roleId, cloudUser, cloudPassword, firebaseCfg.defaultStaffEmail, defaultFieldStaffEmail]);
-
-  useEffect(() => {
-    if (!unlocked || !syncConfigured || !isCloudStaff) {
-      setCloudPlayerScores([]);
-      setCloudScoreReviews({ officialWinner: 'auto', players: {} });
-      setCloudScoreError('');
-      return;
-    }
-    return subscribePlayerScoresAndReviews({
-      onScores: (scores) => {
-        setCloudScoreError('');
-        setCloudPlayerScores(scores);
-      },
-      onReviews: (rev) => {
-        setCloudScoreError('');
-        setCloudScoreReviews(rev);
-      },
-      onError: (err) => {
-        if (!isStaffSignOutInProgress()) setCloudScoreError(err);
-      },
-    });
-  }, [unlocked, syncConfigured, isCloudStaff]);
-
-  useEffect(() => {
-    if (!unlocked || !syncConfigured || !isCloudStaff) {
+    if (!unlocked || !isGmView || (syncConfigured && !isCloudCommand)) {
       setPlotConfig({ ...DEFAULT_PLOT_CONFIG });
       setGmPlotMissions([]);
       setPlayerPlotRecords([]);
@@ -830,52 +743,31 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
         if (!isStaffSignOutInProgress()) setCloudPlotError(err);
       },
     });
-  }, [unlocked, syncConfigured, isCloudStaff]);
+  }, [unlocked, isGmView, syncConfigured, isCloudCommand]);
 
+  // Subscribe confidential factions ONLY when GM Gear Maintenance tab is open
   useEffect(() => {
-    if (!unlocked || !syncConfigured || !isCloudStaff) {
-      setLedgerConfig({ ...DEFAULT_LEDGER_CONFIG });
-      setLedgerEvents([]);
-      setStationLedgerEvents([]);
-      setCloudLedgerError('');
+    if (
+      !unlocked ||
+      !isGmView ||
+      activeModal !== 'settings' ||
+      gearTab !== 'maintenance' ||
+      (syncConfigured && !isCloudCommand)
+    ) {
+      setVaultFactions([]);
       return;
     }
-    return subscribeGameLedger({
-      stationId: roleIdToDefaultStationId(roleId),
-      isCommand: isCloudCommand,
-      onConfig: (cfg) => {
-        setCloudLedgerError('');
-        setLedgerConfig(cfg);
-      },
-      onEvents: (ev) => {
-        setCloudLedgerError('');
-        setLedgerEvents(ev);
-      },
-      onStationEvents: (ev) => {
-        setCloudLedgerError('');
-        setStationLedgerEvents(ev);
-      },
+    return subscribeGmSnitchOverview({
+      onConfig: () => {},
+      onFactions: setVaultFactions,
+      onSubmissions: () => {},
       onError: (err) => {
-        if (!isStaffSignOutInProgress()) setCloudLedgerError(err);
+        if (!isStaffSignOutInProgress()) setMaintenanceNotice(`⚠️ ${err}`);
       },
     });
-  }, [unlocked, syncConfigured, isCloudStaff, isCloudCommand, roleId]);
+  }, [unlocked, isGmView, activeModal, gearTab, syncConfigured, isCloudCommand]);
 
-  const handleToggleAllowPlayerLiveScore = async (allow: boolean) => {
-    if (!isCloudCommand) return;
-    const res = await setLedgerVisibilityConfigInCloud({
-      allowPlayerLiveScore: allow,
-      allowPlayerPropView: ledgerConfig.allowPlayerPropView,
-      updatedAtMs: Date.now() + serverTimeOffsetMs,
-      updatedBy: activeRoleShortTag,
-    });
-    if (res.ok) {
-      showToast(allow ? '已開放玩家即時查看官方分數紀錄' : '已關閉玩家即時查看官方分數紀錄');
-    } else {
-      showToast(res.error);
-    }
-  };
-
+  // Login cooldown ticker
   useEffect(() => {
     if (loginCdUntil <= 0) return;
     const now = Date.now();
@@ -996,14 +888,21 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
     if (res.ok) {
       setCloudUser(res.user);
       setCloudPassword('');
-      setShowDeputyCloudLogin(false);
       audioFX.playTick();
       const signedRole = getStaffCloudRole(res.user, firebaseCfg.defaultStaffEmail);
-      showToast(
-        signedRole === 'command'
-          ? '☁️ 已登入總控，切換時段與反轉會同步全場！'
-          : '☁️ 已登入關主協作帳號，可即時同步煙囪屋與查看分數總覽！',
-      );
+      if (signedRole === 'command') {
+        setTab('overview');
+        showToast('已登入總控帳號，已開啟「戰況總覽」與設定選單');
+      } else if (signedRole === 'jailer') {
+        setTab('rescue');
+        showToast('已登入獄卒帳號（具強制坐監與專屬放監權限）');
+      } else {
+        setTab('rescue');
+        showToast('已登入前線關主帳號（具現場救援與強制坐監權限）');
+      }
+      if (activeModal === 'account') {
+        setActiveModal(null);
+      }
     } else {
       audioFX.playError();
       setCloudAuthError(res.error);
@@ -1012,16 +911,13 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
 
   const handleCloudSignOut = async () => {
     audioFX.playTick();
-    setCloudScoreError('');
     setCloudPlotError('');
-    setCloudLedgerError('');
     setCloudAuthError('');
     setCloudTwistError('');
     await signOutStaffCloud();
     setCloudUser(null);
     setConfirmGlobalTwist(null);
-    setShowDeputyCloudLogin(false);
-    showToast('已登出雲端帳號，改為接收同步模式');
+    showToast('已登出雲端帳號');
   };
 
   const handleGlobalTwistTap = async (targetUnlock: boolean) => {
@@ -1050,11 +946,11 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
       if (targetUnlock) {
         audioFX.playTwistReveal();
         onUnlockTwist();
-        showToast('⚡ 已即時同步反轉至全場手機！');
+        showToast('已即時同步反轉至全場手機！');
       } else {
         audioFX.playTick();
         onRelockTwist();
-        showToast('🔒 已即時將全場手機切回上半場！');
+        showToast('已即時將全場手機切回上半場！');
       }
     } else {
       audioFX.playError();
@@ -1079,7 +975,7 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
     if (res.ok) {
       cloudTwistUpdatedAtRef.current = serverNow;
       audioFX.playTick();
-      showToast('☁️ 已將本機最新進度推送到全場手機！');
+      showToast('已將本機進度推送到全場手機！');
     } else {
       audioFX.playError();
       setCloudAuthError(res.error);
@@ -1087,7 +983,7 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
     }
   };
 
-  // Sync local countdown readout whenever clock or serverTimeOffsetMs changes (NO cloud writeback!)
+  // Sync local countdown readout whenever clock or serverTimeOffsetMs changes
   useEffect(() => {
     if (!unlocked) return;
     const nextRem = computeRemainingSec(clock, Date.now() + serverTimeOffsetMs);
@@ -1101,7 +997,7 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
     }
   }, [clock, serverTimeOffsetMs, unlocked]);
 
-  // Screen Wake Lock while countdown clock is running (post-login only, with visibilitychange re-acquire)
+  // Screen Wake Lock while countdown clock is running
   useEffect(() => {
     if (!unlocked || !clock.running) {
       if (wakeLockRef.current) {
@@ -1130,7 +1026,6 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
     };
 
     void acquireWakeLock();
-
     const handleVisibility = () => {
       if (document.visibilityState === 'visible' && !cancelled) {
         void acquireWakeLock();
@@ -1148,7 +1043,7 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
     };
   }, [unlocked, clock.running]);
 
-  // Countdown tick with single-fire 60-second warning chime guard (post-login only)
+  // Semi-automatic countdown tick: stops at 00:00 and NEVER auto-advances stepIdx
   useEffect(() => {
     if (!unlocked || !clock.running) return;
     const stepWarnKey = `${clock.stepIdx}:${clock.startedAtMs ?? 0}`;
@@ -1196,7 +1091,8 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
     setConfirmWipe(false);
     setConfirmRestore(false);
     setConfirmGlobalTwist(null);
-    setShowDeputyCloudLogin(false);
+    setConfirmSyncFactions(false);
+    setConfirmResetAllGame(false);
     setCloudAuthError('');
     setCloudTwistError('');
     setBackupError('');
@@ -1255,10 +1151,7 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
     setActiveModal(null);
     setUnlocked(false);
     setConfirmGlobalTwist(null);
-    setShowDeputyCloudLogin(false);
-    setCloudScoreError('');
     setCloudPlotError('');
-    setCloudLedgerError('');
     setCloudAuthError('');
     setCloudTwistError('');
     setCloudUser(null);
@@ -1271,136 +1164,161 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
   };
 
   const activeStep = resolvedTimelineSteps[clock.stepIdx] ?? resolvedTimelineSteps[0];
+  const nextStep = resolvedTimelineSteps[clock.stepIdx + 1] ?? null;
   const fullStepSec = getStepDurationSec(activeStep, clock.extendedDay40);
-  const stepHasElapsed = remainingSec < fullStepSec;
   const currentStepPill = formatStaffStepPill(activeStep);
+  const nextStepPill = nextStep ? formatStaffStepPill(nextStep) : null;
 
-  const commitSelectStep = (nextIdx: number, closeStepsModal = false) => {
+  const commitSelectStep = (nextIdx: number) => {
     if (!canControlGlobalProgress) return;
     const clamped = Math.max(0, Math.min(resolvedTimelineSteps.length - 1, nextIdx));
-    audioFX.playTick();
+    const step = resolvedTimelineSteps[clamped];
+    const sec = getStepDurationSec(step, clock.extendedDay40);
     setConfirmClockReset(false);
     setPendingClockAction(null);
     warnedStepKeyRef.current = '';
+    setRemainingSec(sec);
+    prevRemRef.current = sec;
     updateClock((prev) => ({
       ...prev,
       stepIdx: clamped,
       running: false,
-      baseRemainingSec: getStepDurationSec(resolvedTimelineSteps[clamped], prev.extendedDay40),
+      baseRemainingSec: sec,
       startedAtMs: null,
     }));
-    if (closeStepsModal) {
-      setActiveModal(null);
-    }
   };
 
   const commitToggleDayMode40 = (extended: boolean) => {
     if (!canControlGlobalProgress) return;
-    audioFX.playTick();
-    if (activeStep.phaseKind === 'day') {
-      setConfirmClockReset(false);
-      setPendingClockAction(null);
-      warnedStepKeyRef.current = '';
-    }
-    updateClock((prev) => {
-      const step = resolvedTimelineSteps[prev.stepIdx];
-      if (step.phaseKind !== 'day') {
-        return {
-          ...prev,
-          extendedDay40: extended,
-        };
-      }
-      const nextDuration = getStepDurationSec(step, extended);
-      return {
-        ...prev,
-        extendedDay40: extended,
-        running: false,
-        baseRemainingSec: nextDuration,
-        startedAtMs: null,
-      };
-    });
-    if (activeStep.phaseKind !== 'day') {
-      showToast(
-        extended
-          ? '已設定日間為 40 分鐘制（目前非日間倒數不受影響）'
-          : '已切回日間 30 分鐘制（目前非日間倒數不受影響）',
-      );
-    }
+    const curStep = resolvedTimelineSteps[clock.stepIdx];
+    const sec = getStepDurationSec(curStep, extended);
+    setConfirmClockReset(false);
+    setPendingClockAction(null);
+    warnedStepKeyRef.current = '';
+    setRemainingSec(sec);
+    prevRemRef.current = sec;
+    updateClock((prev) => ({
+      ...prev,
+      extendedDay40: extended,
+      running: false,
+      baseRemainingSec: sec,
+      startedAtMs: null,
+    }));
   };
 
-  const guardWhileRunning = (
-    actionKey: string,
-    label: string,
-    source: 'controls' | 'list',
-    run: () => void,
-  ) => {
+  const guardWhileRunning = (key: string, label: string, run: () => void) => {
+    if (!canControlGlobalProgress) return;
     if (!clock.running) {
+      audioFX.playTick();
       run();
       return;
     }
-    if (pendingClockAction?.key === actionKey) {
+    if (pendingClockAction && pendingClockAction.key === key) {
       setPendingClockAction(null);
+      audioFX.playTick();
       run();
       return;
     }
     audioFX.playWarningTick();
-    setPendingClockAction({ key: actionKey, label, source, run });
-  };
-
-  const handleResetStepTap = () => {
-    if (!clock.running && !stepHasElapsed) {
-      audioFX.playTick();
-      return;
-    }
-    if (!confirmClockReset) {
-      audioFX.playWarningTick();
-      setConfirmClockReset(true);
-      return;
-    }
-    commitSelectStep(clock.stepIdx);
+    setPendingClockAction({ key, label, run });
   };
 
   const toggleClockRun = () => {
     if (!canControlGlobalProgress) return;
     audioFX.unlock();
     audioFX.playTick();
-    setConfirmClockReset(false);
     setPendingClockAction(null);
-    const serverNow = Date.now() + serverTimeOffsetRef.current;
-    updateClock((prev) => {
-      if (prev.running) {
-        const rem = computeRemainingSec(prev, serverNow);
-        return { ...prev, running: false, baseRemainingSec: rem, startedAtMs: null };
-      }
-      const startBase =
-        prev.baseRemainingSec > 0
-          ? prev.baseRemainingSec
-          : getStepDurationSec(resolvedTimelineSteps[prev.stepIdx], prev.extendedDay40);
-      return { ...prev, running: true, baseRemainingSec: startBase, startedAtMs: serverNow };
-    });
+    const now = Date.now() + serverTimeOffsetRef.current;
+    if (clock.running) {
+      const rem = computeRemainingSec(clock, now);
+      setRemainingSec(rem);
+      prevRemRef.current = rem;
+      updateClock((prev) => ({
+        ...prev,
+        running: false,
+        baseRemainingSec: rem,
+        startedAtMs: null,
+      }));
+    } else {
+      const startSec = remainingSec > 0 ? remainingSec : fullStepSec;
+      setRemainingSec(startSec);
+      prevRemRef.current = startSec;
+      updateClock((prev) => ({
+        ...prev,
+        running: true,
+        baseRemainingSec: startSec,
+        startedAtMs: now,
+      }));
+    }
   };
 
-  const adjustClockSeconds = (deltaSec: number) => {
+  const adjustClockSeconds = (delta: number) => {
     if (!canControlGlobalProgress) return;
     audioFX.playTick();
-    const serverNow = Date.now() + serverTimeOffsetRef.current;
-    updateClock((prev) => {
-      const rem = computeRemainingSec(prev, serverNow);
-      const nextRem = Math.max(0, rem + deltaSec);
-      return prev.running
-        ? { ...prev, baseRemainingSec: nextRem, startedAtMs: serverNow }
-        : { ...prev, baseRemainingSec: nextRem };
-    });
+    const now = Date.now() + serverTimeOffsetRef.current;
+    const current = computeRemainingSec(clock, now);
+    const nextSec = Math.max(0, current + delta);
+    setRemainingSec(nextSec);
+    prevRemRef.current = nextSec;
+    if (nextSec > 60) {
+      warnedStepKeyRef.current = '';
+    }
+    updateClock((prev) => ({
+      ...prev,
+      baseRemainingSec: nextSec,
+      startedAtMs: prev.running ? now : null,
+    }));
+  };
+
+  const handleResetStepTap = () => {
+    if (!canControlGlobalProgress) return;
+    if (!confirmClockReset) {
+      audioFX.playWarningTick();
+      setConfirmClockReset(true);
+      return;
+    }
+    setConfirmClockReset(false);
+    setPendingClockAction(null);
+    audioFX.playTick();
+    const sec = getStepDurationSec(resolvedTimelineSteps[clock.stepIdx], clock.extendedDay40);
+    warnedStepKeyRef.current = '';
+    setRemainingSec(sec);
+    prevRemRef.current = sec;
+    updateClock((prev) => ({
+      ...prev,
+      running: false,
+      baseRemainingSec: sec,
+      startedAtMs: null,
+    }));
+  };
+
+  const drawRandomOmen = () => {
+    audioFX.unlock();
+    audioFX.playTick();
+    const pool = resolvedOmenCards.length > 0 ? resolvedOmenCards : OMEN_CARDS;
+    const idx = Math.floor(Math.random() * pool.length);
+    setDrawnOmen(pool[idx]);
   };
 
   const copyText = async (text: string, notice: string) => {
-    audioFX.playTick();
     try {
       await navigator.clipboard.writeText(text);
-      showToast(notice);
     } catch {
-      showToast('複製失敗，請長按文字手動複製');
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      try {
+        document.execCommand('copy');
+      } catch {
+        // ignore
+      }
+      document.body.removeChild(ta);
     }
+    audioFX.playTick();
+    showToast(notice);
   };
 
   const handleWipeAllPuzzlesTap = () => {
@@ -1412,123 +1330,167 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
     setConfirmWipe(false);
     PUZZLE_REGISTRY.forEach((p) => clearPuzzleSession(p.slug));
     PHYSICAL_PUZZLES.forEach((p) => clearPuzzleSession(p.slug));
-    setWipeNotice(
-      `已重設這部手機全部 ${PUZZLE_REGISTRY.length + PHYSICAL_PUZZLES.length} 道題目的測試與領獎紀錄！`,
-    );
+    setWipeNotice(`已清除本機 ${PUZZLE_REGISTRY.length + PHYSICAL_PUZZLES.length} 題測試紀錄`);
     audioFX.playTick();
   };
 
-  const handleCopyBackupSnapshot = async () => {
+  const handleSyncOfficialFactionsTap = async () => {
+    if (!isGmView || maintenanceBusy) return;
+    if (!confirmSyncFactions) {
+      audioFX.playWarningTick();
+      setConfirmSyncFactions(true);
+      return;
+    }
+    setConfirmSyncFactions(false);
+    setMaintenanceBusy(true);
+    setMaintenanceNotice('');
+    const existingNames: Record<string, string> = {};
+    for (const f of vaultFactions) {
+      existingNames[f.cardSerial] = f.playerName;
+    }
+    const res = await syncOfficialFactionsToCloud(
+      existingNames,
+      Date.now() + serverTimeOffsetRef.current,
+    );
+    setMaintenanceBusy(false);
+    if (!res.ok) {
+      audioFX.playError();
+      setMaintenanceNotice(`❌ ${res.error}`);
+      return;
+    }
+    audioFX.playVictory();
+    setMaintenanceNotice(`✅ 已同步 ${res.count} 位官方村民陣營至保密庫！`);
+    showToast('已同步官方 40 位陣營保密庫');
+  };
+
+  const handleToggleVaultFaction = async (entry: GmFactionEntry) => {
+    if (!isGmView || maintenanceBusy) return;
+    setMaintenanceBusy(true);
+    const res = await savePlayerFactionInCloud(
+      entry.cardSerial,
+      entry.playerName,
+      entry.faction === 'red' ? 'blue' : 'red',
+      Date.now() + serverTimeOffsetRef.current,
+    );
+    setMaintenanceBusy(false);
+    if (!res.ok) {
+      audioFX.playError();
+      setMaintenanceNotice(`❌ ${res.error}`);
+      return;
+    }
     audioFX.playTick();
-    setBackupError('');
-    const data: Record<string, string | null> = {};
+  };
+
+  const handleFullGameResetTap = async () => {
+    if (!isGmView || maintenanceBusy) return;
+    if (!confirmResetAllGame) {
+      audioFX.playWarningTick();
+      setConfirmResetAllGame(true);
+      return;
+    }
+    setConfirmResetAllGame(false);
+    setMaintenanceBusy(true);
+    setMaintenanceNotice('');
+    const results = await Promise.allSettled([
+      clearAllSnitchSubmissionsInCloud(),
+      resetCloudAreaControl({ updatedAtMs: Date.now() + serverTimeOffsetRef.current, updatedBy: '總控' }),
+      clearAllPlotUnlocksInCloud(),
+      clearAllPrizeRedemptionsInCloud(),
+      clearAllRiddleClaimsInCloud(),
+      clearAllGameLedgerInCloud(),
+      clearAllPlayerScoresInCloud(),
+      clearAllSecretScriptClaimsInCloud(),
+    ]);
+    PUZZLE_REGISTRY.forEach((p) => clearPuzzleSession(p.slug));
+    PHYSICAL_PUZZLES.forEach((p) => clearPuzzleSession(p.slug));
+    setRestoreRevision((n) => n + 1);
+    const failed = results.filter(
+      (r) => r.status === 'rejected' || (r.status === 'fulfilled' && r.value && 'ok' in r.value && !r.value.ok),
+    );
+    setMaintenanceBusy(false);
+    if (failed.length > 0) {
+      audioFX.playError();
+      setMaintenanceNotice(`⚠️ 已執行重設，但有 ${failed.length} 項雲端清理未完成，請確認總控登入與安全規則。`);
+    } else {
+      audioFX.playVictory();
+      setMaintenanceNotice('✅ 已完成全場遊戲資料重設（篤灰／坐監、據點、線索解鎖、兌獎、暗號領取與本機測試紀錄均已清空）。');
+      showToast('已完成全場遊戲資料重設');
+    }
+  };
+
+  const handleCopyBackupSnapshot = async () => {
     try {
+      const data: Record<string, string | null> = {};
       for (const key of GM_BACKUP_KEYS) {
         data[key] = localStorage.getItem(key);
       }
-    } catch {
-      // ignore
-    }
-    const payload = JSON.stringify(
-      {
+      const payload = {
+        app: 'polar-village-gm',
         version: 1,
         exportedAt: new Date().toISOString(),
         data,
-      },
-      null,
-      2,
-    );
-    try {
-      await navigator.clipboard.writeText(payload);
-      setBackupNotice('已複製全部控場資料 JSON 快照！可直接貼到備用工作人員手機還原。');
+      };
+      await copyText(JSON.stringify(payload, null, 2), '已複製控場 JSON 備份快照！');
+      setBackupError('');
+      setBackupNotice('✅ 已複製完整控場快照！');
     } catch {
-      setBackupJsonInput(payload);
-      setBackupNotice('瀏覽器未授權剪貼簿，已將快照填入下方文字框，請全選複製。');
+      setBackupError('無法產生備份快照，請稍後再試。');
     }
   };
 
   const handleRestoreBackupTap = () => {
-    setBackupError('');
-    const trimmed = backupJsonInput.trim();
-    if (!trimmed) {
-      audioFX.playError();
-      setBackupError('請先貼上備份 JSON 快照再進行還原。');
+    const raw = backupJsonInput.trim();
+    if (!raw) {
+      setBackupError('請先貼上先前複製的備份 JSON 快照。');
       return;
     }
-
-    let parsedMap: Record<string, unknown> | null = null;
+    let parsed: { data?: Record<string, unknown> } | null = null;
     try {
-      const parsed = JSON.parse(trimmed) as unknown;
-      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-        const obj = parsed as Record<string, unknown>;
-        if (obj.data && typeof obj.data === 'object' && !Array.isArray(obj.data)) {
-          parsedMap = obj.data as Record<string, unknown>;
-        } else {
-          parsedMap = obj;
-        }
-      }
+      parsed = JSON.parse(raw) as { data?: Record<string, unknown> };
     } catch {
-      parsedMap = null;
-    }
-
-    const matchedKeys = parsedMap
-      ? GM_BACKUP_KEYS.filter((k) => Object.prototype.hasOwnProperty.call(parsedMap, k))
-      : [];
-
-    if (!parsedMap || matchedKeys.length === 0) {
-      audioFX.playError();
-      setConfirmRestore(false);
-      setBackupError('JSON 格式無效或不含任何控場備份欄位，請確認貼上完整快照。');
+      setBackupError('JSON 格式有誤，請確認有完整貼上備份內容。');
       return;
     }
-
+    if (!parsed || typeof parsed !== 'object' || !parsed.data || typeof parsed.data !== 'object') {
+      setBackupError('找不到有效的備份資料欄位（data）。');
+      return;
+    }
     if (!confirmRestore) {
       audioFX.playWarningTick();
       setConfirmRestore(true);
+      setBackupError('');
       return;
     }
-
     setConfirmRestore(false);
+    setBackupError('');
     let restoredCount = 0;
-    try {
-      for (const key of GM_BACKUP_KEYS) {
-        if (!Object.prototype.hasOwnProperty.call(parsedMap, key)) continue;
-        const val = parsedMap[key];
-        if (val === null || val === undefined) {
-          localStorage.removeItem(key);
-        } else if (typeof val === 'string') {
-          localStorage.setItem(key, val);
-          restoredCount += 1;
-        } else {
-          localStorage.setItem(key, JSON.stringify(val));
-          restoredCount += 1;
-        }
-      }
-    } catch {
-      audioFX.playError();
-      setBackupError('寫入本機儲存空間失敗，請確認未開啟無痕模式或空間足夠。');
-      return;
-    }
-
-    if (Object.prototype.hasOwnProperty.call(parsedMap, 'polar_village_twist_unlocked')) {
-      const twistVal = parsedMap.polar_village_twist_unlocked;
-      if (twistVal === '1' || twistVal === true) {
-        onUnlockTwist();
-      } else {
-        onRelockTwist();
+    for (const key of GM_BACKUP_KEYS) {
+      if (!(key in parsed.data)) continue;
+      const val = parsed.data[key];
+      if (val === null) {
+        localStorage.removeItem(key);
+      } else if (typeof val === 'string') {
+        localStorage.setItem(key, val);
+        restoredCount += 1;
       }
     }
-
     const nextClock = loadLiveClock();
+    clockRef.current = nextClock;
     onChangeClock(nextClock);
     setRemainingSec(computeRemainingSec(nextClock, Date.now() + serverTimeOffsetRef.current));
+    if (localStorage.getItem('polar_village_twist_unlocked') === '1') {
+      onUnlockTwist();
+    } else {
+      onRelockTwist();
+    }
     setDrawnOmen(loadSavedOmen());
     setRestoreRevision((n) => n + 1);
     setBackupJsonInput('');
-    setBackupNotice(`✅ 已還原 ${restoredCount} 項控場資料（計時、下半場狀態、暗拍、據點、貼紙與已抽事件卡均已同步）！`);
+    setBackupNotice(`✅ 已還原 ${restoredCount} 項控場資料！`);
     audioFX.playVictory();
   };
 
+  // ==================== LOGIN GATE ====================
   if (!unlocked) {
     return (
       <div className="relative z-10 max-w-md mx-auto px-4 pt-10 pb-10">
@@ -1545,7 +1507,7 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
             </h1>
             <ChristmasGarlandDivider />
             <p className="text-xs text-[#b8d1c6] leading-relaxed">
-              僅限《聖誕極地山村》現場工作人員使用。請輸入工作人員密碼以查看任務清單、全場計時與各題答案（登入後保留 12 小時）。
+              僅限《聖誕極地山村》現場工作人員使用。請輸入工作人員密碼進入控場介面（登入後保留 12 小時）。
             </p>
           </div>
           <form
@@ -1610,7 +1572,7 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
               }}
               className="w-full min-h-[44px] px-3 py-2 rounded-xl pv-btn-ghost text-xs font-extrabold text-rose-200 border-rose-400/35"
             >
-              🔒 獄卒專用放人入口（#/jailer）→
+              🔒 獄卒專用放監入口（#/jailer）→
             </button>
           </div>
         </div>
@@ -1618,262 +1580,309 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
     );
   }
 
+  // ==================== SHARED DERIVED VALUES ====================
   const parsedSeed = Number(answerSeed.replace(/[^0-9]/g, ''));
-  const rawBroadcastText =
-    activeStep.phaseKind === 'twist' ? twistBroadcastText : activeStep.broadcastTemplate;
-  const activeBroadcastText =
-    clock.extendedDay40 && activeStep.phaseKind === 'day'
-      ? rawBroadcastText.replace(/30 分鐘/g, '40 分鐘')
-      : rawBroadcastText;
-  const clockProgressPct = fullStepSec > 0 ? Math.min(100, Math.max(0, (remainingSec / fullStepSec) * 100)) : 0;
+  const formatStepBroadcast = (step: TimelineStep): string => {
+    const raw = step.phaseKind === 'twist' ? twistBroadcastText : step.broadcastTemplate;
+    return clock.extendedDay40 && step.phaseKind === 'day'
+      ? raw.replace(/30 分鐘/g, '40 分鐘')
+      : raw;
+  };
+  const activeBroadcastText = formatStepBroadcast(activeStep);
+  const nextBroadcastText = nextStep ? formatStepBroadcast(nextStep) : null;
+  const clockProgressPct =
+    fullStepSec > 0 ? Math.min(100, Math.max(0, (remainingSec / fullStepSec) * 100)) : 0;
 
-  const activeDashboardSyncError =
-    liveSyncError || cloudLedgerError || cloudScoreError || cloudPlotError;
+  const activeDashboardSyncError = liveSyncError || cloudPlotError;
 
-  const cloudPillConfig = (() => {
-    if (liveStatus === 'unconfigured') {
+  const cloudStatusBadge = (() => {
+    if (!syncConfigured) {
       return {
         label: '單機模式',
-        dotClass: 'bg-[#7d9c8e]',
-        pillClass: 'bg-white/[0.06] border-white/20 text-[#bdd6cb] hover:border-gold-400/45',
-      };
-    }
-    if (liveStatus === 'connecting') {
-      return {
-        label: '☁️ 連線中',
-        dotClass: 'bg-amber-400 animate-pulse',
-        pillClass: 'bg-amber-950/80 border-amber-400/55 text-amber-200',
+        dot: 'bg-[#8ea99d]',
+        cls: 'bg-white/[0.06] border-white/20 text-[#bdd6cb]',
       };
     }
     if (liveStatus === 'offline') {
       return {
-        label: '☁️ 已離線',
-        dotClass: 'bg-rose-400 animate-pulse',
-        pillClass: 'bg-crimson-950/85 border-rose-400/60 text-rose-200',
+        label: '離線重連中',
+        dot: 'bg-rose-400 animate-pulse',
+        cls: 'bg-crimson-950/85 border-rose-400/55 text-rose-200',
       };
     }
-    if (activeDashboardSyncError) {
+    if (cloudRole === 'command') {
       return {
-        label: '⚠️ 權限／同步異常',
-        dotClass: 'bg-rose-400 animate-pulse',
-        pillClass: 'bg-crimson-950/85 border-rose-400/60 text-rose-200',
+        label: '總控已連線',
+        dot: 'bg-emerald-400 pv-live-dot',
+        cls: 'bg-emerald-950/80 border-emerald-400/50 text-emerald-200',
       };
     }
-    if (isCloudCommand) {
+    if (cloudRole === 'jailer') {
       return {
-        label: '☁️ 雲端主控',
-        dotClass: 'bg-emerald-400 pv-live-dot',
-        pillClass: 'bg-emerald-950/80 border-emerald-400/55 text-emerald-200',
+        label: '獄卒已連線',
+        dot: 'bg-amber-400 pv-live-dot',
+        cls: 'bg-amber-950/80 border-amber-400/50 text-amber-200',
       };
     }
     if (cloudRole === 'staff') {
       return {
-        label: '☁️ 關主連線',
-        dotClass: 'bg-emerald-400 pv-live-dot',
-        pillClass: 'bg-teal-950/85 border-emerald-400/55 text-emerald-200',
+        label: '關主已連線',
+        dot: 'bg-emerald-400 pv-live-dot',
+        cls: 'bg-teal-950/80 border-emerald-400/50 text-emerald-200',
       };
     }
     return {
-      label: '☁️ 同步接收',
-      dotClass: 'bg-sky-400 pv-live-dot',
-      pillClass: 'bg-sky-950/80 border-sky-400/55 text-sky-200',
+      label: '未登入雲端',
+      dot: 'bg-sky-400 animate-pulse',
+      cls: 'bg-sky-950/80 border-sky-400/50 text-sky-200',
     };
   })();
 
+  const renderCloudLoginForm = (compact = false) => (
+    <div className="space-y-2.5 text-xs">
+      <div className="grid grid-cols-3 gap-1.5">
+        {(
+          [
+            { label: '總控 GM', email: firebaseCfg.defaultStaffEmail },
+            { label: '前線關主', email: defaultFieldStaffEmail },
+            { label: '獄卒', email: defaultJailerEmail },
+          ] as const
+        ).map((acct) => {
+          const active = cloudEmail.trim().toLowerCase() === acct.email.trim().toLowerCase();
+          return (
+            <button
+              key={acct.label}
+              type="button"
+              onClick={() => {
+                audioFX.playTick();
+                setCloudEmail(acct.email);
+                setCloudAuthError('');
+              }}
+              className={`min-h-[38px] px-2 py-1 rounded-xl border text-[11px] font-extrabold ${
+                active ? 'pv-btn-brass' : 'pv-well border-white/15 text-[#cfe3da]'
+              }`}
+            >
+              {acct.label}
+            </button>
+          );
+        })}
+      </div>
+      <form onSubmit={(e) => void handleCloudSignIn(e)} className="space-y-2">
+        {!compact && (
+          <input
+            type="email"
+            autoComplete="username"
+            value={cloudEmail}
+            onChange={(e) => {
+              setCloudEmail(e.target.value);
+              setCloudAuthError('');
+            }}
+            placeholder="工作人員電郵"
+            aria-label="雲端帳號電郵"
+            className="w-full min-h-[44px] px-3 py-2 rounded-xl pv-well border border-gold-500/35 font-mono text-xs text-white"
+          />
+        )}
+        <div className="flex gap-2">
+          <input
+            type="password"
+            autoComplete="current-password"
+            value={cloudPassword}
+            onChange={(e) => {
+              setCloudPassword(e.target.value);
+              setCloudAuthError('');
+            }}
+            placeholder={`輸入 ${cloudEmail.split('@')[0]} 密碼`}
+            aria-label="雲端登入密碼"
+            className="flex-1 min-w-0 min-h-[44px] px-3 py-2 rounded-xl pv-well border border-gold-500/35 text-xs text-white placeholder:text-[#78978a]"
+          />
+          <button
+            type="submit"
+            disabled={cloudAuthBusy}
+            className="min-h-[44px] px-4 py-2 rounded-xl pv-btn-brass font-extrabold text-xs whitespace-nowrap shrink-0 disabled:opacity-50"
+          >
+            {cloudAuthBusy ? '登入中…' : '登入雲端'}
+          </button>
+        </div>
+      </form>
+      {cloudAuthError && (
+        <div role="alert" className="text-rose-200 font-bold text-[11px] text-center">
+          {cloudAuthError}
+        </div>
+      )}
+    </div>
+  );
+
+  // ==================== MAIN CONSOLE ====================
   return (
     <div className="relative z-10 max-w-lg mx-auto px-3.5 pt-3.5 pb-10 space-y-3">
-      {/* 1. Clean, Zero-Truncation Cockpit Top Bar */}
+      {/* 1. Clean Top Header Bar */}
       <header
         className={`rounded-2xl ${twistUnlocked ? 'pv-twist-card' : 'pv-gold-card'} px-3.5 py-3 flex items-center justify-between gap-2`}
       >
-        <div className="min-w-0 space-y-1.5">
+        <div className="min-w-0 space-y-1">
           <div className="flex items-center gap-1.5 flex-wrap">
             <h1 className="font-serif text-[15px] font-extrabold text-gold-200 leading-tight tracking-wide whitespace-nowrap">
-              工作人員控場台
+              {isGmView ? '總控指揮台' : isJailerView ? '獄卒控場台' : '前線工作人員台'}
             </h1>
             <span className="px-2 py-0.5 rounded-full bg-gold-400/15 border border-gold-400/45 text-[10px] font-extrabold text-gold-200 whitespace-nowrap">
               {activeRoleShortTag}
             </span>
-            {twistUnlocked && (
-              <span className="px-2 py-0.5 rounded-full bg-crimson-800/85 border border-rose-400/55 text-[10px] font-extrabold text-rose-100 whitespace-nowrap">
-                下半場
-              </span>
-            )}
           </div>
           <div className="flex items-center gap-1.5 flex-wrap">
-            <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-black/40 border border-gold-500/35 text-[11px] font-extrabold text-[#e4f2eb] whitespace-nowrap max-w-full">
-              <span
-                aria-hidden="true"
-                className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                  clock.running ? 'bg-emerald-400 pv-live-dot' : 'bg-gold-400/75'
-                }`}
-              />
-              <span className="font-mono tabular-nums text-gold-300 shrink-0">
-                第 {clock.stepIdx + 1}/{resolvedTimelineSteps.length} 步
-              </span>
-              <span aria-hidden="true" className="text-gold-500/60">
-                ·
-              </span>
-              <span className="truncate">{currentStepPill}</span>
-            </div>
-            <button
-              type="button"
-              onClick={() => openModal('settings')}
-              aria-label={`雲端同步狀態：${cloudPillConfig.label}，點擊設定`}
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[10.5px] font-extrabold whitespace-nowrap active:scale-95 transition-transform ${cloudPillConfig.pillClass}`}
-            >
-              <span aria-hidden="true" className={`w-1.5 h-1.5 rounded-full shrink-0 ${cloudPillConfig.dotClass}`} />
-              <span>{cloudPillConfig.label}</span>
-            </button>
+            <span className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full border text-[10px] font-extrabold ${cloudStatusBadge.cls}`}>
+              <span aria-hidden="true" className={`w-1.5 h-1.5 rounded-full shrink-0 ${cloudStatusBadge.dot}`} />
+              <span>{cloudStatusBadge.label}</span>
+            </span>
+            <span className="font-mono tabular-nums text-[10.5px] font-bold text-[#c7ddd3]">
+              {currentStepPill} · {formatMMSS(remainingSec * 1000)}
+            </span>
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={handleJumpToClock}
-          aria-label="前往全場計時"
-          className={`min-h-[44px] px-3 py-1.5 rounded-xl font-mono tabular-nums text-xs font-extrabold border shrink-0 whitespace-nowrap active:scale-95 transition-transform flex items-center gap-1.5 ${
-            clock.running
-              ? remainingSec <= 60
-                ? 'bg-crimson-800 border-rose-400 text-white pv-urgent'
-                : 'bg-emerald-950/85 border-emerald-400/70 text-emerald-200'
-              : 'pv-well border-gold-500/40 text-gold-200'
-          }`}
-        >
-          <span aria-hidden="true">{clock.running ? '▶' : '⏸'}</span>
-          <span className="text-sm">{formatMMSS(remainingSec * 1000)}</span>
-        </button>
+        {/* Right Header Action: GM Gear Menu vs Frontline Minimal Account Button */}
+        {isGmView ? (
+          <button
+            type="button"
+            onClick={() => openGearModal('items')}
+            aria-label="開啟總控設定選單"
+            className="min-h-[44px] px-3 py-2 rounded-xl pv-btn-ghost border border-gold-400/45 text-gold-200 text-xs font-extrabold flex items-center gap-1.5 shrink-0 active:scale-95 transition-transform"
+          >
+            <Settings className="w-4 h-4 shrink-0" aria-hidden="true" />
+            <span>設定</span>
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={() => openModal('account')}
+            aria-label="帳號與登出"
+            className="min-h-[44px] px-3 py-2 rounded-xl pv-btn-ghost border border-white/20 text-[#dcebe4] text-xs font-extrabold flex items-center gap-1.5 shrink-0 active:scale-95 transition-transform"
+          >
+            <LogOut className="w-4 h-4 shrink-0" aria-hidden="true" />
+            <span>登出</span>
+          </button>
+        )}
       </header>
+
+      {/* Offline Role Switcher (Shown ONLY when Firebase env is unconfigured, for local preview/testing) */}
+      {!syncConfigured && (
+        <div className="rounded-xl pv-well border border-gold-500/25 px-2.5 py-2 flex items-center justify-between gap-2 text-[11px]">
+          <span className="font-bold text-[#a7c2b6] shrink-0">單機預覽身分：</span>
+          <div className="grid grid-cols-3 gap-1 flex-1">
+            {(
+              [
+                { id: 'gm', label: '總控 GM' },
+                { id: 'staff', label: '關主 staff' },
+                { id: 'jailer', label: '獄卒 jailer' },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                aria-pressed={offlineRole === opt.id}
+                onClick={() => {
+                  audioFX.playTick();
+                  setOfflineRole(opt.id);
+                  if (opt.id !== 'gm') {
+                    setTab((prev) => (prev === 'overview' ? 'rescue' : prev));
+                    if (activeModal === 'settings') setActiveModal(null);
+                  }
+                }}
+                className={`min-h-[32px] px-1.5 py-1 rounded-lg border text-[10.5px] font-extrabold ${
+                  offlineRole === opt.id
+                    ? 'bg-gold-400 text-pine-950 border-gold-200'
+                    : 'bg-transparent border-white/15 text-[#bfd7cd]'
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Prominent Cloud Login Card when Firebase is configured but no staff account is signed in */}
+      {syncConfigured && cloudRole === 'none' && (
+        <section className="rounded-2xl pv-gold-card border border-sky-400/50 p-4 space-y-2.5">
+          <div className="flex items-center gap-2 font-serif text-sm font-extrabold text-gold-200">
+            <Cloud className="w-4 h-4 text-sky-300 shrink-0" aria-hidden="true" />
+            <span>登入雲端工作人員帳號</span>
+          </div>
+          <p className="text-[11px] text-[#bfd7cd] leading-relaxed">
+            請依您的崗位登入（總控 / 前線關主 / 獄卒）。未登入時僅提供唯讀救援工具與廣播稿。
+          </p>
+          {renderCloudLoginForm(true)}
+        </section>
+      )}
 
       {syncConfigured && activeDashboardSyncError && (
         <div
           role="alert"
-          className={`rounded-2xl border px-3.5 py-2.5 text-xs flex items-center justify-between gap-2.5 ${
-            activeDashboardSyncError.includes('權限') || activeDashboardSyncError.includes('Firebase')
-              ? 'bg-crimson-950/85 border-rose-400/55 text-rose-100'
-              : 'bg-amber-950/85 border-amber-400/55 text-amber-100'
-          }`}
+          className="rounded-2xl border bg-crimson-950/85 border-rose-400/55 text-rose-100 px-3.5 py-2.5 text-xs font-bold leading-relaxed"
         >
-          <span className="font-bold leading-relaxed min-w-0">⚠️ {activeDashboardSyncError}</span>
-          <button
-            type="button"
-            onClick={() => openModal('settings')}
-            className="min-h-[40px] px-2.5 py-1 rounded-xl bg-black/35 border border-white/20 text-[11px] font-extrabold text-gold-200 shrink-0 whitespace-nowrap active:scale-95"
-          >
-            診斷設定
-          </button>
+          ⚠️ {activeDashboardSyncError}
         </div>
       )}
 
-      {/* 2. Role & Phase-Aware Staff Tabs + Optional All-Tools Toggle */}
-      <div className="space-y-1.5">
-        <div className="flex items-stretch gap-1.5">
-          <nav
-            aria-label="工作人員功能分頁"
-            className={`flex-1 grid gap-1 p-1 rounded-2xl ${twistUnlocked ? 'pv-twist-well' : 'pv-well'} ${
-              visibleTabs.length === 5
-                ? 'grid-cols-5'
-                : visibleTabs.length === 4
-                ? 'grid-cols-4'
-                : visibleTabs.length === 3
-                ? 'grid-cols-3'
-                : 'grid-cols-2'
+      {/* 2. Simplified Role-Scoped Navigation Tabs (GM: 3 tabs | Frontline: 2 tabs) */}
+      <nav
+        aria-label="控場主要分頁"
+        className={`grid gap-1.5 p-1 rounded-2xl ${twistUnlocked ? 'pv-twist-well' : 'pv-well'} ${
+          isGmView ? 'grid-cols-3' : 'grid-cols-2'
+        }`}
+      >
+        {isGmView && (
+          <button
+            type="button"
+            aria-current={tab === 'overview' ? 'page' : undefined}
+            onClick={() => {
+              audioFX.playTick();
+              setTab('overview');
+            }}
+            className={`min-h-[48px] px-2 py-1.5 rounded-xl border text-xs font-extrabold flex items-center justify-center gap-1.5 transition-all active:scale-95 ${
+              tab === 'overview'
+                ? 'bg-gold-400 text-pine-950 border-gold-200 shadow-sm'
+                : 'border-transparent text-[#bdd6cb] hover:text-white hover:bg-white/[0.04]'
             }`}
           >
-            {visibleTabs.map((t) => (
-              <button
-                key={t.id}
-                type="button"
-                aria-current={tab === t.id ? 'page' : undefined}
-                onClick={() => {
-                  audioFX.playTick();
-                  setTab(t.id);
-                }}
-                className={`min-h-[48px] py-1.5 px-0.5 rounded-xl text-[11px] font-extrabold border flex flex-col items-center justify-center leading-tight whitespace-nowrap transition-all active:scale-95 ${
-                  tab === t.id
-                    ? 'bg-gold-400 text-pine-950 border-gold-200 shadow-sm'
-                    : 'bg-transparent text-[#bdd6cb] border-transparent hover:text-white hover:bg-white/[0.04]'
-                }`}
-              >
-                <span aria-hidden="true" className="text-sm leading-none">
-                  {t.emoji}
-                </span>
-                <span className="mt-1">{t.label}</span>
-              </button>
-            ))}
-          </nav>
-
-          {roleId !== 'command' && !showAllTabs && (
-            <button
-              type="button"
-              onClick={() => {
-                audioFX.playTick();
-                setShowAllTabs(true);
-              }}
-              className="min-h-[44px] px-2.5 py-1.5 rounded-2xl pv-btn-ghost text-[11px] font-extrabold shrink-0 flex items-center justify-center whitespace-nowrap"
-            >
-              ＋ 全部工具
-            </button>
-          )}
-        </div>
-
-        {roleId !== 'command' && showAllTabs && (
-          <div className="flex justify-end">
-            <button
-              type="button"
-              onClick={() => {
-                audioFX.playTick();
-                setShowAllTabs(false);
-              }}
-              className="min-h-[44px] px-3.5 py-2 rounded-xl pv-btn-ghost text-[11px] font-bold text-[#cfe3da]"
-            >
-              ↺ 收合為本崗位常用分頁
-            </button>
-          </div>
+            <BarChart3 className="w-4 h-4 shrink-0" aria-hidden="true" />
+            <span className="whitespace-nowrap">戰況總覽</span>
+          </button>
         )}
-
-        {/* Quick Operational Workflow Strip: 兌獎核銷 / 道具劇情 / 獨立道具 / 篤灰總覽 / 永久解題 / 異空間檔案 */}
-        <div
-          aria-label="現場即時核銷與同步工具"
-          className="grid grid-cols-2 sm:grid-cols-3 gap-1.5"
+        <button
+          type="button"
+          aria-current={tab === 'rescue' ? 'page' : undefined}
+          onClick={() => {
+            audioFX.playTick();
+            setTab('rescue');
+          }}
+          className={`min-h-[48px] px-2 py-1.5 rounded-xl border text-xs font-extrabold flex items-center justify-center gap-1.5 transition-all active:scale-95 ${
+            tab === 'rescue'
+              ? 'bg-gold-400 text-pine-950 border-gold-200 shadow-sm'
+              : 'border-transparent text-[#bdd6cb] hover:text-white hover:bg-white/[0.04]'
+          }`}
         >
-          {(
-            [
-              { id: 'redeem', label: '🎁 兌獎核銷' },
-              { id: 'events', label: '🎭 道具劇情' },
-              { id: 'items', label: '🎒 獨立道具' },
-              { id: 'snitch', label: '🕵️ 篤灰總覽' },
-              { id: 'riddles', label: '🗝️ 永久解題' },
-              { id: 'workspace', label: '◈ 異空間檔案' },
-            ] as const
-          ).map((item) => {
-            const active = tab === 'ops' && opsSubTab === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                aria-pressed={active}
-                onClick={() => {
-                  audioFX.playTick();
-                  setOpsSubTab(item.id);
-                  setTab('ops');
-                }}
-                className={`min-h-[42px] px-1.5 py-1.5 rounded-xl border text-[11px] font-extrabold whitespace-nowrap transition-colors ${
-                  active
-                    ? 'pv-btn-brass'
-                    : twistUnlocked
-                    ? 'pv-twist-well border-white/15 text-[#decdd9] hover:text-white'
-                    : 'pv-well border-gold-500/25 text-[#cde3d8] hover:text-white'
-                }`}
-              >
-                {item.label}
-              </button>
-            );
-          })}
-        </div>
-      </div>
+          <Wrench className="w-4 h-4 shrink-0" aria-hidden="true" />
+          <span className="whitespace-nowrap">現場救援與查驗</span>
+        </button>
+        <button
+          type="button"
+          aria-current={tab === 'broadcast' ? 'page' : undefined}
+          onClick={() => {
+            audioFX.playTick();
+            setTab('broadcast');
+          }}
+          className={`min-h-[48px] px-2 py-1.5 rounded-xl border text-xs font-extrabold flex items-center justify-center gap-1.5 transition-all active:scale-95 ${
+            tab === 'broadcast'
+              ? 'bg-gold-400 text-pine-950 border-gold-200 shadow-sm'
+              : 'border-transparent text-[#bdd6cb] hover:text-white hover:bg-white/[0.04]'
+          }`}
+        >
+          <Megaphone className="w-4 h-4 shrink-0" aria-hidden="true" />
+          <span className="whitespace-nowrap">公告與廣播</span>
+        </button>
+      </nav>
 
-      {/* Global Copy Feedback Toast */}
+      {/* Global Toast */}
       {copyToast && (
         <div
           role="status"
@@ -1883,162 +1892,38 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
         </div>
       )}
 
-      {/* TAB 1: 我的任務 */}
-      {tab === 'handbook' && (
-        <StaffHandbookPanel
-          roleId={roleId}
-          onChangeRole={setRoleId}
-          liveStepIdx={clock.stepIdx}
-          liveRemainingSec={remainingSec}
-          liveClockRunning={clock.running}
-          onJumpToClock={handleJumpToClock}
-          onOpenTwistModal={isCommandRole ? () => openModal('twist') : undefined}
-          twistBroadcastText={twistBroadcastText}
-        />
-      )}
-
-      {/* TAB 2: 全場計時 (Outdoor Cockpit Focus + Progress Track + 3 Pop-Up Triggers) */}
-      {tab === 'clock' && (
-        <section className="space-y-3">
-          <div
-            className={`rounded-2xl ${
-              twistUnlocked ? 'pv-twist-card' : 'pv-gold-card'
-            } pv-hero-plaque p-4 text-center space-y-3.5`}
-          >
-            {/* Compact 1-line Cloud Sync Status Strip */}
-            {isCloudCommand ? (
-              <div className="rounded-xl bg-emerald-950/70 border border-emerald-400/45 px-3 py-2 text-[11px] font-bold text-emerald-200 flex items-center justify-center gap-1.5 text-left">
-                <span aria-hidden="true" className="w-2 h-2 rounded-full bg-emerald-400 pv-live-dot shrink-0" />
-                <span>☁️ 雲端主控中：切換時段與倒數會即時同步到全場手機</span>
-              </div>
-            ) : syncConfigured ? (
-              isCommandRole ? (
-                <div className="rounded-xl bg-sky-950/70 border border-sky-400/45 px-3 py-1.5 text-[11px] font-bold text-sky-100 flex items-center justify-between gap-2 text-left">
-                  <span className="min-w-0">
-                    {cloudRole === 'staff'
-                      ? '📡 目前為關主帳號（計時須總控帳號操作）'
-                      : '📡 同步接收中（目前唯讀，計時自動跟隨總控）'}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => openModal('settings')}
-                    className="min-h-[44px] px-3 py-1.5 rounded-lg pv-btn-brass text-[11px] font-extrabold shrink-0 whitespace-nowrap"
-                  >
-                    登入總控
-                  </button>
-                </div>
-              ) : (
-                <div className="rounded-xl bg-sky-950/70 border border-sky-400/45 px-3 py-2 text-[11px] font-bold text-sky-100 flex items-center justify-center gap-1.5 text-left">
-                  <span aria-hidden="true" className="w-2 h-2 rounded-full bg-sky-400 pv-live-dot shrink-0" />
-                  <span>📡 由總控統一控時（此畫面自動同步，無須操作）</span>
-                </div>
-              )
-            ) : (
-              <div className="rounded-xl pv-well border-white/15 px-3 py-1.5 text-[11px] font-semibold text-[#bfd8ce] flex items-center justify-between gap-2 text-left">
-                <span className="min-w-0">單機計時模式（尚未設定雲端同步）</span>
-                <button
-                  type="button"
-                  onClick={() => openModal('settings')}
-                  className="min-h-[44px] px-3 py-1.5 rounded-lg pv-btn-ghost text-[11px] font-extrabold text-gold-200 shrink-0 whitespace-nowrap"
-                >
-                  雲端設定
-                </button>
-              </div>
-            )}
-
-            {/* Schedule & Day Duration Toggle (or read-only indicator when following Command) */}
-            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-              <span
-                className={`px-2.5 py-1.5 rounded-xl ${
-                  twistUnlocked ? 'pv-twist-well' : 'pv-well'
-                } font-mono tabular-nums text-[11px] text-gold-300 whitespace-nowrap`}
-              >
-                預計 {activeStep.meetingClock}
-                {clock.extendedDay40 && activeStep.phaseKind === 'day' ? '（40分制）' : ''}
+      {/* ==================== TAB 1 (GM ONLY): 戰況總覽 ==================== */}
+      {isGmView && tab === 'overview' && (
+        <section className="space-y-4">
+          {/* 1A. Semi-Automatic Multi-Round Countdown Banner */}
+          <div className="rounded-2xl pv-gold-card pv-hero-plaque p-4 space-y-3 text-center">
+            <div className="flex items-center justify-between gap-2 text-[11px]">
+              <span className="font-bold text-gold-300 truncate">
+                {activeStep.roundLabel}・第 {clock.stepIdx + 1}/{resolvedTimelineSteps.length} 步
               </span>
-
-              {canControlGlobalProgress ? (
-                <div
-                  className={`flex gap-1 p-1 rounded-xl ${
-                    twistUnlocked ? 'pv-twist-well' : 'pv-well'
-                  } shrink-0`}
-                >
-                  <button
-                    type="button"
-                    aria-pressed={!clock.extendedDay40}
-                    onClick={() => {
-                      if (!clock.extendedDay40) return;
-                      if (activeStep.phaseKind !== 'day') {
-                        commitToggleDayMode40(false);
-                        return;
-                      }
-                      guardWhileRunning('day30', '切換為日間 30 分鐘', 'controls', () => commitToggleDayMode40(false));
-                    }}
-                    className={`min-h-[44px] px-2.5 py-1.5 rounded-lg text-[11px] font-extrabold border whitespace-nowrap transition-colors ${
-                      pendingClockAction?.key === 'day30'
-                        ? 'bg-amber-500 text-pine-950 border-amber-200'
-                        : !clock.extendedDay40
-                        ? 'bg-gold-400 text-pine-950 border-gold-200 shadow-sm'
-                        : 'border-transparent text-[#b5cdc3] hover:text-white'
-                    }`}
-                  >
-                    日間 30 分鐘
-                  </button>
-                  <button
-                    type="button"
-                    aria-pressed={clock.extendedDay40}
-                    onClick={() => {
-                      if (clock.extendedDay40) return;
-                      if (activeStep.phaseKind !== 'day') {
-                        commitToggleDayMode40(true);
-                        return;
-                      }
-                      guardWhileRunning('day40', '切換為日間 40 分鐘', 'controls', () => commitToggleDayMode40(true));
-                    }}
-                    className={`min-h-[44px] px-2.5 py-1.5 rounded-lg text-[11px] font-extrabold border whitespace-nowrap transition-colors ${
-                      pendingClockAction?.key === 'day40'
-                        ? 'bg-amber-500 text-pine-950 border-amber-200'
-                        : clock.extendedDay40
-                        ? 'bg-emerald-400 text-pine-950 border-emerald-200 shadow-sm'
-                        : 'border-transparent text-[#b5cdc3] hover:text-white'
-                    }`}
-                  >
-                    日間 40 分鐘
-                  </button>
-                </div>
-              ) : (
-                <span
-                  className={`px-2.5 py-1.5 rounded-xl ${
-                    twistUnlocked ? 'pv-twist-well' : 'pv-well'
-                  } text-[11px] font-bold text-[#cfe3da] whitespace-nowrap`}
-                >
-                  日間 {clock.extendedDay40 ? '40' : '30'} 分鐘制
-                </span>
-              )}
-            </div>
-
-            <div className="space-y-0.5">
-              <div
-                className={`text-xs font-bold tracking-wide ${
-                  twistUnlocked ? 'text-rose-300' : 'text-gold-300'
+              <span
+                className={`px-2 py-0.5 rounded-full border font-extrabold shrink-0 ${
+                  twistUnlocked
+                    ? 'bg-emerald-950/85 border-emerald-400/60 text-emerald-200'
+                    : 'bg-black/40 border-amber-400/45 text-amber-200'
                 }`}
               >
-                {activeStep.roundLabel}
-              </div>
-              <div className="font-serif text-xl font-extrabold text-gold-200 leading-snug tracking-wide">
-                {activeStep.phaseLabel}
-              </div>
+                {twistUnlocked ? '下半場已開啟' : '上半場'}
+              </span>
             </div>
 
-            {/* High-Contrast Recessed Timer Readout + Live Progress Bar */}
-            <div
-              className={`rounded-2xl ${
-                twistUnlocked ? 'pv-twist-well' : 'pv-well'
-              } px-4 py-4 space-y-3`}
-            >
+            <div className="font-serif text-lg font-extrabold text-gold-200 leading-tight">
+              {activeStep.phaseLabel}
+            </div>
+
+            <div className="rounded-2xl pv-well px-4 py-3 space-y-2.5">
               <div
-                className={`font-mono text-[52px] leading-none font-extrabold tabular-nums tracking-wider ${
-                  remainingSec <= 60 && clock.running ? 'text-rose-400 pv-urgent' : 'text-[#f5f3ea]'
+                className={`font-mono text-[48px] leading-none font-extrabold tabular-nums tracking-wider ${
+                  remainingSec <= 60 && clock.running
+                    ? 'text-rose-400 pv-urgent'
+                    : remainingSec === 0
+                    ? 'text-amber-300'
+                    : 'text-[#f5f3ea]'
                 }`}
               >
                 {formatMMSS(remainingSec * 1000)}
@@ -2055,2258 +1940,1243 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
                   style={{ width: `${clockProgressPct}%` }}
                 />
               </div>
-            </div>
-
-            <p className={`text-xs leading-relaxed ${twistUnlocked ? 'text-[#e2d3df]' : 'text-[#c8ded4]'}`}>
-              {activeStep.summary}
-            </p>
-
-            {canControlGlobalProgress ? (
-              <>
-                {/* Inline 2-tap running-clock guard banner */}
-                {pendingClockAction && pendingClockAction.source === 'controls' && (
-                  <div
-                    role="alert"
-                    className="rounded-xl bg-amber-950/90 border border-amber-400/70 px-3 py-2.5 text-left space-y-2 pv-pop-in"
-                  >
-                    <div className="flex items-start gap-1.5 text-xs font-bold text-amber-100 leading-snug">
-                      <AlertTriangle className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" aria-hidden="true" />
-                      <span>倒數進行中，再點一次確認切換（{pendingClockAction.label}）</span>
-                    </div>
-                    <div className="flex gap-2">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const action = pendingClockAction;
-                          setPendingClockAction(null);
-                          action.run();
-                        }}
-                        className="flex-1 min-h-[44px] px-3 py-2 rounded-xl bg-amber-400 text-pine-950 text-xs font-extrabold active:scale-[0.98]"
-                      >
-                        確認切換
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          audioFX.playTick();
-                          setPendingClockAction(null);
-                        }}
-                        className="min-h-[44px] px-3.5 py-2 rounded-xl pv-btn-ghost text-xs font-bold"
-                      >
-                        取消
-                      </button>
-                    </div>
-                  </div>
-                )}
-
-                {/* Main Play / Pause / Prev / Next Controls */}
-                <div className="grid grid-cols-4 gap-2 pt-0.5">
-                  <button
-                    type="button"
-                    disabled={clock.stepIdx === 0}
-                    onClick={() =>
-                      guardWhileRunning('prev', '切回上一段', 'controls', () => commitSelectStep(clock.stepIdx - 1))
-                    }
-                    className={`min-h-[50px] rounded-xl border text-white flex items-center justify-center disabled:opacity-35 active:scale-95 transition-transform ${
-                      pendingClockAction?.key === 'prev'
-                        ? 'bg-amber-500 text-pine-950 border-amber-200'
-                        : 'pv-btn-ghost border-white/15'
-                    }`}
-                    title="上一段"
-                    aria-label="上一段"
-                  >
-                    <SkipBack className="w-4 h-4" aria-hidden="true" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={toggleClockRun}
-                    className={`col-span-2 min-h-[50px] rounded-xl font-extrabold text-sm flex items-center justify-center gap-1.5 shadow active:scale-[0.98] transition-transform ${
-                      clock.running
-                        ? 'bg-crimson-700 text-white border border-rose-300'
-                        : 'pv-btn-brass'
-                    }`}
-                  >
-                    {clock.running ? (
-                      <Pause className="w-4 h-4" aria-hidden="true" />
-                    ) : (
-                      <Play className="w-4 h-4" aria-hidden="true" />
-                    )}
-                    <span>{clock.running ? '暫停倒數' : '開始倒數'}</span>
-                  </button>
-                  <button
-                    type="button"
-                    disabled={clock.stepIdx >= resolvedTimelineSteps.length - 1}
-                    onClick={() =>
-                      guardWhileRunning('next', '切至下一段', 'controls', () => commitSelectStep(clock.stepIdx + 1))
-                    }
-                    className={`min-h-[50px] rounded-xl border text-white flex items-center justify-center disabled:opacity-35 active:scale-95 transition-transform ${
-                      pendingClockAction?.key === 'next'
-                        ? 'bg-amber-500 text-pine-950 border-amber-200'
-                        : 'pv-btn-ghost border-white/15'
-                    }`}
-                    title="下一段"
-                    aria-label="下一段"
-                  >
-                    <SkipForward className="w-4 h-4" aria-hidden="true" />
-                  </button>
+              {remainingSec === 0 && (
+                <div className="text-[11px] font-bold text-amber-200">
+                  ⏰ 時間已歸零（維持停住不自動跳轉，請確認後手動進入下一回合）
                 </div>
-
-                {/* Time Adjustment + 2-Tap Reset */}
-                <div className="grid grid-cols-3 gap-1.5 text-xs">
-                  <button
-                    type="button"
-                    onClick={() => adjustClockSeconds(-60)}
-                    className="min-h-[44px] py-2 rounded-xl pv-btn-ghost text-[#dceae3] font-mono tabular-nums font-bold"
-                  >
-                    −1 分
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleResetStepTap}
-                    className={`min-h-[44px] py-2 px-1 rounded-xl border font-extrabold flex items-center justify-center gap-1 transition-colors ${
-                      confirmClockReset
-                        ? 'bg-crimson-700 border-amber-300 text-white shadow'
-                        : 'pv-btn-ghost text-gold-300'
-                    }`}
-                  >
-                    <RotateCcw className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                    <span className="whitespace-nowrap">{confirmClockReset ? '⚠️ 再點重設' : '重設本段'}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => adjustClockSeconds(60)}
-                    className="min-h-[44px] py-2 rounded-xl pv-btn-ghost text-[#dceae3] font-mono tabular-nums font-bold"
-                  >
-                    +1 分補時
-                  </button>
-                </div>
-              </>
-            ) : (
-              <div
-                className={`rounded-2xl ${
-                  twistUnlocked ? 'pv-twist-well' : 'pv-well'
-                } border border-sky-400/35 px-3.5 py-3 space-y-2.5 text-center`}
-              >
-                <div className="text-xs font-extrabold text-sky-100 leading-relaxed">
-                  🔒 全場計時由總控統一操作，各崗位手機自動同步倒數與任務
-                </div>
-                {isCommandRole && (
-                  <button
-                    type="button"
-                    onClick={() => openModal('settings')}
-                    className="w-full min-h-[44px] py-2 px-3 rounded-xl pv-btn-brass font-extrabold text-xs flex items-center justify-center gap-1.5"
-                  >
-                    <span>☁️ 我是總控：點此登入解鎖控場權限</span>
-                  </button>
-                )}
-              </div>
-            )}
-
-            {/* One-tap Broadcast Template + Direct Publish to Announcement Board */}
-            <div className="space-y-2 pt-0.5">
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={() => void copyText(activeBroadcastText, '已複製本段廣播稿！')}
-                  className="min-h-[46px] py-2.5 px-2.5 rounded-xl pv-btn-ghost text-xs font-extrabold flex items-center justify-center gap-1.5"
-                >
-                  <Copy className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                  <span>複製本段廣播稿</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    audioFX.playTick();
-                    void publishAnnouncementInCloud({
-                      title: `${currentStepPill}・大會廣播`,
-                      body: activeBroadcastText,
-                      category: activeStep.phaseKind === 'twist' ? 'urgent' : 'broadcast',
-                      pinned: activeStep.phaseKind === 'twist',
-                      authorTag: activeRoleShortTag,
-                      nowMs: Date.now() + serverTimeOffsetRef.current,
-                    }).then((res) => {
-                      if (!res.ok) {
-                        audioFX.playError();
-                        showToast(res.error);
-                      } else {
-                        audioFX.playVictory();
-                        showToast('已發佈本段廣播至「公告欄」！');
-                      }
-                    });
-                  }}
-                  className="min-h-[46px] py-2.5 px-2.5 rounded-xl pv-btn-brass text-xs font-extrabold flex items-center justify-center gap-1.5"
-                >
-                  <Megaphone className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                  <span>發佈至公告欄</span>
-                </button>
-              </div>
-              <button
-                type="button"
-                aria-expanded={showClockBroadcastPreview}
-                aria-controls="gm-clock-broadcast-preview"
-                onClick={() => {
-                  audioFX.playTick();
-                  setShowClockBroadcastPreview((v) => !v);
-                }}
-                className={`w-full min-h-[44px] px-3 py-2 rounded-xl ${
-                  twistUnlocked ? 'pv-twist-well' : 'pv-well'
-                } text-xs font-bold text-gold-300 flex items-center justify-center gap-1.5 active:scale-[0.99] transition-colors hover:border-gold-400/45`}
-              >
-                <span>{showClockBroadcastPreview ? '收合本段廣播稿' : '預覽本段廣播稿'}</span>
-                {showClockBroadcastPreview ? (
-                  <ChevronUp className="w-4 h-4 shrink-0" aria-hidden="true" />
-                ) : (
-                  <ChevronDown className="w-4 h-4 shrink-0" aria-hidden="true" />
-                )}
-              </button>
-              {showClockBroadcastPreview && (
-                <pre
-                  id="gm-clock-broadcast-preview"
-                  className={`whitespace-pre-wrap font-sans text-xs leading-relaxed text-left ${
-                    twistUnlocked ? 'pv-twist-well text-[#ece2e8]' : 'pv-well text-[#e4f2eb]'
-                  } rounded-xl p-3.5 break-words select-all pv-pop-in`}
-                >
-                  {activeBroadcastText}
-                </pre>
               )}
             </div>
-          </div>
 
-          {/* 3 Clean Pop-Up Modal Trigger Buttons */}
-          <div className="space-y-2">
-            <button
-              type="button"
-              onClick={() => openModal('steps')}
-              className="w-full min-h-[56px] rounded-2xl pv-gold-card pv-tile px-4 py-3 flex items-center justify-between gap-2 text-left"
-            >
-              <div className="min-w-0">
-                <div className="text-xs font-extrabold text-gold-200">
-                  {canControlGlobalProgress
-                    ? `📋 切換其他時段（${TIMELINE_STEPS.length} 步總表）`
-                    : `📋 查看全場時段（${TIMELINE_STEPS.length} 步總表・唯讀）`}
+            {/* Running-clock 2-tap guard */}
+            {pendingClockAction && (
+              <div
+                role="alert"
+                className="rounded-xl bg-amber-950/90 border border-amber-400/70 px-3 py-2 text-left space-y-2 pv-pop-in"
+              >
+                <div className="flex items-start gap-1.5 text-xs font-bold text-amber-100">
+                  <AlertTriangle className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" aria-hidden="true" />
+                  <span>倒數進行中，再點一次確認切換（{pendingClockAction.label}）</span>
                 </div>
-                <div className="text-[11px] text-[#a6c2b6] mt-0.5 truncate">
-                  目前第 <span className="font-mono tabular-nums">{clock.stepIdx + 1}</span> /{' '}
-                  <span className="font-mono tabular-nums">{TIMELINE_STEPS.length}</span> 步・{currentStepPill}
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const action = pendingClockAction;
+                      setPendingClockAction(null);
+                      action.run();
+                    }}
+                    className="flex-1 min-h-[42px] rounded-xl bg-amber-400 text-pine-950 text-xs font-extrabold"
+                  >
+                    確認切換
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPendingClockAction(null)}
+                    className="min-h-[42px] px-3.5 rounded-xl pv-btn-ghost text-xs font-bold"
+                  >
+                    取消
+                  </button>
                 </div>
               </div>
-              <ChevronRight className="w-4 h-4 text-gold-300 shrink-0" aria-hidden="true" />
-            </button>
+            )}
 
-            <button
-              type="button"
-              onClick={() => openModal('omen')}
-              className="w-full min-h-[56px] rounded-2xl pv-gold-card pv-tile px-4 py-3 flex items-center justify-between gap-2 text-left"
-            >
-              <div className="min-w-0">
-                <div className="text-xs font-extrabold text-gold-200">🌠 抽本輪事件卡（異星噩兆）</div>
-                <div className="text-[11px] text-[#a6c2b6] mt-0.5 truncate">
-                  {drawnOmen ? `上次抽出：${drawnOmen.title}` : '回合交接時隨機抽出並複製廣播'}
-                </div>
-              </div>
-              <ChevronRight className="w-4 h-4 text-gold-300 shrink-0" aria-hidden="true" />
-            </button>
-
-            <button
-              type="button"
-              onClick={() => openModal('twist')}
-              className="w-full min-h-[56px] rounded-2xl pv-twist-card pv-tile px-4 py-3 flex items-center justify-between gap-2 text-left"
-            >
-              <div className="min-w-0">
-                <div className="text-xs font-extrabold text-gold-200">⚡ 開啟第三回合真相（廣播連結與 QR）</div>
-                <div className="text-[11px] text-[#d5c3d1] mt-0.5">
-                  中場反轉總控・免密碼解鎖下半場
-                </div>
-              </div>
-              <div className="flex items-center gap-1.5 shrink-0">
-                <span
-                  className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold border ${
-                    twistUnlocked
-                      ? 'bg-emerald-950/85 border-emerald-400/70 text-emerald-200'
-                      : 'bg-black/45 border-amber-400/55 text-amber-200'
-                  }`}
-                >
-                  {twistUnlocked ? '已開啟' : '未開啟'}
-                </span>
-                <ChevronRight className="w-4 h-4 text-gold-300" aria-hidden="true" />
-              </div>
-            </button>
-
-            <button
-              type="button"
-              onClick={openCluesTab}
-              className="w-full min-h-[56px] rounded-2xl pv-twist-card pv-tile px-4 py-3 flex items-center justify-between gap-2 text-left"
-            >
-              <div className="min-w-0">
-                <div className="text-xs font-extrabold text-gold-200">
-                  📜 個人劇情與線索總控（已解鎖 {totalPlotUnlocksCount} 張）
-                </div>
-                <div className="text-[11px] text-[#d5c3d1] mt-0.5 truncate">
-                  任務驗證碼設定・最終線索兌換開關・解鎖進度
-                </div>
-              </div>
-              <div className="flex items-center gap-1.5 shrink-0">
-                <span
-                  className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold border whitespace-nowrap ${
-                    plotConfig.finalClueOpen
-                      ? 'bg-emerald-950/85 border-emerald-400/70 text-emerald-200'
-                      : 'bg-black/45 border-amber-400/55 text-amber-200'
-                  }`}
-                >
-                  {plotConfig.finalClueOpen ? '最終已開' : '最終未開'}
-                </span>
-                <ChevronRight className="w-4 h-4 text-gold-300 shrink-0" aria-hidden="true" />
-              </div>
-            </button>
-
-            {twistUnlocked && (
+            {/* Primary Controls: -5m / Pause-Resume / +5m */}
+            <div className="grid grid-cols-3 gap-2">
               <button
                 type="button"
-                onClick={openScoresTab}
-                className="w-full min-h-[56px] rounded-2xl pv-twist-card pv-tile px-4 py-3 flex items-center justify-between gap-2 text-left"
+                disabled={!canControlGlobalProgress}
+                onClick={() => adjustClockSeconds(-300)}
+                className="min-h-[46px] px-2 rounded-xl pv-btn-ghost border border-gold-500/35 font-mono text-xs font-extrabold text-[#dceae3] disabled:opacity-40"
               >
-                <div className="min-w-0">
-                  <div className="text-xs font-extrabold text-gold-200">
-                    🏆 全場玩家分數總覽（已交 {cloudPlayerScores.length} 人）
-                  </div>
-                  <div className="text-[11px] text-[#d5c3d1] mt-0.5 truncate">
-                    即時排行榜・官方勝方判定・核實與隱藏加分
-                  </div>
-                </div>
-                <ChevronRight className="w-4 h-4 text-gold-300 shrink-0" aria-hidden="true" />
+                −5 分鐘
               </button>
-            )}
+              <button
+                type="button"
+                disabled={!canControlGlobalProgress}
+                onClick={toggleClockRun}
+                className={`min-h-[46px] px-2 rounded-xl font-extrabold text-xs flex items-center justify-center gap-1 disabled:opacity-40 ${
+                  clock.running
+                    ? 'bg-crimson-700 border border-rose-300 text-white'
+                    : 'pv-btn-brass'
+                }`}
+              >
+                {clock.running ? (
+                  <>
+                    <Pause className="w-4 h-4 shrink-0" aria-hidden="true" />
+                    <span>暫停計時</span>
+                  </>
+                ) : (
+                  <>
+                    <Play className="w-4 h-4 shrink-0" aria-hidden="true" />
+                    <span>恢復計時</span>
+                  </>
+                )}
+              </button>
+              <button
+                type="button"
+                disabled={!canControlGlobalProgress}
+                onClick={() => adjustClockSeconds(300)}
+                className="min-h-[46px] px-2 rounded-xl pv-btn-ghost border border-gold-500/35 font-mono text-xs font-extrabold text-[#dceae3] disabled:opacity-40"
+              >
+                +5 分鐘
+              </button>
+            </div>
+
+            {/* Next Round + Compact Utilities */}
+            <div className="flex gap-2">
+              <button
+                type="button"
+                disabled={!canControlGlobalProgress || clock.stepIdx === 0}
+                onClick={() =>
+                  guardWhileRunning('prev', '切回上一段', () => commitSelectStep(clock.stepIdx - 1))
+                }
+                aria-label="上一段"
+                className="min-h-[46px] w-12 rounded-xl pv-btn-ghost border border-white/15 flex items-center justify-center disabled:opacity-35 shrink-0"
+              >
+                <SkipBack className="w-4 h-4" aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                disabled={!canControlGlobalProgress || clock.stepIdx >= resolvedTimelineSteps.length - 1}
+                onClick={() =>
+                  guardWhileRunning('next', '進入下一回合', () => commitSelectStep(clock.stepIdx + 1))
+                }
+                className="flex-1 min-h-[46px] px-3 rounded-xl pv-btn-brass font-extrabold text-xs flex items-center justify-center gap-1.5 disabled:opacity-40"
+              >
+                <span>進入下一回合</span>
+                <SkipForward className="w-4 h-4 shrink-0" aria-hidden="true" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-4 gap-1.5 text-[10.5px]">
+              <button
+                type="button"
+                disabled={!canControlGlobalProgress}
+                onClick={handleResetStepTap}
+                className={`min-h-[38px] px-1 rounded-lg border font-bold flex items-center justify-center gap-1 disabled:opacity-40 ${
+                  confirmClockReset
+                    ? 'bg-crimson-700 border-amber-300 text-white'
+                    : 'pv-btn-ghost text-gold-200'
+                }`}
+              >
+                <RotateCcw className="w-3 h-3 shrink-0" aria-hidden="true" />
+                <span>{confirmClockReset ? '確認?' : '重設'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => openModal('steps')}
+                className="min-h-[38px] px-1 rounded-lg pv-btn-ghost text-[#cfe3da] font-bold"
+              >
+                📋 時段
+              </button>
+              <button
+                type="button"
+                onClick={() => openModal('omen')}
+                className="min-h-[38px] px-1 rounded-lg pv-btn-ghost text-[#cfe3da] font-bold"
+              >
+                🌠 事件卡
+              </button>
+              <button
+                type="button"
+                onClick={() => openModal('twist')}
+                className="min-h-[38px] px-1 rounded-lg pv-btn-ghost border border-amber-400/35 text-amber-200 font-bold"
+              >
+                ⚡ 反轉
+              </button>
+            </div>
           </div>
 
-          <GmSchedulePanel
-            schedule={gameSchedule}
+          {/* 1B. Live Area Control Panel */}
+          <AreaControlPanel
+            key={restoreRevision}
             syncConfigured={syncConfigured}
             liveStatus={liveStatus}
             cloudRole={cloudRole}
+            roleId="command"
+            roleShortTag="總控"
             serverTimeOffsetMs={serverTimeOffsetMs}
-            onOpenCloudLogin={() => openModal('settings')}
+            onOpenCloudLogin={() => openGearModal('maintenance')}
+            onToast={showToast}
+          />
+
+          {/* 1C. Snitch & Player Jail Status Overview (NO personal scores, NO release button) */}
+          <GmSnitchPanel
+            syncConfigured={syncConfigured}
+            liveStatus={liveStatus}
+            cloudRole={cloudRole}
+            roleShortTag="總控"
+            serverTimeOffsetMs={serverTimeOffsetMs}
+            playerPlotRecords={playerPlotRecords}
+            hideMaintenanceSection
+            onOpenCloudLogin={() => openGearModal('maintenance')}
+            onNavigate={onNavigate}
             onToast={showToast}
           />
         </section>
       )}
 
-      {/* TAB 3: 煙囪暗拍 */}
-      {tab === 'dusk' && (
-        <DuskAuctionPanel
-          key={restoreRevision}
-          syncConfigured={syncConfigured}
-          liveStatus={liveStatus}
-          cloudRole={cloudRole}
-          roleId={roleId}
-          roleShortTag={activeRoleShortTag}
-          serverTimeOffsetMs={serverTimeOffsetMs}
-          onOpenCloudLogin={() => openModal('settings')}
-          onToast={showToast}
-        />
-      )}
+      {/* ==================== TAB 2 (ALL ROLES): 現場救援與查驗 ==================== */}
+      {tab === 'rescue' && (
+        <section className="space-y-3.5">
+          {/* Frontline Player Lookup, Force Jail & (Jailer-Only) Release */}
+          {isFrontlineView && (
+            <FrontlineJailPanel
+              syncConfigured={syncConfigured}
+              liveStatus={liveStatus}
+              cloudRole={cloudRole}
+              canRelease={isJailerView}
+              canForceJail={!syncConfigured || cloudRole === 'staff' || cloudRole === 'jailer' || cloudRole === 'command'}
+              actorLabel={isJailerView ? '獄卒強制收押' : '關主強制收押'}
+              serverTimeOffsetMs={serverTimeOffsetMs}
+              onOpenCloudLogin={() => openModal('account')}
+              onToast={showToast}
+            />
+          )}
 
-      {/* TAB 4: 據點佔領 */}
-      {tab === 'area' && (
-        <AreaControlPanel
-          key={restoreRevision}
-          syncConfigured={syncConfigured}
-          liveStatus={liveStatus}
-          cloudRole={cloudRole}
-          roleId={roleId}
-          roleShortTag={activeRoleShortTag}
-          serverTimeOffsetMs={serverTimeOffsetMs}
-          onOpenCloudLogin={() => openModal('settings')}
-          onToast={showToast}
-        />
-      )}
+          {/* Shared Item Quick Check & Void */}
+          <StaffItemQuickCheckCard
+            syncConfigured={syncConfigured}
+            canOperate={!syncConfigured || cloudRole === 'command' || cloudRole === 'staff' || cloudRole === 'jailer'}
+            serverTimeOffsetMs={serverTimeOffsetMs}
+            onToast={showToast}
+          />
 
-      {/* TAB 5: 查答案 (Clean Single-Screen Lookup + 2x2 Tactile Pop-Up Tool Grid) */}
-      {tab === 'tools' && (
-        <section className="space-y-3">
-          {/* Top Unified Lookup Card */}
+          {/* Shared Task Answer Lookup (Privacy Veil Preserved!) */}
           {selectedDirectPuzzle && (
             <div className="rounded-2xl pv-gold-card p-4 space-y-3.5 text-xs">
               <div className="flex items-center justify-between gap-2">
                 <h2 className="font-serif font-extrabold text-gold-200 text-base tracking-wide">
-                  🔍 選擇題目查看答案與提示
+                  🔍 任務答案備查
                 </h2>
                 <span className="px-2.5 py-0.5 rounded-full pv-well font-mono tabular-nums text-[11px] font-bold text-gold-300 shrink-0 whitespace-nowrap">
                   共 {allDirectPuzzles.length} 題
                 </span>
               </div>
 
-              {/* Step 1: Category Filter Pills */}
-              <div className="space-y-1.5">
-                <div className="text-[11px] font-extrabold text-gold-300/90 tracking-wide">① 篩選類型</div>
-                <div className="grid grid-cols-3 gap-1 p-1 rounded-xl pv-well">
-                  {(
-                    [
-                      { id: 'all', label: `全部 (${allDirectPuzzles.length})` },
-                      { id: 'web', label: `🌐 網頁 (${PUZZLE_REGISTRY.length})` },
-                      { id: 'physical', label: `📄 實體 (${PHYSICAL_PUZZLES.length})` },
-                    ] as const
-                  ).map((flt) => (
-                    <button
-                      key={flt.id}
-                      type="button"
-                      aria-pressed={directFilter === flt.id}
-                      onClick={() => {
-                        audioFX.playTick();
-                        hideAnswerVeil();
-                        setDirectFilter(flt.id);
-                        const nextList =
-                          flt.id === 'all'
-                            ? allDirectPuzzles
-                            : allDirectPuzzles.filter((item) => item.kind === flt.id);
-                        if (!nextList.some((item) => item.key === directKey) && nextList[0]) {
-                          setDirectKey(nextList[0].key);
-                        }
-                      }}
-                      className={`min-h-[44px] py-1.5 px-2 rounded-lg text-[11px] font-extrabold border whitespace-nowrap transition-colors ${
-                        directFilter === flt.id
-                          ? 'bg-gold-400 text-pine-950 border-gold-200 shadow-sm'
-                          : 'bg-transparent text-[#c2dad0] border-transparent hover:text-white'
-                      }`}
-                    >
-                      {flt.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {/* Step 2: Puzzle Picker */}
-              <div className="space-y-1.5">
-                <label
-                  htmlFor="gm-puzzle-picker"
-                  className="block text-[11px] font-extrabold text-gold-300/90 tracking-wide"
-                >
-                  ② 選擇題目
-                </label>
-                <select
-                  id="gm-puzzle-picker"
-                  aria-label="選擇題目"
-                  value={selectedDirectPuzzle.key}
-                  onChange={(e) => {
-                    audioFX.playTick();
-                    hideAnswerVeil();
-                    setDirectKey(e.target.value);
-                  }}
-                  className="w-full min-h-[46px] px-3 py-2.5 rounded-xl pv-well border border-gold-500/40 text-xs font-bold text-[#f5f3ea] focus:border-gold-300"
-                >
-                  {filteredDirectPuzzles.map((item) => (
-                    <option key={item.key} value={item.key}>
-                      [{item.kind === 'web' ? '網頁' : '實體'}] {item.code}・{item.title}
-                      {item.seeded ? '（輸入4位題號查答案）' : `（題碼 ${item.lookupCode}）`}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              {/* Step 3: Answer & Hint Box (Privacy Veil) */}
-              <div className="space-y-1.5">
-                <div className="text-[11px] font-extrabold text-gold-300/90 tracking-wide">
-                  ③ 防旁人偷看正解區
-                </div>
-                <div className="rounded-2xl pv-well border border-gold-500/30 p-3.5 space-y-3">
-                  <div className="flex items-center justify-between gap-2 flex-wrap">
-                    <div className="flex items-center gap-1.5 flex-wrap">
-                      <span
-                        className={`px-2 py-0.5 rounded-md text-[11px] font-extrabold border ${
-                          selectedDirectPuzzle.kind === 'web'
-                            ? 'bg-sky-950/80 border-sky-400/50 text-sky-200'
-                            : 'bg-amber-950/80 border-amber-400/50 text-amber-200'
-                        }`}
-                      >
-                        {selectedDirectPuzzle.kind === 'web' ? '🌐 網頁題' : '📄 實體題'}
-                      </span>
-                      <span className="px-2 py-0.5 rounded-md bg-pine-950/90 border border-white/15 text-[11px] font-bold text-[#cfe2d9]">
-                        {selectedDirectPuzzle.stage}・{selectedDirectPuzzle.category}
-                      </span>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        void copyText(
-                          selectedDirectPuzzle.lookupCode,
-                          `已複製題碼 ${selectedDirectPuzzle.lookupCode}！`,
-                        )
+              <div className="grid grid-cols-3 gap-1 p-1 rounded-xl pv-well">
+                {(
+                  [
+                    { id: 'all', label: `全部 (${allDirectPuzzles.length})` },
+                    { id: 'web', label: `🌐 網頁 (${PUZZLE_REGISTRY.length})` },
+                    { id: 'physical', label: `📄 實體 (${PHYSICAL_PUZZLES.length})` },
+                  ] as const
+                ).map((flt) => (
+                  <button
+                    key={flt.id}
+                    type="button"
+                    aria-pressed={directFilter === flt.id}
+                    onClick={() => {
+                      audioFX.playTick();
+                      hideAnswerVeil();
+                      setDirectFilter(flt.id);
+                      const nextList =
+                        flt.id === 'all'
+                          ? allDirectPuzzles
+                          : allDirectPuzzles.filter((item) => item.kind === flt.id);
+                      if (!nextList.some((item) => item.key === directKey) && nextList[0]) {
+                        setDirectKey(nextList[0].key);
                       }
-                      className="min-h-[44px] px-3 py-1.5 rounded-xl pv-btn-ghost text-[11px] font-mono tabular-nums font-extrabold text-gold-200 shrink-0"
-                    >
-                      題碼 {selectedDirectPuzzle.lookupCode} 📋
-                    </button>
-                  </div>
+                    }}
+                    className={`min-h-[42px] py-1.5 px-2 rounded-lg text-[11px] font-extrabold border whitespace-nowrap transition-colors ${
+                      directFilter === flt.id
+                        ? 'bg-gold-400 text-pine-950 border-gold-200 shadow-sm'
+                        : 'bg-transparent text-[#c2dad0] border-transparent hover:text-white'
+                    }`}
+                  >
+                    {flt.label}
+                  </button>
+                ))}
+              </div>
 
-                  {/* Privacy Veil for Answers & Hints (Prevents Over-Shoulder Spoilers) */}
-                  {!answerRevealed ? (
-                    <button
-                      type="button"
-                      onClick={revealAnswerVeil}
-                      className="w-full min-h-[50px] px-3.5 py-3 rounded-xl bg-pine-950/95 border-2 border-dashed border-amber-400/75 text-amber-200 font-extrabold text-xs flex items-center justify-center gap-1.5 shadow active:scale-[0.98]"
-                    >
-                      <span>👁️ 點擊顯示正解與提示（防旁人偷看）</span>
-                    </button>
-                  ) : (
-                    <div className="space-y-2.5 pv-pop-in">
-                      {/* Revealed Top Control Bar */}
-                      <div className="rounded-xl bg-amber-950/75 border border-amber-400/55 px-3 py-2.5 space-y-2">
-                        <div className="text-[11px] font-extrabold text-amber-200 leading-snug tabular-nums">
-                          {answerPinned
-                            ? '📌 已保持顯示（已暫停自動遮蔽）'
-                            : `已顯示（${answerHideLeftSec}秒後自動遮蔽）`}
-                        </div>
-                        <div className="grid grid-cols-2 gap-1.5">
-                          <button
-                            type="button"
-                            aria-pressed={answerPinned}
-                            onClick={() => {
-                              audioFX.playTick();
-                              setAnswerPinned((v) => !v);
-                            }}
-                            className={`min-h-[44px] px-3 py-1.5 rounded-xl border text-[11px] font-extrabold whitespace-nowrap active:scale-95 transition-colors ${
-                              answerPinned
-                                ? 'bg-gold-400 text-pine-950 border-gold-200 shadow-sm'
-                                : 'pv-btn-ghost text-gold-200'
-                            }`}
-                          >
-                            📌 保持顯示
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              audioFX.playTick();
-                              hideAnswerVeil();
-                            }}
-                            className="min-h-[44px] px-3 py-1.5 rounded-xl bg-crimson-800 border border-rose-400/60 text-rose-100 text-[11px] font-extrabold whitespace-nowrap active:scale-95"
-                          >
-                            🙈 立即遮蔽
-                          </button>
-                        </div>
-                      </div>
+              <select
+                id="gm-puzzle-picker"
+                aria-label="選擇題目"
+                value={selectedDirectPuzzle.key}
+                onChange={(e) => {
+                  audioFX.playTick();
+                  hideAnswerVeil();
+                  setDirectKey(e.target.value);
+                }}
+                className="w-full min-h-[46px] px-3 py-2.5 rounded-xl pv-well border border-gold-500/40 text-xs font-bold text-[#f5f3ea] focus:border-gold-300"
+              >
+                {filteredDirectPuzzles.map((item) => (
+                  <option key={item.key} value={item.key}>
+                    [{item.kind === 'web' ? '網頁' : '實體'}] {item.code}・{item.title}
+                    {item.seeded ? '（輸入4位題號查答案）' : `（題碼 ${item.lookupCode}）`}
+                  </option>
+                ))}
+              </select>
 
-                      {/* Seeded 4-digit Lookup OR Fixed Answer */}
-                      {selectedDirectPuzzle.seeded ? (
-                        <div className="rounded-xl bg-pine-950/90 border border-emerald-500/40 p-3 space-y-2">
-                          <div className="text-xs font-extrabold text-emerald-300">
-                            🔑 輸入玩家畫面 4 位題號查答案
-                          </div>
-                          <div className="flex items-center gap-1.5">
-                            <span className="text-xs text-gold-300 font-bold shrink-0">題號 #</span>
-                            <input
-                              type="text"
-                              inputMode="numeric"
-                              enterKeyHint="done"
-                              autoCorrect="off"
-                              spellCheck={false}
-                              maxLength={4}
-                              aria-label="玩家畫面 4 位題號"
-                              value={answerSeed}
-                              onChange={(e) => setAnswerSeed(e.target.value.replace(/[^0-9]/g, '').slice(0, 4))}
-                              placeholder="輸入 4 位數字"
-                              className="flex-1 min-w-0 min-h-[44px] px-3 py-1.5 rounded-xl pv-well border border-gold-500/45 font-mono tabular-nums text-base font-bold text-gold-200 tracking-widest focus:outline-none focus:border-gold-300"
-                            />
-                            {answerSeed.length > 0 && (
-                              <button
-                                type="button"
-                                aria-label="清除 4 位題號"
-                                onClick={() => {
-                                  audioFX.playTick();
-                                  setAnswerSeed('');
-                                }}
-                                className="w-11 h-11 shrink-0 rounded-xl pv-btn-ghost text-[#cfe2d9] flex items-center justify-center"
-                              >
-                                <X className="w-4 h-4" aria-hidden="true" />
-                              </button>
-                            )}
-                          </div>
-                          {parsedSeed >= 1000 && parsedSeed <= 9999 ? (
-                            <SeededAnswerPreview slug={selectedDirectPuzzle.slug} seed={parsedSeed} />
-                          ) : (
-                            <div className="text-xs text-rose-300 font-semibold">
-                              請輸入玩家畫面上的 4 位數字（1000–9999）
-                            </div>
-                          )}
-                        </div>
-                      ) : (
-                        <div className="rounded-xl bg-pine-950/85 border border-emerald-500/35 p-3 space-y-1">
-                          <div className="text-[11px] font-extrabold text-emerald-300">
-                            {selectedDirectPuzzle.kind === 'physical' ? '✅ 接受答案（不分大小寫）' : '🔑 標準答案'}
-                          </div>
-                          <div className="text-sm font-extrabold text-[#f5f3ea] leading-relaxed break-words">
-                            {selectedDirectPuzzle.answersText}
-                          </div>
-                        </div>
-                      )}
-
-                      {/* Compact Stuck Hints */}
-                      {selectedDirectPuzzle.gmHints.length > 0 ? (
-                        <div className="rounded-xl bg-pine-950/75 border border-white/10 p-3 space-y-1.5 text-xs">
-                          <div className="font-bold text-gold-300">💡 玩家卡關時可給的提示</div>
-                          {selectedDirectPuzzle.gmHints.map((h, i) => (
-                            <div key={i} className="text-[#c5dcd2] leading-snug">
-                              <span className="text-[#9bb8ab]">{h.stuck} ➔ </span>
-                              <span className="text-[#f5f3ea]">{h.tip}</span>
-                            </div>
-                          ))}
-                        </div>
-                      ) : (
-                        selectedDirectPuzzle.hintText && (
-                          <div className="rounded-xl bg-pine-950/75 border border-white/10 p-3 text-xs text-[#c5dcd2] leading-snug">
-                            <span className="font-bold text-gold-300">💡 提示：</span>
-                            <span className="text-[#f5f3ea]">{selectedDirectPuzzle.hintText}</span>
-                          </div>
-                        )
-                      )}
-                    </div>
-                  )}
-
-                  <div className="pv-gold-divider" />
-
-                  {/* Actions: Big QR Popup (always 1-tap, auto-re-veils answer!) + Open + Copy Link */}
+              <div className="rounded-2xl pv-well border border-gold-500/30 p-3.5 space-y-3">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <span className="px-2 py-0.5 rounded-md bg-pine-950/90 border border-white/15 text-[11px] font-bold text-[#cfe2d9]">
+                    {selectedDirectPuzzle.stage}・{selectedDirectPuzzle.category}
+                  </span>
                   <button
                     type="button"
-                    onClick={() => {
-                      hideAnswerVeil();
-                      openModal('puzzleQr');
-                    }}
-                    className="w-full min-h-[48px] py-2.5 px-3 rounded-xl pv-btn-brass font-extrabold text-xs flex items-center justify-center gap-1.5"
+                    onClick={() =>
+                      void copyText(
+                        selectedDirectPuzzle.lookupCode,
+                        `已複製題碼 ${selectedDirectPuzzle.lookupCode}！`,
+                      )
+                    }
+                    className="min-h-[38px] px-2.5 py-1 rounded-xl pv-btn-ghost text-[11px] font-mono tabular-nums font-extrabold text-gold-200 shrink-0"
                   >
-                    <QrCode className="w-4 h-4 shrink-0" aria-hidden="true" />
-                    <span>📱 顯示此題 QR（大圖給玩家掃）</span>
+                    題碼 {selectedDirectPuzzle.lookupCode} 📋
                   </button>
+                </div>
 
-                  <div className="grid grid-cols-2 gap-2">
-                    <a
-                      href={selectedDirectPuzzle.hashRoute}
-                      className="min-h-[44px] py-2 px-3 rounded-xl pv-btn-ghost font-extrabold text-xs flex items-center justify-center gap-1.5"
-                    >
-                      <ExternalLink className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                      <span>直接開啟題目</span>
-                    </a>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        void copyText(
-                          selectedDirectFullUrl,
-                          `已複製【${selectedDirectPuzzle.code} ${selectedDirectPuzzle.title}】連結！`,
-                        )
-                      }
-                      className="min-h-[44px] py-2 px-3 rounded-xl pv-btn-ghost font-bold text-xs flex items-center justify-center gap-1.5"
-                    >
-                      <Copy className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                      <span>複製題目連結</span>
-                    </button>
+                {!answerRevealed ? (
+                  <button
+                    type="button"
+                    onClick={revealAnswerVeil}
+                    className="w-full min-h-[50px] px-3.5 py-3 rounded-xl bg-pine-950/95 border-2 border-dashed border-amber-400/75 text-amber-200 font-extrabold text-xs flex items-center justify-center gap-1.5 shadow active:scale-[0.98]"
+                  >
+                    <span>👁️ 點擊顯示正解與提示（防旁人偷看）</span>
+                  </button>
+                ) : (
+                  <div className="space-y-2.5 pv-pop-in">
+                    <div className="rounded-xl bg-amber-950/75 border border-amber-400/55 px-3 py-2.5 space-y-2">
+                      <div className="text-[11px] font-extrabold text-amber-200 leading-snug tabular-nums">
+                        {answerPinned
+                          ? '📌 已保持顯示（已暫停自動遮蔽）'
+                          : `已顯示（${answerHideLeftSec}秒後自動遮蔽）`}
+                      </div>
+                      <div className="grid grid-cols-2 gap-1.5">
+                        <button
+                          type="button"
+                          aria-pressed={answerPinned}
+                          onClick={() => {
+                            audioFX.playTick();
+                            setAnswerPinned((v) => !v);
+                          }}
+                          className={`min-h-[42px] px-3 py-1.5 rounded-xl border text-[11px] font-extrabold whitespace-nowrap active:scale-95 transition-colors ${
+                            answerPinned
+                              ? 'bg-gold-400 text-pine-950 border-gold-200 shadow-sm'
+                              : 'pv-btn-ghost text-gold-200'
+                          }`}
+                        >
+                          📌 保持顯示
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            audioFX.playTick();
+                            hideAnswerVeil();
+                          }}
+                          className="min-h-[42px] px-3 py-1.5 rounded-xl bg-crimson-800 border border-rose-400/60 text-rose-100 text-[11px] font-extrabold whitespace-nowrap active:scale-95"
+                        >
+                          🙈 立即遮蔽
+                        </button>
+                      </div>
+                    </div>
+
+                    {selectedDirectPuzzle.seeded ? (
+                      <div className="rounded-xl bg-pine-950/90 border border-emerald-500/40 p-3 space-y-2">
+                        <div className="text-xs font-extrabold text-emerald-300">
+                          🔑 輸入玩家畫面 4 位題號查答案
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          <span className="text-xs text-gold-300 font-bold shrink-0">題號 #</span>
+                          <input
+                            type="text"
+                            inputMode="numeric"
+                            maxLength={4}
+                            aria-label="玩家畫面 4 位題號"
+                            value={answerSeed}
+                            onChange={(e) => setAnswerSeed(e.target.value.replace(/[^0-9]/g, '').slice(0, 4))}
+                            placeholder="輸入 4 位數字"
+                            className="flex-1 min-w-0 min-h-[44px] px-3 py-1.5 rounded-xl pv-well border border-gold-500/45 font-mono tabular-nums text-base font-bold text-gold-200 tracking-widest focus:outline-none focus:border-gold-300"
+                          />
+                          {answerSeed.length > 0 && (
+                            <button
+                              type="button"
+                              aria-label="清除 4 位題號"
+                              onClick={() => {
+                                audioFX.playTick();
+                                setAnswerSeed('');
+                              }}
+                              className="w-11 h-11 shrink-0 rounded-xl pv-btn-ghost text-[#cfe2d9] flex items-center justify-center"
+                            >
+                              <X className="w-4 h-4" aria-hidden="true" />
+                            </button>
+                          )}
+                        </div>
+                        {parsedSeed >= 1000 && parsedSeed <= 9999 ? (
+                          <SeededAnswerPreview slug={selectedDirectPuzzle.slug} seed={parsedSeed} />
+                        ) : (
+                          <div className="text-xs text-rose-300 font-semibold">
+                            請輸入玩家畫面上的 4 位數字（1000–9999）
+                          </div>
+                        )}
+                      </div>
+                    ) : (
+                      <div className="rounded-xl bg-pine-950/85 border border-emerald-500/35 p-3 space-y-1">
+                        <div className="text-[11px] font-extrabold text-emerald-300">
+                          {selectedDirectPuzzle.kind === 'physical' ? '✅ 接受答案（不分大小寫）' : '🔑 標準答案'}
+                        </div>
+                        <div className="text-sm font-extrabold text-[#f5f3ea] leading-relaxed break-words">
+                          {selectedDirectPuzzle.answersText}
+                        </div>
+                      </div>
+                    )}
+
+                    {selectedDirectPuzzle.gmHints.length > 0 ? (
+                      <div className="rounded-xl bg-pine-950/75 border border-white/10 p-3 space-y-1.5 text-xs">
+                        <div className="font-bold text-gold-300">💡 玩家卡關時可給的提示</div>
+                        {selectedDirectPuzzle.gmHints.map((h, i) => (
+                          <div key={i} className="text-[#c5dcd2] leading-snug">
+                            <span className="text-[#9bb8ab]">{h.stuck} ➔ </span>
+                            <span className="text-[#f5f3ea]">{h.tip}</span>
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      selectedDirectPuzzle.hintText && (
+                        <div className="rounded-xl bg-pine-950/75 border border-white/10 p-3 text-xs text-[#c5dcd2] leading-snug">
+                          <span className="font-bold text-gold-300">💡 提示：</span>
+                          <span className="text-[#f5f3ea]">{selectedDirectPuzzle.hintText}</span>
+                        </div>
+                      )
+                    )}
                   </div>
+                )}
+
+                <div className="pv-gold-divider" />
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    hideAnswerVeil();
+                    openModal('puzzleQr');
+                  }}
+                  className="w-full min-h-[48px] py-2.5 px-3 rounded-xl pv-btn-brass font-extrabold text-xs flex items-center justify-center gap-1.5"
+                >
+                  <QrCode className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  <span>📱 顯示此題 QR（大圖給玩家掃）</span>
+                </button>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <a
+                    href={selectedDirectPuzzle.hashRoute}
+                    className="min-h-[44px] py-2 px-3 rounded-xl pv-btn-ghost font-extrabold text-xs flex items-center justify-center gap-1.5"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                    <span>直接開啟題目</span>
+                  </a>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void copyText(
+                        selectedDirectFullUrl,
+                        `已複製【${selectedDirectPuzzle.code} ${selectedDirectPuzzle.title}】連結！`,
+                      )
+                    }
+                    className="min-h-[44px] py-2 px-3 rounded-xl pv-btn-ghost font-bold text-xs flex items-center justify-center gap-1.5"
+                  >
+                    <Copy className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                    <span>複製題目連結</span>
+                  </button>
                 </div>
               </div>
             </div>
           )}
+        </section>
+      )}
 
-          {/* Compact Personal Plot & Clue Console Shortcut */}
+      {/* ==================== TAB 3 (ALL ROLES): 公告與廣播 ==================== */}
+      {tab === 'broadcast' && (
+        <section className="space-y-3.5">
+          <GmBroadcastPanel
+            mode={isGmView ? 'gm' : 'readonly'}
+            canPublish={isGmView && (!syncConfigured || isCloudCommand)}
+            authorTag={activeRoleShortTag}
+            currentStepPill={currentStepPill}
+            activeBroadcastText={activeBroadcastText}
+            nextStepPill={nextStepPill}
+            nextBroadcastText={nextBroadcastText}
+            isTwistActiveStep={activeStep.phaseKind === 'twist'}
+            serverTimeOffsetMs={serverTimeOffsetMs}
+            onCopy={(text, msg) => void copyText(text, msg)}
+            onToast={showToast}
+          />
+
+          {/* Frontline Read-Only Rules Handbook Reference */}
+          {isFrontlineView && (
+            <section className="rounded-2xl pv-gold-card p-4 space-y-3 text-xs">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="font-serif text-base font-extrabold text-gold-200 flex items-center gap-1.5">
+                  <BookOpen className="w-4 h-4 text-emerald-300 shrink-0" aria-hidden="true" />
+                  <span>規則手冊與工作人員指南（唯讀）</span>
+                </h2>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    audioFX.playTick();
+                    if (onNavigate) onNavigate('#/');
+                    else window.location.hash = '#/';
+                  }}
+                  className="min-h-[44px] px-3 py-2 rounded-xl pv-btn-ghost font-extrabold text-xs text-gold-200"
+                >
+                  📖 打開玩家規則手冊
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    audioFX.playTick();
+                    setFrontlineHandbookOpen((v) => !v);
+                  }}
+                  className="min-h-[44px] px-3 py-2 rounded-xl pv-btn-ghost font-extrabold text-xs text-[#cfe3da] flex items-center justify-center gap-1"
+                >
+                  <span>{frontlineHandbookOpen ? '收合崗位手冊' : '展開崗位手冊'}</span>
+                  {frontlineHandbookOpen ? (
+                    <ChevronUp className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  ) : (
+                    <ChevronDown className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  )}
+                </button>
+              </div>
+              {frontlineHandbookOpen && (
+                <StaffHandbookPanel
+                  roleId={isJailerView ? 'jailer' : roleId}
+                  onChangeRole={setRoleId}
+                  liveStepIdx={clock.stepIdx}
+                  liveRemainingSec={remainingSec}
+                  liveClockRunning={clock.running}
+                  onJumpToClock={() => {}}
+                  twistBroadcastText={twistBroadcastText}
+                />
+              )}
+            </section>
+          )}
+        </section>
+      )}
+
+      {/* ==================== MODALS ==================== */}
+
+      {/* Frontline Minimal Account Modal (NO GM settings!) */}
+      <BottomSheetModal
+        open={activeModal === 'account'}
+        onClose={closeModal}
+        emoji="👤"
+        title="工作人員帳號與登出"
+        subtitle={cloudUser ? `目前登入：${cloudUser.email}` : '管理工作人員登入狀態'}
+      >
+        <div className="space-y-3.5 text-xs">
+          {syncConfigured && (
+            <div className="rounded-2xl pv-well border-gold-500/25 p-3.5 space-y-2.5">
+              <div className="font-extrabold text-gold-200">☁️ 切換雲端帳號</div>
+              {cloudUser ? (
+                <>
+                  <div className="font-mono text-[11px] text-[#cfe3da] truncate">
+                    {cloudUser.email}（{activeRoleShortTag}）
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void handleCloudSignOut()}
+                    className="w-full min-h-[44px] rounded-xl pv-btn-ghost text-xs font-bold text-[#cfe2d9]"
+                  >
+                    登出目前雲端帳號
+                  </button>
+                </>
+              ) : (
+                renderCloudLoginForm(false)
+              )}
+            </div>
+          )}
+
           <button
             type="button"
-            onClick={openCluesTab}
-            className="w-full min-h-[60px] rounded-2xl pv-twist-card pv-tile border border-gold-400/50 p-3.5 text-left flex items-center justify-between gap-2.5"
+            onClick={() => void handleLogoutTap()}
+            className={`w-full min-h-[48px] px-3 rounded-xl font-extrabold border flex items-center justify-center gap-1.5 transition-colors active:scale-[0.98] ${
+              confirmLogout
+                ? 'bg-crimson-700 border-amber-300 text-white shadow'
+                : 'pv-btn-ghost text-rose-200 border-rose-400/40'
+            }`}
           >
-            <div className="flex items-center gap-3 min-w-0">
-              <span className="w-10 h-10 rounded-xl bg-gold-400/15 border border-gold-400/45 flex items-center justify-center text-gold-200 shadow-inner shrink-0">
-                <ScrollText className="w-5 h-5" strokeWidth={2} aria-hidden="true" />
-              </span>
-              <div className="min-w-0">
-                <div className="font-serif text-[15px] font-extrabold text-gold-200 truncate">
-                  📜 個人劇情與線索總控
-                </div>
-                <div className="text-xs text-[#d5c3d1] leading-snug truncate mt-0.5">
-                  任務驗證碼・最終線索兌換開關・解鎖 {totalPlotUnlocksCount} 張
-                </div>
-              </div>
-            </div>
-            <div className="flex items-center gap-1.5 shrink-0">
-              <span
-                className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full border whitespace-nowrap ${
-                  plotConfig.finalClueOpen
-                    ? 'bg-emerald-950/85 border-emerald-400/60 text-emerald-200'
-                    : 'bg-black/45 border-amber-400/45 text-amber-200'
-                }`}
-              >
-                {plotConfig.finalClueOpen ? '最終已開' : '最終未開'}
-              </span>
-              <ChevronRight className="w-4 h-4 text-gold-400/80 shrink-0" aria-hidden="true" />
-            </div>
+            <LogOut className="w-4 h-4 shrink-0" aria-hidden="true" />
+            <span>
+              {confirmLogout ? '⚠️ 再點一次確認切換回玩家身份' : '切換回玩家身份（登出工作人員模式）'}
+            </span>
           </button>
+        </div>
+      </BottomSheetModal>
 
-          {/* Direct Site Copy & 36-Mission Editor Entry */}
-          <div className="rounded-2xl pv-gold-card border border-gold-400/50 p-3.5 space-y-2.5 text-left">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <span className="w-10 h-10 rounded-xl bg-gold-400/15 border border-gold-400/45 flex items-center justify-center text-gold-200 shadow-inner shrink-0">
-                  <Pencil className="w-5 h-5" strokeWidth={2} aria-hidden="true" />
-                </span>
-                <div className="min-w-0">
-                  <div className="font-serif text-[15px] font-extrabold text-gold-200 truncate">
-                    📝 全站文案與 {FORMAL_MISSION_COUNT} 題編輯器
-                  </div>
-                  <div className="text-xs text-[#cfe3da] leading-snug truncate mt-0.5">
-                    點字直編・{FORMAL_MISSION_COUNT} 題題庫・Excel／CSV 匯入匯出
-                  </div>
-                </div>
-              </div>
-              <span
-                className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full border whitespace-nowrap ${
-                  canEdit
-                    ? 'bg-emerald-950/85 border-emerald-400/60 text-emerald-200'
-                    : 'bg-black/45 border-amber-400/45 text-amber-200'
-                }`}
-              >
-                {canEdit ? '已授權可編輯' : '須總控/編輯員'}
-              </span>
-            </div>
-
-            {canEdit ? (
-              <div className="grid grid-cols-3 gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => {
-                    audioFX.playTick();
-                    toggleEditMode();
-                  }}
-                  className={`min-h-[42px] px-2 py-1.5 rounded-xl border text-[11px] font-extrabold ${
-                    editMode
-                      ? 'bg-amber-400 text-pine-950 border-amber-200'
-                      : 'pv-btn-ghost text-gold-200'
-                  }`}
-                >
-                  {editMode ? '✓ 直編開啟' : '✏️ 點字直編'}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    audioFX.playTick();
-                    openStudio('missions');
-                  }}
-                  className="min-h-[42px] px-2 py-1.5 rounded-xl pv-btn-brass text-[11px] font-extrabold"
-                >
-                  🎯 {FORMAL_MISSION_COUNT} 題題庫
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    audioFX.playTick();
-                    openStudio('csv');
-                  }}
-                  className="min-h-[42px] px-2 py-1.5 rounded-xl pv-btn-ghost text-gold-200 text-[11px] font-extrabold"
-                >
-                  📥 Excel／CSV
-                </button>
-              </div>
-            ) : (
+      {/* GM Gear Settings Menu (Collapsible Hub for Low-Frequency & High-Risk Controls) */}
+      <BottomSheetModal
+        open={isGmView && activeModal === 'settings'}
+        onClose={closeModal}
+        emoji="⚙️"
+        title="總控設定與維護"
+        subtitle="道具庫・題庫暗號・回合時長・系統維護"
+      >
+        <div className="space-y-3.5 text-xs">
+          {/* 4-Tab Internal Switcher */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 p-1 rounded-xl pv-well">
+            {(
+              [
+                { id: 'items', label: '🎒 道具庫' },
+                { id: 'content', label: '🗝️ 題庫暗號' },
+                { id: 'schedule', label: '⏱️ 回合時長' },
+                { id: 'maintenance', label: '🛠️ 系統維護' },
+              ] as const
+            ).map((gt) => (
               <button
+                key={gt.id}
                 type="button"
+                aria-pressed={gearTab === gt.id}
                 onClick={() => {
                   audioFX.playTick();
-                  window.location.hash = '#/editor';
+                  setGearTab(gt.id);
                 }}
-                className="w-full min-h-[42px] px-3 py-1.5 rounded-xl pv-btn-ghost text-xs font-extrabold text-gold-200 flex items-center justify-center gap-1.5"
+                className={`min-h-[40px] px-2 py-1.5 rounded-lg text-[11px] font-extrabold border whitespace-nowrap ${
+                  gearTab === gt.id
+                    ? 'bg-gold-400 text-pine-950 border-gold-200'
+                    : 'border-transparent text-[#bfd7cd] hover:text-white'
+                }`}
               >
-                <span>前往 #/editor 文案與 {FORMAL_MISSION_COUNT} 題編輯室登入 ↗</span>
+                {gt.label}
               </button>
-            )}
+            ))}
           </div>
 
-          {/* 2x2 Tactile Pop-Up Tool Grid (matching HomePage Almanac UX!) */}
-          <div className="grid grid-cols-2 gap-2.5">
-            <button
-              type="button"
-              onClick={() => openModal('twist')}
-              className="rounded-2xl pv-twist-card pv-tile p-3.5 text-left flex flex-col justify-between min-h-[124px]"
-            >
-              <div className="flex items-start justify-between gap-1.5">
-                <span className="w-10 h-10 rounded-xl bg-rose-400/15 border border-rose-400/40 flex items-center justify-center text-rose-200 shadow-inner">
-                  <Sparkles className="w-5 h-5" strokeWidth={2} aria-hidden="true" />
-                </span>
-                <span
-                  className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full border ${
-                    twistUnlocked
-                      ? 'bg-emerald-950/85 border-emerald-400/60 text-emerald-200'
-                      : 'bg-black/40 border-amber-400/45 text-amber-200'
-                  }`}
-                >
-                  {twistUnlocked ? '已解鎖' : '未解鎖'}
-                </span>
-              </div>
-              <div className="space-y-1 pt-2.5">
-                <div className="font-serif text-[15px] font-extrabold text-gold-200 flex items-center justify-between">
-                  <span>解鎖下半場</span>
-                  <ChevronRight className="w-3.5 h-3.5 text-rose-300/80" aria-hidden="true" />
-                </div>
-                <div className="text-xs text-[#d5c3d1] leading-snug">
-                  第三回合廣播與大圖 QR
-                </div>
-              </div>
-            </button>
-
-            <button
-              type="button"
-              onClick={openScoresTab}
-              className="rounded-2xl pv-twist-card pv-tile p-3.5 text-left flex flex-col justify-between min-h-[124px]"
-            >
-              <div className="flex items-start justify-between gap-1.5">
-                <span className="w-10 h-10 rounded-xl bg-gold-400/15 border border-gold-400/40 flex items-center justify-center text-gold-200 shadow-inner">
-                  <Award className="w-5 h-5" strokeWidth={2} aria-hidden="true" />
-                </span>
-                <span
-                  className={`text-[10px] font-mono tabular-nums font-extrabold px-2 py-0.5 rounded-full border whitespace-nowrap ${
-                    !syncConfigured
-                      ? 'bg-black/40 border-white/20 text-[#d5c3d1]'
-                      : isCloudStaff
-                      ? 'bg-emerald-950/85 border-emerald-400/60 text-emerald-200'
-                      : 'bg-sky-950/80 border-sky-400/50 text-sky-200'
-                  }`}
-                >
-                  {!syncConfigured
-                    ? '單機模式'
-                    : isCloudStaff
-                    ? `已交 ${cloudPlayerScores.length} 人`
-                    : '須登入雲端'}
-                </span>
-              </div>
-              <div className="space-y-1 pt-2.5">
-                <div className="font-serif text-[15px] font-extrabold text-gold-200 flex items-center justify-between">
-                  <span>玩家分數總覽</span>
-                  <ChevronRight className="w-3.5 h-3.5 text-gold-400/80" aria-hidden="true" />
-                </div>
-                <div className="text-xs text-[#d5c3d1] leading-snug">
-                  即時排行榜・勝方判定與核實
-                </div>
-              </div>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => openModal('verify')}
-              className="rounded-2xl pv-gold-card pv-tile p-3.5 text-left flex flex-col justify-between min-h-[124px]"
-            >
-              <div className="flex items-start justify-between gap-1.5">
-                <span className="w-10 h-10 rounded-xl bg-emerald-400/15 border border-emerald-400/40 flex items-center justify-center text-emerald-200 shadow-inner">
-                  <ShieldCheck className="w-5 h-5" strokeWidth={2} aria-hidden="true" />
-                </span>
-                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-black/40 border border-emerald-400/35 text-emerald-200">
-                  查真偽
-                </span>
-              </div>
-              <div className="space-y-1 pt-2.5">
-                <div className="font-serif text-[15px] font-extrabold text-gold-200 flex items-center justify-between">
-                  <span>防偽檢測器</span>
-                  <ChevronRight className="w-3.5 h-3.5 text-emerald-300/80" aria-hidden="true" />
-                </div>
-                <div className="text-xs text-[#bfd8ce] leading-snug">
-                  核對道具卡與複製連結
-                </div>
-              </div>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => openModal('settings')}
-              className="rounded-2xl pv-gold-card pv-tile p-3.5 text-left flex flex-col justify-between min-h-[124px]"
-            >
-              <div className="flex items-start justify-between gap-1.5">
-                <span className="w-10 h-10 rounded-xl bg-sky-400/15 border border-sky-400/40 flex items-center justify-center text-sky-200 shadow-inner">
-                  <Settings className="w-5 h-5" strokeWidth={2} aria-hidden="true" />
-                </span>
-                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-black/40 border border-sky-400/30 text-sky-200">
-                  設定
-                </span>
-              </div>
-              <div className="space-y-1 pt-2.5">
-                <div className="font-serif text-[15px] font-extrabold text-gold-200 flex items-center justify-between">
-                  <span>場務與重設</span>
-                  <ChevronRight className="w-3.5 h-3.5 text-sky-300/80" aria-hidden="true" />
-                </div>
-                <div className="text-xs text-[#bfd8ce] leading-snug">
-                  列印 QR・重設・登出
-                </div>
-              </div>
-            </button>
-          </div>
-        </section>
-      )}
-
-      {/* TAB 6 (Bottom Bar Dedicated): 全場玩家分數總覽 */}
-      {tab === 'scores' && (
-        <section className="space-y-3">
-          <div className="rounded-2xl pv-twist-card p-4 space-y-3.5 text-xs">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 min-w-0">
-                <span className="w-9 h-9 rounded-xl bg-gold-400/15 border border-gold-400/45 flex items-center justify-center text-gold-200 shrink-0">
-                  <Award className="w-4 h-4" strokeWidth={2.1} aria-hidden="true" />
-                </span>
-                <div className="min-w-0">
-                  <h2 className="font-serif font-extrabold text-gold-200 text-base tracking-wide truncate">
-                    🏆 全場玩家分數總覽
-                  </h2>
-                  <p className="text-[11px] text-[#d5c3d1] truncate">
-                    玩家提交即時匯入・勝方判定・核實與唯一加分
-                  </p>
-                </div>
-              </div>
-              <span className="px-2.5 py-0.5 rounded-full pv-twist-well font-mono tabular-nums text-[11px] font-bold text-gold-200 shrink-0 whitespace-nowrap">
-                {isCloudStaff ? `${cloudPlayerScores.length} / ${OFFICIAL_PLAYER_COUNT}` : '18:00 總覽'}
-              </span>
-            </div>
-
-            <PlayerScoreOverviewPanel
+          {/* Gear 1: 道具庫管理 */}
+          {gearTab === 'items' && (
+            <GmItemManagerPanel
               syncConfigured={syncConfigured}
               liveStatus={liveStatus}
               cloudRole={cloudRole}
-              roleId={roleId}
-              roleShortTag={activeRoleShortTag}
               serverTimeOffsetMs={serverTimeOffsetMs}
-              scores={cloudPlayerScores}
-              reviews={cloudScoreReviews}
-              syncError={cloudScoreError}
-              ledgerEvents={ledgerEvents}
-              ledgerConfig={ledgerConfig}
-              onToggleAllowPlayerLiveScore={handleToggleAllowPlayerLiveScore}
-              onOpenCloudLogin={() => openModal('settings')}
+              onOpenCloudLogin={() => setGearTab('maintenance')}
               onToast={showToast}
             />
-          </div>
-        </section>
-      )}
+          )}
 
-      {/* TAB 7 (Bottom Bar Dedicated): 個人劇情與線索總控 */}
-      {tab === 'clues' && (
-        <section className="space-y-3">
-          <div className="rounded-2xl pv-twist-card p-4 space-y-3.5 text-xs">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 min-w-0">
-                <span className="w-9 h-9 rounded-xl bg-gold-400/15 border border-gold-400/45 flex items-center justify-center text-gold-200 shrink-0">
-                  <ScrollText className="w-4 h-4" strokeWidth={2.1} aria-hidden="true" />
-                </span>
-                <div className="min-w-0">
-                  <h2 className="font-serif font-extrabold text-gold-200 text-base tracking-wide truncate">
-                    📜 個人劇情與線索總控
-                  </h2>
-                  <p className="text-[11px] text-[#d5c3d1] truncate">
-                    任務驗證碼・最終線索開關・玩家解鎖進度
-                  </p>
+          {/* Gear 2: 題庫與暗號管理 */}
+          {gearTab === 'content' && (
+            <div className="space-y-3">
+              <div className="grid grid-cols-2 gap-1.5">
+                {(
+                  [
+                    { id: 'riddles', label: '◈ 暗號題目' },
+                    { id: 'workspace', label: '異空間檔案' },
+                    { id: 'clues', label: '📜 線索與劇情' },
+                    { id: 'redeem', label: '🎁 兌獎核銷' },
+                  ] as const
+                ).map((sub) => (
+                  <button
+                    key={sub.id}
+                    type="button"
+                    onClick={() => {
+                      audioFX.playTick();
+                      setGearContentSub(sub.id);
+                    }}
+                    className={`min-h-[38px] px-2.5 py-1 rounded-xl border text-[11px] font-extrabold ${
+                      gearContentSub === sub.id
+                        ? 'pv-btn-brass'
+                        : 'pv-well border-white/15 text-[#cfe3da]'
+                    }`}
+                  >
+                    {sub.label}
+                  </button>
+                ))}
+              </div>
+
+              {gearContentSub === 'riddles' && (
+                <GmRiddlePanel
+                  syncConfigured={syncConfigured}
+                  liveStatus={liveStatus}
+                  cloudRole={cloudRole}
+                  serverTimeOffsetMs={serverTimeOffsetMs}
+                  onOpenCloudLogin={() => setGearTab('maintenance')}
+                  onToast={showToast}
+                />
+              )}
+
+              {gearContentSub === 'workspace' && (
+                <GmWorkspacePanel
+                  syncConfigured={syncConfigured}
+                  liveStatus={liveStatus}
+                  cloudRole={cloudRole}
+                  serverTimeOffsetMs={serverTimeOffsetMs}
+                  onOpenCloudLogin={() => setGearTab('maintenance')}
+                  onNavigate={onNavigate}
+                  onToast={showToast}
+                />
+              )}
+
+              {gearContentSub === 'clues' && (
+                <GmCluesPanel
+                  syncConfigured={syncConfigured}
+                  liveStatus={liveStatus}
+                  cloudRole={cloudRole}
+                  roleShortTag={activeRoleShortTag}
+                  serverTimeOffsetMs={serverTimeOffsetMs}
+                  twistUnlocked={twistUnlocked}
+                  clock={clock}
+                  config={plotConfig}
+                  gmMissions={gmPlotMissions}
+                  playerRecords={playerPlotRecords}
+                  syncError={cloudPlotError}
+                  onOpenCloudLogin={() => setGearTab('maintenance')}
+                  onToast={showToast}
+                />
+              )}
+
+              {gearContentSub === 'redeem' && (
+                <GmPrizeRedeemPanel
+                  syncConfigured={syncConfigured}
+                  cloudRole={cloudRole}
+                  roleShortTag={activeRoleShortTag}
+                  actorEmail={cloudUser?.email || cloudEmail}
+                  serverTimeOffsetMs={serverTimeOffsetMs}
+                  onOpenCloudLogin={() => setGearTab('maintenance')}
+                  onToast={showToast}
+                />
+              )}
+
+              {/* Site Copy & 36-Mission Studio Shortcut */}
+              <div className="rounded-2xl pv-well border border-gold-400/35 p-3 space-y-2">
+                <div className="font-extrabold text-gold-200 flex items-center gap-1.5">
+                  <Pencil className="w-4 h-4 text-gold-300 shrink-0" aria-hidden="true" />
+                  <span>全站文案與 {FORMAL_MISSION_COUNT} 題編輯器</span>
+                </div>
+                {canEdit ? (
+                  <div className="grid grid-cols-3 gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        closeModal();
+                        toggleEditMode();
+                      }}
+                      className="min-h-[40px] px-2 rounded-xl pv-btn-ghost text-[11px] font-extrabold text-gold-200"
+                    >
+                      {editMode ? '關閉直編' : '點字直編'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        closeModal();
+                        openStudio('missions');
+                      }}
+                      className="min-h-[40px] px-2 rounded-xl pv-btn-brass text-[11px] font-extrabold"
+                    >
+                      {FORMAL_MISSION_COUNT} 題題庫
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        closeModal();
+                        openStudio('csv');
+                      }}
+                      className="min-h-[40px] px-2 rounded-xl pv-btn-ghost text-[11px] font-extrabold text-gold-200"
+                    >
+                      CSV 匯入出
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      closeModal();
+                      window.location.hash = '#/editor';
+                    }}
+                    className="w-full min-h-[40px] rounded-xl pv-btn-ghost text-[11px] font-extrabold text-gold-200"
+                  >
+                    前往 #/editor 文案編輯室 ↗
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* Gear 3: 回合預設時長設定 */}
+          {gearTab === 'schedule' && (
+            <div className="space-y-3">
+              <div className="rounded-2xl pv-well border border-gold-400/35 p-3 space-y-2">
+                <div className="font-extrabold text-gold-200">日間回合預設長度</div>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    disabled={!canControlGlobalProgress}
+                    onClick={() =>
+                      guardWhileRunning('day30', '切換為日間 30 分鐘', () => commitToggleDayMode40(false))
+                    }
+                    className={`min-h-[42px] rounded-xl border text-xs font-extrabold ${
+                      !clock.extendedDay40 ? 'pv-btn-brass' : 'pv-btn-ghost text-[#bfd7cd]'
+                    }`}
+                  >
+                    日間 30 分鐘
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!canControlGlobalProgress}
+                    onClick={() =>
+                      guardWhileRunning('day40', '切換為日間 40 分鐘', () => commitToggleDayMode40(true))
+                    }
+                    className={`min-h-[42px] rounded-xl border text-xs font-extrabold ${
+                      clock.extendedDay40 ? 'pv-btn-brass' : 'pv-btn-ghost text-[#bfd7cd]'
+                    }`}
+                  >
+                    日間 40 分鐘
+                  </button>
                 </div>
               </div>
-              <span className="px-2.5 py-0.5 rounded-full pv-twist-well font-mono tabular-nums text-[11px] font-bold text-gold-200 shrink-0 whitespace-nowrap">
-                {isCloudStaff ? `${gmPlotMissions.length} 個任務` : '個人劇情'}
-              </span>
+
+              <GmSchedulePanel
+                schedule={gameSchedule}
+                syncConfigured={syncConfigured}
+                liveStatus={liveStatus}
+                cloudRole={cloudRole}
+                serverTimeOffsetMs={serverTimeOffsetMs}
+                onOpenCloudLogin={() => setGearTab('maintenance')}
+                onToast={showToast}
+              />
+
+              <a
+                href="./qr/staff-print-sheet.html"
+                target="_blank"
+                rel="noreferrer"
+                className="w-full min-h-[44px] py-2 px-3 rounded-xl pv-btn-ghost border border-gold-400/35 text-gold-200 font-extrabold text-xs flex items-center justify-center gap-1.5"
+              >
+                <Printer className="w-4 h-4 shrink-0" aria-hidden="true" />
+                <span>打開 38×38mm 工作人員完整 QR 列印總表 ↗</span>
+              </a>
             </div>
+          )}
 
-            <GmCluesPanel
-              syncConfigured={syncConfigured}
-              liveStatus={liveStatus}
-              cloudRole={cloudRole}
-              roleShortTag={activeRoleShortTag}
-              serverTimeOffsetMs={serverTimeOffsetMs}
-              twistUnlocked={twistUnlocked}
-              clock={clock}
-              config={plotConfig}
-              gmMissions={gmPlotMissions}
-              playerRecords={playerPlotRecords}
-              syncError={cloudPlotError}
-              onOpenCloudLogin={() => openModal('settings')}
-              onToast={showToast}
-            />
-          </div>
-        </section>
-      )}
-
-      {/* TAB 8 (Quick Ops Strip): 兌獎核銷 · 道具劇情事件確認 · 獨立道具 · 篤灰總覽 · 永久解題 */}
-      {tab === 'ops' && (
-        <section className="space-y-3">
-          <div className="rounded-2xl pv-twist-card p-4 space-y-3.5 text-xs">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 min-w-0">
-                <span className="w-9 h-9 rounded-xl bg-gold-400/15 border border-gold-400/45 flex items-center justify-center text-gold-200 shrink-0">
-                  {opsSubTab === 'redeem' ? (
-                    <Gift className="w-4 h-4" strokeWidth={2.1} aria-hidden="true" />
-                  ) : opsSubTab === 'events' ? (
-                    <ClipboardCheck className="w-4 h-4" strokeWidth={2.1} aria-hidden="true" />
-                  ) : opsSubTab === 'items' ? (
-                    <Backpack className="w-4 h-4" strokeWidth={2.1} aria-hidden="true" />
-                  ) : opsSubTab === 'riddles' ? (
-                    <KeyRound className="w-4 h-4" strokeWidth={2.1} aria-hidden="true" />
-                  ) : opsSubTab === 'workspace' ? (
-                    <Terminal className="w-4 h-4" strokeWidth={2.1} aria-hidden="true" />
-                  ) : (
-                    <ShieldAlert className="w-4 h-4" strokeWidth={2.1} aria-hidden="true" />
-                  )}
-                </span>
-                <div className="min-w-0">
-                  <h2 className="font-serif font-extrabold text-gold-200 text-base tracking-wide truncate">
-                    {opsSubTab === 'redeem'
-                      ? '🎁 謎題兌獎核銷'
-                      : opsSubTab === 'events'
-                      ? '🎭 現場道具・劇情確認同步'
-                      : opsSubTab === 'items'
-                      ? '🎒 獨立道具狀態與次數管理'
-                      : opsSubTab === 'riddles'
-                      ? '🗝️ 永久解題（暗號輸入管理）'
-                      : opsSubTab === 'workspace'
-                      ? '◈ 異空間檔案管理（/workspace）'
-                      : '🕵️ 篤灰總覽與坐監控管'}
-                  </h2>
-                  <p className="text-[11px] text-[#d5c3d1] truncate">
-                    {opsSubTab === 'redeem'
-                      ? '查核玩家任務完成兌獎紀錄・防重複派發鎖定'
-                      : opsSubTab === 'events'
-                      ? '確認道具交回、劇情事件與關卡互動・自動防重計分'
-                      : opsSubTab === 'items'
-                      ? '設定單次／多次道具序號、查核使用紀錄與重設次數'
-                      : opsSubTab === 'riddles'
-                      ? '新增暗號密碼・自動寫入個人線索或綁定道具・查看領獎紀錄'
-                      : opsSubTab === 'workspace'
-                      ? '新增或修改 /workspace 機密檔案標題、多行內文與額外提示'
-                      : '被指證排行、坐監解鎖與篤灰紀錄流水帳'}
-                  </p>
+          {/* Gear 4: 系統維護與重設 */}
+          {gearTab === 'maintenance' && (
+            <div className="space-y-3">
+              {/* Cloud Auth Card */}
+              <div className="rounded-2xl pv-well border border-emerald-400/35 p-3.5 space-y-2.5">
+                <div className="font-extrabold text-emerald-200 flex items-center gap-1.5">
+                  <Cloud className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  <span>Firebase 雲端主控連線</span>
                 </div>
+                {!syncConfigured ? (
+                  <p className="text-[11px] text-[#bfd8ce]">
+                    目前為單機模式（尚未填入 Firebase 設定）。
+                  </p>
+                ) : cloudUser ? (
+                  <div className="space-y-2">
+                    <div className="font-mono text-[11px] text-gold-200 truncate">
+                      已登入：{cloudUser.email}
+                    </div>
+                    <button
+                      type="button"
+                      disabled={cloudSyncBusy}
+                      onClick={() => void handlePushNowToCloud()}
+                      className="w-full min-h-[44px] rounded-xl pv-btn-brass font-extrabold text-xs flex items-center justify-center gap-1.5 disabled:opacity-50"
+                    >
+                      <Upload className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                      <span>{cloudSyncBusy ? '推送中…' : '立即推送本機時鐘至全場'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleCloudSignOut()}
+                      className="w-full min-h-[42px] rounded-xl pv-btn-ghost text-xs font-bold text-[#cfe2d9]"
+                    >
+                      登出雲端帳號
+                    </button>
+                  </div>
+                ) : (
+                  renderCloudLoginForm(false)
+                )}
               </div>
-              <span className="px-2.5 py-0.5 rounded-full pv-twist-well font-mono text-[11px] font-bold text-gold-200 shrink-0 whitespace-nowrap">
-                {activeRoleShortTag}
-              </span>
+
+              {/* Official 40-Villager Faction Vault Sync */}
+              <div className="rounded-2xl pv-well border border-gold-400/35 p-3.5 space-y-2.5">
+                <div className="font-extrabold text-gold-200 flex items-center justify-between gap-2">
+                  <span>✨ 保密陣營庫管理（{vaultFactions.length}/{OFFICIAL_PLAYER_COUNT}）</span>
+                  <button
+                    type="button"
+                    onClick={() => setVaultExpanded((v) => !v)}
+                    className="text-[10.5px] font-bold text-[#a7c2b6]"
+                  >
+                    {vaultExpanded ? '收合' : '檢視'}
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  disabled={maintenanceBusy}
+                  onClick={() => void handleSyncOfficialFactionsTap()}
+                  className={`w-full min-h-[44px] rounded-xl font-extrabold text-xs border flex items-center justify-center gap-1.5 disabled:opacity-50 ${
+                    confirmSyncFactions
+                      ? 'bg-amber-400 border-amber-200 text-pine-950'
+                      : 'pv-btn-brass'
+                  }`}
+                >
+                  <Sparkles className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  <span>
+                    {confirmSyncFactions
+                      ? '⚠️ 再點一次確認同步官方 40 位陣營'
+                      : '同步官方 40 位村民陣營至保密庫'}
+                  </span>
+                </button>
+                {vaultExpanded && vaultFactions.length > 0 && (
+                  <div className="grid grid-cols-2 gap-1.5 max-h-52 overflow-y-auto pr-0.5">
+                    {vaultFactions.map((f) => (
+                      <button
+                        key={f.cardSerial}
+                        type="button"
+                        disabled={maintenanceBusy}
+                        onClick={() => void handleToggleVaultFaction(f)}
+                        className={`rounded-xl px-2 py-1.5 border flex items-center justify-between text-[11px] ${
+                          f.faction === 'red'
+                            ? 'bg-crimson-950/60 border-rose-400/40 text-rose-100'
+                            : 'bg-sky-950/60 border-sky-400/40 text-sky-100'
+                        }`}
+                      >
+                        <span className="truncate font-bold">
+                          {f.cardSerial} {f.playerName}
+                        </span>
+                        <span className="shrink-0 font-extrabold">
+                          {f.faction === 'red' ? '紅' : '藍'}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* High-Risk Full Game Reset */}
+              <div className="rounded-2xl pv-well border border-rose-500/45 p-3.5 space-y-2.5">
+                <div className="font-extrabold text-rose-200 flex items-center gap-1.5">
+                  <Trash2 className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  <span>高風險：全場遊戲資料重設</span>
+                </div>
+                <p className="text-[11px] text-[#c5dcd2] leading-relaxed">
+                  一鍵清空彩排／測試期間產生的篤灰、坐監、據點、線索解鎖、兌獎、暗號領取紀錄及本機作答紀錄。
+                </p>
+                <button
+                  type="button"
+                  disabled={maintenanceBusy}
+                  onClick={() => void handleFullGameResetTap()}
+                  className={`w-full min-h-[46px] rounded-xl font-extrabold text-xs border disabled:opacity-50 ${
+                    confirmResetAllGame
+                      ? 'bg-crimson-700 border-amber-300 text-white shadow'
+                      : 'bg-crimson-950/85 border-rose-400/55 text-rose-100'
+                  }`}
+                >
+                  {confirmResetAllGame
+                    ? '⚠️ 再點一次確認清空全場遊戲資料（不可復原）'
+                    : '一鍵重設全場遊戲資料（雙擊確認）'}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleWipeAllPuzzlesTap}
+                  className={`w-full min-h-[42px] rounded-xl font-bold text-xs border ${
+                    confirmWipe
+                      ? 'bg-amber-500 border-amber-200 text-pine-950'
+                      : 'pv-btn-ghost text-rose-200 border-rose-400/35'
+                  }`}
+                >
+                  {confirmWipe ? '⚠️ 再點一次確認重設本機測試紀錄' : '僅重設這部手機的測試紀錄'}
+                </button>
+                {wipeNotice && (
+                  <div role="status" className="text-emerald-300 font-bold text-center text-[11px]">
+                    {wipeNotice}
+                  </div>
+                )}
+                {maintenanceNotice && (
+                  <div role="status" className="text-[11px] font-bold text-gold-200 leading-relaxed">
+                    {maintenanceNotice}
+                  </div>
+                )}
+              </div>
+
+              {/* JSON Backup & Restore */}
+              <div className="rounded-2xl pv-well border border-sky-400/35 p-3.5 space-y-2">
+                <div className="font-extrabold text-sky-200">💾 備份／還原控場資料 (JSON)</div>
+                <button
+                  type="button"
+                  onClick={() => void handleCopyBackupSnapshot()}
+                  className="w-full min-h-[42px] rounded-xl pv-btn-ghost border border-sky-400/40 text-sky-200 font-extrabold text-xs flex items-center justify-center gap-1.5"
+                >
+                  <Copy className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  <span>一鍵複製控場 JSON 快照</span>
+                </button>
+                <textarea
+                  rows={2}
+                  value={backupJsonInput}
+                  onChange={(e) => {
+                    setBackupJsonInput(e.target.value);
+                    setBackupError('');
+                    setConfirmRestore(false);
+                  }}
+                  placeholder="貼上備份 JSON 快照…"
+                  aria-label="備份 JSON 快照"
+                  className="w-full px-3 py-2 rounded-xl bg-pine-950/95 border border-white/15 font-mono text-[11px] text-[#e4f2eb]"
+                />
+                <button
+                  type="button"
+                  onClick={handleRestoreBackupTap}
+                  className={`w-full min-h-[42px] rounded-xl font-extrabold border text-xs ${
+                    confirmRestore
+                      ? 'bg-amber-500 border-amber-200 text-pine-950'
+                      : 'pv-btn-ghost border-sky-400/40 text-sky-200'
+                  }`}
+                >
+                  {confirmRestore ? '⚠️ 再點一次確認覆寫還原' : '還原貼上的 JSON 快照'}
+                </button>
+                {backupError && <div role="alert" className="text-rose-300 font-bold text-center">{backupError}</div>}
+                {backupNotice && <div role="status" className="text-emerald-300 font-bold text-center">{backupNotice}</div>}
+              </div>
+
+              {/* Secret Entry Reminder (ZERO PIN!) */}
+              <div className="rounded-2xl pv-well border-white/15 p-3 space-y-1 text-[#cfe2d9] text-[11px]">
+                <div className="font-extrabold text-gold-300 flex items-center gap-1.5">
+                  <KeyRound className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  <span>入口備忘</span>
+                </div>
+                <div>• 總控／前線：<span className="font-mono text-gold-200">#/gm</span> 或 <span className="font-mono text-gold-200">#/staff</span></div>
+                <div>• 獄卒專屬放監：<span className="font-mono text-gold-200">#/jailer</span></div>
+              </div>
+
+              {/* 2-Tap Logout */}
+              <button
+                type="button"
+                onClick={() => void handleLogoutTap()}
+                className={`w-full min-h-[46px] py-2.5 px-3 rounded-xl font-extrabold border flex items-center justify-center gap-1.5 ${
+                  confirmLogout
+                    ? 'bg-crimson-700 border-amber-300 text-white'
+                    : 'pv-btn-ghost text-[#cfe2d9]'
+                }`}
+              >
+                <LogOut className="w-4 h-4 shrink-0" aria-hidden="true" />
+                <span>
+                  {confirmLogout
+                    ? '⚠️ 再點一次確認切換回玩家身份'
+                    : '切換回玩家身份（登出工作人員模式）'}
+                </span>
+              </button>
             </div>
+          )}
+        </div>
+      </BottomSheetModal>
 
-            {opsSubTab === 'redeem' && (
-              <GmPrizeRedeemPanel
-                syncConfigured={syncConfigured}
-                cloudRole={cloudRole}
-                roleShortTag={activeRoleShortTag}
-                actorEmail={cloudUser?.email || cloudEmail}
-                serverTimeOffsetMs={serverTimeOffsetMs}
-                onOpenCloudLogin={() => openModal('settings')}
-                onToast={showToast}
-              />
-            )}
-
-            {opsSubTab === 'events' && (
-              <GmEventConfirmPanel
-                syncConfigured={syncConfigured}
-                liveStatus={liveStatus}
-                cloudRole={cloudRole}
-                roleId={roleId}
-                roleShortTag={activeRoleShortTag}
-                serverTimeOffsetMs={serverTimeOffsetMs}
-                knownPlayers={[
-                  ...playerPlotRecords.map((r) => ({
-                    cardSerial: r.cardSerial,
-                    playerName: r.playerName,
-                  })),
-                  ...cloudPlayerScores.map((s) => ({
-                    playerName: s.playerName,
-                  })),
-                ]}
-                ledgerConfig={ledgerConfig}
-                stationEvents={stationLedgerEvents}
-                allEvents={ledgerEvents}
-                onToggleAllowPlayerLiveScore={handleToggleAllowPlayerLiveScore}
-                onOpenCloudLogin={() => openModal('settings')}
-                onToast={showToast}
-              />
-            )}
-
-            {opsSubTab === 'items' && (
-              <GmItemManagerPanel
-                syncConfigured={syncConfigured}
-                liveStatus={liveStatus}
-                cloudRole={cloudRole}
-                serverTimeOffsetMs={serverTimeOffsetMs}
-                onOpenCloudLogin={() => openModal('settings')}
-                onToast={showToast}
-              />
-            )}
-
-            {opsSubTab === 'snitch' && (
-              <GmSnitchPanel
-                syncConfigured={syncConfigured}
-                liveStatus={liveStatus}
-                cloudRole={cloudRole}
-                roleShortTag={activeRoleShortTag}
-                serverTimeOffsetMs={serverTimeOffsetMs}
-                onOpenCloudLogin={() => openModal('settings')}
-                onNavigate={onNavigate}
-                onToast={showToast}
-              />
-            )}
-
-            {opsSubTab === 'riddles' && (
-              <GmRiddlePanel
-                syncConfigured={syncConfigured}
-                liveStatus={liveStatus}
-                cloudRole={cloudRole}
-                serverTimeOffsetMs={serverTimeOffsetMs}
-                onOpenCloudLogin={() => openModal('settings')}
-                onToast={showToast}
-              />
-            )}
-
-            {opsSubTab === 'workspace' && (
-              <GmWorkspacePanel
-                syncConfigured={syncConfigured}
-                liveStatus={liveStatus}
-                cloudRole={cloudRole}
-                serverTimeOffsetMs={serverTimeOffsetMs}
-                onOpenCloudLogin={() => openModal('settings')}
-                onNavigate={onNavigate}
-                onToast={showToast}
-              />
-            )}
-          </div>
-        </section>
-      )}
-
-      {/* ==================== POP-UP MODALS (z-50 Portal) ==================== */}
-
-      {/* MODAL A: Timeline Switcher */}
+      {/* Timeline Step Picker Modal (GM Only) */}
       <BottomSheetModal
-        open={activeModal === 'steps'}
+        open={isGmView && activeModal === 'steps'}
         onClose={closeModal}
         emoji="📋"
-        title={
-          canControlGlobalProgress
-            ? `切換其他時段（${TIMELINE_STEPS.length} 步總表）`
-            : `全場時段總表（${TIMELINE_STEPS.length} 步・唯讀）`
-        }
-        subtitle={
-          canControlGlobalProgress
-            ? '切換後「我的任務」會自動跟隨目前時段'
-            : '由總控統一推進進度，本機自動同步'
-        }
+        title={`切換時段（${TIMELINE_STEPS.length} 步總表）`}
+        subtitle="點擊即可手動跳轉並停止倒數"
       >
-        {clock.extendedDay40 && (
-          <div className="rounded-xl pv-well border border-emerald-400/35 px-3 py-2 text-[11px] font-bold text-emerald-200 flex items-center justify-between gap-2">
-            <span>⏱️ 目前已啟用「日間 40 分鐘制」</span>
-            <span className="font-mono tabular-nums text-emerald-300 shrink-0">日間 = 40 分</span>
-          </div>
-        )}
-
-        {canControlGlobalProgress && pendingClockAction?.source === 'list' && (
-          <div
-            role="alert"
-            className="rounded-xl bg-amber-950/90 border border-amber-400/70 px-3 py-2.5 text-xs text-amber-100 font-bold flex items-center justify-between gap-2 pv-pop-in"
-          >
-            <span>倒數進行中，再點一次確認切換（{pendingClockAction.label}）</span>
-            <button
-              type="button"
-              onClick={() => {
-                const action = pendingClockAction;
-                setPendingClockAction(null);
-                action.run();
-              }}
-              className="min-h-[44px] px-3.5 py-2 rounded-xl bg-amber-400 text-pine-950 font-extrabold text-xs shrink-0 whitespace-nowrap active:scale-95"
-            >
-              確認
-            </button>
-          </div>
-        )}
-
-        <div className="space-y-1.5">
-          {resolvedTimelineSteps.map((st, i) => {
-            const mins = clock.extendedDay40 && st.extendedDayMinutes ? st.extendedDayMinutes : st.defaultMinutes;
-            const actionKey = `step-${i}`;
-            const isPendingRow = pendingClockAction?.key === actionKey;
-            const isCurrent = i === clock.stepIdx;
-            const rowClass = `w-full min-h-[46px] text-left px-3 py-2 rounded-xl text-xs flex items-center justify-between gap-2 border transition-colors ${
-              isPendingRow && canControlGlobalProgress
-                ? 'bg-amber-500/25 border-amber-300 text-amber-100 font-extrabold'
-                : isCurrent
-                ? 'bg-gold-400/20 border-gold-400 text-gold-200 font-extrabold'
-                : st.phaseKind === 'twist'
-                ? 'pv-twist-well border-rose-500/40 text-rose-200 font-bold'
-                : 'pv-well border-white/10 text-[#cfe3da]'
-            }`;
-            const rowInner = (
-              <>
-                <span className="truncate flex items-center gap-1.5 min-w-0">
-                  <span className="font-mono tabular-nums text-[10px] text-gold-300/80 shrink-0">
-                    {String(i + 1).padStart(2, '0')}
-                  </span>
-                  <span className="truncate">
-                    {isPendingRow && canControlGlobalProgress ? '⚠️ 再點切換：' : isCurrent ? '● ' : ''}
-                    {st.roundLabel}・{st.phaseLabel}
-                  </span>
-                </span>
-                <span className="font-mono tabular-nums shrink-0 text-[11px] text-gold-300">
-                  {st.meetingClock.split('–')[0]} ({mins}分)
-                </span>
-              </>
-            );
-
-            if (!canControlGlobalProgress) {
-              return (
-                <div
-                  key={st.id}
-                  aria-current={isCurrent ? 'step' : undefined}
-                  className={rowClass}
-                >
-                  {rowInner}
-                </div>
-              );
-            }
-
+        <div className="space-y-1.5 text-xs">
+          {resolvedTimelineSteps.map((step, idx) => {
+            const active = idx === clock.stepIdx;
+            const mins =
+              clock.extendedDay40 && step.extendedDayMinutes
+                ? step.extendedDayMinutes
+                : step.defaultMinutes;
             return (
               <button
-                key={st.id}
+                key={`${step.roundId}-${step.phaseKind}-${idx}`}
                 type="button"
-                aria-current={isCurrent ? 'step' : undefined}
                 onClick={() => {
-                  if (isCurrent) {
+                  guardWhileRunning(`step-${idx}`, step.phaseLabel, () => {
+                    commitSelectStep(idx);
                     closeModal();
-                    return;
-                  }
-                  guardWhileRunning(
-                    actionKey,
-                    formatStaffStepPill(st),
-                    'list',
-                    () => commitSelectStep(i, true),
-                  );
+                  });
                 }}
-                className={rowClass}
+                className={`w-full rounded-xl p-3 border text-left flex items-center justify-between gap-2 ${
+                  active
+                    ? 'bg-gold-400/20 border-gold-300 text-gold-200'
+                    : 'pv-well border-white/10 text-[#dcebe4]'
+                }`}
               >
-                {rowInner}
+                <div className="min-w-0">
+                  <div className="font-bold truncate">
+                    #{idx + 1} {step.roundLabel}・{step.phaseLabel}
+                  </div>
+                  <div className="text-[10.5px] font-mono text-[#9ebbb0]">
+                    預計 {step.meetingClock} · {mins} 分鐘
+                  </div>
+                </div>
+                {active && (
+                  <span className="px-2 py-0.5 rounded-full bg-gold-400 text-pine-950 text-[10px] font-extrabold shrink-0">
+                    目前
+                  </span>
+                )}
               </button>
             );
           })}
         </div>
       </BottomSheetModal>
 
-      {/* MODAL B: Omen Event Card Roller */}
+      {/* Omen Card Drawer Modal (GM Only) */}
       <BottomSheetModal
-        open={activeModal === 'omen'}
+        open={isGmView && activeModal === 'omen'}
         onClose={closeModal}
         emoji="🌠"
         title="抽本輪事件卡（異星噩兆）"
-        subtitle="回合交接時隨機抽出 1 張並貼到全場群組"
+        subtitle="回合交接時隨機抽出並複製廣播"
       >
-        {(() => {
-          const activeDrawnOmen = drawnOmen
-            ? resolvedOmenCards.find((c) => c.id === drawnOmen.id) ?? drawnOmen
-            : null;
-          return (
-            <>
+        <div className="space-y-3 text-xs">
+          <button
+            type="button"
+            onClick={drawRandomOmen}
+            className="w-full min-h-[46px] rounded-xl pv-btn-brass font-extrabold text-xs"
+          >
+            🎲 隨機抽取一張事件卡
+          </button>
+          {drawnOmen ? (
+            <div className="rounded-2xl pv-well border border-gold-400/45 p-4 space-y-2">
+              <div className="font-serif text-base font-extrabold text-gold-200">
+                {drawnOmen.title}
+              </div>
+              <p className="text-[#dceae3] leading-relaxed whitespace-pre-wrap">{drawnOmen.effect}</p>
               <button
                 type="button"
-                onClick={() => {
-                  const pick = resolvedOmenCards[Math.floor(Math.random() * resolvedOmenCards.length)];
-                  setDrawnOmen(pick);
-                  audioFX.playTwistReveal();
-                }}
-                className={`w-full min-h-[48px] py-2.5 px-4 rounded-xl text-sm font-extrabold flex items-center justify-center gap-1.5 ${
-                  activeDrawnOmen ? 'pv-btn-ghost' : 'pv-btn-brass'
-                }`}
+                onClick={() =>
+                  void copyText(`【異星噩兆】${drawnOmen.title}\n${drawnOmen.effect}`, '已複製事件卡廣播內容！')
+                }
+                className="w-full min-h-[42px] rounded-xl pv-btn-ghost text-gold-200 font-extrabold text-xs flex items-center justify-center gap-1.5"
               >
-                <span>{activeDrawnOmen ? '🎲 再抽 1 張事件卡' : '🎲 隨機抽 1 張事件卡'}</span>
+                <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>複製事件卡廣播</span>
               </button>
-
-              {activeDrawnOmen ? (
-                <div className="pv-pop-in rounded-2xl pv-well border border-gold-400/50 p-4 space-y-3">
-                  <div className="font-serif text-base font-extrabold text-gold-200 tracking-wide">
-                    【異星噩兆：{activeDrawnOmen.title}】
-                  </div>
-                  <p className="text-sm text-[#f5f3ea] leading-relaxed">{activeDrawnOmen.effect}</p>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      void copyText(
-                        `🌠【極地山村・本輪異星噩兆：${activeDrawnOmen.title}】\n${activeDrawnOmen.effect}`,
-                        '已複製事件卡廣播！',
-                      )
-                    }
-                    className="w-full min-h-[46px] py-2.5 px-4 rounded-xl pv-btn-brass font-extrabold text-xs flex items-center justify-center gap-1.5"
-                  >
-                    <Copy className="w-4 h-4 shrink-0" aria-hidden="true" />
-                    <span>📋 複製此事件卡廣播</span>
-                  </button>
-                </div>
-              ) : (
-                <div className="rounded-2xl pv-well p-4 text-center text-xs text-[#b4cec2] leading-relaxed">
-                  點上方按鈕即可隨機抽出 1 張本輪「異星噩兆」事件卡。
-                </div>
-              )}
-            </>
-          );
-        })()}
+            </div>
+          ) : (
+            <div className="text-center text-[#9ebbb0] py-4">尚未抽出事件卡</div>
+          )}
+        </div>
       </BottomSheetModal>
 
-      {/* MODAL C: Round 3 Twist Control (Shared by Tab 1, Tab 2, Tab 5) */}
+      {/* Mid-Game Twist Modal (GM Only) */}
       <BottomSheetModal
-        open={activeModal === 'twist'}
+        open={isGmView && activeModal === 'twist'}
         onClose={closeModal}
-        variant="twist"
         emoji="⚡"
-        title="開啟第三回合真相"
-        subtitle={twistUnlocked ? '目前狀態：已解鎖下半場' : '目前狀態：尚未解鎖（上半場）'}
+        title="第三回合反轉總控"
+        subtitle="解鎖全場下半場與據點現況"
       >
-        <div className="space-y-3.5 text-xs">
-          {/* Step 1: Global Realtime Twist Control (with Local Preview + Auth) */}
-          <div className="rounded-2xl pv-twist-well p-3.5 space-y-2.5">
-            <div className="flex items-center justify-between gap-2">
-              <div className="text-[11px] font-extrabold text-gold-300 tracking-wide">
-                ① 全場即時反轉控制
-              </div>
+        <div className="space-y-3 text-xs">
+          <div className="rounded-2xl pv-well border border-amber-400/45 p-3.5 space-y-2.5">
+            <div className="flex items-center justify-between">
+              <span className="font-extrabold text-gold-200">目前狀態</span>
               <span
-                className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold border whitespace-nowrap ${
-                  isCloudCommand
-                    ? 'bg-emerald-950/80 border-emerald-400/55 text-emerald-200'
-                    : syncConfigured
-                    ? 'bg-sky-950/80 border-sky-400/55 text-sky-200'
-                    : 'bg-amber-950/75 border-amber-400/50 text-amber-200'
+                className={`px-2.5 py-0.5 rounded-full border font-extrabold ${
+                  twistUnlocked
+                    ? 'bg-emerald-950/85 border-emerald-400/60 text-emerald-200'
+                    : 'bg-black/45 border-amber-400/50 text-amber-200'
                 }`}
               >
-                {isCloudCommand ? '☁️ 已連線主控' : syncConfigured ? '須登入主控' : '尚未接駁雲端'}
+                {twistUnlocked ? '已開啟下半場' : '尚未開啟'}
               </span>
             </div>
-
-            {isCloudCommand ? (
-              <div className="space-y-2">
-                {!twistUnlocked ? (
-                  <button
-                    type="button"
-                    disabled={cloudSyncBusy}
-                    onClick={() => void handleGlobalTwistTap(true)}
-                    className={`w-full min-h-[50px] py-2.5 px-3 rounded-xl font-extrabold text-xs flex items-center justify-center gap-1.5 border transition-colors active:scale-[0.98] disabled:opacity-50 ${
-                      confirmGlobalTwist === 'unlock'
-                        ? 'bg-amber-400 border-amber-200 text-pine-950 shadow-lg'
-                        : 'pv-btn-brass'
-                    }`}
-                  >
-                    <Unlock className="w-4 h-4 shrink-0" aria-hidden="true" />
-                    <span>
-                      {cloudSyncBusy
-                        ? '正在同步全場手機…'
-                        : confirmGlobalTwist === 'unlock'
-                        ? '⚠️ 再點一次確認！全場手機將立即變色並公開真相'
-                        : '⚡ 一鍵全場反轉（同步所有玩家手機）'}
-                    </span>
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    disabled={cloudSyncBusy}
-                    onClick={() => void handleGlobalTwistTap(false)}
-                    className={`w-full min-h-[48px] py-2.5 px-3 rounded-xl font-extrabold text-xs flex items-center justify-center gap-1.5 border transition-colors active:scale-[0.98] disabled:opacity-50 ${
-                      confirmGlobalTwist === 'relock'
-                        ? 'bg-crimson-700 border-amber-300 text-white shadow-lg'
-                        : 'pv-btn-ghost border-rose-400/60 text-rose-200'
-                    }`}
-                  >
-                    <Lock className="w-4 h-4 shrink-0" aria-hidden="true" />
-                    <span>
-                      {cloudSyncBusy
-                        ? '正在同步全場手機…'
-                        : confirmGlobalTwist === 'relock'
-                        ? '⚠️ 再點一次確認！全場手機將切回上半場'
-                        : '🔒 全場切回上半場（所有手機恢復雪夜模式）'}
-                    </span>
-                  </button>
-                )}
-
-                {cloudTwistError && (
-                  <div
-                    role="alert"
-                    className="rounded-xl bg-crimson-900/80 border border-rose-400/50 px-3 py-2 text-[11px] font-bold text-rose-100 text-center"
-                  >
-                    {cloudTwistError}
-                  </div>
-                )}
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    setConfirmGlobalTwist(null);
-                    if (!twistUnlocked) {
-                      audioFX.unlock();
-                      audioFX.playTwistReveal();
-                      onUnlockTwist();
-                      showToast('已預覽本機下半場畫面（未推送至其他手機）');
-                    } else {
-                      audioFX.playTick();
-                      onRelockTwist();
-                      showToast('已僅於本機切回上半場預覽（未推送至其他手機）');
-                    }
-                  }}
-                  className="w-full min-h-[44px] py-2 px-3 rounded-xl pv-btn-ghost text-[11px] font-bold text-[#d3c1cf] flex items-center justify-center gap-1.5"
-                >
-                  <span>
-                    {twistUnlocked
-                      ? '👁️ 僅切回本機預覽（不影響其他手機）'
-                      : '👁️ 僅預覽本機畫面（不影響其他手機）'}
-                  </span>
-                </button>
-              </div>
-            ) : syncConfigured ? (
-              isCommandRole ? (
-                <div className="space-y-2.5">
-                  {cloudRole === 'staff' ? (
-                    <div className="rounded-xl bg-amber-950/75 border border-amber-400/50 px-3 py-2 text-[11px] text-amber-100 leading-relaxed flex items-center justify-between gap-2">
-                      <span>目前登入的是關主協作帳號；僅「總控帳號」可推播全場反轉。</span>
-                      {cloudEmail.trim().toLowerCase() !== firebaseCfg.defaultStaffEmail.trim().toLowerCase() && (
-                        <button
-                          type="button"
-                          onClick={() => setCloudEmail(firebaseCfg.defaultStaffEmail)}
-                          className="min-h-[36px] px-2.5 py-1 rounded-lg pv-btn-brass text-[10px] font-extrabold shrink-0 whitespace-nowrap"
-                        >
-                          帶入總控電郵
-                        </button>
-                      )}
-                    </div>
-                  ) : (
-                    <p className="text-[11px] text-[#e2d3df] leading-relaxed">
-                      登入總控雲端帳號後，即可一鍵讓全場手機即時變色並同步倒數時鐘（避免僅切換本機而忘記全場推送）。
-                    </p>
-                  )}
-                  <form onSubmit={(e) => void handleCloudSignIn(e)} className="space-y-2">
-                    <input
-                      type="email"
-                      autoComplete="username"
-                      value={cloudEmail}
-                      onChange={(e) => {
-                        setCloudEmail(e.target.value);
-                        setCloudAuthError('');
-                      }}
-                      placeholder="總控電郵"
-                      aria-label="總控雲端電郵"
-                      className="w-full min-h-[44px] px-3 py-2 rounded-xl pv-well border border-gold-500/35 text-xs text-[#f5f3ea] placeholder:text-[#867682] focus:outline-none focus:border-gold-300"
-                    />
-                    <div className="flex gap-2">
-                      <input
-                        type="password"
-                        autoComplete="current-password"
-                        value={cloudPassword}
-                        onChange={(e) => {
-                          setCloudPassword(e.target.value);
-                          setCloudAuthError('');
-                        }}
-                        placeholder="總控雲端密碼"
-                        aria-label="總控雲端密碼"
-                        className="flex-1 min-w-0 min-h-[44px] px-3 py-2 rounded-xl pv-well border border-gold-500/35 text-xs text-[#f5f3ea] placeholder:text-[#867682] focus:outline-none focus:border-gold-300"
-                      />
-                      <button
-                        type="submit"
-                        disabled={cloudAuthBusy}
-                        className="min-h-[44px] px-3.5 py-2 rounded-xl pv-btn-brass font-extrabold text-xs whitespace-nowrap shrink-0 disabled:opacity-50"
-                      >
-                        {cloudAuthBusy ? '登入中…' : '☁️ 登入雲端主控'}
-                      </button>
-                    </div>
-                  </form>
-                  {cloudAuthError && (
-                    <div
-                      role="alert"
-                      className="rounded-xl bg-crimson-900/80 border border-rose-400/50 px-3 py-2 text-[11px] font-bold text-rose-100 text-center"
-                    >
-                      {cloudAuthError}
-                    </div>
-                  )}
-                </div>
-              ) : (
-                <div className="rounded-xl bg-sky-950/70 border border-sky-400/40 px-3 py-2.5 text-[11px] text-sky-100 leading-relaxed">
-                  📡 第三回合真相揭曉由總控統一推送至全場手機，其他崗位無須手動操作。如總控指示改用離線後備，可使用下方 ② 連結或 QR。
-                </div>
-              )
-            ) : (
-              <div className="space-y-2.5">
-                <div className="rounded-xl bg-amber-950/75 border border-amber-400/45 px-3 py-2.5 text-[11px] text-amber-100 leading-relaxed">
-                  尚未接駁 Firebase 雲端即時同步。下方按鈕<span className="font-extrabold text-white">僅會切換本機畫面預覽</span>；要讓其他玩家手機解鎖，請使用下方 ② 發送廣播連結／QR，或開啟「場務與重設」查看接駁設定。
-                </div>
-                {!twistUnlocked ? (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      audioFX.unlock();
-                      audioFX.playTwistReveal();
-                      onUnlockTwist();
-                    }}
-                    className="w-full min-h-[48px] py-2.5 px-3 rounded-xl pv-btn-brass font-extrabold text-xs flex items-center justify-center gap-1.5"
-                  >
-                    <Unlock className="w-4 h-4 shrink-0" aria-hidden="true" />
-                    <span>🔓 僅預覽本機下半場畫面（不影響其他手機）</span>
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      audioFX.playTick();
-                      onRelockTwist();
-                    }}
-                    className="w-full min-h-[46px] py-2.5 px-3 rounded-xl pv-btn-ghost border-rose-400/60 text-rose-200 font-extrabold text-xs flex items-center justify-center gap-1.5"
-                  >
-                    <Lock className="w-4 h-4 shrink-0" aria-hidden="true" />
-                    <span>🔒 切回上半場畫面（僅限本機預覽）</span>
-                  </button>
-                )}
-              </div>
+            <button
+              type="button"
+              disabled={cloudSyncBusy || !canControlGlobalProgress}
+              onClick={() => void handleGlobalTwistTap(!twistUnlocked)}
+              className={`w-full min-h-[48px] rounded-xl font-extrabold text-xs border disabled:opacity-50 ${
+                confirmGlobalTwist
+                  ? 'bg-amber-400 border-amber-200 text-pine-950'
+                  : twistUnlocked
+                  ? 'bg-crimson-800 border-rose-400/65 text-white'
+                  : 'pv-btn-brass'
+              }`}
+            >
+              {confirmGlobalTwist
+                ? '⚠️ 再點一次確認同步至全場手機'
+                : twistUnlocked
+                ? '🔒 切回上半場（鎖定據點現況）'
+                : '⚡ 一鍵開啟下半場反轉（同步全場）'}
+            </button>
+            {cloudTwistError && (
+              <div role="alert" className="text-rose-200 font-bold text-center">{cloudTwistError}</div>
             )}
           </div>
 
-          {/* Step 2: Offline Fallback - Copy Full Broadcast & Big QR */}
-          <div className="rounded-2xl pv-twist-well p-3.5 space-y-3">
-            <div className="text-[11px] font-extrabold text-gold-300 tracking-wide">
-              ② 離線後備：發送全場廣播與自動解鎖 QR
-            </div>
-            <div className="space-y-2">
-              <button
-                type="button"
-                onClick={() => void copyText(twistBroadcastText, '已複製中場反轉全場廣播稿！')}
-                className="w-full min-h-[48px] py-2.5 px-3 rounded-xl bg-crimson-800 hover:bg-crimson-700 border border-gold-400/60 text-gold-200 font-extrabold text-xs flex items-center justify-center gap-1.5 shadow active:scale-[0.98]"
-              >
-                <Copy className="w-4 h-4 shrink-0" aria-hidden="true" />
-                <span>📢 一鍵複製中場反轉廣播稿（含自動解鎖連結）</span>
-              </button>
-              <button
-                type="button"
-                aria-expanded={showTwistPreview}
-                aria-controls="gm-twist-broadcast-preview"
-                onClick={() => {
-                  audioFX.playTick();
-                  setShowTwistPreview((v) => !v);
-                }}
-                className="w-full min-h-[44px] px-3 py-2 rounded-xl pv-btn-ghost text-xs font-bold text-gold-300 flex items-center justify-center gap-1.5"
-              >
-                <span>{showTwistPreview ? '收合廣播稿全文' : '預覽廣播稿全文'}</span>
-                {showTwistPreview ? (
-                  <ChevronUp className="w-4 h-4 shrink-0" aria-hidden="true" />
-                ) : (
-                  <ChevronDown className="w-4 h-4 shrink-0" aria-hidden="true" />
-                )}
-              </button>
-              {showTwistPreview && (
-                <pre
-                  id="gm-twist-broadcast-preview"
-                  className="whitespace-pre-wrap font-sans text-xs leading-relaxed text-[#ece2e8] pv-well border-white/10 rounded-xl p-3 break-all select-all pv-pop-in"
+          {qrDataUrl && (
+            <div className="rounded-2xl pv-well p-3.5 text-center space-y-2">
+              <img src={qrDataUrl} alt="中場反轉解鎖 QR Code" className="w-48 h-48 mx-auto rounded-xl bg-white p-1.5" />
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => void copyText(twistBroadcastText, '已複製反轉廣播稿！')}
+                  className="flex-1 min-h-[42px] rounded-xl pv-btn-ghost font-extrabold text-gold-200"
                 >
+                  複製廣播稿
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowTwistPreview((v) => !v)}
+                  className="min-h-[42px] px-3 rounded-xl pv-btn-ghost font-bold"
+                >
+                  {showTwistPreview ? '收合' : '預覽'}
+                </button>
+              </div>
+              {showTwistPreview && (
+                <pre className="text-left whitespace-pre-wrap font-sans text-[11px] text-[#dceae3] bg-black/30 p-3 rounded-xl">
                   {twistBroadcastText}
                 </pre>
               )}
             </div>
-
-            <div className="pv-gold-divider" />
-
-            <div className="space-y-3 text-center">
-              <div className="text-xs font-extrabold text-gold-300">
-                📱 玩家掃碼或點連結即自動解鎖（免輸入密碼）
-              </div>
-              {qrDataUrl && (
-                <div className="flex justify-center">
-                  <div className="p-3 rounded-2xl bg-[#fffdf7] border-2 border-gold-400 shadow-lg">
-                    <img
-                      src={qrDataUrl}
-                      alt="第三回合真相自動解鎖 QR"
-                      className="w-52 h-52 block"
-                    />
-                  </div>
-                </div>
-              )}
-              <div className="rounded-xl pv-well border-white/10 px-3 py-2 font-mono text-[11px] text-gold-200 break-all select-all text-left">
-                {awakenUrl}
-              </div>
-              <button
-                type="button"
-                onClick={() => void copyText(awakenUrl, '已複製下半場自動解鎖連結！')}
-                className="w-full min-h-[46px] py-2.5 px-3 rounded-xl pv-btn-brass font-extrabold text-xs flex items-center justify-center gap-1.5"
-              >
-                <Copy className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                <span>複製自動解鎖連結</span>
-              </button>
-            </div>
-          </div>
+          )}
         </div>
       </BottomSheetModal>
 
-      {/* MODAL D: Centered Puzzle QR Code Pop-Up */}
+      {/* Big Puzzle QR Modal (All Roles) */}
       <BottomSheetModal
         open={activeModal === 'puzzleQr' && Boolean(selectedDirectPuzzle)}
         onClose={closeModal}
         emoji="📱"
         title={selectedDirectPuzzle ? `${selectedDirectPuzzle.code}・${selectedDirectPuzzle.title}` : '題目 QR'}
-        subtitle={selectedDirectPuzzle ? `題碼：${selectedDirectPuzzle.lookupCode}（供現場玩家補掃）` : undefined}
+        subtitle="請讓玩家直接掃描此 QR Code 開啟題目"
       >
         {selectedDirectPuzzle && (
-          <div className="space-y-3 text-center">
-            <div className="flex justify-center pt-1">
-              {directQrUrl ? (
-                <div className="p-3 rounded-2xl bg-[#fffdf7] border-2 border-gold-400 shadow-xl">
-                  <img
-                    src={directQrUrl}
-                    alt={`${selectedDirectPuzzle.code} ${selectedDirectPuzzle.title} QR`}
-                    className="w-56 h-56 block"
-                  />
-                </div>
-              ) : (
-                <div className="w-56 h-56 rounded-2xl pv-well border-gold-500/30 flex items-center justify-center text-xs text-gold-300">
-                  正在產生 QR...
-                </div>
-              )}
-            </div>
-
-            <div className="rounded-xl pv-well border-white/10 px-3 py-2.5 font-mono text-[11px] text-gold-200 break-all select-all text-left">
+          <div className="space-y-3 text-center text-xs">
+            {directQrUrl ? (
+              <img
+                src={directQrUrl}
+                alt={`${selectedDirectPuzzle.title} QR Code`}
+                className="w-60 h-60 mx-auto rounded-2xl bg-white p-2 shadow-xl"
+              />
+            ) : (
+              <div className="py-12 text-[#9ebbb0]">正在產生 QR Code…</div>
+            )}
+            <div className="font-mono text-[11px] text-gold-200 break-all px-2">
               {selectedDirectFullUrl}
             </div>
-
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={() =>
-                  void copyText(
-                    selectedDirectFullUrl,
-                    `已複製【${selectedDirectPuzzle.code}】題目連結！`,
-                  )
-                }
-                className="min-h-[46px] py-2.5 px-3 rounded-xl pv-btn-brass font-extrabold text-xs flex items-center justify-center gap-1.5"
-              >
-                <Copy className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                <span>複製題目連結</span>
-              </button>
-              <a
-                href={selectedDirectPuzzle.hashRoute}
-                onClick={closeModal}
-                className="min-h-[46px] py-2.5 px-3 rounded-xl pv-btn-ghost font-extrabold text-xs flex items-center justify-center gap-1.5"
-              >
-                <ExternalLink className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                <span>直接開啟題目</span>
-              </a>
-            </div>
+            <button
+              type="button"
+              onClick={() => void copyText(selectedDirectFullUrl, '已複製題目連結！')}
+              className="w-full min-h-[44px] rounded-xl pv-btn-brass font-extrabold text-xs"
+            >
+              複製題目連結
+            </button>
           </div>
         )}
       </BottomSheetModal>
 
-      {/* MODAL F: Anti-Counterfeit Verifier Shortcut */}
+      {/* Legacy Verifier Shortcut Modal */}
       <BottomSheetModal
         open={activeModal === 'verify'}
         onClose={closeModal}
         emoji="🛡️"
         title="防偽檢測器"
-        subtitle="核查玩家實體道具卡真偽"
+        subtitle="打開防偽頁面或複製連結"
       >
-        <div className="space-y-3 text-xs">
-          <div className="rounded-2xl pv-well p-3.5 text-[#c5dcd2] leading-relaxed">
-            玩家平時不會看到這個頁面，只有掃描實體道具卡 QR 時才會進入。工作人員可直接從這裡開啟檢測器或複製連結。
-          </div>
+        <div className="space-y-2.5 text-xs">
           <a
             href="#/verify"
-            onClick={closeModal}
-            className="w-full min-h-[48px] py-2.5 px-4 rounded-xl pv-btn-brass font-extrabold text-sm flex items-center justify-center gap-1.5"
+            className="w-full min-h-[46px] rounded-xl pv-btn-brass font-extrabold flex items-center justify-center gap-1.5"
           >
-            <ExternalLink className="w-4 h-4 shrink-0" aria-hidden="true" />
-            <span>🛡️ 開啟防偽檢測器</span>
+            <ShieldCheck className="w-4 h-4" aria-hidden="true" />
+            <span>前往 #/verify 防偽檢測器</span>
           </a>
           <button
             type="button"
             onClick={() => void copyText(verifyUrl, '已複製防偽檢測器連結！')}
-            className="w-full min-h-[46px] py-2.5 px-4 rounded-xl pv-btn-ghost font-bold text-xs flex items-center justify-center gap-1.5"
+            className="w-full min-h-[42px] rounded-xl pv-btn-ghost font-bold"
           >
-            <Copy className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-            <span>複製連結（#/verify）</span>
+            複製連結
           </button>
-        </div>
-      </BottomSheetModal>
-
-      {/* MODAL G: Field Ops, Firebase Sync, Print QR Sheet, Backup/Restore, Reset & Logout */}
-      <BottomSheetModal
-        open={activeModal === 'settings'}
-        onClose={closeModal}
-        emoji="⚙️"
-        title="場務與重設"
-        subtitle="雲端即時同步・列印 QR・備份還原・登出"
-      >
-        <div className="space-y-3.5 text-xs">
-          {/* 0. Firebase Cloud Realtime Sync Card */}
-          <div className="rounded-2xl pv-well border-emerald-400/35 p-3.5 space-y-2.5">
-            <div className="flex items-center justify-between gap-2">
-              <div className="font-extrabold text-emerald-200 flex items-center gap-1.5">
-                <Cloud className="w-4 h-4 text-emerald-300 shrink-0" aria-hidden="true" />
-                <span>☁️ 全場即時同步（Firebase）</span>
-              </div>
-              <span
-                className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold border whitespace-nowrap ${
-                  !syncConfigured
-                    ? 'bg-white/5 border-white/20 text-[#b4cec2]'
-                    : liveStatus === 'offline' || activeDashboardSyncError
-                    ? 'bg-crimson-950/85 border-rose-400/55 text-rose-200'
-                    : liveStatus === 'connecting'
-                    ? 'bg-amber-950/80 border-amber-400/50 text-amber-200'
-                    : isCloudCommand
-                    ? 'bg-emerald-950/80 border-emerald-400/55 text-emerald-200'
-                    : cloudRole === 'staff'
-                    ? 'bg-teal-950/85 border-emerald-400/55 text-emerald-200'
-                    : 'bg-sky-950/80 border-sky-400/55 text-sky-200'
-                }`}
-              >
-                {!syncConfigured
-                  ? '尚未接駁'
-                  : liveStatus === 'offline'
-                  ? '已離線／重連中'
-                  : liveStatus === 'connecting'
-                  ? '連線中'
-                  : activeDashboardSyncError
-                  ? '權限／同步異常'
-                  : isCloudCommand
-                  ? '已連線（總控可廣播）'
-                  : cloudRole === 'staff'
-                  ? '已連線（關主協作中）'
-                  : '已連線（同步接收）'}
-              </span>
-            </div>
-
-            {syncConfigured && (activeDashboardSyncError || cloudAuthError || liveStatus === 'offline') && (
-              <div
-                role="alert"
-                className="rounded-xl bg-crimson-950/75 border border-rose-400/45 p-2.5 space-y-1.5 text-[11px] text-rose-100 leading-relaxed"
-              >
-                <div className="font-extrabold text-rose-200">🛠️ 雲端同步診斷狀態</div>
-                <div className="grid grid-cols-1 gap-0.5 text-[10.5px] text-[#e4d5d8]">
-                  <div>
-                    ・即時連線：
-                    <span className="font-bold">
-                      {liveStatus === 'connected'
-                        ? '已連線'
-                        : liveStatus === 'connecting'
-                        ? '連線中'
-                        : '已離線／重連中'}
-                    </span>
-                  </div>
-                  <div>
-                    ・登入身分：
-                    <span className="font-mono font-bold">
-                      {isCloudCommand && cloudUser
-                        ? `總控（${cloudUser.email}）`
-                        : cloudRole === 'staff' && cloudUser
-                        ? `關主（${cloudUser.email}）`
-                        : '未登入工作人員帳號（僅接收公開同步）'}
-                    </span>
-                  </div>
-                </div>
-                {liveSyncError && <div>・全場狀態／連線：{liveSyncError}</div>}
-                {cloudAuthError && <div>・帳號登入：{cloudAuthError}</div>}
-                {cloudLedgerError && <div>・跨關卡事件總帳：{cloudLedgerError}</div>}
-                {cloudScoreError && <div>・玩家分數總覽：{cloudScoreError}</div>}
-                {cloudPlotError && <div>・個人劇情與線索：{cloudPlotError}</div>}
-              </div>
-            )}
-
-            {!syncConfigured ? (
-              <div className="space-y-2 text-[11px] text-[#bfd8ce] leading-relaxed">
-                <p>
-                  目前尚未填入 Firebase 資料庫設定，網頁以單機模式運行。請依照專案內的{' '}
-                  <span className="font-mono text-gold-200">FIREBASE_SETUP.md</span>{' '}
-                  完成 3 分鐘免費設定，再將設定貼入{' '}
-                  <span className="font-mono text-gold-200">src/lib/firebaseConfig.ts</span>{' '}
-                  或 GitHub Actions Variables 後重新部署，即可一鍵反轉與同步全場時鐘。
-                </p>
-              </div>
-            ) : isCloudCommand && cloudUser ? (
-              <div className="space-y-2">
-                <div className="rounded-xl bg-pine-950/90 border border-emerald-400/30 px-3 py-2 text-[11px] text-[#dceae3] flex items-center justify-between gap-2">
-                  <span className="text-[#9ec0b1] shrink-0">已登入主控：</span>
-                  <span className="font-mono font-bold text-gold-200 truncate">{cloudUser.email}</span>
-                </div>
-                <button
-                  type="button"
-                  disabled={cloudSyncBusy}
-                  onClick={() => void handlePushNowToCloud()}
-                  className="w-full min-h-[46px] py-2.5 px-3 rounded-xl pv-btn-brass font-extrabold text-xs flex items-center justify-center gap-1.5 disabled:opacity-50"
-                >
-                  <Upload className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                  <span>{cloudSyncBusy ? '推送中…' : '📤 立即將本機進度推送到全場'}</span>
-                </button>
-                {cloudAuthError && (
-                  <div role="alert" className="text-rose-300 font-bold text-center text-[11px]">
-                    {cloudAuthError}
-                  </div>
-                )}
-                <button
-                  type="button"
-                  onClick={() => void handleCloudSignOut()}
-                  className="w-full min-h-[44px] py-2 px-3 rounded-xl pv-btn-ghost font-bold text-xs text-[#cfe2d9]"
-                >
-                  登出雲端主控（轉為僅接收同步）
-                </button>
-              </div>
-            ) : cloudRole === 'staff' && cloudUser ? (
-              <div className="space-y-2.5">
-                <div className="rounded-xl bg-pine-950/90 border border-emerald-400/35 px-3 py-2 text-[11px] text-[#dceae3] flex items-center justify-between gap-2">
-                  <span className="text-[#9ec0b1] shrink-0">已登入關主協作：</span>
-                  <span className="font-mono font-bold text-emerald-200 truncate">{cloudUser.email}</span>
-                </div>
-                <div className="rounded-xl bg-emerald-950/55 border border-emerald-400/35 px-3 py-2 text-[11px] text-emerald-100 leading-relaxed">
-                  ✅ 已可即時填寫煙囪屋數據與查看玩家分數總覽；全場計時與反轉仍由總控統一操作。
-                </div>
-
-                {!showDeputyCloudLogin ? (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      audioFX.playTick();
-                      setCloudEmail(firebaseCfg.defaultStaffEmail);
-                      setCloudAuthError('');
-                      setShowDeputyCloudLogin(true);
-                    }}
-                    className="w-full min-h-[44px] py-2 px-3 rounded-xl pv-btn-ghost font-bold text-[11px] text-gold-200 flex items-center justify-center gap-1.5"
-                  >
-                    <span>🔑 我是總控／後備接手：展開主控登入</span>
-                  </button>
-                ) : (
-                  <div className="rounded-xl bg-pine-950/85 border border-gold-500/35 p-3 space-y-2">
-                    <div className="text-[11px] font-extrabold text-gold-200">
-                      📡 切換為總控雲端帳號
-                    </div>
-                    <form onSubmit={(e) => void handleCloudSignIn(e)} className="space-y-2">
-                      <input
-                        type="email"
-                        autoComplete="username"
-                        value={cloudEmail}
-                        onChange={(e) => {
-                          setCloudEmail(e.target.value);
-                          setCloudAuthError('');
-                        }}
-                        placeholder="總控電郵"
-                        aria-label="總控雲端電郵"
-                        className="w-full min-h-[44px] px-3 py-2 rounded-xl bg-pine-950/95 border border-white/15 text-xs text-[#e4f2eb] placeholder:text-[#7c9b8d] focus:outline-none focus:border-emerald-300"
-                      />
-                      <div className="flex gap-2">
-                        <input
-                          type="password"
-                          autoComplete="current-password"
-                          value={cloudPassword}
-                          onChange={(e) => {
-                            setCloudPassword(e.target.value);
-                            setCloudAuthError('');
-                          }}
-                          placeholder="總控雲端密碼"
-                          aria-label="總控雲端密碼"
-                          className="flex-1 min-w-0 min-h-[44px] px-3 py-2 rounded-xl bg-pine-950/95 border border-white/15 text-xs text-[#e4f2eb] placeholder:text-[#7c9b8d] focus:outline-none focus:border-emerald-300"
-                        />
-                        <button
-                          type="submit"
-                          disabled={cloudAuthBusy}
-                          className="min-h-[44px] px-3.5 py-2 rounded-xl pv-btn-brass font-extrabold text-xs whitespace-nowrap shrink-0 disabled:opacity-50"
-                        >
-                          {cloudAuthBusy ? '登入中…' : '登入主控'}
-                        </button>
-                      </div>
-                    </form>
-                    {cloudAuthError && (
-                      <div role="alert" className="text-rose-300 font-bold text-center text-[11px]">
-                        {cloudAuthError}
-                      </div>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        audioFX.playTick();
-                        setShowDeputyCloudLogin(false);
-                        setCloudAuthError('');
-                      }}
-                      className="w-full min-h-[44px] py-2 px-3 rounded-xl pv-btn-ghost font-bold text-[11px] text-[#b5cdc3]"
-                    >
-                      收合主控登入
-                    </button>
-                  </div>
-                )}
-
-                <button
-                  type="button"
-                  onClick={() => void handleCloudSignOut()}
-                  className="w-full min-h-[44px] py-2 px-3 rounded-xl pv-btn-ghost font-bold text-xs text-[#cfe2d9]"
-                >
-                  登出雲端帳號（轉為僅接收同步）
-                </button>
-              </div>
-            ) : (
-              <div className="space-y-2.5">
-                {isCommandRole ? (
-                  <>
-                    <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-pine-950/90 border border-white/10">
-                      <button
-                        type="button"
-                        aria-pressed={
-                          cloudEmail.trim().toLowerCase() === firebaseCfg.defaultStaffEmail.trim().toLowerCase()
-                        }
-                        onClick={() => {
-                          audioFX.playTick();
-                          setCloudEmail(firebaseCfg.defaultStaffEmail);
-                          setCloudAuthError('');
-                        }}
-                        className={`min-h-[44px] px-2 py-1.5 rounded-lg text-[11px] font-extrabold border transition-colors ${
-                          cloudEmail.trim().toLowerCase() === firebaseCfg.defaultStaffEmail.trim().toLowerCase()
-                            ? 'pv-btn-brass'
-                            : 'bg-transparent border-transparent text-[#b5cdc3] hover:text-white'
-                        }`}
-                      >
-                        📡 總控帳號
-                      </button>
-                      <button
-                        type="button"
-                        aria-pressed={
-                          cloudEmail.trim().toLowerCase() === defaultFieldStaffEmail.trim().toLowerCase()
-                        }
-                        onClick={() => {
-                          audioFX.playTick();
-                          setCloudEmail(defaultFieldStaffEmail);
-                          setCloudAuthError('');
-                        }}
-                        className={`min-h-[44px] px-2 py-1.5 rounded-lg text-[11px] font-extrabold border transition-colors ${
-                          cloudEmail.trim().toLowerCase() === defaultFieldStaffEmail.trim().toLowerCase()
-                            ? 'pv-btn-brass'
-                            : 'bg-transparent border-transparent text-[#b5cdc3] hover:text-white'
-                        }`}
-                      >
-                        🏠 關主帳號
-                      </button>
-                    </div>
-                    <p className="text-[#b5cdc3] leading-relaxed">
-                      {cloudEmail.trim().toLowerCase() === defaultFieldStaffEmail.trim().toLowerCase()
-                        ? '關主帳號可即時填寫煙囪屋與查看分數總覽；全場計時與反轉仍須總控帳號。'
-                        : '目前可自動接收總控發出的反轉與倒數；登入總控帳號即可掌握全場推播與計時控制權。'}
-                    </p>
-                    <form onSubmit={(e) => void handleCloudSignIn(e)} className="space-y-2">
-                      <input
-                        type="email"
-                        autoComplete="username"
-                        value={cloudEmail}
-                        onChange={(e) => {
-                          setCloudEmail(e.target.value);
-                          setCloudAuthError('');
-                        }}
-                        placeholder="總控／關主電郵"
-                        aria-label="雲端帳號電郵"
-                        className="w-full min-h-[44px] px-3 py-2 rounded-xl bg-pine-950/95 border border-white/15 text-xs text-[#e4f2eb] placeholder:text-[#7c9b8d] focus:outline-none focus:border-emerald-300"
-                      />
-                      <div className="flex gap-2">
-                        <input
-                          type="password"
-                          autoComplete="current-password"
-                          value={cloudPassword}
-                          onChange={(e) => {
-                            setCloudPassword(e.target.value);
-                            setCloudAuthError('');
-                          }}
-                          placeholder="雲端登入密碼"
-                          aria-label="雲端登入密碼"
-                          className="flex-1 min-w-0 min-h-[44px] px-3 py-2 rounded-xl bg-pine-950/95 border border-white/15 text-xs text-[#e4f2eb] placeholder:text-[#7c9b8d] focus:outline-none focus:border-emerald-300"
-                        />
-                        <button
-                          type="submit"
-                          disabled={cloudAuthBusy}
-                          className="min-h-[44px] px-3.5 py-2 rounded-xl pv-btn-brass font-extrabold text-xs whitespace-nowrap shrink-0 disabled:opacity-50"
-                        >
-                          {cloudAuthBusy ? '登入中…' : '登入雲端'}
-                        </button>
-                      </div>
-                    </form>
-                    {cloudAuthError && (
-                      <div role="alert" className="text-rose-300 font-bold text-center text-[11px]">
-                        {cloudAuthError}
-                      </div>
-                    )}
-                  </>
-                ) : !showDeputyCloudLogin ? (
-                  <>
-                    <div className="font-extrabold text-gold-200 text-[11px]">
-                      🏠 關主協作登入（同步煙囪屋＆分數總覽）
-                    </div>
-                    <p className="text-[#b5cdc3] leading-relaxed">
-                      登入共用關主帳號後，即可即時回報與查看 5 間煙囪屋數據及玩家分數總覽（不會改動全場計時與反轉）。
-                    </p>
-                    <form onSubmit={(e) => void handleCloudSignIn(e)} className="space-y-2">
-                      <input
-                        type="email"
-                        autoComplete="username"
-                        value={cloudEmail}
-                        onChange={(e) => {
-                          setCloudEmail(e.target.value);
-                          setCloudAuthError('');
-                        }}
-                        placeholder="關主協作電郵"
-                        aria-label="關主協作電郵"
-                        className="w-full min-h-[44px] px-3 py-2 rounded-xl bg-pine-950/95 border border-white/15 text-xs text-[#e4f2eb] placeholder:text-[#7c9b8d] focus:outline-none focus:border-emerald-300"
-                      />
-                      <div className="flex gap-2">
-                        <input
-                          type="password"
-                          autoComplete="current-password"
-                          value={cloudPassword}
-                          onChange={(e) => {
-                            setCloudPassword(e.target.value);
-                            setCloudAuthError('');
-                          }}
-                          placeholder="關主協作密碼"
-                          aria-label="關主協作密碼"
-                          className="flex-1 min-w-0 min-h-[44px] px-3 py-2 rounded-xl bg-pine-950/95 border border-white/15 text-xs text-[#e4f2eb] placeholder:text-[#7c9b8d] focus:outline-none focus:border-emerald-300"
-                        />
-                        <button
-                          type="submit"
-                          disabled={cloudAuthBusy}
-                          className="min-h-[44px] px-3.5 py-2 rounded-xl pv-btn-brass font-extrabold text-xs whitespace-nowrap shrink-0 disabled:opacity-50"
-                        >
-                          {cloudAuthBusy ? '登入中…' : '登入關主協作'}
-                        </button>
-                      </div>
-                    </form>
-                    {cloudAuthError && (
-                      <div role="alert" className="text-rose-300 font-bold text-center text-[11px]">
-                        {cloudAuthError}
-                      </div>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        audioFX.playTick();
-                        setCloudEmail(firebaseCfg.defaultStaffEmail);
-                        setCloudAuthError('');
-                        setShowDeputyCloudLogin(true);
-                      }}
-                      className="w-full min-h-[44px] py-2 px-3 rounded-xl pv-btn-ghost font-bold text-[11px] text-gold-200 flex items-center justify-center gap-1.5"
-                    >
-                      <span>🔑 我是總控／後備接手：展開主控登入</span>
-                    </button>
-                  </>
-                ) : (
-                  <>
-                    <p className="text-[#b5cdc3] leading-relaxed">
-                      目前可自動接收總控發出的反轉與倒數；只有總控工作人員需要登入電郵密碼，即可掌握全場推播控制權。
-                    </p>
-                    <form onSubmit={(e) => void handleCloudSignIn(e)} className="space-y-2">
-                      <input
-                        type="email"
-                        autoComplete="username"
-                        value={cloudEmail}
-                        onChange={(e) => {
-                          setCloudEmail(e.target.value);
-                          setCloudAuthError('');
-                        }}
-                        placeholder="總控電郵"
-                        aria-label="總控雲端電郵"
-                        className="w-full min-h-[44px] px-3 py-2 rounded-xl bg-pine-950/95 border border-white/15 text-xs text-[#e4f2eb] placeholder:text-[#7c9b8d] focus:outline-none focus:border-emerald-300"
-                      />
-                      <div className="flex gap-2">
-                        <input
-                          type="password"
-                          autoComplete="current-password"
-                          value={cloudPassword}
-                          onChange={(e) => {
-                            setCloudPassword(e.target.value);
-                            setCloudAuthError('');
-                          }}
-                          placeholder="總控雲端密碼"
-                          aria-label="總控雲端密碼"
-                          className="flex-1 min-w-0 min-h-[44px] px-3 py-2 rounded-xl bg-pine-950/95 border border-white/15 text-xs text-[#e4f2eb] placeholder:text-[#7c9b8d] focus:outline-none focus:border-emerald-300"
-                        />
-                        <button
-                          type="submit"
-                          disabled={cloudAuthBusy}
-                          className="min-h-[44px] px-3.5 py-2 rounded-xl pv-btn-brass font-extrabold text-xs whitespace-nowrap shrink-0 disabled:opacity-50"
-                        >
-                          {cloudAuthBusy ? '登入中…' : '登入主控'}
-                        </button>
-                      </div>
-                    </form>
-                    {cloudAuthError && (
-                      <div role="alert" className="text-rose-300 font-bold text-center text-[11px]">
-                        {cloudAuthError}
-                      </div>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        audioFX.playTick();
-                        setShowDeputyCloudLogin(false);
-                        setCloudEmail(defaultFieldStaffEmail);
-                        setCloudAuthError('');
-                      }}
-                      className="w-full min-h-[44px] py-2 px-3 rounded-xl pv-btn-ghost font-bold text-[11px] text-[#b5cdc3]"
-                    >
-                      收合主控登入
-                    </button>
-                  </>
-                )}
-              </div>
-            )}
-          </div>
-
-          {/* 0. Site Copy & 36-Mission Editor */}
-          <div className="rounded-2xl pv-well border-gold-400/45 p-3.5 space-y-2.5">
-            <div className="font-extrabold text-gold-200 flex items-center gap-1.5">
-              <Pencil className="w-4 h-4 text-gold-300 shrink-0" aria-hidden="true" />
-              <span>📝 全站文案與 {FORMAL_MISSION_COUNT} 題題庫編輯（Excel／直編）</span>
-            </div>
-            <p className="text-[#b5cdc3] leading-relaxed">
-              可直接點擊網頁文字修改、在編輯表中補上 {FORMAL_MISSION_COUNT} 題任務內容，或用 Excel／CSV 一鍵匯入匯出。
-            </p>
-            {canEdit ? (
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    closeModal();
-                    openStudio('missions');
-                  }}
-                  className="min-h-[44px] py-2 px-3 rounded-xl pv-btn-brass font-extrabold text-xs"
-                >
-                  打開 {FORMAL_MISSION_COUNT} 題與文案表
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    closeModal();
-                    toggleEditMode();
-                  }}
-                  className="min-h-[44px] py-2 px-3 rounded-xl pv-btn-ghost font-extrabold text-xs text-gold-200"
-                >
-                  {editMode ? '關閉點字直編' : '開啟✏️點字直編'}
-                </button>
-              </div>
-            ) : (
-              <button
-                type="button"
-                onClick={() => {
-                  closeModal();
-                  window.location.hash = '#/editor';
-                }}
-                className="w-full min-h-[44px] py-2 px-3 rounded-xl pv-btn-ghost font-extrabold text-xs text-gold-200"
-              >
-                前往 #/editor 文案編輯室登入 ↗
-              </button>
-            )}
-          </div>
-
-          {/* 1. Print 38x38mm QR Sheet (Staff Complete Sheet) */}
-          <div className="rounded-2xl pv-well border-gold-500/30 p-3.5 space-y-2.5">
-            <div className="font-extrabold text-gold-200 flex items-center gap-1.5">
-              <Printer className="w-4 h-4 text-gold-300 shrink-0" aria-hidden="true" />
-              <span>🖨️ 38×38mm 工作人員完整 QR 總表</span>
-            </div>
-            <p className="text-[#b5cdc3] leading-relaxed">
-              開啟工作人員專用 A4 實寸列印頁（含控場台、中場反轉解鎖碼、防偽器與全部 {FORMAL_MISSION_COUNT} 題）；如需單獨印玩家題紙可於頁內切換玩家安全版。
-            </p>
-            <a
-              href="./qr/staff-print-sheet.html"
-              target="_blank"
-              rel="noreferrer"
-              className="w-full min-h-[46px] py-2.5 px-3 rounded-xl pv-btn-brass font-extrabold text-xs flex items-center justify-center gap-1.5"
-            >
-              <span>打開 38×38mm 工作人員完整列印總表 ↗</span>
-            </a>
-          </div>
-
-          {/* 2. JSON Backup & Restore for Backup Staff Phones */}
-          <div className="rounded-2xl pv-well border-sky-400/35 p-3.5 space-y-2.5">
-            <div className="font-extrabold text-sky-200">💾 備份／還原控場資料 (JSON)</div>
-            <p className="text-[#b5cdc3] leading-relaxed">
-              一鍵複製本機全部控場狀態（全場計時、下半場解鎖狀態、煙囪暗拍、5 據點結界與紀錄、累計貼紙數與已抽事件卡），10 秒內可轉移至備用工作人員手機。
-            </p>
-            <button
-              type="button"
-              onClick={() => void handleCopyBackupSnapshot()}
-              className="w-full min-h-[46px] py-2.5 px-3 rounded-xl pv-btn-brass font-extrabold text-xs flex items-center justify-center gap-1.5"
-            >
-              <Copy className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-              <span>📋 一鍵複製控場 JSON 快照</span>
-            </button>
-            <textarea
-              rows={3}
-              value={backupJsonInput}
-              onChange={(e) => {
-                setBackupJsonInput(e.target.value);
-                setBackupError('');
-                setConfirmRestore(false);
-              }}
-              placeholder="在此貼上備份 JSON 快照，再點擊下方還原按鈕…"
-              aria-label="備份 JSON 快照"
-              className="w-full px-3 py-2.5 rounded-xl bg-pine-950/95 border border-white/15 font-mono text-[11px] text-[#e4f2eb] placeholder:text-[#7c9b8d] focus:outline-none focus:border-sky-300"
-            />
-            <button
-              type="button"
-              onClick={handleRestoreBackupTap}
-              className={`w-full min-h-[46px] py-2.5 px-3 rounded-xl font-extrabold border transition-colors active:scale-[0.98] ${
-                confirmRestore
-                  ? 'bg-amber-500 border-amber-200 text-pine-950 shadow'
-                  : 'pv-btn-ghost border-sky-400/45 text-sky-200'
-              }`}
-            >
-              {confirmRestore
-                ? '⚠️ 再點一次確認覆寫並還原控場資料'
-                : '🔄 還原貼上的 JSON 快照（雙擊確認）'}
-            </button>
-            {backupError && (
-              <div role="alert" className="text-rose-300 font-bold text-center">
-                {backupError}
-              </div>
-            )}
-            {backupNotice && (
-              <div role="status" className="text-emerald-300 font-bold text-center">
-                {backupNotice}
-              </div>
-            )}
-          </div>
-
-          {/* 3. Secret Entry Reminder (ZERO PIN!) */}
-          <div className="rounded-2xl pv-well border-white/15 p-3.5 space-y-1.5 text-[#cfe2d9]">
-            <div className="font-extrabold text-gold-300 flex items-center gap-1.5">
-              <KeyRound className="w-4 h-4 shrink-0" aria-hidden="true" />
-              <span>🚪 工作人員秘密入口備忘</span>
-            </div>
-            <div>
-              • 網址直達：開啟 <span className="font-mono text-gold-200">#/gm</span> 或{' '}
-              <span className="font-mono text-gold-200">#/staff</span>。
-            </div>
-            <div>
-              • 隱藏手勢：在首頁大標題「<span className="font-bold text-white">聖誕極地山村</span>」3 秒內連點 5 下。
-            </div>
-          </div>
-
-          {/* 4. 2-Tap Reset Test Records (Zero Jargon!) */}
-          <div className="rounded-2xl pv-well border-rose-500/35 p-3.5 space-y-2.5">
-            <div className="font-extrabold text-rose-200">🧹 測試紀錄重設</div>
-            <p className="text-[#c5dcd2] leading-relaxed">
-              活動前試玩後，可一次清除這部手機全部{' '}
-              <span className="font-mono tabular-nums">
-                {PUZZLE_REGISTRY.length + PHYSICAL_PUZZLES.length}
-              </span>{' '}
-              道題目的作答與領獎紀錄（不影響其他人的手機）。
-            </p>
-            <button
-              type="button"
-              onClick={handleWipeAllPuzzlesTap}
-              className={`w-full min-h-[46px] py-2.5 px-3 rounded-xl font-extrabold border transition-colors active:scale-[0.98] ${
-                confirmWipe
-                  ? 'bg-crimson-700 border-amber-300 text-white shadow'
-                  : 'bg-crimson-900/80 border-rose-400/50 text-rose-100'
-              }`}
-            >
-              {confirmWipe ? '⚠️ 再點一次確認重設全部測試紀錄' : '重設這部手機的測試紀錄'}
-            </button>
-            {wipeNotice && (
-              <div role="status" className="text-emerald-300 font-bold text-center">
-                {wipeNotice}
-              </div>
-            )}
-          </div>
-
-          {/* 5. 2-Tap Logout / Switch back to player */}
-          <div className="pt-1 border-t border-white/10">
-            <button
-              type="button"
-              onClick={() => void handleLogoutTap()}
-              className={`w-full min-h-[46px] py-2.5 px-3 rounded-xl font-extrabold border flex items-center justify-center gap-1.5 transition-colors active:scale-[0.98] ${
-                confirmLogout
-                  ? 'bg-crimson-700 border-amber-300 text-white shadow'
-                  : 'pv-btn-ghost text-[#cfe2d9]'
-              }`}
-            >
-              <LogOut className="w-4 h-4 shrink-0" aria-hidden="true" />
-              <span>
-                {confirmLogout
-                  ? '⚠️ 再點一次確認切換回玩家身份'
-                  : '切換回玩家身份（登出工作人員模式）'}
-              </span>
-            </button>
-          </div>
         </div>
       </BottomSheetModal>
     </div>

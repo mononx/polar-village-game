@@ -1,14 +1,15 @@
 import { getOfficialVillagerSerialsByFaction } from '../data/cards';
 import { isLiveSyncConfigured } from './firebaseConfig';
 import {
+  ensureAnyManagementAuthReady,
   ensureCommandAuthReady,
-  ensureJailerOrCommandAuthReady,
+  ensureJailerOnlyAuthReady,
   formatLiveSyncErrorZh,
   getFirebaseDatabaseLazy,
   runTransactionWithLiveSeed,
   subscribeStaffRtdbNodes,
 } from './liveSync';
-import { getAllOfficialCardSerials, toPlayerProfileKey } from './playerConfig';
+import { getAllOfficialCardSerials, isCanonicalCardSerialKey, toPlayerProfileKey } from './playerConfig';
 import {
   LOCAL_PLAYERS_STORAGE_KEY,
   isValidCardSerialFormat,
@@ -59,6 +60,7 @@ export function parseAllSnitchExposures(raw: unknown): Record<string, SnitchExpo
   const map: Record<string, SnitchExposureRecord> = {};
   for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
     if (v === null || v === undefined) continue;
+    if (!isCanonicalCardSerialKey(k)) continue;
     const parsed = parseSnitchExposure(k, v);
     if (parsed) {
       map[parsed.cardSerial] = parsed;
@@ -176,6 +178,8 @@ export function subscribeGmSnitchOverview(callbacks: {
           if (raw && typeof raw === 'object') {
             for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
               if (v === null || v === undefined) continue;
+              // Skip legacy alias keys (e.g. `PV-01`) to avoid duplicate faction rows.
+              if (!isCanonicalCardSerialKey(k)) continue;
               const serial = normalizeCardSerial(k);
               if (!isValidCardSerialFormat(serial) || typeof v !== 'object' || Array.isArray(v)) continue;
               const obj = v as Record<string, unknown>;
@@ -244,6 +248,7 @@ export function subscribeGmSnitchOverview(callbacks: {
         : []),
     ],
     callbacks.onError,
+    { allowedRoles: ['command'] },
   );
 }
 
@@ -296,14 +301,14 @@ export function subscribeJailerOverview(callbacks: {
       },
     ],
     callbacks.onError,
-    { allowedRoles: ['command', 'jailer'] },
+    { allowedRoles: ['command', 'staff', 'jailer'] },
   );
 }
 
 /**
  * Releases a jailed player (`isJailed: false`, records `releasedAtMs` & `releasedBy`)
  * WITHOUT resetting `exposedCount`, `exposedBy`, or `jailCount`.
- * Accessible to both Jailer (`jailer@polar-village.hk`) and Command GM (`gm@polar-village.hk`).
+ * STRICTLY restricted to Jailer (`jailer@polar-village.hk`) — Command GM and Staff cannot release.
  */
 export async function releaseJailedPlayerInCloud(
   cardSerial: string,
@@ -337,9 +342,9 @@ export async function releaseJailedPlayerInCloud(
   }
 
   try {
-    const auth = await ensureJailerOrCommandAuthReady();
+    const auth = await ensureJailerOnlyAuthReady();
     if (!auth.ok) {
-      return { ok: false, error: '請先登入獄卒或總控雲端帳號後再解除坐監' };
+      return { ok: false, error: '僅限獄卒帳號（jailer@polar-village.hk）可解除坐監，總控與一般關主無權釋放' };
     }
     const [db, { ref }] = await Promise.all([
       getFirebaseDatabaseLazy(),
@@ -385,7 +390,7 @@ export async function releaseJailedPlayerInCloud(
 /**
  * Forces a player directly into jail (`isJailed: true`, records `jailedAtMs` & `jailedBy`, increments `jailCount`)
  * WITHOUT modifying `exposedCount` or `exposedBy`. Works even for players with 0 exposures.
- * Accessible to both Jailer (`jailer@polar-village.hk`) and Command GM (`gm@polar-village.hk`).
+ * Accessible to ALL management accounts (`gm`, `staff`, `jailer`).
  */
 export async function forceJailPlayerInCloud(
   cardSerial: string,
@@ -396,7 +401,7 @@ export async function forceJailPlayerInCloud(
   if (!isValidCardSerialFormat(serial)) {
     return { ok: false, error: '無效玩家編號' };
   }
-  const actor = jailedBy.trim().slice(0, 32) || '獄卒強制收押';
+  const actor = jailedBy.trim().slice(0, 32) || '管理人員強制收押';
   const ts = Math.max(1, Math.floor(Number.isFinite(nowMs) ? nowMs : Date.now()));
 
   if (!isLiveSyncConfigured()) {
@@ -426,9 +431,9 @@ export async function forceJailPlayerInCloud(
   }
 
   try {
-    const auth = await ensureJailerOrCommandAuthReady();
+    const auth = await ensureAnyManagementAuthReady();
     if (!auth.ok) {
-      return { ok: false, error: '請先登入獄卒或總控雲端帳號後再強制收押' };
+      return { ok: false, error: '請先登入總控、關主或獄卒雲端帳號後再強制坐監' };
     }
     const [db, { ref }] = await Promise.all([
       getFirebaseDatabaseLazy(),

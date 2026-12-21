@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   CheckCircle2,
   Cloud,
+  Download,
   History,
   Lock,
   Pencil,
@@ -26,6 +27,7 @@ import {
 } from '../../lib/itemSystem';
 import {
   deleteGameItemInCloud,
+  exportDualCodeItemsCsv,
   generateItemId,
   resetGameItemUsesInCloud,
   saveGameItemInCloud,
@@ -358,21 +360,50 @@ export const GmItemManagerPanel: React.FC<GmItemManagerPanelProps> = ({
         </div>
       )}
 
-      {/* Quick Seed Demo Button (Command-only) */}
-      <div className="flex items-center justify-between gap-2 rounded-xl pv-twist-well px-3 py-2">
+      {/* Quick Seed Demo & CSV Export Bar (Command-only) */}
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl pv-twist-well px-3 py-2">
         <span className="text-[11px] text-[#d5c3d1] font-semibold">
           即時連線：{syncConfigured ? liveStatus : '本機示範模式'} · 共 {items.length} 件道具
         </span>
         {isCommand && (
-          <button
-            type="button"
-            disabled={!isCommand || seedBusy}
-            onClick={() => void handleSeedDemo()}
-            className="min-h-[38px] px-3 py-1 rounded-xl pv-btn-brass text-[11px] font-extrabold flex items-center gap-1 shrink-0 disabled:opacity-45"
-          >
-            <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>{seedBusy ? '載入中…' : '載入示範道具'}</span>
-          </button>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              disabled={items.length === 0}
+              onClick={() => {
+                audioFX.playTick();
+                const csv = exportDualCodeItemsCsv(items);
+                try {
+                  const blob = new Blob([`\uFEFF${csv}`], { type: 'text/csv;charset=utf-8;' });
+                  const url = URL.createObjectURL(blob);
+                  const a = document.createElement('a');
+                  a.href = url;
+                  a.download = `polar-village-items-${new Date().toISOString().slice(0, 10)}.csv`;
+                  a.click();
+                  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+                  setFeedback({ ok: true, message: `已匯出 ${items.length} 件道具雙碼清單（CSV）！` });
+                  onToast?.('已匯出雙碼清單 CSV');
+                } catch {
+                  void navigator.clipboard?.writeText(csv);
+                  setFeedback({ ok: true, message: '已複製雙碼清單 CSV 到剪貼簿！' });
+                  onToast?.('已複製雙碼清單 CSV');
+                }
+              }}
+              className="min-h-[38px] px-2.5 py-1 rounded-xl pv-btn-ghost border border-gold-400/40 text-[11px] font-extrabold text-gold-200 flex items-center gap-1 disabled:opacity-45"
+            >
+              <Download className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>匯出雙碼清單</span>
+            </button>
+            <button
+              type="button"
+              disabled={!isCommand || seedBusy}
+              onClick={() => void handleSeedDemo()}
+              className="min-h-[38px] px-3 py-1 rounded-xl pv-btn-brass text-[11px] font-extrabold flex items-center gap-1 shrink-0 disabled:opacity-45"
+            >
+              <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>{seedBusy ? '載入中…' : '載入示範道具'}</span>
+            </button>
+          </div>
         )}
       </div>
 

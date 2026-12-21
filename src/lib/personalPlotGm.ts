@@ -1,5 +1,6 @@
 import { getOfficialVillagerSerialsByFaction } from '../data/cards';
 import { isLiveSyncConfigured } from './firebaseConfig';
+import { isCanonicalCardSerialKey } from './playerConfig';
 import {
   ensureCommandAuthReady,
   formatLiveSyncErrorZh,
@@ -193,6 +194,8 @@ export function parseAllPlayersUnlocks(raw: unknown): PlayerPlotRecord[] {
   const out: PlayerPlotRecord[] = [];
   for (const [serialRaw, val] of Object.entries(raw as Record<string, unknown>)) {
     if (val === null || val === undefined) continue;
+    // Skip legacy alias keys (e.g. `PV-01`) so they never duplicate or overwrite canonical `1`..`40`.
+    if (!isCanonicalCardSerialKey(serialRaw)) continue;
     const cardSerial = normalizeCardSerial(serialRaw);
     if (!isValidCardSerialFormat(cardSerial) || typeof val !== 'object' || Array.isArray(val)) continue;
     const obj = val as Record<string, unknown>;

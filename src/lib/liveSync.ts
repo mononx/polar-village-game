@@ -114,8 +114,12 @@ export function getStaffCloudRole(
 }
 
 export function canUserOperateJailer(user: LiveAuthUser | null): boolean {
+  return getStaffCloudRole(user) === 'jailer';
+}
+
+export function canUserForceJail(user: LiveAuthUser | null): boolean {
   const role = getStaffCloudRole(user);
-  return role === 'command' || role === 'jailer';
+  return role === 'command' || role === 'staff' || role === 'jailer';
 }
 
 export function canStaffCollaborate(params: {
@@ -433,6 +437,20 @@ export async function ensureJailerOrCommandAuthReady(): Promise<
   | { ok: false }
 > {
   return ensureStaffAuthReady({ allowedRoles: ['command', 'jailer'] });
+}
+
+export async function ensureJailerOnlyAuthReady(): Promise<
+  | { ok: true; user: LiveAuthUser; role: StaffCloudRole }
+  | { ok: false }
+> {
+  return ensureStaffAuthReady({ allowedRoles: ['jailer'] });
+}
+
+export async function ensureAnyManagementAuthReady(): Promise<
+  | { ok: true; user: LiveAuthUser; role: StaffCloudRole }
+  | { ok: false }
+> {
+  return ensureStaffAuthReady({ allowedRoles: ['command', 'staff', 'jailer'] });
 }
 
 export async function ensureEditorOrCommandAuthReady(): Promise<

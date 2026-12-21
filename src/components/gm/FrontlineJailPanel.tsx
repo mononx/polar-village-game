@@ -1,0 +1,458 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  CheckCircle2,
+  Cloud,
+  Lock,
+  Search,
+  ShieldAlert,
+  Unlock,
+} from 'lucide-react';
+import { audioFX } from '../../lib/audio';
+import { isLiveSyncConfigured } from '../../lib/firebaseConfig';
+import type { LiveConnectionStatus, StaffCloudRole } from '../../lib/liveSync';
+import { formatPlayerLabel } from '../../lib/playerConfig';
+import { isValidCardSerialFormat, normalizeCardSerial } from '../../lib/playerIdentity';
+import {
+  JAIL_THRESHOLD,
+  type SnitchExposureRecord,
+  type SnitchRosterEntry,
+} from '../../lib/snitchSystem';
+import {
+  forceJailPlayerInCloud,
+  releaseJailedPlayerInCloud,
+  subscribeJailerOverview,
+} from '../../lib/snitchSystemGm';
+
+export interface FrontlineJailPanelProps {
+  syncConfigured?: boolean;
+  liveStatus?: LiveConnectionStatus;
+  cloudRole?: StaffCloudRole;
+  /** STRICTLY true ONLY for Jailer (`jailer@polar-village.hk`). */
+  canRelease: boolean;
+  /** True for all management accounts (`gm`, `staff`, `jailer`). */
+  canForceJail: boolean;
+  actorLabel: string;
+  serverTimeOffsetMs?: number;
+  onOpenCloudLogin?: () => void;
+  onToast?: (msg: string) => void;
+}
+
+function formatClockHMS(ms?: number): string {
+  if (!ms || !Number.isFinite(ms) || ms <= 0) return '—';
+  return new Date(ms).toTimeString().slice(0, 8);
+}
+
+/**
+ * Least-privilege Frontline Jail Panel for `staff` and `jailer`.
+ * Reads ONLY `exposures`, `roster`, and `players` — NEVER subscribes to `gmFactions` or `attempts`.
+ */
+export const FrontlineJailPanel: React.FC<FrontlineJailPanelProps> = ({
+  syncConfigured: syncConfiguredProp,
+  liveStatus = 'unconfigured',
+  cloudRole = 'none',
+  canRelease,
+  canForceJail,
+  actorLabel,
+  serverTimeOffsetMs = 0,
+  onOpenCloudLogin,
+  onToast,
+}) => {
+  const syncConfigured = useMemo(
+    () => syncConfiguredProp ?? isLiveSyncConfigured(),
+    [syncConfiguredProp],
+  );
+  const canRead = !syncConfigured || cloudRole === 'command' || cloudRole === 'staff' || cloudRole === 'jailer';
+
+  const [exposures, setExposures] = useState<Record<string, SnitchExposureRecord>>({});
+  const [roster, setRoster] = useState<SnitchRosterEntry[]>([]);
+  const [playerNames, setPlayerNames] = useState<Record<string, string>>({});
+  const [syncError, setSyncError] = useState('');
+
+  const [queryInput, setQueryInput] = useState('');
+  const [lookupSerial, setLookupSerial] = useState<string | null>(null);
+  const [lookupError, setLookupError] = useState('');
+  const [confirmForceJailCard, setConfirmForceJailCard] = useState<string | null>(null);
+  const [confirmReleaseCard, setConfirmReleaseCard] = useState<string | null>(null);
+  const [busyCard, setBusyCard] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState<{ ok: boolean; message: string } | null>(null);
+
+  const serverTimeOffsetRef = useRef(serverTimeOffsetMs);
+  serverTimeOffsetRef.current = serverTimeOffsetMs;
+
+  useEffect(() => {
+    if (!canRead) {
+      setExposures({});
+      setRoster([]);
+      setPlayerNames({});
+      setSyncError('');
+      return;
+    }
+    return subscribeJailerOverview({
+      onExposures: (map) => {
+        setSyncError('');
+        setExposures(map);
+      },
+      onRoster: setRoster,
+      onPlayerNames: setPlayerNames,
+      onError: setSyncError,
+    });
+  }, [canRead]);
+
+  useEffect(() => {
+    if (!confirmForceJailCard) return;
+    const id = window.setTimeout(() => setConfirmForceJailCard(null), 4000);
+    return () => window.clearTimeout(id);
+  }, [confirmForceJailCard]);
+
+  useEffect(() => {
+    if (!confirmReleaseCard) return;
+    const id = window.setTimeout(() => setConfirmReleaseCard(null), 4000);
+    return () => window.clearTimeout(id);
+  }, [confirmReleaseCard]);
+
+  const resolvePlayerName = (cardSerial: string): string => {
+    return (
+      playerNames[cardSerial]?.trim() ||
+      roster.find((r) => r.cardSerial === cardSerial)?.playerName ||
+      '尚未綁定名字'
+    );
+  };
+
+  const jailedList = useMemo(
+    () =>
+      Object.values(exposures)
+        .filter((rec) => rec.isJailed)
+        .sort(
+          (a, b) =>
+            (a.jailedAtMs ?? 0) - (b.jailedAtMs ?? 0) ||
+            Number(a.cardSerial) - Number(b.cardSerial),
+        ),
+    [exposures],
+  );
+
+  const handleLookupSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    audioFX.playTick();
+    setFeedback(null);
+    const norm = normalizeCardSerial(queryInput);
+    if (!isValidCardSerialFormat(norm)) {
+      setLookupSerial(null);
+      setLookupError('請輸入有效玩家數字編號（1 至 40）');
+      return;
+    }
+    setLookupError('');
+    setLookupSerial(norm);
+    setConfirmForceJailCard(null);
+    setConfirmReleaseCard(null);
+  };
+
+  const handleForceJail = async (cardSerial: string) => {
+    if (!canForceJail || busyCard) return;
+    if (confirmForceJailCard !== cardSerial) {
+      audioFX.playWarningTick();
+      setConfirmForceJailCard(cardSerial);
+      return;
+    }
+    setConfirmForceJailCard(null);
+    setBusyCard(cardSerial);
+    setFeedback(null);
+    const res = await forceJailPlayerInCloud(
+      cardSerial,
+      actorLabel || '工作人員強制收押',
+      Date.now() + serverTimeOffsetRef.current,
+    );
+    setBusyCard(null);
+    if (!res.ok) {
+      audioFX.playError();
+      setFeedback({ ok: false, message: res.error });
+      return;
+    }
+    audioFX.playWarningTick();
+    const msg = `已強制坐監 ${formatPlayerLabel(cardSerial)}・${resolvePlayerName(cardSerial)}，對方手機已鎖定（需由獄卒釋放）。`;
+    setFeedback({ ok: true, message: msg });
+    onToast?.(`已收押 ${formatPlayerLabel(cardSerial)}`);
+  };
+
+  const handleRelease = async (cardSerial: string) => {
+    if (!canRelease || busyCard) return;
+    if (confirmReleaseCard !== cardSerial) {
+      audioFX.playWarningTick();
+      setConfirmReleaseCard(cardSerial);
+      return;
+    }
+    setConfirmReleaseCard(null);
+    setBusyCard(cardSerial);
+    setFeedback(null);
+    const res = await releaseJailedPlayerInCloud(
+      cardSerial,
+      '獄卒',
+      Date.now() + serverTimeOffsetRef.current,
+    );
+    setBusyCard(null);
+    if (!res.ok) {
+      audioFX.playError();
+      setFeedback({ ok: false, message: res.error });
+      return;
+    }
+    audioFX.playVictory();
+    const msg = `已釋放 ${formatPlayerLabel(cardSerial)}・${resolvePlayerName(cardSerial)}，對方手機已解除坐監封鎖！`;
+    setFeedback({ ok: true, message: msg });
+    onToast?.(`已釋放 ${formatPlayerLabel(cardSerial)}`);
+  };
+
+  const lookupExposure = lookupSerial ? exposures[lookupSerial] ?? null : null;
+  const lookupIsJailed = Boolean(lookupExposure?.isJailed);
+
+  return (
+    <div className="space-y-3 text-xs">
+      {syncConfigured && !canRead && (
+        <div className="rounded-2xl bg-sky-950/75 border border-sky-400/45 px-3.5 py-3 flex items-center justify-between gap-2.5">
+          <div className="text-sky-100 leading-relaxed min-w-0">
+            <div className="font-extrabold flex items-center gap-1.5">
+              <Cloud className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span>尚未登入工作人員雲端帳號</span>
+            </div>
+            <div className="text-[11px] text-sky-200/85">
+              登入後可查詢玩家狀態與執行強制坐監（僅限獄卒帳號可解除坐監）。
+            </div>
+          </div>
+          {onOpenCloudLogin && (
+            <button
+              type="button"
+              onClick={onOpenCloudLogin}
+              className="min-h-[40px] px-3 py-1.5 rounded-xl pv-btn-brass text-[11px] font-extrabold shrink-0"
+            >
+              登入
+            </button>
+          )}
+        </div>
+      )}
+
+      {syncError && (
+        <div role="alert" className="rounded-xl bg-crimson-950/85 border border-rose-400/55 px-3 py-2 text-rose-100 font-bold">
+          ⚠️ {syncError}
+        </div>
+      )}
+
+      {feedback && (
+        <div
+          role={feedback.ok ? 'status' : 'alert'}
+          className={`rounded-xl px-3.5 py-2.5 font-bold border ${
+            feedback.ok
+              ? 'bg-emerald-950/85 border-emerald-400/55 text-emerald-100'
+              : 'bg-crimson-900/85 border-rose-400/55 text-rose-100'
+          }`}
+        >
+          {feedback.ok ? '✅ ' : '❌ '}
+          {feedback.message}
+        </div>
+      )}
+
+      {/* Card 1: Player Number Lookup & Force Jail */}
+      <section className="rounded-2xl pv-gold-card p-4 space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="font-serif text-base font-extrabold text-gold-200 flex items-center gap-1.5">
+            <Search className="w-4 h-4 text-gold-300 shrink-0" aria-hidden="true" />
+            <span>玩家編號查詢與強制坐監</span>
+          </h2>
+          <span className="px-2 py-0.5 rounded-full pv-well border border-gold-400/30 font-mono text-[10px] text-[#bfd7cd]">
+            {syncConfigured ? liveStatus : '單機'}
+          </span>
+        </div>
+
+        <form onSubmit={handleLookupSubmit} className="flex gap-2">
+          <input
+            type="text"
+            inputMode="numeric"
+            aria-label="查詢玩家數字編號"
+            value={queryInput}
+            onChange={(e) => {
+              setQueryInput(e.target.value);
+              if (lookupError) setLookupError('');
+            }}
+            placeholder="輸入編號（1–40）"
+            className="flex-1 min-w-0 min-h-[46px] px-3 py-2 rounded-xl pv-well border border-gold-500/40 font-mono text-sm font-bold text-white placeholder:font-sans placeholder:text-xs placeholder:text-[#78978a] focus:outline-none focus:border-gold-300"
+          />
+          <button
+            type="submit"
+            disabled={!canRead}
+            className="min-h-[46px] px-4 py-2 rounded-xl pv-btn-brass font-extrabold text-xs shrink-0 disabled:opacity-45"
+          >
+            查詢
+          </button>
+        </form>
+
+        {lookupError && (
+          <div role="alert" className="text-rose-200 font-bold text-[11px]">
+            {lookupError}
+          </div>
+        )}
+
+        {lookupSerial && (
+          <div
+            className={`rounded-2xl border p-3.5 space-y-2.5 ${
+              lookupIsJailed
+                ? 'bg-crimson-950/70 border-rose-400/60'
+                : 'pv-well border-emerald-400/35'
+            }`}
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <div className="font-serif text-base font-extrabold text-white flex items-center gap-1.5 flex-wrap">
+                  <span className="font-mono text-gold-200">{formatPlayerLabel(lookupSerial)}</span>
+                  <span className="truncate">{resolvePlayerName(lookupSerial)}</span>
+                </div>
+                <div className="text-[11px] font-mono text-[#bfd7cd] mt-0.5 flex items-center gap-2 flex-wrap">
+                  <span>被指證 {lookupExposure?.exposedCount ?? 0}/{JAIL_THRESHOLD}</span>
+                  {lookupIsJailed && lookupExposure?.jailedAtMs ? (
+                    <span className="text-rose-200">
+                      入獄 {formatClockHMS(lookupExposure.jailedAtMs)}
+                    </span>
+                  ) : null}
+                </div>
+              </div>
+              <span
+                className={`px-2 py-0.5 rounded-full border text-[10.5px] font-extrabold shrink-0 ${
+                  lookupIsJailed
+                    ? 'bg-rose-700/90 border-rose-300/70 text-white'
+                    : 'bg-emerald-950/85 border-emerald-400/55 text-emerald-200'
+                }`}
+              >
+                {lookupIsJailed ? '🔒 坐監中' : '自由活動'}
+              </span>
+            </div>
+
+            {!lookupIsJailed ? (
+              canForceJail && (
+                <button
+                  type="button"
+                  disabled={busyCard === lookupSerial}
+                  onClick={() => void handleForceJail(lookupSerial)}
+                  className={`w-full min-h-[46px] rounded-xl font-extrabold text-xs border flex items-center justify-center gap-1.5 transition-all active:scale-[0.98] disabled:opacity-50 ${
+                    confirmForceJailCard === lookupSerial
+                      ? 'bg-amber-400 border-amber-200 text-pine-950 shadow'
+                      : 'bg-crimson-800 hover:bg-crimson-700 border-rose-400/75 text-white'
+                  }`}
+                >
+                  <ShieldAlert className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  <span>
+                    {busyCard === lookupSerial
+                      ? '收押處理中…'
+                      : confirmForceJailCard === lookupSerial
+                      ? `⚠️ 再點一次確認收押 ${formatPlayerLabel(lookupSerial)}`
+                      : '強制坐監'}
+                  </span>
+                </button>
+              )
+            ) : canRelease ? (
+              <button
+                type="button"
+                disabled={busyCard === lookupSerial}
+                onClick={() => void handleRelease(lookupSerial)}
+                className={`w-full min-h-[48px] rounded-xl font-extrabold text-xs border flex items-center justify-center gap-1.5 transition-all active:scale-[0.98] disabled:opacity-50 ${
+                  confirmReleaseCard === lookupSerial
+                    ? 'bg-amber-400 border-amber-200 text-pine-950 shadow'
+                    : 'bg-emerald-700 hover:bg-emerald-600 border-emerald-300/80 text-white'
+                }`}
+              >
+                <Unlock className="w-4 h-4 shrink-0" aria-hidden="true" />
+                <span>
+                  {busyCard === lookupSerial
+                    ? '正在解除坐監…'
+                    : confirmReleaseCard === lookupSerial
+                    ? `⚠️ 再點一次確認釋放 ${formatPlayerLabel(lookupSerial)}`
+                    : '一鍵解除坐監'}
+                </span>
+              </button>
+            ) : (
+              <div className="rounded-xl bg-rose-950/90 border border-rose-400/50 px-3 py-2 text-center text-[11px] font-extrabold text-rose-200 flex items-center justify-center gap-1.5">
+                <Lock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <span>🔒 坐監中（需由獄卒釋放）</span>
+              </div>
+            )}
+          </div>
+        )}
+      </section>
+
+      {/* Card 2: Currently Jailed Roster */}
+      <section className="rounded-2xl pv-gold-card p-4 space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="font-serif text-base font-extrabold text-gold-200 flex items-center gap-1.5">
+            <ShieldAlert className="w-4 h-4 text-rose-300 shrink-0" aria-hidden="true" />
+            <span>正在坐監名單總覽（{jailedList.length}）</span>
+          </h2>
+          <span className="text-[10.5px] font-bold text-[#9ebbb0]">
+            {canRelease ? '獄卒專屬放監' : '僅限獄卒釋放'}
+          </span>
+        </div>
+
+        {jailedList.length === 0 ? (
+          <div className="rounded-xl bg-black/25 border border-white/10 p-5 text-center space-y-1">
+            <CheckCircle2 className="w-6 h-6 text-emerald-300 mx-auto" aria-hidden="true" />
+            <div className="text-xs font-extrabold text-emerald-200">目前沒有正在坐監的玩家</div>
+            <div className="text-[11px] text-[#9ebbb0]">
+              被指證滿 {JAIL_THRESHOLD} 次或被管理人員強制坐監後，會即時顯示在此處。
+            </div>
+          </div>
+        ) : (
+          <div className="space-y-2.5">
+            {jailedList.map((rec) => {
+              const isConfirming = confirmReleaseCard === rec.cardSerial;
+              const isBusy = busyCard === rec.cardSerial;
+              return (
+                <div
+                  key={rec.cardSerial}
+                  className="rounded-2xl bg-crimson-950/65 border border-rose-400/55 p-3.5 space-y-2.5"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="font-serif text-base font-extrabold text-white flex items-center gap-1.5 flex-wrap">
+                        <span className="font-mono text-gold-200">
+                          {formatPlayerLabel(rec.cardSerial)}
+                        </span>
+                        <span className="truncate">{resolvePlayerName(rec.cardSerial)}</span>
+                      </div>
+                      <div className="text-[10.5px] font-mono text-rose-200/90 mt-0.5 flex items-center gap-2 flex-wrap">
+                        <span>指證 {rec.exposedCount}/{JAIL_THRESHOLD}</span>
+                        <span>入獄 {formatClockHMS(rec.jailedAtMs)}</span>
+                        <span>{rec.jailedBy ? rec.jailedBy : '篤灰達標'}</span>
+                      </div>
+                    </div>
+                    {!canRelease && (
+                      <span className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-rose-950/90 border border-rose-400/50 text-[10px] font-extrabold text-rose-200 shrink-0 whitespace-nowrap">
+                        <Lock className="w-3 h-3 shrink-0" aria-hidden="true" />
+                        <span>需由獄卒釋放</span>
+                      </span>
+                    )}
+                  </div>
+
+                  {canRelease && (
+                    <button
+                      type="button"
+                      disabled={isBusy}
+                      onClick={() => void handleRelease(rec.cardSerial)}
+                      className={`w-full min-h-[48px] rounded-xl font-extrabold text-xs border flex items-center justify-center gap-1.5 transition-all active:scale-[0.98] disabled:opacity-50 ${
+                        isConfirming
+                          ? 'bg-amber-400 border-amber-200 text-pine-950 shadow'
+                          : 'bg-emerald-700 hover:bg-emerald-600 border-emerald-300/80 text-white'
+                      }`}
+                    >
+                      <Unlock className="w-4 h-4 shrink-0" aria-hidden="true" />
+                      <span>
+                        {isBusy
+                          ? '正在解除坐監…'
+                          : isConfirming
+                          ? `⚠️ 再點一次確認釋放 ${formatPlayerLabel(rec.cardSerial)}`
+                          : '一鍵解除坐監'}
+                      </span>
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
+    </div>
+  );
+};

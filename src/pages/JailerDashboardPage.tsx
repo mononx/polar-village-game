@@ -19,7 +19,6 @@ import {
 } from '../lib/liveSync';
 import { OFFICIAL_PLAYER_COUNT, formatPlayerLabel } from '../lib/playerConfig';
 import { verifyJailerPin } from '../lib/prng';
-import { isGmSessionUnlocked } from '../lib/roleSession';
 import {
   JAIL_THRESHOLD,
   type SnitchExposureRecord,
@@ -63,9 +62,9 @@ export const JailerDashboardPage: React.FC<JailerDashboardPageProps> = ({
   const [localUnlocked, setLocalUnlocked] = useState<boolean>(() => {
     if (isLiveSyncConfigured()) return false;
     try {
-      return isGmSessionUnlocked() || sessionStorage.getItem(JAILER_LOCAL_SESSION_KEY) === '1';
+      return sessionStorage.getItem(JAILER_LOCAL_SESSION_KEY) === '1';
     } catch {
-      return isGmSessionUnlocked();
+      return false;
     }
   });
   const [loginBusy, setLoginBusy] = useState(false);
@@ -211,7 +210,7 @@ export const JailerDashboardPage: React.FC<JailerDashboardPageProps> = ({
     if (!canUserOperateJailer(res.user)) {
       audioFX.playError();
       setLoginError(
-        `此帳號（${res.user.email}）沒有獄卒放人權限；請使用獄卒帳號（${defaultJailerEmail}）或總控帳號（${firebaseCfg.defaultStaffEmail}）。`,
+        `此帳號（${res.user.email}）沒有獄卒解除坐監權限；請使用獄卒專屬帳號（${defaultJailerEmail}）。`,
       );
       return;
     }
@@ -247,10 +246,9 @@ export const JailerDashboardPage: React.FC<JailerDashboardPageProps> = ({
     }
     setConfirmReleaseCard(null);
     setBusyCard(rec.cardSerial);
-    const actorTag = authUser?.email === firebaseCfg.defaultStaffEmail ? '總控 GM' : '獄卒';
     const res = await releaseJailedPlayerInCloud(
       rec.cardSerial,
-      actorTag,
+      '獄卒',
       Date.now() + serverTimeOffsetRef.current,
     );
     setBusyCard(null);
@@ -272,11 +270,9 @@ export const JailerDashboardPage: React.FC<JailerDashboardPageProps> = ({
     }
     setConfirmForceJailCard(null);
     setBusyCard(cardSerial);
-    const actorTag =
-      authUser?.email === firebaseCfg.defaultStaffEmail ? '總控 GM 強制收押' : '獄卒強制收押';
     const res = await forceJailPlayerInCloud(
       cardSerial,
-      actorTag,
+      '獄卒強制收押',
       Date.now() + serverTimeOffsetRef.current,
     );
     setBusyCard(null);
@@ -356,44 +352,19 @@ export const JailerDashboardPage: React.FC<JailerDashboardPageProps> = ({
           <section className={`rounded-2xl ${cardClass} p-4 space-y-3 text-xs`}>
             <div className="font-serif text-base font-extrabold text-gold-200 flex items-center gap-1.5">
               <Lock className="w-4 h-4 text-gold-300" aria-hidden="true" />
-              <span>登入獄卒或總控雲端帳號</span>
+              <span>登入獄卒專屬雲端帳號</span>
             </div>
 
             {authUser && (
               <div className="rounded-xl bg-amber-950/75 border border-amber-400/50 px-3 py-2 text-amber-100">
-                目前登入：<span className="font-mono">{authUser.email}</span>（無獄卒權限），請切換至獄卒或總控帳號。
+                目前登入：<span className="font-mono">{authUser.email}</span>（無解除坐監權限），請切換至獄卒專屬帳號（<span className="font-mono">{defaultJailerEmail}</span>）。
               </div>
             )}
 
             <div className="flex items-center gap-1.5 flex-wrap">
-              <button
-                type="button"
-                onClick={() => {
-                  setEmail(defaultJailerEmail);
-                  setLoginError('');
-                }}
-                className={`px-2.5 py-1 rounded-full border text-[10.5px] font-mono font-bold ${
-                  email.trim().toLowerCase() === defaultJailerEmail.toLowerCase()
-                    ? 'bg-gold-400/25 border-gold-300 text-gold-200'
-                    : 'pv-well border-white/15 text-[#bfd7cd]'
-                }`}
-              >
-                獄卒 ({defaultJailerEmail})
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setEmail(firebaseCfg.defaultStaffEmail);
-                  setLoginError('');
-                }}
-                className={`px-2.5 py-1 rounded-full border text-[10.5px] font-mono font-bold ${
-                  email.trim().toLowerCase() === firebaseCfg.defaultStaffEmail.toLowerCase()
-                    ? 'bg-gold-400/25 border-gold-300 text-gold-200'
-                    : 'pv-well border-white/15 text-[#bfd7cd]'
-                }`}
-              >
-                總控 ({firebaseCfg.defaultStaffEmail})
-              </button>
+              <span className="px-2.5 py-1 rounded-full border text-[10.5px] font-mono font-bold bg-gold-400/20 border-gold-300/60 text-gold-200">
+                僅限獄卒：{defaultJailerEmail}
+              </span>
             </div>
 
             <form onSubmit={(e) => void handleCloudLogin(e)} className="space-y-3">

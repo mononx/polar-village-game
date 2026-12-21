@@ -491,9 +491,12 @@ describe('Workflow 4: Snitch System (篤灰), Role Persistence, Announcements & 
     expect(DEFAULT_SNITCH_TARGET_COUNT).toBe(3);
     expect(parseSnitchConfig({ requiredCount: 5 }).requiredCount).toBe(3);
     expect(parseSnitchConfig({ requiredCount: 99 }).requiredCount).toBe(3);
-    expect(parseSnitchRoster({ 'pv-03': { playerName: '阿明' } }).find((r) => r.cardSerial === '3')?.playerName).toBe(
-      '阿明',
-    );
+    expect(
+      parseSnitchRoster({
+        '3': { playerName: '阿明' },
+        'PV-03': { playerName: '村民 PV-03' },
+      }).find((r) => r.cardSerial === '3')?.playerName,
+    ).toBe('阿明');
 
     const dup = validateSnitchPicksSelection({
       requiredCount: 3,
@@ -2695,7 +2698,7 @@ describe('Workflow 13: Face-to-Face Item Confirmation, Urgent Timer Visuals, Num
               '.write': string;
               '.validate': string;
               exposedCount: { '.validate': string };
-              isJailed: { '.validate': string };
+              isJailed: { '.write'?: string; '.validate': string };
               jailCount: { '.validate': string };
               isExposedPunished: { '.validate': string };
               exposedBy: { '.validate': string; $reporterKey: { '.validate': string } };
@@ -2713,13 +2716,46 @@ describe('Workflow 13: Face-to-Face Item Confirmation, Urgent Timer Visuals, Num
     expect(parsed.rules.secretRiddles.claims.$cardSerial.$riddleId['.write']).toContain('isJailed');
     expect(parsed.rules.snitchSystem.exposures.$targetCard['.read']).toBe('auth != null');
     expect(parsed.rules.snitchSystem.exposures.$targetCard.exposedCount['.validate']).toContain('data.val() + 1');
-    expect(parsed.rules.snitchSystem.exposures.$targetCard.isJailed['.validate']).toContain('>= 5');
-    expect(parsed.rules.snitchSystem.exposures.$targetCard.isJailed['.validate']).toContain('jailer@polar-village.hk');
-    expect(parsed.rules.snitchSystem.exposures.$targetCard.isJailed['.validate']).toContain('jailedAtMs');
-    expect(parsed.rules.snitchSystem.exposures.$targetCard.isJailed['.validate']).toContain('releasedAtMs');
+    expect(parsed.rules.snitchSystem.exposures.$targetCard['.write']).toContain('staff@polar-village.hk');
     expect(parsed.rules.snitchSystem.exposures.$targetCard['.write']).toContain('jailer@polar-village.hk');
     expect(parsed.rules.snitchSystem.exposures.$targetCard['.write']).toContain('gmFactions');
+    const jailedWrite = parsed.rules.snitchSystem.exposures.$targetCard.isJailed['.write'] ?? '';
+    expect(jailedWrite).toContain("newData.val() == true");
+    expect(jailedWrite).toContain("gm@polar-village.hk");
+    expect(jailedWrite).toContain("staff@polar-village.hk");
+    expect(jailedWrite).toContain("jailer@polar-village.hk");
+    expect(jailedWrite).toContain("newData.val() == false && auth.token.email == 'jailer@polar-village.hk'");
+    const jailedValidate = parsed.rules.snitchSystem.exposures.$targetCard.isJailed['.validate'];
+    expect(jailedValidate).toContain('>= 5');
+    expect(jailedValidate).toContain('jailer@polar-village.hk');
+    expect(jailedValidate).toContain('jailedAtMs');
+    expect(jailedValidate).toContain('releasedAtMs');
     expect(parsed.rules.snitchSystem.exposures.$targetCard.exposedBy.$reporterKey['.validate']).toContain('player_');
+
+    // UI isolation: GmSnitchPanel must NEVER release jailed players; FrontlineJailPanel gates release on canRelease
+    const gmSnitchSrc = fs.readFileSync(path.resolve(__dirname, '../components/gm/GmSnitchPanel.tsx'), 'utf8');
+    expect(gmSnitchSrc).not.toContain('releaseJailedPlayerInCloud');
+    expect(gmSnitchSrc).toContain('🔒 坐監中（需由獄卒釋放）');
+    expect(gmSnitchSrc).toContain('強制坐監');
+    const frontlineSrc = fs.readFileSync(path.resolve(__dirname, '../components/gm/FrontlineJailPanel.tsx'), 'utf8');
+    expect(frontlineSrc).toContain('canRelease');
+    expect(frontlineSrc).toContain('一鍵解除坐監');
+    expect(frontlineSrc).toContain('需由獄卒釋放');
+
+    // Zero 破曉 & zero plaintext PINs in new/refactored components
+    for (const rel of [
+      '../components/gm/GmSnitchPanel.tsx',
+      '../components/gm/FrontlineJailPanel.tsx',
+      '../components/gm/StaffItemQuickCheckCard.tsx',
+      '../components/gm/GmBroadcastPanel.tsx',
+      '../pages/GmDashboardPage.tsx',
+      '../pages/JailerDashboardPage.tsx',
+    ]) {
+      const content = fs.readFileSync(path.resolve(__dirname, rel), 'utf8');
+      expect(content, `${rel} must not contain 破曉`).not.toContain('破曉');
+      expect(content, `${rel} must not contain PIN 20261226`).not.toContain('20261226');
+      expect(content, `${rel} must not contain PIN 660125`).not.toContain('660125');
+    }
   });
 });
 

@@ -180,7 +180,7 @@ export const NavBar: React.FC<NavBarProps> = ({
     if (isGmMode) {
       return {
         title: '3. 篤灰（GM 總覽）',
-        desc: '檢視被指證排行、篤灰流水帳與解除坐監',
+        desc: '檢視被指證排行、強制坐監與篤灰紀錄',
         badge: 'GM 管理',
         badgeClass: 'bg-gold-500/20 border-gold-400/50 text-gold-200',
       };
