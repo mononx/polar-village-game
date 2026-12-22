@@ -148,7 +148,7 @@ export const DuskAuctionPanel: React.FC<DuskAuctionPanelProps> = ({
   const isCloudStaff =
     syncConfigured &&
     (cloudRole === 'command' || cloudRole === 'staff' || cloudRole === 'jailer');
-  const canResetNight = !syncConfigured || cloudRole === 'command';
+  const canResetNight = !syncConfigured || cloudRole === 'command' || cloudRole === 'staff';
 
   useEffect(() => {
     try {
@@ -587,7 +587,7 @@ export const DuskAuctionPanel: React.FC<DuskAuctionPanelProps> = ({
                 <span className="truncate">
                   {liveStatus === 'offline'
                     ? '雲端訊號重連中，恢復後會自動同步'
-                    : `雲端即時協作中（${cloudRole === 'command' ? '總控' : cloudRole === 'jailer' ? '獄卒' : '關主'}）`}
+                    : `雲端即時協作中（${cloudRole === 'command' ? '總控・可讀寫' : cloudRole === 'jailer' ? '獄卒・可讀寫' : '關主・可讀寫'}）`}
                 </span>
               </div>
               <span className="px-2 py-0.5 rounded-full bg-black/35 border border-emerald-400/40 font-mono tabular-nums font-extrabold text-emerald-100 shrink-0 whitespace-nowrap">
@@ -1139,7 +1139,7 @@ export const DuskAuctionPanel: React.FC<DuskAuctionPanelProps> = ({
             </button>
           ) : (
             <div className="rounded-xl pv-well border-white/15 px-3.5 py-2.5 text-[11px] font-bold text-[#a6c2b6] text-center leading-relaxed">
-              清空整晚雲端紀錄由總控統一執行（關主可直接把單間屋調回 0）
+              清空整晚雲端紀錄由總控或關主執行（獄卒可直接把單間屋調回 0）
             </div>
           )}
         </div>

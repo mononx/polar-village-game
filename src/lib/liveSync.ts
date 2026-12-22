@@ -1438,9 +1438,9 @@ export async function resetCloudDuskNight(params: {
   }
 
   try {
-    const staffAuth = await ensureCommandAuthReady();
+    const staffAuth = await ensureStaffAuthReady({ allowedRoles: ['command', 'staff'] });
     if (!staffAuth.ok) {
-      return { ok: false, error: '請先登入總控雲端帳號後再清空本晚雲端紀錄' };
+      return { ok: false, error: '請先登入關主或總控雲端帳號後再清空本晚雲端紀錄' };
     }
     const [db, { ref, set }] = await Promise.all([
       getFirebaseDatabaseLazy(),

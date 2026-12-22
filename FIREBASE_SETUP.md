@@ -44,7 +44,7 @@
      - 權限：戰況總覽（半自動多回合倒計時、**⚡ 中場反轉・一鍵切換**、據點即時控制、**煙囪屋床位總覽與最低價**、篤灰與玩家狀態總覽、**30–50 人動態 1:2 隨機／手動陣營派發**及**強制坐監**）、現場救援與查驗（道具快查／作廢、任務答案備查）、公告與廣播（分色公告發布＋當前／下一階段廣播稿），以及齒輪設定選單（道具庫、多答案題庫暗號與 `/workspace`、回合預設時長、系統維護，以及 **⚡ 開發者模式（God Mode）** 單一玩家強制修復／Raw Data Inspector／T000 測試開關）。擁有全資料庫最高讀寫權限（含 `.validate` 覆寫 bypass）；日常戰況總覽頁維持不顯示解除坐監按鈕，僅於開發者模式內提供緊急釋放。
    - **帳號 B（前線關主共用 — 極簡 2 分頁）**：
      - Email：`staff@polar-village.hk`
-     - 權限：現場救援與查驗（查詢玩家編號與**強制坐監**、**煙囪屋床位總覽與最低價（可自訂 0–20 床）**、道具真偽快查與作廢、任務答案備查）及唯讀公告與廣播／規則手冊；亦支援協作煙囪屋與據點。**隱藏齒輪設定與敏感陣營資訊，且無權解除坐監（`isJailed: false`）**。
+     - 權限：現場救援與查驗（查詢玩家編號與**強制坐監**、**煙囪屋床位總覽與最低價（完整讀寫：可自訂統一／單屋 0–20 床、到場人數、最低價與清空本晚紀錄）**、道具真偽快查與作廢、任務答案備查）及唯讀公告與廣播／規則手冊；亦支援協作煙囪屋與據點。**隱藏齒輪設定與敏感陣營資訊，且無權解除坐監（`isJailed: false`）**。
    - **帳號 C（文案編輯員，選填 — 供組員填 36 題／改文案專用）**：
      - Email：`editor@polar-village.hk`
      - 權限：專用登入 `#/editor`「文案與 36 題編輯室」，只可進行「✏️ 點字直編」、修改 36 題題庫（題目／答案／提示）及 Excel／CSV 匯入匯出（同步至 `/siteCopy`）；**無法登入總控控場、無法改動計時、反轉或保密陣營庫**。
@@ -93,7 +93,7 @@
     },
     "duskAuctions": {
       ".read": "auth != null && (auth.token.email == 'gm@polar-village.hk' || auth.token.email == 'staff@polar-village.hk' || auth.token.email == 'jailer@polar-village.hk')",
-      ".write": "auth != null && auth.token.email == 'gm@polar-village.hk'",
+      ".write": "auth != null && (auth.token.email == 'gm@polar-village.hk' || auth.token.email == 'staff@polar-village.hk')",
       "$nightKey": {
         ".validate": "(auth != null && auth.token.email == 'gm@polar-village.hk') || ($nightKey == 'n1' || $nightKey == 'n2' || $nightKey == 'n3')",
         "bedsPerHouse": {
@@ -611,7 +611,7 @@
 - `itemSystem` 拆分為公開二元驗證節點 `publicStatus/$publicCode`（`2.1` 僅能讀取 `valid` / `invalid`，無法讀取名稱或次數）、私密核心節點 `secretItems/$secretPin`（寫入必須附帶未坐監且符合 `auth.uid` 綁定的 `lastActorCard`，透過 Transaction 原子扣次 `usedCount + 1`，達 `maxUses` 自動變 `'exhausted'` 且同步封存 `publicStatus`）、與結算紀錄節點 `effectEvents/$eventId`／`usageLogs/$logId`（皆於規則層封鎖坐監玩家寫入）；並支援冪等建立 `TEST-ITEM-01` 與 `TEST-ITEM-02` 測試道具。
 - `snitchSystem/gmFactions` 嚴格禁止任何參加者、關主（於極簡介面）及獄卒讀取；玩家只可寫入 1 筆 `attempts`（預設 3 位、對象不重複且非本人、未坐監）並寫入 `submissions`（單一鎖定狀態 `'used'`，無 Legendary 兌獎）。伺服器規則在 `exposures/$targetCard` **逐一比對**該名目標的猜測陣營與保密庫 `gmFactions/$targetCard/faction`，命中者原子 `+1`（以 `exposedBy/player_<編號>` 去重）；未命中者回傳 `PERMISSION_DENIED` 由前端靜默吞掉，**絕對不向舉報者透露猜中幾位或對錯**。累計達 `5` 次觸發獨立狀態 `isJailed: true`（`jailCount + 1`）；**全體管理人員（`gm` / `staff` / `jailer`）皆可強制坐監（`isJailed: true`）；一般關主（`staff`）嚴格無權將 `isJailed` 改回 `false`，日常放監由獄卒（`jailer@polar-village.hk`）執行，緊急救場可由總控（`gm@polar-village.hk`）於「⚡ 開發者模式」God Mode 執行**，且釋放後保留 `exposedCount` 不會瞬間重抓。
 - `prizeRedemptions` 與 `gameLedger/claims` 使用 `!data.exists()` 與原子狀態鎖：`pending -> redeemed` 僅允許單向寫入一次；且坐監期間（`isJailed == true`）禁止建立新的 `prizeRedemptions`。
-- 權限邊界：`jailer@polar-village.hk`（獄卒）可讀取 `players`、`snitchSystem/config`、`snitchSystem/roster`、`snitchSystem/exposures`、`duskAuctions`（支援檢視與修改 `0–20` 床位及最低價）、`siteCopy/staff` 及快查／作廢道具，負責日常解除坐監 `isJailed: false`；`staff@polar-village.hk`（關主）可強制坐監、快查／作廢道具、現場核銷兌獎、協作煙囪／據點及唯讀公告廣播，**嚴格無權解除坐監**；`editor@polar-village.hk`（文案編輯員）僅可讀寫 `/siteCopy`；`gm@polar-village.hk`（總控）擁有全資料庫最高讀寫權限（God Mode），日常介面維持不顯示解除坐監按鈕，僅於「設定 → ⚡ 開發者」救援模式提供強制釋放與 Raw Data Inspector。
+- 權限邊界：`jailer@polar-village.hk`（獄卒）可讀取 `players`、`snitchSystem/config`、`snitchSystem/roster`、`snitchSystem/exposures`、`duskAuctions`（支援檢視與修改 `0–20` 床位及最低價）、`siteCopy/staff` 及快查／作廢道具，負責日常解除坐監 `isJailed: false`；`staff@polar-village.hk`（關主）可強制坐監、快查／作廢道具、現場核銷兌獎、完整讀寫 `duskAuctions`（煙囪屋床位總覽、統一與單屋 `0–20` 床位自訂、到場人數、最低價及清空本晚紀錄）、協作據點及唯讀公告廣播，**嚴格無權解除坐監**；`editor@polar-village.hk`（文案編輯員）僅可讀寫 `/siteCopy`；`gm@polar-village.hk`（總控）擁有全資料庫最高讀寫權限（God Mode），日常介面維持不顯示解除坐監按鈕，僅於「設定 → ⚡ 開發者」救援模式提供強制釋放與 Raw Data Inspector。
 
 ---
 

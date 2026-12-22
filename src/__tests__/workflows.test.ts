@@ -3373,7 +3373,7 @@ describe('Workflow 16: 30-50 Dynamic Player Count, 1:2 Randomized Factions & Cus
     }
   });
 
-  it('FIREBASE_SETUP.md permits jailer + 0..20 beds on duskAuctions and 30..50 playerCount on snitchSystem/config', () => {
+  it('FIREBASE_SETUP.md permits staff full write + jailer child write + 0..20 beds on duskAuctions and 30..50 playerCount on snitchSystem/config', () => {
     const md = fs.readFileSync(path.resolve(__dirname, '../..', 'FIREBASE_SETUP.md'), 'utf8');
     const jsonMatch = md.match(/```json\s*([\s\S]*?)```/);
     expect(jsonMatch).not.toBeNull();
@@ -3381,8 +3381,12 @@ describe('Workflow 16: 30-50 Dynamic Player Count, 1:2 Randomized Factions & Cus
       rules: {
         duskAuctions: {
           '.read': string;
+          '.write': string;
           $nightKey: {
+            '.validate': string;
             bedsPerHouse: { '.write': string; '.validate': string };
+            bedsUpdatedAtMs: { '.write': string; '.validate': string };
+            bedsUpdatedBy: { '.write': string; '.validate': string };
             houses: { $houseId: { '.write': string; '.validate': string } };
           };
         };
@@ -3392,11 +3396,35 @@ describe('Workflow 16: 30-50 Dynamic Player Count, 1:2 Randomized Factions & Cus
       };
     };
 
-    expect(parsed.rules.duskAuctions['.read']).toContain('jailer@polar-village.hk');
-    expect(parsed.rules.duskAuctions.$nightKey.bedsPerHouse['.write']).toContain('jailer@polar-village.hk');
-    expect(parsed.rules.duskAuctions.$nightKey.bedsPerHouse['.validate']).toContain('<= 20');
-    expect(parsed.rules.duskAuctions.$nightKey.houses.$houseId['.write']).toContain('jailer@polar-village.hk');
-    expect(parsed.rules.duskAuctions.$nightKey.houses.$houseId['.validate']).toContain("hasChild('beds')");
+    const dusk = parsed.rules.duskAuctions;
+    expect(dusk['.read']).toContain('staff@polar-village.hk');
+    expect(dusk['.read']).toContain('jailer@polar-village.hk');
+    expect(dusk['.write']).toContain('gm@polar-village.hk');
+    expect(dusk['.write']).toContain('staff@polar-village.hk');
+    expect(dusk['.write']).not.toContain('jailer@polar-village.hk');
+
+    for (const node of [
+      dusk.$nightKey.bedsPerHouse,
+      dusk.$nightKey.bedsUpdatedAtMs,
+      dusk.$nightKey.bedsUpdatedBy,
+      dusk.$nightKey.houses.$houseId,
+    ]) {
+      expect(node['.write']).toContain('staff@polar-village.hk');
+      expect(node['.write']).toContain('jailer@polar-village.hk');
+    }
+
+    expect(dusk.$nightKey.bedsPerHouse['.validate']).toContain('<= 20');
+    expect(dusk.$nightKey.houses.$houseId['.validate']).toContain("hasChild('beds')");
+
+    const collectStrings = (obj: unknown): string[] => {
+      if (typeof obj === 'string') return [obj];
+      if (!obj || typeof obj !== 'object') return [];
+      return Object.values(obj).flatMap(collectStrings);
+    };
+    for (const expr of collectStrings(dusk)) {
+      expect(expr.length).toBeLessThanOrEqual(950);
+    }
+
     expect(parsed.rules.snitchSystem.config['.validate']).toContain('playerCount');
     expect(parsed.rules.snitchSystem.config['.validate']).toContain('>= 30');
     expect(parsed.rules.snitchSystem.config['.validate']).toContain('<= 50');
