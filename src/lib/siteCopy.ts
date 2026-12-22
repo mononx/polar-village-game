@@ -43,6 +43,9 @@ const VALID_CATEGORIES = new Set<PhysicalPuzzleDef['category']>([
   '憶念迴響',
   '遁逃構想',
   '願力匯聚',
+  '極地黑匣',
+  '秘寶密令',
+  '監獄字謎',
 ]);
 
 export interface PublicPuzzleOverride {
@@ -648,7 +651,7 @@ export function resolveWebPuzzleMeta(
   const code = pub?.code || meta.code;
   const title = pub?.title || meta.title;
   const category =
-    pub?.category && ['遁逃構想', '願力匯聚', '憶念迴響'].includes(pub.category)
+    pub?.category && ['遁逃構想', '願力匯聚', '憶念迴響', '失落村史'].includes(pub.category)
       ? (pub.category as PuzzleMeta['category'])
       : meta.category;
 
@@ -1363,7 +1366,7 @@ export function previewCsvImport(
       const catVal = catIdx >= 0 ? (r[catIdx] ?? '').trim() : '';
       if (physBase && catVal && !VALID_CATEGORIES.has(catVal as PhysicalPuzzleDef['category'])) {
         errors.push(
-          `第 ${i + 1} 行（${slug}）：分類須為 失落村史 / 憶念迴響 / 遁逃構想 / 願力匯聚。`,
+          `第 ${i + 1} 行（${slug}）：分類須為 失落村史 / 憶念迴響 / 遁逃構想 / 願力匯聚 / 極地黑匣 / 秘寶密令 / 監獄字謎。`,
         );
         continue;
       }
@@ -1551,7 +1554,7 @@ export function previewCsvImport(
         }
 
         if (catIdx >= 0) {
-          if (catVal && ['遁逃構想', '願力匯聚', '憶念迴響'].includes(catVal)) {
+          if (catVal && ['遁逃構想', '願力匯聚', '憶念迴響', '失落村史'].includes(catVal)) {
             if (catVal !== webBase.category) ov.category = catVal;
             if (catVal !== cur.category) changedFields.push('分類');
           }

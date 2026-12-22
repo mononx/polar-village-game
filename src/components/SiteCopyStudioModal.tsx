@@ -267,7 +267,7 @@ export const SiteCopyQuickEditModal: React.FC = () => {
           }}
           className="w-full min-h-[40px] px-3 py-1.5 rounded-xl bg-white/[0.04] border border-white/10 text-[11px] font-bold text-[#bfd7cd] hover:text-gold-200"
         >
-          想改更多隱藏文字、36 題題庫或用 Excel 匯入？點此打開「文案與 36 題總表」→
+          想改更多隱藏文字、{FORMAL_MISSION_COUNT} 題題庫或用 Excel 匯入？點此打開「文案與 {FORMAL_MISSION_COUNT} 題總表」→
         </button>
       </form>
     </BottomSheetModal>
@@ -614,7 +614,7 @@ export const SiteCopyStudioModal: React.FC<SiteCopyStudioModalProps> = ({ onNavi
       open={studioOpen}
       onClose={closeStudio}
       emoji="📝"
-      title="全站文案與 36 題編輯工作台"
+      title={`全站文案與 ${FORMAL_MISSION_COUNT} 題編輯工作台`}
       subtitle={`已自訂 ${overriddenTextCount} 段文案・正式任務 ${FORMAL_MISSION_COUNT} 題（待填 ${placeholderRemainingCount} 題）`}
     >
       <div className="space-y-3.5 text-xs">
@@ -648,7 +648,7 @@ export const SiteCopyStudioModal: React.FC<SiteCopyStudioModalProps> = ({ onNavi
           {(
             [
               { id: 'texts', label: `📋 全站文案 (${SITE_COPY_CATALOG.length})` },
-              { id: 'missions', label: `🧩 36 題 (${FORMAL_MISSION_COUNT})` },
+              { id: 'missions', label: `🧩 ${FORMAL_MISSION_COUNT} 題` },
               { id: 'csv', label: '📊 Excel / CSV' },
             ] as const
           ).map((t) => (
@@ -939,6 +939,9 @@ export const SiteCopyStudioModal: React.FC<SiteCopyStudioModalProps> = ({ onNavi
                       <option value="憶念迴響">憶念迴響</option>
                       <option value="遁逃構想">遁逃構想</option>
                       <option value="願力匯聚">願力匯聚</option>
+                      <option value="極地黑匣">極地黑匣</option>
+                      <option value="秘寶密令">秘寶密令</option>
+                      <option value="監獄字謎">監獄字謎</option>
                     </select>
                   </div>
                   <div>
@@ -1145,7 +1148,7 @@ export const SiteCopyStudioModal: React.FC<SiteCopyStudioModalProps> = ({ onNavi
                 <span>① 下載表格給組員用 Excel／試算表編輯</span>
               </div>
               <p className="text-[11px] text-[#bfd7cd] leading-relaxed">
-                CSV 已自動加入 UTF-8 BOM，用 Excel 打開唔會亂碼。36 題任務表預設以「<code className="text-gold-200">No.｜階段｜名稱｜導入｜內容｜解謎後線索｜Code</code>」排於最左 7 欄，亦可直接從 Google Sheets／Excel 複製整張 7 欄試算表（保留第一行欄位標題）貼入匯入，未包含的欄位（例如答案或限時）會自動保留原設定。
+                CSV 已自動加入 UTF-8 BOM，用 Excel 打開唔會亂碼。{FORMAL_MISSION_COUNT} 題任務表預設以「<code className="text-gold-200">No.｜階段｜名稱｜導入｜內容｜解謎後線索｜Code</code>」排於最左 7 欄，亦可直接從 Google Sheets／Excel 複製整張 7 欄試算表（保留第一行欄位標題）貼入匯入，未包含的欄位（例如答案或限時）會自動保留原設定。
               </p>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 <button
@@ -1168,15 +1171,15 @@ export const SiteCopyStudioModal: React.FC<SiteCopyStudioModalProps> = ({ onNavi
                   onClick={() => {
                     audioFX.playTick();
                     downloadCsvFile(
-                      'polar-village-36-missions.csv',
+                      `polar-village-${FORMAL_MISSION_COUNT}-missions.csv`,
                       exportMissionsToCsv(publicState, staffState),
                     );
-                    showCopyToast('已匯出「36 題任務表.csv」');
+                    showCopyToast(`已匯出「${FORMAL_MISSION_COUNT} 題任務表.csv」`);
                   }}
                   className="min-h-[44px] px-3 py-2 rounded-xl pv-btn-brass font-extrabold text-xs flex items-center justify-center gap-1.5"
                 >
                   <Download className="w-4 h-4 shrink-0" aria-hidden="true" />
-                  <span>下載「36 題任務表」(.csv)</span>
+                  <span>下載「{FORMAL_MISSION_COUNT} 題任務表」(.csv)</span>
                 </button>
               </div>
               <button
@@ -1242,7 +1245,7 @@ export const SiteCopyStudioModal: React.FC<SiteCopyStudioModalProps> = ({ onNavi
                       {csvPreview.kind === 'texts'
                         ? '全站文案表'
                         : csvPreview.kind === 'missions'
-                        ? '36 題任務表'
+                        ? `${FORMAL_MISSION_COUNT} 題任務表`
                         : '格式未辨識'}
                     </span>
                     <span className="text-[10.5px] font-mono text-[#9bb8ab]">

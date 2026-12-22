@@ -126,7 +126,7 @@ function matchCategoryKeyword(raw?: string): ClueCategoryKey | null {
   if (norm.includes('願力匯聚') || norm.includes('願力')) return 'WSH';
 
   // Legacy puzzle slugs, Chinese round labels & lookup codes
-  if (/^SHI-R[1-4]-/.test(norm) || /^史\s*R?[1-4]/.test(norm) || /^S[1-4]0\d\b/.test(norm)) {
+  if (/^SHI-R[1-4]-/.test(norm) || /^[史失]\s*R?[1-4]/.test(norm) || /^S[1-4]0\d\b/.test(norm)) {
     return 'HIS';
   }
   if (/^TAO-R[1-4]-/.test(norm) || /^逃\s*R?[1-4]/.test(norm) || /^T[1-4]0\d\b/.test(norm)) {
@@ -137,6 +137,12 @@ function matchCategoryKeyword(raw?: string): ClueCategoryKey | null {
   }
   if (/^YUAN-R[1-4]-/.test(norm) || /^願\s*R?[1-4]/.test(norm) || /^W[1-4]0\d\b/.test(norm)) {
     return 'WSH';
+  }
+  if (/^BLK-?0?\d/.test(norm) || /^極\s*0?\d/.test(norm)) {
+    return 'BLK';
+  }
+  if (/^BOX-?0?\d/.test(norm) || /^寶\s*0?\d/.test(norm)) {
+    return 'BOX';
   }
 
   return null;

@@ -992,4 +992,168 @@ export async function clearAllRiddleClaimsInCloud(): Promise<
   }
 }
 
+export async function syncOfficialSecretRiddlesInCloud(
+  presets: readonly SaveSecretRiddleInput[],
+  nowMs = Date.now(),
+  updatedBy = '總控',
+): Promise<
+  { ok: true; syncedCount: number; totalAnswers: number } | { ok: false; error: string }
+> {
+  if (!Array.isArray(presets) || presets.length === 0) {
+    return { ok: false, error: '沒有可匯入的官方暗號題庫' };
+  }
+
+  const ts = Math.max(1, Math.floor(Number.isFinite(nowMs) ? nowMs : Date.now()));
+  const cleanUpdatedBy = sanitizeStr(updatedBy, 32);
+  const prepared: SecretRiddleGmRecord[] = [];
+  const allPresetIds = new Set<string>();
+  const seenPresetCodes = new Map<string, string>();
+
+  for (const input of presets) {
+    const id = input.id ? input.id.trim().toLowerCase() : '';
+    if (!RIDDLE_ID_RE.test(id)) {
+      return { ok: false, error: `官方暗號 ID 無效：${input.id || '(空)'}` };
+    }
+    const rawCodesSource =
+      Array.isArray(input.codes) && input.codes.length > 0 ? input.codes.join('\n') : input.code;
+    const { codes, normalizedCodes, invalidCodes } = parseRiddleCodesInput(rawCodesSource);
+    if (invalidCodes.length > 0 || normalizedCodes.length === 0) {
+      return {
+        ok: false,
+        error: `暗號「${input.title}」答案格式無效：${invalidCodes.join('、') || '(空白)'}`,
+      };
+    }
+    for (const nc of normalizedCodes) {
+      const dup = seenPresetCodes.get(nc);
+      if (dup && dup !== id) {
+        return { ok: false, error: `官方暗號答案重複：「${nc}」（${dup} / ${id}）` };
+      }
+      seenPresetCodes.set(nc, id);
+    }
+
+    const title = sanitizeStr(input.title, 80);
+    const rewardType = sanitizeRewardType(input.rewardType);
+    const clueTitle = sanitizeStr(input.clueTitle, 80);
+    const clueBody = sanitizeStr(input.clueBody, 2000);
+    const clueTag = sanitizeStr(input.clueTag, 24) || '神秘暗號';
+    const itemSecretPin = sanitizeStr(input.itemSecretPin, 32).toUpperCase();
+    const rewardTitle = sanitizeStr(input.rewardTitle, 80);
+    const rewardMessage = sanitizeStr(input.rewardMessage, 2000);
+
+    allPresetIds.add(id);
+    prepared.push({
+      id,
+      code: codes[0],
+      normalizedCode: normalizedCodes[0],
+      codes,
+      normalizedCodes,
+      title,
+      rewardType,
+      ...(rewardType === 'clue' ? { clueTitle, clueBody, clueTag } : {}),
+      ...(rewardType === 'item' ? { itemSecretPin } : {}),
+      ...(rewardType === 'message'
+        ? { rewardTitle: rewardTitle || title, rewardMessage }
+        : {}),
+      active: input.active !== false,
+      updatedAtMs: ts,
+      ...(cleanUpdatedBy ? { updatedBy: cleanUpdatedBy } : {}),
+    });
+  }
+
+  if (!isLiveSyncConfigured()) {
+    const store = readLocalRiddlesStore();
+    for (const rec of prepared) {
+      for (const nc of rec.normalizedCodes) {
+        const conflict = Object.values(store.gmList).find(
+          (r) => !allPresetIds.has(r.id) && r.normalizedCodes.includes(nc),
+        );
+        if (conflict) {
+          return {
+            ok: false,
+            error: `暗號「${nc}」已被自訂題目「${conflict.title}」使用，請先調整後再匯入`,
+          };
+        }
+      }
+    }
+    for (const rec of prepared) {
+      store.gmList[rec.id] = rec;
+    }
+    writeLocalRiddlesStore(store);
+    return {
+      ok: true,
+      syncedCount: prepared.length,
+      totalAnswers: seenPresetCodes.size,
+    };
+  }
+
+  const staffAuth = await ensureCommandAuthReady();
+  if (!staffAuth.ok) {
+    return { ok: false, error: '請先登入總控帳號後再匯入官方暗號題庫' };
+  }
+
+  try {
+    const [db, { get, ref, update }] = await Promise.all([
+      getFirebaseDatabaseLazy(),
+      import('firebase/database'),
+    ]);
+
+    const snap = await get(ref(db, `${SECRET_RIDDLES_ROOT}/gmList`));
+    const existingList = parseAllGmRiddles(snap.val());
+
+    for (const rec of prepared) {
+      for (const nc of rec.normalizedCodes) {
+        const conflict = existingList.find(
+          (r) => !allPresetIds.has(r.id) && r.normalizedCodes.includes(nc),
+        );
+        if (conflict) {
+          return {
+            ok: false,
+            error: `暗號「${nc}」已被自訂題目「${conflict.title}」使用，請先調整後再匯入`,
+          };
+        }
+      }
+    }
+
+    const updates: Record<string, unknown> = {};
+    for (const rec of prepared) {
+      updates[`gmList/${rec.id}`] = rec;
+
+      const existingSelf = existingList.find((r) => r.id === rec.id);
+      const nextSet = new Set(rec.normalizedCodes);
+      if (existingSelf) {
+        for (const oldKey of existingSelf.normalizedCodes) {
+          if (isValidRiddleKey(oldKey) && !nextSet.has(oldKey)) {
+            updates[`answers/${oldKey}`] = null;
+          }
+        }
+      }
+
+      const answerPayload: SecretRiddleAnswerRecord = {
+        id: rec.id,
+        title: rec.title,
+        rewardType: rec.rewardType,
+        ...(rec.clueTitle ? { clueTitle: rec.clueTitle } : {}),
+        ...(rec.clueBody ? { clueBody: rec.clueBody } : {}),
+        ...(rec.clueTag ? { clueTag: rec.clueTag } : {}),
+        ...(rec.itemSecretPin ? { itemSecretPin: rec.itemSecretPin } : {}),
+        ...(rec.rewardTitle ? { rewardTitle: rec.rewardTitle } : {}),
+        ...(rec.rewardMessage ? { rewardMessage: rec.rewardMessage } : {}),
+        updatedAtMs: rec.updatedAtMs,
+      };
+      for (const nc of rec.normalizedCodes) {
+        updates[`answers/${nc}`] = rec.active ? answerPayload : null;
+      }
+    }
+
+    await update(ref(db, SECRET_RIDDLES_ROOT), updates);
+    return {
+      ok: true,
+      syncedCount: prepared.length,
+      totalAnswers: seenPresetCodes.size,
+    };
+  } catch (err) {
+    return { ok: false, error: formatLiveSyncErrorZh(err) };
+  }
+}
+
 export const RIDDLE_CARD_HINT = OFFICIAL_CARD_RANGE_LABEL;

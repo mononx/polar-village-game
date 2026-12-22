@@ -226,7 +226,7 @@ export const PuzzlePage: React.FC<PuzzlePageProps> = ({
           )}
         </PuzzleShell>
       );
-    case 'yi-r1-1':
+    case 'shi-r1-1':
       return (
         <PuzzleShell<XiangqiSavedState>
           meta={shellMeta}
@@ -242,8 +242,38 @@ export const PuzzlePage: React.FC<PuzzlePageProps> = ({
           )}
         </PuzzleShell>
       );
-case 'yi-r2-2': return (<PuzzleShell<PeepholeSavedState> meta={shellMeta} onBackHome={onBackHome} onNavigate={onNavigate} isGmMode={isGmMode} serverTimeOffsetMs={serverTimeOffsetMs}>{(ctx) => (<Suspense fallback={<PuzzleBodyFallback />}><PeepholePuzzle ctx={ctx} /></Suspense>)}</PuzzleShell>);
-case 'shi-r4-1': return (<PuzzleShell<HearthLockSavedState> meta={shellMeta} onBackHome={onBackHome} onNavigate={onNavigate} isGmMode={isGmMode} serverTimeOffsetMs={serverTimeOffsetMs}>{(ctx) => (<Suspense fallback={<PuzzleBodyFallback />}><HearthLockPuzzle ctx={ctx} /></Suspense>)}</PuzzleShell>);
+    case 'yi-r2-2':
+      return (
+        <PuzzleShell<PeepholeSavedState>
+          meta={shellMeta}
+          onBackHome={onBackHome}
+          onNavigate={onNavigate}
+          isGmMode={isGmMode}
+          serverTimeOffsetMs={serverTimeOffsetMs}
+        >
+          {(ctx) => (
+            <Suspense fallback={<PuzzleBodyFallback />}>
+              <PeepholePuzzle ctx={ctx} />
+            </Suspense>
+          )}
+        </PuzzleShell>
+      );
+    case 'shi-r4-1':
+      return (
+        <PuzzleShell<HearthLockSavedState>
+          meta={shellMeta}
+          onBackHome={onBackHome}
+          onNavigate={onNavigate}
+          isGmMode={isGmMode}
+          serverTimeOffsetMs={serverTimeOffsetMs}
+        >
+          {(ctx) => (
+            <Suspense fallback={<PuzzleBodyFallback />}>
+              <HearthLockPuzzle ctx={ctx} />
+            </Suspense>
+          )}
+        </PuzzleShell>
+      );
     default:
       return null;
   }

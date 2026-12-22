@@ -1,6 +1,6 @@
 import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { PuzzleMeta } from '../puzzles/registry';
-import { stageToRoundNumber, type AutoClueReward } from '../data/physicalPuzzles';
+import { stageToRoundNumber, type AutoClueReward, type PhysicalPuzzleDef } from '../data/physicalPuzzles';
 import { isValidOfficialCardSerial } from '../data/cards';
 import { isLiveSyncConfigured } from '../lib/firebaseConfig';
 import { readLocalCachedClues, unlockTaskAutoClueInCloud } from '../lib/personalPlot';
@@ -56,7 +56,7 @@ const GmPinModal = lazy(() =>
 );
 
 export type PuzzleShellMeta = Omit<PuzzleMeta, 'category'> & {
-  category: PuzzleMeta['category'] | '失落村史';
+  category: PhysicalPuzzleDef['category'];
   lookupCode?: string;
   rulesHeading?: string;
   showContentDrawerInPlaying?: boolean;

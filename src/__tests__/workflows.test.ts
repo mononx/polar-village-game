@@ -58,7 +58,9 @@ import {
   parseRiddleCodesInput,
   saveGmSecretRiddleInCloud,
   submitSecretRiddleAnswer,
+  syncOfficialSecretRiddlesInCloud,
 } from '../lib/secretRiddles';
+import { OFFICIAL_THINK_FIRST_RIDDLES } from '../data/officialSecretRiddles';
 import {
   fetchPlayerDebugStateInCloud,
   gmClearPlayerRiddleClaimsInCloud,
@@ -1252,7 +1254,7 @@ describe('Workflow 6: Dynamic Checkpoint Score Cap & Task QR Scanner (PuzzlesHub
     expect(
       findPuzzleRouteByCode('https://mononx.github.io/polar-village-game/#/p/tao-r1-1/')?.route,
     ).toBe('#/p/tao-r1-1');
-    expect(findPuzzleRouteByCode('https://example.com/?code=S101')?.route).toBe('#/q/shi-r1-1');
+    expect(findPuzzleRouteByCode('https://example.com/?code=S101')?.route).toBe('#/p/shi-r1-1');
 
     const httpsErr = classifyCameraErrorZh(null, {
       isSecureContext: false,
@@ -1944,7 +1946,11 @@ describe('Workflow 11: 7-Column Puzzle Content Framework (Intro / Content / Post
 
     expect(resolvePuzzleSlugFromNo('逃1-1')).toBe('tao-r1-1');
     expect(resolvePuzzleSlugFromNo('史1-2')).toBe('shi-r1-2');
-    expect(resolvePuzzleSlugFromNo('願R4.5')).toBe('yuan-r4-5');
+    expect(resolvePuzzleSlugFromNo('失1-1')).toBe('shi-r1-1');
+    expect(resolvePuzzleSlugFromNo('願R4.2')).toBe('yuan-r4-2');
+    expect(resolvePuzzleSlugFromNo('極1')).toBe('blk-01');
+    expect(resolvePuzzleSlugFromNo('寶1')).toBe('box-01');
+    expect(resolvePuzzleSlugFromNo('獄1')).toBe('jail-01');
 
     expect(stageToRoundNumber('1', 'tao-r1-1')).toBe(1);
     expect(stageToRoundNumber('R3', 'yuan-r3-1')).toBe(3);
@@ -3207,6 +3213,67 @@ describe('Announcements Colors, GM Twist Card, Multi-Answer Riddles, and GM God 
       if (!rel.endsWith('.md')) {
         expect(src).not.toContain('660125');
       }
+    }
+  });
+
+  it('syncs all 15 official 我諗諗先 secret riddles and classifies their clues as KEY', async () => {
+    expect(OFFICIAL_THINK_FIRST_RIDDLES).toHaveLength(15);
+    for (const r of OFFICIAL_THINK_FIRST_RIDDLES) {
+      expect(classifyClueCategory({
+        missionId: r.id!,
+        missionTitle: r.title,
+        clueTitle: r.clueTitle || r.title,
+        clueTag: r.clueTag || '',
+      })).toBe('KEY');
+    }
+
+    const store = new Map<string, string>();
+    vi.stubGlobal('localStorage', {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        store.set(k, v);
+      },
+      removeItem: (k: string) => {
+        store.delete(k);
+      },
+    });
+    try {
+      const res = await syncOfficialSecretRiddlesInCloud(
+        OFFICIAL_THINK_FIRST_RIDDLES,
+        1_765_700_000_000,
+        '總控',
+      );
+      expect(res.ok).toBe(true);
+      if (res.ok) {
+        expect(res.syncedCount).toBe(15);
+        expect(res.totalAnswers).toBe(59);
+      }
+
+      const c1 = await submitSecretRiddleAnswer({
+        rawAnswer: '感化',
+        cardSerial: '5',
+        playerName: '阿五',
+        nowMs: 1_765_700_001_000,
+      });
+      expect(c1.status).toBe('claimed');
+
+      const c2 = await submitSecretRiddleAnswer({
+        rawAnswer: '囚禁惡童',
+        cardSerial: '5',
+        playerName: '阿五',
+        nowMs: 1_765_700_002_000,
+      });
+      expect(c2.status).toBe('already_claimed');
+
+      const c3 = await submitSecretRiddleAnswer({
+        rawAnswer: 'rednose',
+        cardSerial: '5',
+        playerName: '阿五',
+        nowMs: 1_765_700_003_000,
+      });
+      expect(c3.status).toBe('claimed');
+    } finally {
+      vi.unstubAllGlobals();
     }
   });
 });

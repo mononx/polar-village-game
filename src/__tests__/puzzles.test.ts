@@ -963,9 +963,10 @@ import {
 import { PUZZLE_REGISTRY } from '../puzzles/registry';
 
 describe('Physical Puzzles, Answer Normalization & Unified Code Routing', () => {
-  it('defines valid, unique physical puzzles spanning R1–R4 and all 4 puzzle categories', () => {
-    expect(FORMAL_MISSION_COUNT).toBe(36);
-    expect(PUZZLE_REGISTRY.length + PHYSICAL_PUZZLES.filter((p) => !p.directComplete).length).toBe(36);
+  it('defines valid, unique physical puzzles spanning R1–R4 and all 7 puzzle categories', () => {
+    expect(FORMAL_MISSION_COUNT).toBe(40);
+    expect(PUZZLE_REGISTRY.length).toBe(9);
+    expect(PUZZLE_REGISTRY.length + PHYSICAL_PUZZLES.filter((p) => !p.directComplete).length).toBe(40);
     expect(PHYSICAL_PUZZLES.length).toBeGreaterThanOrEqual(4);
     const slugs = new Set(PHYSICAL_PUZZLES.map((p) => p.slug));
     const lookupCodes = new Set(PHYSICAL_PUZZLES.map((p) => p.lookupCode.toUpperCase()));
@@ -975,7 +976,9 @@ describe('Physical Puzzles, Answer Normalization & Unified Code Routing', () => 
     const stages = new Set(PHYSICAL_PUZZLES.map((p) => p.stage));
     const categories = new Set(PHYSICAL_PUZZLES.map((p) => p.category));
     expect(stages).toEqual(new Set(['R1', 'R2', 'R3', 'R4']));
-    expect(categories).toEqual(new Set(['失落村史', '憶念迴響', '遁逃構想', '願力匯聚']));
+    expect(categories).toEqual(
+      new Set(['失落村史', '憶念迴響', '遁逃構想', '願力匯聚', '極地黑匣', '秘寶密令', '監獄字謎']),
+    );
 
     for (const p of PHYSICAL_PUZZLES) {
       expect(p.durationSec).toBe(300);
@@ -987,30 +990,42 @@ describe('Physical Puzzles, Answer Normalization & Unified Code Routing', () => 
   });
 
   it('verifies physical answers with case, whitespace, and full-width ASCII normalization', () => {
-    const shiR1 = getPhysicalPuzzle('shi-r1-1')!;
-    expect(verifyPhysicalAnswer(shiR1, '炎公')).toBe(true);
-    expect(verifyPhysicalAnswer(shiR1, '  炎　公  ')).toBe(true);
-    expect(verifyPhysicalAnswer(shiR1, '炎公雪具')).toBe(true);
-    expect(verifyPhysicalAnswer(shiR1, '')).toBe(false);
-    expect(verifyPhysicalAnswer(shiR1, '   ')).toBe(false);
-    expect(verifyPhysicalAnswer(shiR1, '聖誕老人')).toBe(false);
+    const shiR12 = getPhysicalPuzzle('shi-r1-2')!;
+    expect(verifyPhysicalAnswer(shiR12, 'rescue')).toBe(true);
+    expect(verifyPhysicalAnswer(shiR12, '  ＲＥＳＣＵＥ  ')).toBe(true);
+    expect(verifyPhysicalAnswer(shiR12, '')).toBe(false);
+    expect(verifyPhysicalAnswer(shiR12, '   ')).toBe(false);
+    expect(verifyPhysicalAnswer(shiR12, 'ESCAPE')).toBe(false);
 
-    const shiR2 = getPhysicalPuzzle('shi-r2-1')!;
-    expect(verifyPhysicalAnswer(shiR2, '1225')).toBe(true);
-    expect(verifyPhysicalAnswer(shiR2, '１２２５')).toBe(true);
-    expect(verifyPhysicalAnswer(shiR2, ' １２ ２５ ')).toBe(true);
+    const shiR22 = getPhysicalPuzzle('shi-r2-2')!;
+    expect(verifyPhysicalAnswer(shiR22, '火')).toBe(true);
+    expect(verifyPhysicalAnswer(shiR22, '　火　')).toBe(true);
 
-    const taoR3 = getPhysicalPuzzle('tao-r3-1')!;
-    expect(verifyPhysicalAnswer(taoR3, 'north')).toBe(true);
-    expect(verifyPhysicalAnswer(taoR3, '  North  ')).toBe(true);
-    expect(verifyPhysicalAnswer(taoR3, '　ＮＯＲＴＨ　')).toBe(true);
-    expect(verifyPhysicalAnswer(taoR3, 'ｎ３５')).toBe(true);
-    expect(verifyPhysicalAnswer(taoR3, 'SOUTH')).toBe(false);
+    const shiR31 = getPhysicalPuzzle('shi-r3-1')!;
+    expect(verifyPhysicalAnswer(shiR31, 'red nose')).toBe(true);
+    expect(verifyPhysicalAnswer(shiR31, 'REDNOSE')).toBe(true);
+    expect(verifyPhysicalAnswer(shiR31, '　ＲＥＤ　ＮＯＳＥ　')).toBe(true);
 
-    const yuanR4 = getPhysicalPuzzle('yuan-r4-2')!;
-    expect(verifyPhysicalAnswer(yuanR4, 'aurora')).toBe(true);
-    expect(verifyPhysicalAnswer(yuanR4, 'ＡＵＲＯＲＡ')).toBe(true);
-    expect(verifyPhysicalAnswer(yuanR4, '７３１９')).toBe(true);
+    const taoR21 = getPhysicalPuzzle('tao-r2-1')!;
+    expect(verifyPhysicalAnswer(taoR21, '1257')).toBe(true);
+    expect(verifyPhysicalAnswer(taoR21, '１２５７')).toBe(true);
+    expect(verifyPhysicalAnswer(taoR21, ' １２ ５７ ')).toBe(true);
+
+    const taoR41 = getPhysicalPuzzle('tao-r4-1')!;
+    expect(
+      verifyPhysicalAnswer(taoR41, 'r1br2k1/ppq2ppp/5n2/6N1/1Q6/3B4/P1P2PPP/1R3RK1'),
+    ).toBe(true);
+
+    const blk07 = getPhysicalPuzzle('blk-07')!;
+    expect(verifyPhysicalAnswer(blk07, '６２６')).toBe(true);
+    expect(verifyPhysicalAnswer(blk07, '625')).toBe(false);
+
+    const jail01 = getPhysicalPuzzle('jail-01')!;
+    expect(verifyPhysicalAnswer(jail01, '迷途知返')).toBe(true);
+
+    const yuanR42 = getPhysicalPuzzle('yuan-r4-2')!;
+    expect(verifyPhysicalAnswer(yuanR42, '颱風')).toBe(true);
+    expect(verifyPhysicalAnswer(yuanR42, 'typhoon')).toBe(true);
   });
 
   it('routes both web puzzles (#/p/<slug>) and physical puzzles (#/q/<slug>) by slug, code, or lookupCode', () => {
@@ -1025,7 +1040,13 @@ describe('Physical Puzzles, Answer Normalization & Unified Code Routing', () => 
     expect(findPuzzleRouteByCode('逃1-1')?.route).toBe('#/p/tao-r1-1');
     expect(PUZZLE_REGISTRY.find((p) => p.slug === 'tao-r1-1')?.postSolveClue).toContain('逃 R1.1');
     expect(findPuzzleRouteByCode('願3.1')?.route).toBe('#/p/yuan-r3-1');
-    expect(findPuzzleRouteByCode('#/p/yi-r1-1')?.route).toBe('#/p/yi-r1-1');
+    expect(findPuzzleRouteByCode('shi-r1-1')?.route).toBe('#/p/shi-r1-1');
+    expect(findPuzzleRouteByCode('失1-1')?.route).toBe('#/p/shi-r1-1');
+    expect(findPuzzleRouteByCode('S101')?.route).toBe('#/p/shi-r1-1');
+    expect(findPuzzleRouteByCode('yi-r2-2')?.route).toBe('#/p/yi-r2-2');
+    expect(findPuzzleRouteByCode('Y202')?.route).toBe('#/p/yi-r2-2');
+    expect(findPuzzleRouteByCode('shi-r4-1')?.route).toBe('#/p/shi-r4-1');
+    expect(findPuzzleRouteByCode('S401')?.route).toBe('#/p/shi-r4-1');
     expect(findPuzzleRouteByCode('　ＴＡＯ－Ｒ１－１　')?.route).toBe('#/p/tao-r1-1');
 
     // Physical puzzle routing
@@ -1034,16 +1055,16 @@ describe('Physical Puzzles, Answer Normalization & Unified Code Routing', () => 
       expect(findPuzzleRouteByCode(p.lookupCode)?.route).toBe(`#/q/${p.slug}`);
       expect(findPuzzleRouteByCode(p.code)?.route).toBe(`#/q/${p.slug}`);
     }
-    expect(findPuzzleRouteByCode('s101')?.route).toBe('#/q/shi-r1-1');
-    expect(findPuzzleRouteByCode(' Ｓ１０１ ')?.route).toBe('#/q/shi-r1-1');
-    expect(findPuzzleRouteByCode('史1.1')?.route).toBe('#/q/shi-r1-1');
+    expect(findPuzzleRouteByCode('yi-r1-1')?.route).toBe('#/q/yi-r1-1');
+    expect(findPuzzleRouteByCode('Y101')?.route).toBe('#/q/yi-r1-1');
     expect(findPuzzleRouteByCode('S102')?.route).toBe('#/q/shi-r1-2');
-    expect(findPuzzleRouteByCode('Y301')?.route).toBe('#/q/yi-r3-1');
+    expect(findPuzzleRouteByCode('極1')?.route).toBe('#/q/blk-01');
+    expect(findPuzzleRouteByCode('BLK07')?.route).toBe('#/q/blk-07');
+    expect(findPuzzleRouteByCode('寶1')?.route).toBe('#/q/box-01');
+    expect(findPuzzleRouteByCode('獄1')?.route).toBe('#/q/jail-01');
     expect(findPuzzleRouteByCode('T401')?.route).toBe('#/q/tao-r4-1');
-    expect(findPuzzleRouteByCode('W405')?.route).toBe('#/q/yuan-r4-5');
     expect(findPuzzleRouteByCode('#/q/yuan-r4-2')?.route).toBe('#/q/yuan-r4-2');
     expect(findPuzzleRouteByCode('#/claim/tao-r2-1')?.route).toBe('#/q/tao-r2-1');
-    expect(findPuzzleRouteByCode('w403')?.route).toBe('#/q/yuan-r4-3');
     expect(findPuzzleRouteByCode('T000')?.route).toBe('#/q/t000');
     expect(findPuzzleRouteByCode('https://mononx.github.io/polar-village-game/#/q/t000')?.route).toBe('#/q/t000');
     expect(getPhysicalPuzzle('T000')?.directComplete).toBe(true);
@@ -1222,5 +1243,16 @@ describe('Progressive Disclosure UX Contracts (Participant & Staff)', () => {
     const app = readSrc('App.tsx');
     expect(app).toContain('unclaimedPrizeBanner');
     expect(app).toContain('已通關待關主發獎');
+  });
+
+  it('validates yi-r2-2 Peephole and shi-r4-1 HearthLock core logic', async () => {
+    const peep = await import('../puzzles/yi-r2-2/logic');
+    expect(peep.isPeepholeTargetHit(peep.PEEPHOLE_TARGET.cx, peep.PEEPHOLE_TARGET.cy)).toBe(true);
+    expect(peep.isPeepholeTargetHit(0.2, 0.2)).toBe(false);
+
+    const hearth = await import('../puzzles/shi-r4-1/logic');
+    expect(hearth.isCorrectHearthCode([5, 3, 7, 9])).toBe(true);
+    expect(hearth.isCorrectHearthCode([1, 2, 3, 4])).toBe(false);
+    expect(hearth.formatHearthCode([-1, 10, 5, 13])).toBe('9053');
   });
 });

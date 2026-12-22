@@ -908,14 +908,28 @@ export const App: React.FC = () => {
           onGoHome={backToHomeOrGm}
         >
           <Suspense fallback={<RouteLoadingFallback fullscreen twistUnlocked={twistUnlocked} />}>
-            <PuzzlePage
-              slug={route.slug}
-              onBackHome={() => navigate(isGmMode ? '#/gm?tab=tools' : '#/puzzles')}
-              onNavigate={navigate}
-              twistUnlocked={twistUnlocked}
-              isGmMode={isGmMode}
-              serverTimeOffsetMs={serverTimeOffsetMs}
-            />
+            {!PUZZLE_REGISTRY.some((p) => p.slug === route.slug) &&
+            PHYSICAL_PUZZLES.some(
+              (p) => p.slug === route.slug.toLowerCase() || p.lookupCode.toLowerCase() === route.slug.toLowerCase(),
+            ) ? (
+              <PhysicalPuzzlePage
+                slug={route.slug}
+                onBackHome={() => navigate(isGmMode ? '#/gm?tab=tools' : '#/puzzles')}
+                onNavigate={navigate}
+                twistUnlocked={twistUnlocked}
+                isGmMode={isGmMode}
+                serverTimeOffsetMs={serverTimeOffsetMs}
+              />
+            ) : (
+              <PuzzlePage
+                slug={route.slug}
+                onBackHome={() => navigate(isGmMode ? '#/gm?tab=tools' : '#/puzzles')}
+                onNavigate={navigate}
+                twistUnlocked={twistUnlocked}
+                isGmMode={isGmMode}
+                serverTimeOffsetMs={serverTimeOffsetMs}
+              />
+            )}
           </Suspense>
         </RouteErrorBoundary>
       </>
@@ -946,14 +960,27 @@ export const App: React.FC = () => {
           onGoHome={backToHomeOrGm}
         >
           <Suspense fallback={<RouteLoadingFallback fullscreen twistUnlocked={twistUnlocked} />}>
-            <PhysicalPuzzlePage
-              slug={route.slug}
-              onBackHome={() => navigate(isGmMode ? '#/gm?tab=tools' : '#/puzzles')}
-              onNavigate={navigate}
-              twistUnlocked={twistUnlocked}
-              isGmMode={isGmMode}
-              serverTimeOffsetMs={serverTimeOffsetMs}
-            />
+            {!PHYSICAL_PUZZLES.some(
+              (p) => p.slug === route.slug.toLowerCase() || p.lookupCode.toLowerCase() === route.slug.toLowerCase(),
+            ) && PUZZLE_REGISTRY.some((p) => p.slug === route.slug) ? (
+              <PuzzlePage
+                slug={route.slug}
+                onBackHome={() => navigate(isGmMode ? '#/gm?tab=tools' : '#/puzzles')}
+                onNavigate={navigate}
+                twistUnlocked={twistUnlocked}
+                isGmMode={isGmMode}
+                serverTimeOffsetMs={serverTimeOffsetMs}
+              />
+            ) : (
+              <PhysicalPuzzlePage
+                slug={route.slug}
+                onBackHome={() => navigate(isGmMode ? '#/gm?tab=tools' : '#/puzzles')}
+                onNavigate={navigate}
+                twistUnlocked={twistUnlocked}
+                isGmMode={isGmMode}
+                serverTimeOffsetMs={serverTimeOffsetMs}
+              />
+            )}
           </Suspense>
         </RouteErrorBoundary>
       </>

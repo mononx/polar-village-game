@@ -3,6 +3,7 @@ import {
   ChevronDown,
   ChevronUp,
   Cloud,
+  Download,
   KeyRound,
   Lock,
   Pencil,
@@ -12,6 +13,7 @@ import {
   X,
 } from 'lucide-react';
 import { audioFX } from '../../lib/audio';
+import { OFFICIAL_THINK_FIRST_RIDDLES } from '../../data/officialSecretRiddles';
 import { isLiveSyncConfigured } from '../../lib/firebaseConfig';
 import { type GameItemRecord } from '../../lib/itemSystem';
 import { subscribeAllGameItemsGm } from '../../lib/itemSystemGm';
@@ -22,6 +24,7 @@ import {
   parseRiddleCodesInput,
   saveGmSecretRiddleInCloud,
   subscribeGmSecretRiddles,
+  syncOfficialSecretRiddlesInCloud,
   type RiddleRewardType,
   type SecretRiddleClaimRecord,
   type SecretRiddleGmRecord,
@@ -227,6 +230,28 @@ export const GmRiddlePanel: React.FC<GmRiddlePanelProps> = ({
     onToast?.('🧹 已清空全部玩家暗號領取紀錄');
   };
 
+  const handleImportOfficialRiddles = async () => {
+    if (!isCommand || busyKey) return;
+    audioFX.playTick();
+    setBusyKey('import-official');
+    setFeedback(null);
+    const res = await syncOfficialSecretRiddlesInCloud(
+      OFFICIAL_THINK_FIRST_RIDDLES,
+      Date.now() + serverTimeOffsetRef.current,
+      cloudRole === 'command' ? '總控' : '本機',
+    );
+    setBusyKey(null);
+    if (!res.ok) {
+      audioFX.playError();
+      setFeedback({ ok: false, msg: res.error });
+      return;
+    }
+    audioFX.playVictory();
+    const okMsg = `✅ 已匯入「我諗諗先」官方暗號 ${res.syncedCount} 題（共 ${res.totalAnswers} 組答案索引鍵）`;
+    setFeedback({ ok: true, msg: okMsg });
+    onToast?.(okMsg);
+  };
+
   return (
     <div className="space-y-3 text-xs">
       {/* Cloud Role Banner */}
@@ -259,18 +284,33 @@ export const GmRiddlePanel: React.FC<GmRiddlePanelProps> = ({
               : `本機模式・共 ${riddles.length} 條暗號`}
           </span>
           {isCommand && (
-            <button
-              type="button"
-              onClick={() => {
-                audioFX.playTick();
-                setFeedback(null);
-                setEditingDraft(emptyRiddleDraft());
-              }}
-              className="min-h-[38px] px-3 py-1.5 rounded-xl pv-btn-brass text-[11px] font-extrabold flex items-center gap-1 shrink-0"
-            >
-              <Plus className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>新增暗號</span>
-            </button>
+            <div className="flex items-center gap-1.5 shrink-0 flex-wrap justify-end">
+              <button
+                type="button"
+                disabled={busyKey === 'import-official'}
+                onClick={() => void handleImportOfficialRiddles()}
+                className="min-h-[38px] px-2.5 py-1.5 rounded-xl pv-btn-ghost border border-gold-400/45 text-[11px] font-extrabold text-gold-200 flex items-center gap-1 shrink-0 disabled:opacity-50"
+              >
+                <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>
+                  {busyKey === 'import-official'
+                    ? '匯入中…'
+                    : `📥 匯入「我諗諗先」(${OFFICIAL_THINK_FIRST_RIDDLES.length}題)`}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  audioFX.playTick();
+                  setFeedback(null);
+                  setEditingDraft(emptyRiddleDraft());
+                }}
+                className="min-h-[38px] px-3 py-1.5 rounded-xl pv-btn-brass text-[11px] font-extrabold flex items-center gap-1 shrink-0"
+              >
+                <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>新增暗號</span>
+              </button>
+            </div>
           )}
         </div>
       )}
