@@ -207,9 +207,8 @@ export function PuzzleShell<TState>({
   }, [serverTimeOffsetMs]);
 
   const isHighReward = meta.category === '願力匯聚';
-  const gmRewardSummary = isHighReward
-    ? '👥 1–2人：每人 🍪6 幣｜3–5人：全隊共 🍪32 幣 ＋ 🃏普通技能卡'
-    : '👥 1–2人：每人 🍪3 幣｜3–5人：全隊共 🍪20 幣 ＋ 📜線索卡 ＋ 🃏普通技能卡';
+  const gmRewardSummary =
+    '成功解題｜薑餅幣：1人 $6・2人 $8・3人 $30・4人 $32・5人 $30｜道具卡：0 / 1 / 1 / 2 / 2';
   const effectiveRewardText = meta.directComplete
     ? meta.autoClue
       ? `${meta.autoClue.clueTitle}（測試任務獎勵，免派實體幣）`
@@ -1583,9 +1582,60 @@ export function PuzzleShell<TState>({
                   </span>
                 </div>
 
-                <div className="rounded-xl pv-well px-3 py-2.5 text-xs font-bold leading-relaxed text-[#f5f3ea]">
-                  {effectiveRewardText}
-                </div>
+                {meta.directComplete ? (
+                  <div className="rounded-xl pv-well px-3 py-2.5 text-xs font-bold leading-relaxed text-[#f5f3ea]">
+                    {effectiveRewardText}
+                  </div>
+                ) : (
+                  <div className="rounded-xl pv-well border border-gold-500/25 overflow-hidden">
+                    <table className="w-full table-fixed text-center border-collapse text-[11px]">
+                      <thead>
+                        <tr className="bg-gold-500/15 text-gold-200 border-b border-gold-500/25">
+                          <th scope="col" className="py-1.5 px-1 font-extrabold border-r border-gold-500/20 w-[26%]">
+                            成功解題
+                          </th>
+                          <th scope="col" className="py-1.5 px-0.5 font-extrabold border-r border-gold-500/15">
+                            1人
+                          </th>
+                          <th scope="col" className="py-1.5 px-0.5 font-extrabold border-r border-gold-500/15">
+                            2人
+                          </th>
+                          <th scope="col" className="py-1.5 px-0.5 font-extrabold border-r border-gold-500/15">
+                            3人
+                          </th>
+                          <th scope="col" className="py-1.5 px-0.5 font-extrabold border-r border-gold-500/15">
+                            4人
+                          </th>
+                          <th scope="col" className="py-1.5 px-0.5 font-extrabold">
+                            5人
+                          </th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        <tr className="border-b border-gold-500/20">
+                          <th scope="row" className="py-2 px-1 font-extrabold text-[#f5f3ea] bg-pine-900/50 border-r border-gold-500/20">
+                            薑餅幣
+                          </th>
+                          <td className="py-2 px-0.5 font-mono tabular-nums font-extrabold text-gold-200 border-r border-gold-500/15">$6</td>
+                          <td className="py-2 px-0.5 font-mono tabular-nums font-extrabold text-gold-200 border-r border-gold-500/15">$8</td>
+                          <td className="py-2 px-0.5 font-mono tabular-nums font-extrabold text-gold-200 border-r border-gold-500/15">$30</td>
+                          <td className="py-2 px-0.5 font-mono tabular-nums font-extrabold text-gold-200 border-r border-gold-500/15">$32</td>
+                          <td className="py-2 px-0.5 font-mono tabular-nums font-extrabold text-gold-200">$30</td>
+                        </tr>
+                        <tr>
+                          <th scope="row" className="py-2 px-1 font-extrabold text-[#f5f3ea] bg-pine-900/50 border-r border-gold-500/20">
+                            道具卡
+                          </th>
+                          <td className="py-2 px-0.5 font-mono tabular-nums font-extrabold text-emerald-200 border-r border-gold-500/15">0</td>
+                          <td className="py-2 px-0.5 font-mono tabular-nums font-extrabold text-emerald-200 border-r border-gold-500/15">1</td>
+                          <td className="py-2 px-0.5 font-mono tabular-nums font-extrabold text-emerald-200 border-r border-gold-500/15">1</td>
+                          <td className="py-2 px-0.5 font-mono tabular-nums font-extrabold text-emerald-200 border-r border-gold-500/15">2</td>
+                          <td className="py-2 px-0.5 font-mono tabular-nums font-extrabold text-emerald-200">2</td>
+                        </tr>
+                      </tbody>
+                    </table>
+                  </div>
+                )}
               </div>
 
               {/* Optional Player Identity Binding (for auto-clue & cloud redemption sync) */}

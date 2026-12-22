@@ -734,6 +734,9 @@ describe('Zero-Spoiler Participant Guarantees & Twist Auto-Unlock Validation', (
 
     const puzzleShell = readSrc('components/PuzzleShell.tsx');
     expect(puzzleShell).toContain('關主應發獎勵速查卡');
+    for (const token of ['成功解題', '薑餅幣', '道具卡', '$6', '$8', '$30', '$32']) {
+      expect(puzzleShell).toContain(token);
+    }
     expect(puzzleShell).toContain('CLAIM_HOLD_MS = 1500');
     expect(puzzleShell).toContain('⛔ 玩家請勿點擊，交由現場關主操作');
     expect(puzzleShell).toContain('關主確認發獎');
@@ -964,9 +967,9 @@ import { PUZZLE_REGISTRY } from '../puzzles/registry';
 
 describe('Physical Puzzles, Answer Normalization & Unified Code Routing', () => {
   it('defines valid, unique physical puzzles spanning R1–R4 and all 7 puzzle categories', () => {
-    expect(FORMAL_MISSION_COUNT).toBe(40);
-    expect(PUZZLE_REGISTRY.length).toBe(9);
-    expect(PUZZLE_REGISTRY.length + PHYSICAL_PUZZLES.filter((p) => !p.directComplete).length).toBe(40);
+    expect(FORMAL_MISSION_COUNT).toBe(37);
+    expect(PUZZLE_REGISTRY.length).toBe(5);
+    expect(PUZZLE_REGISTRY.length + PHYSICAL_PUZZLES.filter((p) => !p.directComplete).length).toBe(37);
     expect(PHYSICAL_PUZZLES.length).toBeGreaterThanOrEqual(4);
     const slugs = new Set(PHYSICAL_PUZZLES.map((p) => p.slug));
     const lookupCodes = new Set(PHYSICAL_PUZZLES.map((p) => p.lookupCode.toUpperCase()));
@@ -1023,6 +1026,12 @@ describe('Physical Puzzles, Answer Normalization & Unified Code Routing', () => 
     const jail01 = getPhysicalPuzzle('jail-01')!;
     expect(verifyPhysicalAnswer(jail01, '迷途知返')).toBe(true);
 
+    const yuanR31 = getPhysicalPuzzle('yuan-r3-1')!;
+    expect(verifyPhysicalAnswer(yuanR31, 'devil')).toBe(true);
+
+    const yuanR32 = getPhysicalPuzzle('yuan-r3-2')!;
+    expect(verifyPhysicalAnswer(yuanR32, 'STOP')).toBe(true);
+
     const yuanR42 = getPhysicalPuzzle('yuan-r4-2')!;
     expect(verifyPhysicalAnswer(yuanR42, '颱風')).toBe(true);
     expect(verifyPhysicalAnswer(yuanR42, 'typhoon')).toBe(true);
@@ -1039,7 +1048,6 @@ describe('Physical Puzzles, Answer Normalization & Unified Code Routing', () => 
     expect(findPuzzleRouteByCode('4rhf46')?.route).toBe('#/p/tao-r1-1');
     expect(findPuzzleRouteByCode('逃1-1')?.route).toBe('#/p/tao-r1-1');
     expect(PUZZLE_REGISTRY.find((p) => p.slug === 'tao-r1-1')?.postSolveClue).toContain('逃 R1.1');
-    expect(findPuzzleRouteByCode('願3.1')?.route).toBe('#/p/yuan-r3-1');
     expect(findPuzzleRouteByCode('shi-r1-1')?.route).toBe('#/p/shi-r1-1');
     expect(findPuzzleRouteByCode('失1-1')?.route).toBe('#/p/shi-r1-1');
     expect(findPuzzleRouteByCode('S101')?.route).toBe('#/p/shi-r1-1');
@@ -1058,6 +1066,12 @@ describe('Physical Puzzles, Answer Normalization & Unified Code Routing', () => 
     expect(findPuzzleRouteByCode('yi-r1-1')?.route).toBe('#/q/yi-r1-1');
     expect(findPuzzleRouteByCode('Y101')?.route).toBe('#/q/yi-r1-1');
     expect(findPuzzleRouteByCode('S102')?.route).toBe('#/q/shi-r1-2');
+    expect(findPuzzleRouteByCode('願3.1')?.route).toBe('#/q/yuan-r3-1');
+    expect(findPuzzleRouteByCode('願3.2')?.route).toBe('#/q/yuan-r3-2');
+    expect(findPuzzleRouteByCode('願4.1')?.route).toBe('#/q/yuan-r4-1');
+    expect(findPuzzleRouteByCode('願4.2')?.route).toBe('#/q/yuan-r4-2');
+    expect(findPuzzleRouteByCode('願3.3')).toBeNull();
+    expect(findPuzzleRouteByCode('yuan-r3-3')).toBeNull();
     expect(findPuzzleRouteByCode('極1')?.route).toBe('#/q/blk-01');
     expect(findPuzzleRouteByCode('BLK07')?.route).toBe('#/q/blk-07');
     expect(findPuzzleRouteByCode('寶1')?.route).toBe('#/q/box-01');

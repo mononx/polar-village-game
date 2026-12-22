@@ -17,7 +17,7 @@ const ROUTES = [
     staffOnly: false,
   },
 
-  // === 9 Web Interactive Puzzles (#/p/<slug>) ===
+  // === 5 Web Interactive Puzzles (#/p/<slug>) ===
   {
     slug: 'tao-r1-1',
     code: '逃 R1.1',
@@ -34,42 +34,6 @@ const ROUTES = [
     title: '結霜油泵',
     subtitle: '網頁互動・盲測機械磅燃料控制台',
     hash: '#/p/tao-r1-2',
-    staffOnly: false,
-  },
-  {
-    slug: 'yuan-r3-1',
-    code: '願 R3.1',
-    category: '願力匯聚',
-    title: '星願圖靈機',
-    subtitle: '網頁互動・4 位題號唯一解推理算機',
-    hash: '#/p/yuan-r3-1',
-    staffOnly: false,
-  },
-  {
-    slug: 'yuan-r3-2',
-    code: '願 R3.2',
-    category: '願力匯聚',
-    title: '星環雙願陣',
-    subtitle: '網頁互動・無邊界紅藍盲測星環',
-    hash: '#/p/yuan-r3-2',
-    staffOnly: false,
-  },
-  {
-    slug: 'yuan-r3-3',
-    code: '願 R3.3',
-    category: '願力匯聚',
-    title: '願力彩繪窗',
-    subtitle: '網頁互動・4×4 彩繪玻璃骰子陣',
-    hash: '#/p/yuan-r3-3',
-    staffOnly: false,
-  },
-  {
-    slug: 'yuan-r4-1',
-    code: '願 R4.1',
-    category: '願力匯聚',
-    title: '冰盤孤騎',
-    subtitle: '網頁互動・西洋棋 5×5 連鎖清盤',
-    hash: '#/p/yuan-r4-1',
     staffOnly: false,
   },
   {
@@ -100,7 +64,7 @@ const ROUTES = [
     staffOnly: false,
   },
 
-  // === 31 Physical & Field Puzzles (#/q/<slug>) ===
+  // === 32 Physical & Field Puzzles (#/q/<slug>) ===
   {
     slug: 'shi-r1-2',
     code: '失 R1.2',
@@ -237,21 +201,30 @@ const ROUTES = [
     staffOnly: false,
   },
   {
-    slug: 'yuan-r3-4',
-    code: '願 R3.4',
+    slug: 'yuan-r3-1',
+    code: '願 R3.1',
     category: '願力匯聚',
     title: '五陣願力簿',
-    subtitle: '實體題紙・題碼 W304・高額題 5 分鐘核銷',
-    hash: '#/q/yuan-r3-4',
+    subtitle: '實體題紙・題碼 W301・5 分鐘核銷',
+    hash: '#/q/yuan-r3-1',
     staffOnly: false,
   },
   {
-    slug: 'yuan-r3-5',
-    code: '願 R3.5',
+    slug: 'yuan-r3-2',
+    code: '願 R3.2',
     category: '願力匯聚',
     title: '血染電話亭',
-    subtitle: '實體題紙・題碼 W305・高額題 5 分鐘核銷',
-    hash: '#/q/yuan-r3-5',
+    subtitle: '實體題紙・題碼 W302・5 分鐘核銷',
+    hash: '#/q/yuan-r3-2',
+    staffOnly: false,
+  },
+  {
+    slug: 'yuan-r4-1',
+    code: '願 R4.1',
+    category: '願力匯聚',
+    title: '待填任務 W401',
+    subtitle: '實體題紙・題碼 W401・5 分鐘核銷',
+    hash: '#/q/yuan-r4-1',
     staffOnly: false,
   },
   {
@@ -259,7 +232,7 @@ const ROUTES = [
     code: '願 R4.2',
     category: '願力匯聚',
     title: '四圖指一物',
-    subtitle: '實體題紙・題碼 W402・高額題 5 分鐘核銷',
+    subtitle: '實體題紙・題碼 W402・5 分鐘核銷',
     hash: '#/q/yuan-r4-2',
     staffOnly: false,
   },

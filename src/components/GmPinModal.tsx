@@ -3,10 +3,6 @@ import { X } from 'lucide-react';
 import { verifyGmPin } from '../lib/prng';
 import { audioFX } from '../lib/audio';
 import type { PuzzleMeta } from '../puzzles/registry';
-import { generateTuringPuzzle } from '../puzzles/yuan-r3-1/logic';
-import { COL_LABELS, ROW_LABELS, countBits, generateTorusBoardFromSeed } from '../puzzles/yuan-r3-2/logic';
-import { generateSagradaPuzzle } from '../puzzles/yuan-r3-3/logic';
-import { PIECE_GLYPH, PIECE_NAME, coordName, generateSolitaireChess } from '../puzzles/yuan-r4-1/logic';
 
 interface GmPinModalProps {
   open: boolean;
@@ -17,13 +13,6 @@ interface GmPinModalProps {
   hasClaimedReward?: boolean;
   onUnclaimReward?: () => void;
 }
-
-const DIE_BG: Record<string, string> = {
-  red: 'bg-[#7b1424] border-[#f43f5e] text-[#ffe4e6]',
-  blue: 'bg-[#0e325a] border-[#38bdf8] text-[#e0f2fe]',
-  gold: 'bg-[#6b4d12] border-[#f59e0b] text-[#fef3c7]',
-  emerald: 'bg-[#0c4a34] border-[#34d399] text-[#d1fae5]',
-};
 
 const GM_PIN_CD_KEY = 'polar_gmpin_cd_until_v1';
 const MAX_WRONG_PIN_ATTEMPTS = 3;
@@ -354,112 +343,4 @@ export const GmPinModal: React.FC<GmPinModalProps> = ({
   );
 };
 
-export const SeededAnswerPreview: React.FC<{ slug: string; seed: number }> = ({ slug, seed }) => {
-  if (slug === 'yuan-r3-1') {
-    const p = generateTuringPuzzle(seed);
-    return (
-      <div className="rounded-xl bg-pine-950/90 border border-gold-500/30 p-3 space-y-2 text-xs">
-        <div className="flex items-center justify-between border-b border-pine-700 pb-1.5">
-          <span className="font-bold text-[#dceae3]">題號 {p.boardId} 唯一密碼</span>
-          <span className="font-mono text-base font-extrabold">
-            <span className="text-rose-300">▲{p.secret[0]} </span>
-            <span className="text-amber-300">■{p.secret[1]} </span>
-            <span className="text-sky-300">●{p.secret[2]}</span>
-          </span>
-        </div>
-        {p.machines.map((m) => (
-          <div key={m.letter} className="flex items-center justify-between gap-2 py-0.5">
-            <span className="text-[#a5c1b5]">
-              <strong className="text-gold-300">{m.letter}</strong> {m.family.title}
-            </span>
-            <span className="px-2 py-0.5 rounded bg-emerald-950 border border-emerald-500/60 font-bold text-emerald-300 shrink-0">
-              {m.family.opts[m.activeOptIdx].label}
-            </span>
-          </div>
-        ))}
-      </div>
-    );
-  }
-
-  if (slug === 'yuan-r3-2') {
-    const b = generateTorusBoardFromSeed(seed);
-    const SYM: Record<number, string> = {
-      1: '╵', 2: '╶', 4: '╷', 8: '╴', 3: '└', 6: '┌', 12: '┐', 9: '┘',
-      5: '│', 10: '─', 7: '├', 14: '┬', 13: '┤', 11: '┴', 15: '┼',
-    };
-    return (
-      <div className="rounded-xl bg-pine-950/90 border border-gold-500/30 p-2.5 space-y-2 text-xs">
-        <div className="flex items-center justify-between">
-          <span className="font-bold text-emerald-300">盤面 {b.boardId} 雙色星環正解</span>
-          <span className="font-mono text-[#a5c1b5]">
-            紅爐 {ROW_LABELS[b.rCore[0]]}{COL_LABELS[b.rCore[1]]}｜藍爐 {ROW_LABELS[b.bCore[0]]}{COL_LABELS[b.bCore[1]]}
-          </span>
-        </div>
-        <div className="grid grid-cols-5 gap-1">
-          {b.solvedMasks.map((row, r) =>
-            row.map((m, c) => {
-              const own = b.owner[r][c];
-              const isC = (r === b.rCore[0] && c === b.rCore[1]) || (r === b.bCore[0] && c === b.bCore[1]);
-              const isS = !isC && countBits(m) === 1;
-              return (
-                <div
-                  key={`${r}-${c}`}
-                  className={`aspect-square rounded flex flex-col items-center justify-center font-mono text-base font-bold border ${
-                    own === 1
-                      ? 'bg-crimson-900/80 border-rose-500/70 text-rose-200'
-                      : 'bg-navy-900/80 border-sky-400/70 text-sky-200'
-                  }`}
-                >
-                  <span>{SYM[m] || '+'}</span>
-                  {(isC || isS) && <span className="text-[9px] leading-none">{isC ? '爐' : '壇'}</span>}
-                </div>
-              );
-            }),
-          )}
-        </div>
-      </div>
-    );
-  }
-
-  if (slug === 'yuan-r3-3') {
-    const p = generateSagradaPuzzle(seed);
-    return (
-      <div className="rounded-xl bg-pine-950/90 border border-gold-500/30 p-2.5 space-y-2 text-xs">
-        <div className="font-bold text-emerald-300">題號 {p.boardId} 彩繪窗正解（4×4）</div>
-        <div className="grid grid-cols-4 gap-1.5">
-          {p.solution.map((row, r) =>
-            row.map((die, c) => (
-              <div
-                key={`${r}-${c}`}
-                className={`aspect-square rounded-lg border flex items-center justify-center font-mono text-base font-extrabold ${DIE_BG[die.color]}`}
-              >
-                {die.value}
-              </div>
-            )),
-          )}
-        </div>
-      </div>
-    );
-  }
-
-  if (slug === 'yuan-r4-1') {
-    const p = generateSolitaireChess(seed);
-    return (
-      <div className="rounded-xl bg-pine-950/90 border border-gold-500/30 p-3 space-y-1.5 text-xs">
-        <div className="font-bold text-emerald-300">題號 {p.boardId} 西洋棋 6 步正解</div>
-        {p.solutionMoves.map((mv, idx) => (
-          <div key={idx} className="font-mono text-[#dceae3] flex items-center justify-between border-b border-pine-800 py-0.5 last:border-0">
-            <span>
-              第 {idx + 1} 步：{PIECE_GLYPH[mv.moverType]}{PIECE_NAME[mv.moverType]} {coordName(mv.fromR, mv.fromC)}
-            </span>
-            <span className="text-gold-300">
-              × {PIECE_GLYPH[mv.capturedType]}{PIECE_NAME[mv.capturedType]} {coordName(mv.toR, mv.toC)}
-            </span>
-          </div>
-        ))}
-      </div>
-    );
-  }
-
-  return null;
-};
+export const SeededAnswerPreview: React.FC<{ slug: string; seed: number }> = () => null;

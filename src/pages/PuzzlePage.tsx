@@ -7,10 +7,6 @@ import { resolveWebPuzzleMeta } from '../lib/siteCopy';
 import { PuzzleShell } from '../components/PuzzleShell';
 import type { KlotskiSavedState } from '../puzzles/tao-r1-1/KlotskiPuzzle';
 import type { FrostPumpSavedState } from '../puzzles/tao-r1-2/FrostPumpPuzzle';
-import type { TuringSavedState } from '../puzzles/yuan-r3-1/TuringPuzzle';
-import type { TorusSavedState } from '../puzzles/yuan-r3-2/TorusDualPuzzle';
-import type { SagradaSavedState } from '../puzzles/yuan-r3-3/SagradaPuzzle';
-import type { SolitaireChessSavedState } from '../puzzles/yuan-r4-1/SolitaireChessPuzzle';
 import type { XiangqiSavedState } from '../puzzles/yi-r1-1/XiangqiPuzzle';
 import type { PeepholeSavedState } from '../puzzles/yi-r2-2/PeepholePuzzle';
 import type { HearthLockSavedState } from '../puzzles/shi-r4-1/HearthLockPuzzle';
@@ -23,20 +19,6 @@ const KlotskiPuzzle = lazy(() =>
 );
 const FrostPumpPuzzle = lazy(() =>
   import('../puzzles/tao-r1-2/FrostPumpPuzzle').then((m) => ({ default: m.FrostPumpPuzzle })),
-);
-const TuringPuzzle = lazy(() =>
-  import('../puzzles/yuan-r3-1/TuringPuzzle').then((m) => ({ default: m.TuringPuzzle })),
-);
-const TorusDualPuzzle = lazy(() =>
-  import('../puzzles/yuan-r3-2/TorusDualPuzzle').then((m) => ({ default: m.TorusDualPuzzle })),
-);
-const SagradaPuzzle = lazy(() =>
-  import('../puzzles/yuan-r3-3/SagradaPuzzle').then((m) => ({ default: m.SagradaPuzzle })),
-);
-const SolitaireChessPuzzle = lazy(() =>
-  import('../puzzles/yuan-r4-1/SolitaireChessPuzzle').then((m) => ({
-    default: m.SolitaireChessPuzzle,
-  })),
 );
 const XiangqiPuzzle = lazy(() =>
   import('../puzzles/yi-r1-1/XiangqiPuzzle').then((m) => ({ default: m.XiangqiPuzzle })),
@@ -158,70 +140,6 @@ export const PuzzlePage: React.FC<PuzzlePageProps> = ({
           {(ctx) => (
             <Suspense fallback={<PuzzleBodyFallback />}>
               <FrostPumpPuzzle ctx={ctx} />
-            </Suspense>
-          )}
-        </PuzzleShell>
-      );
-    case 'yuan-r3-1':
-      return (
-        <PuzzleShell<TuringSavedState>
-          meta={shellMeta}
-          onBackHome={onBackHome}
-          onNavigate={onNavigate}
-          isGmMode={isGmMode}
-          serverTimeOffsetMs={serverTimeOffsetMs}
-        >
-          {(ctx) => (
-            <Suspense fallback={<PuzzleBodyFallback />}>
-              <TuringPuzzle ctx={ctx} />
-            </Suspense>
-          )}
-        </PuzzleShell>
-      );
-    case 'yuan-r3-2':
-      return (
-        <PuzzleShell<TorusSavedState>
-          meta={shellMeta}
-          onBackHome={onBackHome}
-          onNavigate={onNavigate}
-          isGmMode={isGmMode}
-          serverTimeOffsetMs={serverTimeOffsetMs}
-        >
-          {(ctx) => (
-            <Suspense fallback={<PuzzleBodyFallback />}>
-              <TorusDualPuzzle ctx={ctx} />
-            </Suspense>
-          )}
-        </PuzzleShell>
-      );
-    case 'yuan-r3-3':
-      return (
-        <PuzzleShell<SagradaSavedState>
-          meta={shellMeta}
-          onBackHome={onBackHome}
-          onNavigate={onNavigate}
-          isGmMode={isGmMode}
-          serverTimeOffsetMs={serverTimeOffsetMs}
-        >
-          {(ctx) => (
-            <Suspense fallback={<PuzzleBodyFallback />}>
-              <SagradaPuzzle ctx={ctx} />
-            </Suspense>
-          )}
-        </PuzzleShell>
-      );
-    case 'yuan-r4-1':
-      return (
-        <PuzzleShell<SolitaireChessSavedState>
-          meta={shellMeta}
-          onBackHome={onBackHome}
-          onNavigate={onNavigate}
-          isGmMode={isGmMode}
-          serverTimeOffsetMs={serverTimeOffsetMs}
-        >
-          {(ctx) => (
-            <Suspense fallback={<PuzzleBodyFallback />}>
-              <SolitaireChessPuzzle ctx={ctx} />
             </Suspense>
           )}
         </PuzzleShell>

@@ -28,7 +28,6 @@ interface PhysicalSavedState {
 const WRONG_ANSWER_COOLDOWN_MS = 8000;
 
 function toShellMeta(def: ResolvedPhysicalPuzzle): PuzzleShellMeta {
-  const isHighReward = def.category === '願力匯聚';
   return {
     slug: def.slug,
     code: def.code,
@@ -47,9 +46,7 @@ function toShellMeta(def: ResolvedPhysicalPuzzle): PuzzleShellMeta {
       ? def.customRewardText
       : def.directComplete
       ? '測試獎勵：自動寫入 T000 測試線索並進入任務完成兌獎畫面'
-      : isHighReward
-      ? '高額題獎賞：1–2 人每人 6 幣｜3–5 人全隊共 32 幣＋普通技能卡'
-      : '一般題獎賞：1–2 人每人 3 幣｜3–5 人全隊共 20 幣＋線索卡＋普通技能卡',
+      : '成功解題｜薑餅幣：1人 $6・2人 $8・3人 $30・4人 $32・5人 $30｜道具卡：0 / 1 / 1 / 2 / 2',
     introHeading: def.introHeading,
     introText: def.introText,
     rulesBullets: def.directComplete

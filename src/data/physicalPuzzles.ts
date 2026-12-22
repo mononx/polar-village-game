@@ -64,8 +64,8 @@ function makePlaceholderSlot(params: {
 /**
  * Physical & field puzzle verification definitions for 《聖誕極地山村》.
  * Synced verbatim from Google Sheets《謎題及線索文字匯總》.
- * Combined with the 9 interactive web puzzles in PUZZLE_REGISTRY, this yields
- * 40 formal missions plus the T000 end-to-end test mission.
+ * Combined with the 5 interactive web puzzles in PUZZLE_REGISTRY, this yields
+ * 37 formal missions plus the T000 end-to-end test mission.
  */
 export const PHYSICAL_PUZZLES: PhysicalPuzzleDef[] = [
   {
@@ -298,9 +298,9 @@ export const PHYSICAL_PUZZLES: PhysicalPuzzleDef[] = [
     postSolveClue: "你仔細觀察，總算看清楚這張告示——《極地感化院》——泛黃的羊皮紙上赫然印著你們的名字，寫著：「囚禁惡童」。為何一間孤兒院，會將「修養孤兒」稱之為「囚禁惡童」？你急切尋找署名，確認作者，只見右下角印滿了黑漆漆的焦痕，下方字跡潦草地寫着——「煤炭鬼」。\n\n【解答：你們為甚麼來到極地山村？】",
   },
   {
-    slug: "yuan-r3-4",
-    code: "願 R3.4",
-    lookupCode: "W304",
+    slug: "yuan-r3-1",
+    code: "願 R3.1",
+    lookupCode: "W301",
     stage: "R3",
     category: "願力匯聚",
     title: "五陣願力簿",
@@ -313,9 +313,9 @@ export const PHYSICAL_PUZZLES: PhysicalPuzzleDef[] = [
     postSolveClue: "前兩晚主導拍賣的屋主根本不是什麼村長，而是 5 名惡魔特務——牠們藉著黃昏拍賣抽取薑餅幣願力，意圖撕開冰湖封印。",
   },
   {
-    slug: "yuan-r3-5",
-    code: "願 R3.5",
-    lookupCode: "W305",
+    slug: "yuan-r3-2",
+    code: "願 R3.2",
+    lookupCode: "W302",
     stage: "R3",
     category: "願力匯聚",
     title: "血染電話亭",
@@ -327,6 +327,7 @@ export const PHYSICAL_PUZZLES: PhysicalPuzzleDef[] = [
     hint: "在電話九宮格（1-9）上依序用手指描繪四行數字序列的筆劃軌跡，即可拼出 4 個英文字母。",
     postSolveClue: "・線索卡｜編號：失 R2.2《血染電話亭》\n四個字母拼湊成形的瞬間，你們背脊一陣發涼——先行者用盡最後力氣留下的並非求救訊號，而是一個血淋淋的警告：「STOP（停下）！」\n紙條背面還有一行幾乎被血漬浸透的細字：「千萬別在黑夜踏上連接山腰與山腳的大斜路！那裡只有一條直上直下的路，視野開闊、無處可藏，一旦在夜色中走上去，近乎不可能逃過溫迪戈部隊的追──」",
   },
+  makePlaceholderSlot({ slug: 'yuan-r4-1', code: '願 R4.1', lookupCode: 'W401', stage: 'R4', category: '願力匯聚' }),
   {
     slug: "yuan-r4-2",
     code: "願 R4.2",
