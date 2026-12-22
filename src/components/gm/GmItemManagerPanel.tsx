@@ -282,12 +282,16 @@ export const GmItemManagerPanel: React.FC<GmItemManagerPanelProps> = ({
       ok: res.conflicts.length === 0,
       message:
         res.created === 0
-          ? `《極地山村》道具列表 ${res.total} 件全部已存在，本次沒有匯入任何道具（現有使用次數與狀態維持不變，未覆蓋）。`
-          : `已匯入 ${res.created} 件《極地山村》道具列表道具${res.skipped > 0 ? `、跳過 ${res.skipped} 件已存在` : ''}（玩家於 2.2 以私碼激活使用）。${conflictNote}`,
+          ? res.updated > 0
+            ? `《極地山村》道具列表 ${res.total} 件全部已存在，本次更新 ${res.updated} 件描述為最新指令文本（現有使用次數與狀態維持不變，未覆蓋）。`
+            : `《極地山村》道具列表 ${res.total} 件全部已存在，本次沒有匯入任何道具（現有使用次數與狀態維持不變，未覆蓋）。`
+          : `已匯入 ${res.created} 件《極地山村》道具列表道具${res.skipped > 0 ? `、跳過 ${res.skipped} 件已存在` : ''}${res.updated > 0 ? `、更新 ${res.updated} 件描述` : ''}（玩家於 2.2 以私碼激活使用）。${conflictNote}`,
     });
     onToast?.(
       res.created === 0
-        ? '道具列表已全部就緒'
+        ? res.updated > 0
+          ? '道具列表已就緒・描述已更新'
+          : '道具列表已全部就緒'
         : `已匯入 ${res.created} 件道具列表道具${res.conflicts.length > 0 ? `（${res.conflicts.length} 件撞碼未匯入）` : ''}`,
     );
   };

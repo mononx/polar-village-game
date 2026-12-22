@@ -554,14 +554,15 @@ export async function seedDemoGameItemsInCloud(
  * 一鍵匯入《極地山村》道具列表（Google Sheets snapshot，見 data/polarVillageItemList.ts）。
  *
  * 冪等設計：
- * - id 已存在的道具一律跳過（保留現有使用次數與狀態，绝不覆蓋）；
+ * - id 已存在的道具一律跳過建立（保留現有使用次數與狀態，绝不覆蓋）；
+ * - 但描述與 snapshot 不一致時，只刷新描述為最新指令文本（使用次數／狀態不變），計入 updated；
  * - 公開碼已被其他道具佔用時，該件不匯入並記入 conflicts 報告；
  * - 新版道具模型無持有者欄位（玩家於 2.2 以私碼激活使用），故不涉及任何持有者索引。
  */
 export async function importPolarVillageItemListInCloud(
   nowMs = Date.now(),
 ): Promise<
-  | { ok: true; created: number; skipped: number; conflicts: string[]; total: number }
+  | { ok: true; created: number; updated: number; skipped: number; conflicts: string[]; total: number }
   | { ok: false; error: string }
 > {
   const ts = Math.max(1, Math.floor(nowMs));
@@ -577,10 +578,16 @@ export async function importPolarVillageItemListInCloud(
     }
     let createdCount = 0;
     let skippedCount = 0;
+    let updatedCount = 0;
     const conflicts: string[] = [];
     for (const item of sourceList) {
       if (map[item.id]) {
         skippedCount += 1;
+        const existing = map[item.id];
+        if ((existing.description ?? '') !== item.description) {
+          map[item.id] = { ...existing, description: item.description, updatedAtMs: ts };
+          updatedCount += 1;
+        }
         continue;
       }
       const heldBy = pubHolder.get(item.publicCode);
@@ -592,10 +599,10 @@ export async function importPolarVillageItemListInCloud(
       pubHolder.set(item.publicCode, item.id);
       createdCount += 1;
     }
-    if (createdCount > 0) {
+    if (createdCount > 0 || updatedCount > 0) {
       writeLocalFallbackItemsMap(map);
     }
-    return { ok: true, created: createdCount, skipped: skippedCount, conflicts, total: sourceList.length };
+    return { ok: true, created: createdCount, updated: updatedCount, skipped: skippedCount, conflicts, total: sourceList.length };
   }
 
   try {
@@ -612,11 +619,13 @@ export async function importPolarVillageItemListInCloud(
       get(ref(db, `${ITEM_SYSTEM_ROOT}/publicToSecret`)),
     ]);
     const existingObj = existingSnap.val();
-    const existingIds = new Set(
-      existingObj && typeof existingObj === 'object' && !Array.isArray(existingObj)
-        ? Object.keys(existingObj as Record<string, unknown>).map((k) => normalizeItemId(k))
-        : [],
-    );
+    const existingByNorm = new Map<string, unknown>();
+    if (existingObj && typeof existingObj === 'object' && !Array.isArray(existingObj)) {
+      for (const [key, val] of Object.entries(existingObj as Record<string, unknown>)) {
+        existingByNorm.set(normalizeItemId(key), val);
+      }
+    }
+    const existingIds = new Set(existingByNorm.keys());
     const mapObj = mapSnap.val();
     const pubHolder = new Map<string, string>();
     if (mapObj && typeof mapObj === 'object' && !Array.isArray(mapObj)) {
@@ -631,10 +640,23 @@ export async function importPolarVillageItemListInCloud(
     const patch: Record<string, unknown> = {};
     let createdCount = 0;
     let skippedCount = 0;
+    let updatedCount = 0;
     const conflicts: string[] = [];
     for (const item of sourceList) {
       if (existingIds.has(item.id)) {
         skippedCount += 1;
+        const existingRec = existingByNorm.get(item.id);
+        const existingDesc =
+          existingRec &&
+          typeof existingRec === 'object' &&
+          typeof (existingRec as { description?: unknown }).description === 'string'
+            ? (existingRec as { description: string }).description
+            : '';
+        if (existingDesc !== item.description) {
+          patch[`secretItems/${item.id}/description`] = item.description;
+          patch[`secretItems/${item.id}/updatedAtMs`] = ts;
+          updatedCount += 1;
+        }
         continue;
       }
       const heldBy = pubHolder.get(item.publicCode);
@@ -652,10 +674,10 @@ export async function importPolarVillageItemListInCloud(
       pubHolder.set(item.publicCode, item.id);
       createdCount += 1;
     }
-    if (createdCount > 0) {
+    if (createdCount > 0 || updatedCount > 0) {
       await update(ref(db, ITEM_SYSTEM_ROOT), patch);
     }
-    return { ok: true, created: createdCount, skipped: skippedCount, conflicts, total: sourceList.length };
+    return { ok: true, created: createdCount, updated: updatedCount, skipped: skippedCount, conflicts, total: sourceList.length };
   } catch (err) {
     return { ok: false, error: formatLiveSyncErrorZh(err) };
   }

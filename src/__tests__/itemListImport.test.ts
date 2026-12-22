@@ -46,8 +46,12 @@ describe('POLAR_VILLAGE_ITEM_LIST snapshot（《極地山村》道具列表）',
       expect(ID_RE.test(item.publicCode)).toBe(true);
       expect(item.name.length).toBeGreaterThanOrEqual(1);
       expect(item.name.length).toBeLessThanOrEqual(80);
-      expect(item.description.length).toBeGreaterThanOrEqual(1);
       expect(item.description.length).toBeLessThanOrEqual(320);
+      // 格式規範：description 只放指令文本；N00 表格無指令→空字串、E01 效果欄為「不適用」
+      if (item.id === 'K7M4P9') expect(item.description).toBe('');
+      else if (item.id === 'R4C8N5') expect(item.description).toBe('不適用');
+      else expect(item.description.startsWith('【指令')).toBe(true);
+      expect(item.description).not.toContain('｜');
       expect(item.status).toBe('valid');
       expect(item.usedCount).toBe(0);
       expect(item.maxUses).toBeGreaterThanOrEqual(1);
@@ -89,14 +93,22 @@ describe('POLAR_VILLAGE_ITEM_LIST snapshot（《極地山村》道具列表）',
     }
   });
 
-  it('保留表格原文入面嘅 tricky 內容（引號、換行、Emoji、特殊字）', () => {
+  it('description 只放指令文本，並保留表格原文嘅 tricky 內容（換行、引號、Emoji）', () => {
     const byId = new Map(POLAR_VILLAGE_ITEM_LIST.map((i) => [i.id, i]));
-    expect(byId.get('J2F7C4')?.description).toContain('"*發出棕熊的嘶鳴');
+    // N-04：指令保留，Flavor Text 不再混入描述
+    expect(byId.get('J2F7C4')?.description).toContain('【指令：');
+    expect(byId.get('J2F7C4')?.description).toContain('〔消耗〕');
+    expect(byId.get('J2F7C4')?.description).not.toContain('棕熊');
+    // S-01：引號＋換行保留
     expect(byId.get('X8R3K7')?.name).toContain('🐦');
     expect(byId.get('X8R3K7')?.description).toContain('LKC25');
+    expect(byId.get('X8R3K7')?.description).toContain('\n');
+    // L-08：設計代號 fallback 名稱＋換行指令
     expect(byId.get('K2T7M8')?.name).toBe('村莊軼聞');
-    expect(byId.get('R4C8N5')?.description).toBe('【Epic】不適用');
-    expect(byId.get('K7M4P9')?.description).toBe('【Normal】（效果待定）');
+    expect(byId.get('K2T7M8')?.description).toContain('id_001');
+    // 特殊情況
+    expect(byId.get('R4C8N5')?.description).toBe('不適用');
+    expect(byId.get('K7M4P9')?.description).toBe('');
   });
 });
 
@@ -124,8 +136,29 @@ describe('importPolarVillageItemListInCloud（單機 local fallback 路徑）', 
     expect(res2.ok).toBe(true);
     if (!res2.ok) return;
     expect(res2.created).toBe(0);
+    expect(res2.updated).toBe(0);
     expect(res2.skipped).toBe(46);
     expect(res2.conflicts).toHaveLength(0);
+  });
+
+  it('重跑只刷新描述文本，使用次數／狀態依然不覆蓋', async () => {
+    await importPolarVillageItemListInCloud(1_800_000_000_000);
+    const map = readLocalFallbackItemsMap();
+    map['B9M5K2'] = {
+      ...map['B9M5K2'],
+      description: '【舊格式】應該被刷新嘅描述',
+      usedCount: 8,
+    };
+    writeLocalFallbackItemsMap(map);
+    const res = await importPolarVillageItemListInCloud(1_800_000_004_000);
+    if (!res.ok) throw new Error(res.error);
+    expect(res.created).toBe(0);
+    expect(res.updated).toBe(1);
+    expect(res.skipped).toBe(46);
+    const after = readLocalFallbackItemsMap();
+    expect(after['B9M5K2']?.description).toContain('【指令：');
+    expect(after['B9M5K2']?.usedCount).toBe(8);
+    expect(after['B9M5K2']?.updatedAtMs).toBe(1_800_000_004_000);
   });
 
   it('重跑绝不覆蓋現有使用次數／使用紀錄', async () => {

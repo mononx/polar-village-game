@@ -1222,7 +1222,7 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
 
               <div className={`rounded-2xl ${wellClass} border border-gold-400/45 p-3.5 space-y-3`}>
                 <div className="flex items-center justify-between gap-2 flex-wrap">
-                  <span className="font-mono text-[11px] font-bold text-gold-300">{useItemData.id}</span>
+                  <span className="font-mono text-[11px] font-bold text-gold-300">{useItemData.publicCode}</span>
                   <span className="px-2.5 py-1 rounded-full bg-gold-500/20 border border-gold-400/60 font-mono text-[11px] font-extrabold text-gold-100">
                     已使用 {useItemData.usedCount}/{useItemData.maxUses} 次，剩餘 {useRemaining} 次
                   </span>
@@ -1537,7 +1537,7 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
                 <section aria-label="已失效道具狀態" className={`rounded-2xl ${cardClass} p-4 space-y-3.5 text-xs`}>
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0 space-y-1">
-                      <span className="font-mono text-[11px] font-bold text-gold-300">{useItemData.id}</span>
+                      <span className="font-mono text-[11px] font-bold text-gold-300">{useItemData.publicCode}</span>
                       <h3 className="font-serif text-lg font-extrabold text-gold-200 leading-snug">
                         {useItemData.name}
                       </h3>
