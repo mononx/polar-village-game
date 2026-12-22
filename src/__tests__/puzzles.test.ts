@@ -1160,4 +1160,67 @@ describe('Progressive Disclosure UX Contracts (Participant & Staff)', () => {
     expect(area).toContain('紅隊多人');
     expect(area).toContain('🦌紅鼻隊長');
   });
+
+  it('locks unclaimed solved puzzle exits with 2-step confirm and lists unclaimed solved puzzles accurately', async () => {
+    const { listUnclaimedSolvedPuzzles } = await import('../lib/storage');
+    const mockMap = new Map<string, string>();
+    const prevStorage = globalThis.localStorage;
+    Object.defineProperty(globalThis, 'localStorage', {
+      configurable: true,
+      value: {
+        get length() {
+          return mockMap.size;
+        },
+        key(i: number) {
+          return Array.from(mockMap.keys())[i] ?? null;
+        },
+        getItem(k: string) {
+          return mockMap.get(k) ?? null;
+        },
+        setItem(k: string, v: string) {
+          mockMap.set(k, v);
+        },
+        removeItem(k: string) {
+          mockMap.delete(k);
+        },
+      },
+    });
+
+    try {
+      mockMap.set(
+        'polar_puzzle_v1_tao-r1-1',
+        JSON.stringify({ puzzleId: 'tao-r1-1', status: 'solved', solvedAtMs: 2000, claimedAtMs: null }),
+      );
+      mockMap.set(
+        'polar_puzzle_v1_tao-r1-2',
+        JSON.stringify({ puzzleId: 'tao-r1-2', status: 'solved', solvedAtMs: 3000, claimedAtMs: 3500 }),
+      );
+      mockMap.set(
+        'polar_puzzle_v1_shi-r1-1',
+        JSON.stringify({ puzzleId: 'shi-r1-1', status: 'solved', solvedAtMs: 4000, claimedAtMs: null }),
+      );
+      mockMap.set(
+        'polar_prize_cache_v1_5__shi-r1-1',
+        JSON.stringify({ status: 'redeemed' }),
+      );
+      mockMap.set(
+        'polar_puzzle_v1_yi-r1-1',
+        JSON.stringify({ puzzleId: 'yi-r1-1', status: 'playing', solvedAtMs: null, claimedAtMs: null }),
+      );
+
+      expect(listUnclaimedSolvedPuzzles('5')).toEqual([{ puzzleId: 'tao-r1-1', solvedAtMs: 2000 }]);
+      expect(listUnclaimedSolvedPuzzles(null).map((e) => e.puzzleId)).toEqual(['shi-r1-1', 'tao-r1-1']);
+    } finally {
+      Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: prevStorage });
+    }
+
+    const shell = readSrc('components/PuzzleShell.tsx');
+    expect(shell).toContain('isUnclaimedSolvedLock');
+    expect(shell).toContain('需要臨時查看其他頁面？暫時離開');
+    expect(shell).toContain('確定暫時離開');
+    expect(shell).toContain('留在兌獎頁');
+    const app = readSrc('App.tsx');
+    expect(app).toContain('unclaimedPrizeBanner');
+    expect(app).toContain('已通關待關主發獎');
+  });
 });

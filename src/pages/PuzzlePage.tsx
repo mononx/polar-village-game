@@ -131,6 +131,7 @@ export const PuzzlePage: React.FC<PuzzlePageProps> = ({
           meta={shellMeta}
           onBackHome={onBackHome}
           onNavigate={onNavigate}
+          isGmMode={isGmMode}
           serverTimeOffsetMs={serverTimeOffsetMs}
         >
           {(ctx) => (
@@ -146,6 +147,7 @@ export const PuzzlePage: React.FC<PuzzlePageProps> = ({
           meta={shellMeta}
           onBackHome={onBackHome}
           onNavigate={onNavigate}
+          isGmMode={isGmMode}
           serverTimeOffsetMs={serverTimeOffsetMs}
         >
           {(ctx) => (
@@ -161,6 +163,7 @@ export const PuzzlePage: React.FC<PuzzlePageProps> = ({
           meta={shellMeta}
           onBackHome={onBackHome}
           onNavigate={onNavigate}
+          isGmMode={isGmMode}
           serverTimeOffsetMs={serverTimeOffsetMs}
         >
           {(ctx) => (
@@ -176,6 +179,7 @@ export const PuzzlePage: React.FC<PuzzlePageProps> = ({
           meta={shellMeta}
           onBackHome={onBackHome}
           onNavigate={onNavigate}
+          isGmMode={isGmMode}
           serverTimeOffsetMs={serverTimeOffsetMs}
         >
           {(ctx) => (
@@ -191,6 +195,7 @@ export const PuzzlePage: React.FC<PuzzlePageProps> = ({
           meta={shellMeta}
           onBackHome={onBackHome}
           onNavigate={onNavigate}
+          isGmMode={isGmMode}
           serverTimeOffsetMs={serverTimeOffsetMs}
         >
           {(ctx) => (
@@ -206,6 +211,7 @@ export const PuzzlePage: React.FC<PuzzlePageProps> = ({
           meta={shellMeta}
           onBackHome={onBackHome}
           onNavigate={onNavigate}
+          isGmMode={isGmMode}
           serverTimeOffsetMs={serverTimeOffsetMs}
         >
           {(ctx) => (
@@ -221,6 +227,7 @@ export const PuzzlePage: React.FC<PuzzlePageProps> = ({
           meta={shellMeta}
           onBackHome={onBackHome}
           onNavigate={onNavigate}
+          isGmMode={isGmMode}
           serverTimeOffsetMs={serverTimeOffsetMs}
         >
           {(ctx) => (

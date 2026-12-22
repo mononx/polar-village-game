@@ -51,6 +51,13 @@ import {
   subscribePlayerItemEffectInbox,
   type ItemEffectEventRecord,
 } from './lib/itemSystem';
+import {
+  PUZZLE_SESSION_UPDATED_EVENT,
+  listUnclaimedSolvedPuzzles,
+  type UnclaimedSolvedPuzzleEntry,
+} from './lib/storage';
+import { PUZZLE_REGISTRY } from './puzzles/registry';
+import { PHYSICAL_PUZZLES } from './data/physicalPuzzles';
 import { SiteCopyProvider } from './context/SiteCopyContext';
 import {
   SiteCopyFloatingBar,
@@ -657,6 +664,21 @@ export const App: React.FC = () => {
     });
   }, [isGmMode, isRoleSwitching, route.view, playerCardSerial]);
 
+  const [unclaimedSolved, setUnclaimedSolved] = useState<UnclaimedSolvedPuzzleEntry[]>(() =>
+    listUnclaimedSolvedPuzzles(loadPlayerIdentity()?.cardSerial),
+  );
+
+  useEffect(() => {
+    const refresh = () => setUnclaimedSolved(listUnclaimedSolvedPuzzles(playerCardSerial));
+    refresh();
+    window.addEventListener('storage', refresh);
+    window.addEventListener(PUZZLE_SESSION_UPDATED_EVENT, refresh);
+    return () => {
+      window.removeEventListener('storage', refresh);
+      window.removeEventListener(PUZZLE_SESSION_UPDATED_EVENT, refresh);
+    };
+  }, [route, playerCardSerial]);
+
   const cloudTwistUnlockedRef = useRef<boolean | null>(null);
 
   // Mount once: persistent global Firebase Realtime Database listener (if configured)
@@ -946,6 +968,42 @@ export const App: React.FC = () => {
   const effectiveGmTab = route.view === 'area' && isGmMode ? 'area' : route.view === 'gm' ? route.tab : undefined;
   const effectiveGmSub = route.view === 'gm' ? route.sub : undefined;
 
+  const resolveUnclaimedTarget = (puzzleId: string): { hash: string; label: string } => {
+    const webMeta = PUZZLE_REGISTRY.find((p) => p.slug === puzzleId);
+    if (webMeta) {
+      return { hash: `#/p/${webMeta.slug}`, label: `${webMeta.code}・${webMeta.title}` };
+    }
+    const physMeta = PHYSICAL_PUZZLES.find((p) => p.slug === puzzleId);
+    if (physMeta) {
+      return { hash: `#/q/${physMeta.slug}`, label: `${physMeta.code}・${physMeta.title}` };
+    }
+    return { hash: `#/q/${puzzleId}`, label: puzzleId };
+  };
+
+  const unclaimedTopTarget =
+    unclaimedSolved.length > 0 ? resolveUnclaimedTarget(unclaimedSolved[0].puzzleId) : null;
+
+  const unclaimedPrizeBanner =
+    !isGmMode && !isPlayerJailed && !isInPuzzleScreen && route.view !== 'jailer' && unclaimedTopTarget ? (
+      <div
+        role="status"
+        className="w-full bg-gradient-to-r from-amber-950/95 via-[#3b2809]/95 to-amber-950/95 border-b border-gold-400/75 text-gold-100 shadow-[0_4px_18px_rgba(0,0,0,0.45)] backdrop-blur-md"
+      >
+        <button
+          type="button"
+          onClick={() => {
+            audioFX.playTick();
+            navigate(unclaimedTopTarget.hash);
+          }}
+          className="w-full max-w-3xl mx-auto min-h-[44px] px-3 py-2 flex items-center justify-center gap-2 text-center text-xs font-extrabold tracking-wide hover:bg-white/5 active:scale-[0.99] transition-transform"
+        >
+          <span className="truncate">
+            🎁 你有 {unclaimedSolved.length} 題已通關待關主發獎（{unclaimedTopTarget.label}）— 點此回到兌獎畫面 →
+          </span>
+        </button>
+      </div>
+    ) : null;
+
   return (
     <div
       className={`min-h-[100dvh] pt-[env(safe-area-inset-top)] flex flex-col justify-between relative ${
@@ -959,6 +1017,7 @@ export const App: React.FC = () => {
       <ChristmasSnowOverlay twistUnlocked={twistUnlocked} />
       <div className="sticky top-[env(safe-area-inset-top)] z-30 w-full">
         {jailStatusBanner}
+        {unclaimedPrizeBanner}
         <GlobalScheduleTimerBar
           schedule={gameSchedule}
           serverTimeOffsetMs={serverTimeOffsetMs}

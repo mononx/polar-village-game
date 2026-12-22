@@ -22,6 +22,7 @@ import {
   type PrizeRedemptionRecord,
 } from '../lib/prizeRedemption';
 import {
+  PUZZLE_SESSION_UPDATED_EVENT,
   clearPuzzleSession,
   computeRemainingMs,
   createEmptySession,
@@ -78,6 +79,7 @@ interface PuzzleShellProps<TState> {
   onBackHome: () => void;
   onNavigate?: (hash: string) => void;
   hideBackButton?: boolean;
+  isGmMode?: boolean;
   serverTimeOffsetMs?: number;
   children: (ctx: PuzzleRenderContext<TState>) => React.ReactNode;
 }
@@ -110,6 +112,9 @@ function loadCachedPrizeRecord(recordKey: string): PrizeRedemptionRecord | null 
 function saveCachedPrizeRecord(record: PrizeRedemptionRecord): void {
   try {
     localStorage.setItem(`${PRIZE_CACHE_PREFIX}${record.recordKey}`, JSON.stringify(record));
+    if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+      window.dispatchEvent(new Event(PUZZLE_SESSION_UPDATED_EVENT));
+    }
   } catch {
     // ignore storage errors
   }
@@ -119,6 +124,9 @@ function clearCachedPrizeRecord(recordKey: string): void {
   if (!recordKey) return;
   try {
     localStorage.removeItem(`${PRIZE_CACHE_PREFIX}${recordKey}`);
+    if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+      window.dispatchEvent(new Event(PUZZLE_SESSION_UPDATED_EVENT));
+    }
   } catch {
     // ignore storage errors
   }
@@ -129,6 +137,7 @@ export function PuzzleShell<TState>({
   onBackHome,
   onNavigate,
   hideBackButton = false,
+  isGmMode = false,
   serverTimeOffsetMs = 0,
   children,
 }: PuzzleShellProps<TState>) {
@@ -149,6 +158,7 @@ export function PuzzleShell<TState>({
   const [resetSignal, setResetSignal] = useState(0);
   const [f5Alert, setF5Alert] = useState(false);
   const [isClaimHolding, setIsClaimHolding] = useState(false);
+  const [confirmLeaveUnclaimed, setConfirmLeaveUnclaimed] = useState(false);
   const [rulesExpanded, setRulesExpanded] = useState<boolean>(() => !hasSeenPuzzleRules());
   const [playingMemoOpen, setPlayingMemoOpen] = useState<boolean>(false);
   const [solvedStatsExpanded, setSolvedStatsExpanded] = useState<boolean>(false);
@@ -820,6 +830,15 @@ export function PuzzleShell<TState>({
           if (rec.status === 'redeemed') {
             cancelClaimHold();
             setClaimSyncError('');
+            setSession((prev) => {
+              if (prev.status !== 'solved' || prev.claimedAtMs) return prev;
+              const updated: PuzzleSession<TState> = {
+                ...prev,
+                claimedAtMs: rec.redeemedAtMs ?? Date.now(),
+              };
+              savePuzzleSession(updated);
+              return updated;
+            });
             if (prevPrizeStatusRef.current === 'pending') {
               audioFX.playVictory();
               navigator.vibrate?.([25, 40, 80]);
@@ -952,7 +971,21 @@ export function PuzzleShell<TState>({
     ? session.summaryNote.replace(/^實體核銷：/, '已提交答案：')
     : null;
 
-  const showTopBackButton = !hideBackButton && session.status !== 'playing';
+  const isCloudRedeemed = syncConfigured && prizeRecord?.status === 'redeemed';
+  const isClaimedAnywhere = Boolean(session.claimedAtMs) || isCloudRedeemed;
+  const isUnclaimedSolvedLock = session.status === 'solved' && !isClaimedAnywhere && !isGmMode;
+
+  useEffect(() => {
+    if (!confirmLeaveUnclaimed) return;
+    if (isClaimedAnywhere || session.status !== 'solved') {
+      setConfirmLeaveUnclaimed(false);
+      return;
+    }
+    const timer = window.setTimeout(() => setConfirmLeaveUnclaimed(false), 4500);
+    return () => window.clearTimeout(timer);
+  }, [confirmLeaveUnclaimed, isClaimedAnywhere, session.status]);
+
+  const showTopBackButton = !hideBackButton && session.status !== 'playing' && !isUnclaimedSolvedLock;
   const totalDurationMs = Math.max(1000, meta.durationSec * 1000);
   const progressPct =
     session.status === 'ready'
@@ -1315,8 +1348,6 @@ export function PuzzleShell<TState>({
             );
             const hasReloadWarning = session.reloadCount > 0;
             const showFullStats = hasReloadWarning || solvedStatsExpanded;
-            const isCloudRedeemed = syncConfigured && prizeRecord?.status === 'redeemed';
-            const isClaimedAnywhere = Boolean(session.claimedAtMs) || isCloudRedeemed;
             const claimedAtDisplayMs =
               prizeRecord?.status === 'redeemed'
                 ? (prizeRecord.redeemedAtMs ?? session.claimedAtMs)
@@ -1508,7 +1539,7 @@ export function PuzzleShell<TState>({
                     </div>
                   )}
 
-                  {onNavigate && (
+                  {onNavigate && !isUnclaimedSolvedLock && (
                     <button
                       type="button"
                       onClick={() => {
@@ -1520,6 +1551,11 @@ export function PuzzleShell<TState>({
                       <ScrollText className="w-4 h-4 shrink-0" aria-hidden="true" />
                       <span>📜 立即前往「線索冊」查看新線索</span>
                     </button>
+                  )}
+                  {isUnclaimedSolvedLock && (
+                    <div className="rounded-xl bg-amber-950/60 border border-amber-400/40 px-3 py-2 text-[11px] font-bold text-amber-200 text-center">
+                      🔒 請先讓關主完成發獎，領獎後即可前往「線索冊」查看新線索
+                    </div>
                   )}
                 </div>
               )}
@@ -1787,18 +1823,70 @@ export function PuzzleShell<TState>({
                 )}
               </div>
 
-              {/* Exit Navigation (prominent once claimed, subtle before claiming) */}
-              <button
-                type="button"
-                onClick={onBackHome}
-                className={
-                  isClaimedAnywhere
-                    ? 'w-full min-h-[50px] px-4 py-3 rounded-xl pv-btn-brass font-extrabold text-sm tracking-wide'
-                    : 'w-full min-h-[50px] px-4 py-3 rounded-xl pv-btn-ghost font-bold text-sm'
-                }
-              >
-                🏠 完成，返回主頁
-              </button>
+              {/* Exit Navigation (locked with 2-step escape hatch before claiming, prominent once claimed) */}
+              {!isUnclaimedSolvedLock ? (
+                <button
+                  type="button"
+                  onClick={onBackHome}
+                  className="w-full min-h-[50px] px-4 py-3 rounded-xl pv-btn-brass font-extrabold text-sm tracking-wide"
+                >
+                  🏠 完成，返回主頁
+                </button>
+              ) : (
+                <div className="space-y-2">
+                  <div
+                    role="status"
+                    className="rounded-xl pv-well border border-amber-400/45 px-3.5 py-2.5 text-center text-xs font-bold text-amber-200 leading-relaxed"
+                  >
+                    🔒 關主尚未發獎・請出示此畫面予現場關主長按「關主確認發獎」，核銷完成後即可返回主頁
+                  </div>
+
+                  {!confirmLeaveUnclaimed ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        audioFX.playTick();
+                        setConfirmLeaveUnclaimed(true);
+                      }}
+                      className="w-full py-2 text-[11px] font-semibold text-[#9bb8ab] hover:text-gold-200 underline underline-offset-2"
+                    >
+                      需要臨時查看其他頁面？暫時離開
+                    </button>
+                  ) : (
+                    <div
+                      role="alert"
+                      className="rounded-xl bg-amber-950/75 border border-amber-400/55 p-3 space-y-2.5 text-center"
+                    >
+                      <div className="text-[11.5px] font-bold text-amber-100 leading-relaxed">
+                        ⚠️ 關主尚未發獎！確定暫時離開？稍後可點頂部「待領獎」橫幅隨時回到此兌獎頁
+                      </div>
+                      <div className="grid grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            audioFX.playTick();
+                            setConfirmLeaveUnclaimed(false);
+                          }}
+                          className="min-h-[42px] px-3 py-2 rounded-xl pv-btn-brass text-xs font-extrabold"
+                        >
+                          留在兌獎頁
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            audioFX.playTick();
+                            setConfirmLeaveUnclaimed(false);
+                            onBackHome();
+                          }}
+                          className="min-h-[42px] px-3 py-2 rounded-xl pv-btn-ghost text-xs font-bold text-amber-100"
+                        >
+                          確定暫時離開
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
             </section>
             );
           })()}

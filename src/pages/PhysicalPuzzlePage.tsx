@@ -356,6 +356,7 @@ export const PhysicalPuzzlePage: React.FC<PhysicalPuzzlePageProps> = ({
       meta={meta}
       onBackHome={onBackHome}
       onNavigate={onNavigate}
+      isGmMode={isGmMode}
       serverTimeOffsetMs={serverTimeOffsetMs}
     >
       {(ctx) => <PhysicalPuzzleBody def={def} ctx={ctx} />}

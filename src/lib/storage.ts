@@ -102,6 +102,18 @@ function readCookie(name: string): string | null {
   return null;
 }
 
+export const PUZZLE_SESSION_UPDATED_EVENT = 'polar-puzzle-session-updated';
+
+function emitPuzzleSessionUpdated(): void {
+  try {
+    if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+      window.dispatchEvent(new Event(PUZZLE_SESSION_UPDATED_EVENT));
+    }
+  } catch {
+    // ignore
+  }
+}
+
 export function savePuzzleSession<TState>(session: PuzzleSession<TState>): void {
   const keys = keyFor(session.puzzleId);
   const compact = encodeCompactMeta(session);
@@ -123,6 +135,7 @@ export function savePuzzleSession<TState>(session: PuzzleSession<TState>): void 
   } catch {
     // ignore
   }
+  emitPuzzleSessionUpdated();
 }
 
 export function clearPuzzleSession(puzzleId: string): void {
@@ -145,6 +158,7 @@ export function clearPuzzleSession(puzzleId: string): void {
   } catch {
     // ignore
   }
+  emitPuzzleSessionUpdated();
 }
 
 export function unclaimPuzzleReward<TState>(
@@ -302,4 +316,64 @@ export function formatMMSS(ms: number): string {
 
 export function formatClock(ms: number): string {
   return new Date(ms).toTimeString().slice(0, 8);
+}
+
+export interface UnclaimedSolvedPuzzleEntry {
+  puzzleId: string;
+  solvedAtMs: number;
+}
+
+const PUZZLE_STORAGE_PREFIX = 'polar_puzzle_v1_';
+const PRIZE_CACHE_STORAGE_PREFIX = 'polar_prize_cache_v1_';
+
+export function listUnclaimedSolvedPuzzles(cardSerial?: string | null): UnclaimedSolvedPuzzleEntry[] {
+  try {
+    if (typeof localStorage === 'undefined') return [];
+    const results: Array<{ puzzleId: string; solvedAtMs: number; sortMs: number }> = [];
+    const serial = typeof cardSerial === 'string' ? cardSerial.trim() : '';
+
+    for (let i = 0; i < localStorage.length; i += 1) {
+      const key = localStorage.key(i);
+      if (!key || !key.startsWith(PUZZLE_STORAGE_PREFIX)) continue;
+      const raw = localStorage.getItem(key);
+      if (!raw) continue;
+
+      let parsed: Partial<PuzzleSession> | null = null;
+      try {
+        parsed = JSON.parse(raw) as Partial<PuzzleSession>;
+      } catch {
+        continue;
+      }
+      if (!parsed || parsed.status !== 'solved' || parsed.claimedAtMs) continue;
+
+      const puzzleId =
+        typeof parsed.puzzleId === 'string' && parsed.puzzleId.trim()
+          ? parsed.puzzleId.trim()
+          : key.slice(PUZZLE_STORAGE_PREFIX.length);
+      if (!puzzleId) continue;
+
+      if (serial) {
+        try {
+          const cachedPrizeRaw = localStorage.getItem(
+            `${PRIZE_CACHE_STORAGE_PREFIX}${serial}__${puzzleId}`,
+          );
+          if (cachedPrizeRaw) {
+            const cachedPrize = JSON.parse(cachedPrizeRaw) as { status?: string };
+            if (cachedPrize?.status === 'redeemed') continue;
+          }
+        } catch {
+          // ignore malformed cache entry
+        }
+      }
+
+      const solvedAtMs = typeof parsed.solvedAtMs === 'number' ? parsed.solvedAtMs : 0;
+      const sortMs = solvedAtMs || (typeof parsed.startedAtMs === 'number' ? parsed.startedAtMs : 0);
+      results.push({ puzzleId, solvedAtMs, sortMs });
+    }
+
+    results.sort((a, b) => b.sortMs - a.sortMs);
+    return results.map(({ puzzleId, solvedAtMs }) => ({ puzzleId, solvedAtMs }));
+  } catch {
+    return [];
+  }
 }
