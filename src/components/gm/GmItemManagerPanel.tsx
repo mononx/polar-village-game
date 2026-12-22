@@ -29,12 +29,14 @@ import {
   deleteGameItemInCloud,
   exportDualCodeItemsCsv,
   generateItemId,
+  importPolarVillageItemListInCloud,
   resetGameItemUsesInCloud,
   saveGameItemInCloud,
   seedDemoGameItemsInCloud,
   setGameItemStatusInCloud,
   subscribeAllGameItemsGm,
 } from '../../lib/itemSystemGm';
+import { POLAR_VILLAGE_ITEM_LIST } from '../../data/polarVillageItemList';
 import { BottomSheetModal } from '../ui/BottomSheetModal';
 
 export interface GmItemManagerPanelProps {
@@ -82,6 +84,8 @@ export const GmItemManagerPanel: React.FC<GmItemManagerPanelProps> = ({
 
   const [busy, setBusy] = useState(false);
   const [seedBusy, setSeedBusy] = useState(false);
+  const [importBusy, setImportBusy] = useState(false);
+  const [confirmImportList, setConfirmImportList] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{ ok: boolean; message: string } | null>(null);
   const [logsExpanded, setLogsExpanded] = useState(false);
@@ -133,6 +137,12 @@ export const GmItemManagerPanel: React.FC<GmItemManagerPanelProps> = ({
     const id = window.setTimeout(() => setConfirmDeleteId(null), 4000);
     return () => window.clearTimeout(id);
   }, [confirmDeleteId]);
+
+  useEffect(() => {
+    if (!confirmImportList) return;
+    const id = window.setTimeout(() => setConfirmImportList(false), 5000);
+    return () => window.clearTimeout(id);
+  }, [confirmImportList]);
 
   const resetFormFields = () => {
     setEditingItem(null);
@@ -244,6 +254,42 @@ export const GmItemManagerPanel: React.FC<GmItemManagerPanelProps> = ({
           : `已補齊 ${res.count} 個示範道具（現有道具紀錄維持不變）！`,
     });
     onToast?.(res.count === 0 ? '示範道具皆已就緒' : `已新增 ${res.count} 個示範道具`);
+  };
+
+  const handleImportItemList = async () => {
+    if (!isCommand || importBusy) return;
+    if (!confirmImportList) {
+      audioFX.playWarningTick();
+      setConfirmImportList(true);
+      return;
+    }
+    setConfirmImportList(false);
+    audioFX.playTick();
+    setImportBusy(true);
+    const res = await importPolarVillageItemListInCloud(Date.now() + serverTimeOffsetRef.current);
+    setImportBusy(false);
+    if (!res.ok) {
+      audioFX.playError();
+      setFeedback({ ok: false, message: res.error });
+      return;
+    }
+    audioFX.playVictory();
+    const conflictNote =
+      res.conflicts.length > 0
+        ? ` ⚠️ ${res.conflicts.length} 件公開碼撞碼未匯入：${res.conflicts.join('；')}`
+        : '';
+    setFeedback({
+      ok: res.conflicts.length === 0,
+      message:
+        res.created === 0
+          ? `《極地山村》道具列表 ${res.total} 件全部已存在，本次沒有匯入任何道具（現有使用次數與狀態維持不變，未覆蓋）。`
+          : `已匯入 ${res.created} 件《極地山村》道具列表道具${res.skipped > 0 ? `、跳過 ${res.skipped} 件已存在` : ''}（玩家於 2.2 以私碼激活使用）。${conflictNote}`,
+    });
+    onToast?.(
+      res.created === 0
+        ? '道具列表已全部就緒'
+        : `已匯入 ${res.created} 件道具列表道具${res.conflicts.length > 0 ? `（${res.conflicts.length} 件撞碼未匯入）` : ''}`,
+    );
   };
 
   const handleShowQr = async (item: GameItemRecord) => {
@@ -366,7 +412,7 @@ export const GmItemManagerPanel: React.FC<GmItemManagerPanelProps> = ({
           即時連線：{syncConfigured ? liveStatus : '本機示範模式'} · 共 {items.length} 件道具
         </span>
         {isCommand && (
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex flex-wrap items-center gap-1.5 shrink-0">
             <button
               type="button"
               disabled={items.length === 0}
@@ -393,6 +439,25 @@ export const GmItemManagerPanel: React.FC<GmItemManagerPanelProps> = ({
             >
               <Download className="w-3.5 h-3.5" aria-hidden="true" />
               <span>匯出雙碼清單</span>
+            </button>
+            <button
+              type="button"
+              disabled={importBusy}
+              onClick={() => void handleImportItemList()}
+              className={`min-h-[38px] px-3 py-1 rounded-xl text-[11px] font-extrabold flex items-center gap-1 shrink-0 disabled:opacity-45 transition-colors ${
+                confirmImportList
+                  ? 'bg-crimson-700 border border-amber-300 text-white shadow'
+                  : 'pv-btn-brass'
+              }`}
+            >
+              <Download className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>
+                {importBusy
+                  ? '匯入中…'
+                  : confirmImportList
+                  ? `⚠️ 再點一次確認匯入《極地山村》道具列表 ${POLAR_VILLAGE_ITEM_LIST.length} 件`
+                  : `📥 匯入道具列表（${POLAR_VILLAGE_ITEM_LIST.length} 件）`}
+              </span>
             </button>
             <button
               type="button"

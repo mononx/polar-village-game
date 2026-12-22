@@ -27,6 +27,7 @@ import {
   type ItemStatus,
   type ItemUsageLogRecord,
 } from './itemSystem';
+import { POLAR_VILLAGE_ITEM_LIST } from '../data/polarVillageItemList';
 
 export const DEMO_GAME_ITEMS: GameItemRecord[] = [
   ...TESTING_GAME_ITEMS.map((item) => ({ ...item })),
@@ -544,6 +545,117 @@ export async function seedDemoGameItemsInCloud(
       await update(ref(db, ITEM_SYSTEM_ROOT), patch);
     }
     return { ok: true, count: createdCount };
+  } catch (err) {
+    return { ok: false, error: formatLiveSyncErrorZh(err) };
+  }
+}
+
+/**
+ * 一鍵匯入《極地山村》道具列表（Google Sheets snapshot，見 data/polarVillageItemList.ts）。
+ *
+ * 冪等設計：
+ * - id 已存在的道具一律跳過（保留現有使用次數與狀態，绝不覆蓋）；
+ * - 公開碼已被其他道具佔用時，該件不匯入並記入 conflicts 報告；
+ * - 新版道具模型無持有者欄位（玩家於 2.2 以私碼激活使用），故不涉及任何持有者索引。
+ */
+export async function importPolarVillageItemListInCloud(
+  nowMs = Date.now(),
+): Promise<
+  | { ok: true; created: number; skipped: number; conflicts: string[]; total: number }
+  | { ok: false; error: string }
+> {
+  const ts = Math.max(1, Math.floor(nowMs));
+  const sourceList: GameItemRecord[] = POLAR_VILLAGE_ITEM_LIST.map((item) => ({ ...item }));
+
+  if (!isLiveSyncConfigured()) {
+    const map = readLocalFallbackItemsMap(ts);
+    const pubHolder = new Map<string, string>();
+    for (const other of Object.values(map)) {
+      if (other.publicCode && !pubHolder.has(other.publicCode)) {
+        pubHolder.set(other.publicCode, other.id);
+      }
+    }
+    let createdCount = 0;
+    let skippedCount = 0;
+    const conflicts: string[] = [];
+    for (const item of sourceList) {
+      if (map[item.id]) {
+        skippedCount += 1;
+        continue;
+      }
+      const heldBy = pubHolder.get(item.publicCode);
+      if (heldBy && heldBy !== item.id) {
+        conflicts.push(`公開碼 ${item.publicCode} 已被 ${heldBy} 使用，「${item.name}」（${item.id}）未匯入`);
+        continue;
+      }
+      map[item.id] = { ...item, updatedAtMs: ts };
+      pubHolder.set(item.publicCode, item.id);
+      createdCount += 1;
+    }
+    if (createdCount > 0) {
+      writeLocalFallbackItemsMap(map);
+    }
+    return { ok: true, created: createdCount, skipped: skippedCount, conflicts, total: sourceList.length };
+  }
+
+  try {
+    const staffAuth = await ensureCommandAuthReady();
+    if (!staffAuth.ok) {
+      return { ok: false, error: '請先登入總控雲端帳號後再匯入道具列表' };
+    }
+    const [db, { get, ref, update }] = await Promise.all([
+      getFirebaseDatabaseLazy(),
+      import('firebase/database'),
+    ]);
+    const [existingSnap, mapSnap] = await Promise.all([
+      get(ref(db, `${ITEM_SYSTEM_ROOT}/secretItems`)),
+      get(ref(db, `${ITEM_SYSTEM_ROOT}/publicToSecret`)),
+    ]);
+    const existingObj = existingSnap.val();
+    const existingIds = new Set(
+      existingObj && typeof existingObj === 'object' && !Array.isArray(existingObj)
+        ? Object.keys(existingObj as Record<string, unknown>).map((k) => normalizeItemId(k))
+        : [],
+    );
+    const mapObj = mapSnap.val();
+    const pubHolder = new Map<string, string>();
+    if (mapObj && typeof mapObj === 'object' && !Array.isArray(mapObj)) {
+      for (const [pub, mappedId] of Object.entries(mapObj as Record<string, unknown>)) {
+        if (typeof mappedId !== 'string') continue;
+        const normId = normalizeItemId(mappedId);
+        const normPub = normalizeItemId(pub);
+        if (normId && normPub) pubHolder.set(normPub, normId);
+      }
+    }
+
+    const patch: Record<string, unknown> = {};
+    let createdCount = 0;
+    let skippedCount = 0;
+    const conflicts: string[] = [];
+    for (const item of sourceList) {
+      if (existingIds.has(item.id)) {
+        skippedCount += 1;
+        continue;
+      }
+      const heldBy = pubHolder.get(item.publicCode);
+      if (heldBy && heldBy !== item.id) {
+        conflicts.push(`公開碼 ${item.publicCode} 已被 ${heldBy} 使用，「${item.name}」（${item.id}）未匯入`);
+        continue;
+      }
+      const normalized: GameItemRecord = { ...item, updatedAtMs: ts };
+      patch[`secretItems/${item.id}`] = normalized;
+      patch[`publicStatus/${item.publicCode}`] = {
+        status: normalized.status === 'valid' ? 'valid' : 'invalid',
+        updatedAtMs: ts,
+      };
+      patch[`publicToSecret/${item.publicCode}`] = item.id;
+      pubHolder.set(item.publicCode, item.id);
+      createdCount += 1;
+    }
+    if (createdCount > 0) {
+      await update(ref(db, ITEM_SYSTEM_ROOT), patch);
+    }
+    return { ok: true, created: createdCount, skipped: skippedCount, conflicts, total: sourceList.length };
   } catch (err) {
     return { ok: false, error: formatLiveSyncErrorZh(err) };
   }
