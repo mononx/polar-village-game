@@ -135,19 +135,7 @@ export const PHYSICAL_PUZZLES: PhysicalPuzzleDef[] = [
     hint: '對照山村地圖上崇基湖畔商號的房間編號（3 位數字）。',
   },
   makePlaceholderSlot({ slug: 'shi-r3-2', code: '史 R3.2', lookupCode: 'S302', stage: 'R3', category: '失落村史' }),
-  {
-    slug: 'shi-r4-1',
-    code: '史 R4.1',
-    lookupCode: 'S401',
-    stage: 'R4',
-    category: '失落村史',
-    title: '星門密錄',
-    prompt: '依據實體題紙上的山村終端卷宗編號，解讀底層禁室的最終門號代碼。',
-    answerPlaceholder: '輸入 3 位門號或代號',
-    acceptedAnswers: ['330', 'INNO330', '大學站'],
-    durationSec: 300,
-    hint: '留意大學站旁反省室所在的建築與房間編號。',
-  },
+
   makePlaceholderSlot({ slug: 'shi-r4-2', code: '史 R4.2', lookupCode: 'S402', stage: 'R4', category: '失落村史' }),
   {
     slug: 'yi-r1-2',
@@ -176,7 +164,7 @@ export const PHYSICAL_PUZZLES: PhysicalPuzzleDef[] = [
     durationSec: 300,
     hint: '數算每段節拍中大鐘響起的次數，依序由左至右排列。',
   },
-  makePlaceholderSlot({ slug: 'yi-r2-2', code: '憶 R2.2', lookupCode: 'Y202', stage: 'R2', category: '憶念迴響' }),
+
   makePlaceholderSlot({ slug: 'yi-r2-3', code: '憶 R2.3', lookupCode: 'Y203', stage: 'R2', category: '憶念迴響' }),
   makePlaceholderSlot({ slug: 'yi-r3-1', code: '憶 R3.1', lookupCode: 'Y301', stage: 'R3', category: '憶念迴響' }),
   makePlaceholderSlot({ slug: 'yi-r3-2', code: '憶 R3.2', lookupCode: 'Y302', stage: 'R3', category: '憶念迴響' }),
