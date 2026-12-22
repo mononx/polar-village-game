@@ -9,7 +9,13 @@ import {
   runTransactionWithLiveSeed,
   subscribeAuthedRtdbValue,
 } from './liveSync';
-import { getAllOfficialCardSerials, isCanonicalCardSerialKey, toPlayerProfileKey } from './playerConfig';
+import {
+  OFFICIAL_PLAYER_COUNT,
+  clampPlayerCount,
+  getAllOfficialCardSerials,
+  isCanonicalCardSerialKey,
+  toPlayerProfileKey,
+} from './playerConfig';
 import {
   ensurePlayerAuthWithOwnerSync,
   ensurePlayerCloudAuth,
@@ -38,6 +44,8 @@ export interface SnitchPick {
 
 export interface SnitchConfig {
   requiredCount: number;
+  playerCount: number;
+  randomizedAtMs?: number;
   updatedAtMs: number;
 }
 
@@ -110,6 +118,7 @@ export function onTriggerExposePunishment(
 
 export const DEFAULT_SNITCH_CONFIG: SnitchConfig = {
   requiredCount: DEFAULT_SNITCH_TARGET_COUNT,
+  playerCount: OFFICIAL_PLAYER_COUNT,
   updatedAtMs: 0,
 };
 
@@ -141,27 +150,33 @@ export function parseSnitchConfig(raw: unknown): SnitchConfig {
     return { ...DEFAULT_SNITCH_CONFIG };
   }
   const obj = raw as Record<string, unknown>;
+  const playerCount = clampPlayerCount(obj.playerCount);
+  const randomizedAtMs =
+    typeof obj.randomizedAtMs === 'number' && Number.isFinite(obj.randomizedAtMs) && obj.randomizedAtMs > 0
+      ? Math.floor(obj.randomizedAtMs)
+      : undefined;
   const updatedAtMs =
     typeof obj.updatedAtMs === 'number' && Number.isFinite(obj.updatedAtMs)
       ? Math.max(0, Math.floor(obj.updatedAtMs))
       : 0;
   return {
     requiredCount: DEFAULT_SNITCH_TARGET_COUNT,
+    playerCount,
+    ...(randomizedAtMs !== undefined ? { randomizedAtMs } : {}),
     updatedAtMs,
   };
 }
 
-export function buildDefaultSnitchRoster(): SnitchRosterEntry[] {
-  return getAllOfficialCardSerials().map((cardSerial) => ({
+export function buildDefaultSnitchRoster(playerCount = OFFICIAL_PLAYER_COUNT): SnitchRosterEntry[] {
+  return getAllOfficialCardSerials(clampPlayerCount(playerCount)).map((cardSerial) => ({
     cardSerial,
     playerName: `村民 ${cardSerial}`,
   }));
 }
 
-export function parseSnitchRoster(raw: unknown): SnitchRosterEntry[] {
-  const base = buildDefaultSnitchRoster();
+export function parseSnitchRoster(raw: unknown, playerCount?: number): SnitchRosterEntry[] {
   if (!raw || typeof raw !== 'object') {
-    return base;
+    return buildDefaultSnitchRoster(playerCount ?? OFFICIAL_PLAYER_COUNT);
   }
   const map = new Map<string, string>();
   for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
@@ -181,7 +196,14 @@ export function parseSnitchRoster(raw: unknown): SnitchRosterEntry[] {
       map.set(serial, name);
     }
   }
-  return base.map((entry) => ({
+  let effectiveCount = OFFICIAL_PLAYER_COUNT;
+  if (playerCount !== undefined) {
+    effectiveCount = clampPlayerCount(playerCount);
+  } else if (map.size > 0) {
+    const maxSerial = Math.max(...Array.from(map.keys()).map(Number));
+    effectiveCount = clampPlayerCount(maxSerial);
+  }
+  return buildDefaultSnitchRoster(effectiveCount).map((entry) => ({
     cardSerial: entry.cardSerial,
     playerName: map.get(entry.cardSerial) || entry.playerName,
   }));
@@ -272,7 +294,7 @@ export function parseSnitchAttempt(
   };
 }
 
-const EXPOSURE_REPORTER_KEY_RE = /^player_([1-9]|[1-3][0-9]|40)$/;
+const EXPOSURE_REPORTER_KEY_RE = /^player_([1-9]|[1-4][0-9]|50)$/;
 
 /**
  * Parses an exposure record with STRICTLY DECOUPLED jail state.

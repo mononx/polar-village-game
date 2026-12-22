@@ -14,11 +14,20 @@ import { audioFX } from '../../lib/audio';
 import { isLiveSyncConfigured } from '../../lib/firebaseConfig';
 import type { LiveConnectionStatus, StaffCloudRole } from '../../lib/liveSync';
 import type { PlayerPlotRecord } from '../../lib/personalPlot';
-import { OFFICIAL_PLAYER_COUNT, formatPlayerLabel } from '../../lib/playerConfig';
 import {
+  MAX_PLAYER_COUNT,
+  MIN_PLAYER_COUNT,
+  OFFICIAL_PLAYER_COUNT,
+  clampPlayerCount,
+  computeDynamicFactionCounts,
+  formatPlayerLabel,
+} from '../../lib/playerConfig';
+import {
+  DEFAULT_SNITCH_CONFIG,
   DEFAULT_SNITCH_TARGET_COUNT,
   JAIL_THRESHOLD,
   type SnitchAttemptRecord,
+  type SnitchConfig,
   type SnitchExposureRecord,
   type SnitchFaction,
   type SnitchSubmissionRecord,
@@ -26,10 +35,11 @@ import {
 import {
   clearAllSnitchSubmissionsInCloud,
   forceJailPlayerInCloud,
+  randomizeAndSyncFactionsToCloud,
   resetPlayerSnitchInCloud,
   savePlayerFactionInCloud,
   subscribeGmSnitchOverview,
-  syncOfficialFactionsToCloud,
+  updatePlayerCountPreservingFactionsInCloud,
   updateSnitchRequiredCountInCloud,
   type GmFactionEntry,
 } from '../../lib/snitchSystemGm';
@@ -77,6 +87,7 @@ export const GmSnitchPanel: React.FC<GmSnitchPanelProps> = ({
   );
   const isCommand = !syncConfigured || cloudRole === 'command';
 
+  const [snitchConfig, setSnitchConfig] = useState<SnitchConfig>({ ...DEFAULT_SNITCH_CONFIG });
   const [factions, setFactions] = useState<GmFactionEntry[]>([]);
   const [submissions, setSubmissions] = useState<SnitchSubmissionRecord[]>([]);
   const [attempts, setAttempts] = useState<SnitchAttemptRecord[]>([]);
@@ -88,6 +99,9 @@ export const GmSnitchPanel: React.FC<GmSnitchPanelProps> = ({
   const [tableSort, setTableSort] = useState<TableSort>('exposed_desc');
   const [logsExpanded, setLogsExpanded] = useState<boolean>(false);
   const [settingsExpanded, setSettingsExpanded] = useState<boolean>(false);
+  const [factionSetupOpen, setFactionSetupOpen] = useState<boolean>(false);
+  const [draftPlayerCount, setDraftPlayerCount] = useState<number>(OFFICIAL_PLAYER_COUNT);
+  const [confirmRandomize, setConfirmRandomize] = useState<boolean>(false);
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [confirmClearAll, setConfirmClearAll] = useState<boolean>(false);
   const [confirmForceJailCard, setConfirmForceJailCard] = useState<string | null>(null);
@@ -96,6 +110,12 @@ export const GmSnitchPanel: React.FC<GmSnitchPanelProps> = ({
   const serverTimeOffsetRef = useRef(serverTimeOffsetMs);
   serverTimeOffsetRef.current = serverTimeOffsetMs;
   const autoHealedConfigRef = useRef<boolean>(false);
+
+  const activePlayerCount = snitchConfig.playerCount;
+
+  useEffect(() => {
+    setDraftPlayerCount(activePlayerCount);
+  }, [activePlayerCount]);
 
   useEffect(() => {
     if (syncConfigured && !isCommand) {
@@ -107,8 +127,9 @@ export const GmSnitchPanel: React.FC<GmSnitchPanelProps> = ({
       return;
     }
     return subscribeGmSnitchOverview({
-      onConfig: () => {
+      onConfig: (cfg) => {
         setSyncError('');
+        setSnitchConfig(cfg);
       },
       onRawRequiredCount: (rawCount) => {
         if (
@@ -139,6 +160,12 @@ export const GmSnitchPanel: React.FC<GmSnitchPanelProps> = ({
     const id = window.setTimeout(() => setConfirmClearAll(false), 4000);
     return () => window.clearTimeout(id);
   }, [confirmClearAll]);
+
+  useEffect(() => {
+    if (!confirmRandomize) return;
+    const id = window.setTimeout(() => setConfirmRandomize(false), 4500);
+    return () => window.clearTimeout(id);
+  }, [confirmRandomize]);
 
   useEffect(() => {
     if (!confirmForceJailCard) return;
@@ -192,7 +219,7 @@ export const GmSnitchPanel: React.FC<GmSnitchPanelProps> = ({
 
   const baseRows = useMemo(
     () =>
-      Array.from({ length: OFFICIAL_PLAYER_COUNT }, (_, idx) => {
+      Array.from({ length: activePlayerCount }, (_, idx) => {
         const cardSerial = String(idx + 1);
         const exp = exposures[cardSerial] ?? null;
         const sub = submissionMap.get(cardSerial) ?? null;
@@ -211,8 +238,13 @@ export const GmSnitchPanel: React.FC<GmSnitchPanelProps> = ({
           snitchStatus: sub?.reportStatus === 'used' ? ('used' as const) : ('unused' as const),
         };
       }),
-    [exposures, submissionMap, factionMap, playerNames, cluesCountMap, plotNameMap],
+    [activePlayerCount, exposures, submissionMap, factionMap, playerNames, cluesCountMap, plotNameMap],
   );
+
+  const currentVaultBlue = useMemo(() => baseRows.filter((r) => r.faction === 'blue').length, [baseRows]);
+  const currentVaultRed = useMemo(() => baseRows.filter((r) => r.faction === 'red').length, [baseRows]);
+  const activeTarget = useMemo(() => computeDynamicFactionCounts(activePlayerCount), [activePlayerCount]);
+  const draftTarget = useMemo(() => computeDynamicFactionCounts(draftPlayerCount), [draftPlayerCount]);
 
   const jailedCount = useMemo(() => baseRows.filter((r) => r.isJailed).length, [baseRows]);
   const highRiskCount = useMemo(
@@ -270,19 +302,31 @@ export const GmSnitchPanel: React.FC<GmSnitchPanelProps> = ({
     onToast?.(`已收押 ${formatPlayerLabel(cardSerial)}`);
   };
 
-  const handleSyncOfficialFactions = async () => {
+  const buildExistingNamesMap = (): Record<string, string> => {
+    const existingNames: Record<string, string> = {};
+    for (let n = 1; n <= MAX_PLAYER_COUNT; n += 1) {
+      const serial = String(n);
+      const name = playerNames[serial]?.trim() || factionMap.get(serial)?.playerName?.trim();
+      if (name) existingNames[serial] = name;
+    }
+    return existingNames;
+  };
+
+  const handleRandomizeFactions = async () => {
     if (!isCommand || busyKey) return;
-    audioFX.playTick();
+    if (!confirmRandomize) {
+      audioFX.playWarningTick();
+      setConfirmRandomize(true);
+      return;
+    }
+    setConfirmRandomize(false);
     setBusyKey('sync');
     setFeedback(null);
-    const existingNames: Record<string, string> = {};
-    for (const f of factions) {
-      existingNames[f.cardSerial] = playerNames[f.cardSerial] || f.playerName;
-    }
-    const res = await syncOfficialFactionsToCloud(
-      existingNames,
-      Date.now() + serverTimeOffsetRef.current,
-    );
+    const res = await randomizeAndSyncFactionsToCloud({
+      playerCount: draftPlayerCount,
+      existingNames: buildExistingNamesMap(),
+      nowMs: Date.now() + serverTimeOffsetRef.current,
+    });
     setBusyKey(null);
     if (!res.ok) {
       audioFX.playError();
@@ -290,17 +334,65 @@ export const GmSnitchPanel: React.FC<GmSnitchPanelProps> = ({
       return;
     }
     audioFX.playVictory();
-    setFeedback({ ok: true, message: `已同步 ${res.count} 位官方村民陣營至雲端保密庫！` });
-    onToast?.('已同步官方陣營保密庫');
+    setFeedback({
+      ok: true,
+      message: `已隨機派發 ${res.count} 人陣營（🔵 藍隊 ${res.blueCount} 人 ／ 🔴 紅隊 ${res.redCount} 人）並同步至保密庫！`,
+    });
+    onToast?.(`已隨機派發 ${res.count} 人陣營（藍 ${res.blueCount}：紅 ${res.redCount}）`);
   };
 
-  const handleToggleFaction = async (entry: GmFactionEntry) => {
+  const handleResizePreservingFactions = async () => {
     if (!isCommand || busyKey) return;
-    const nextFaction: SnitchFaction = entry.faction === 'red' ? 'blue' : 'red';
-    setBusyKey(`fac:${entry.cardSerial}`);
+    setConfirmRandomize(false);
+    setBusyKey('resize');
+    setFeedback(null);
+    const res = await updatePlayerCountPreservingFactionsInCloud({
+      playerCount: draftPlayerCount,
+      existingFactions: factions,
+      existingNames: buildExistingNamesMap(),
+      nowMs: Date.now() + serverTimeOffsetRef.current,
+    });
+    setBusyKey(null);
+    if (!res.ok) {
+      audioFX.playError();
+      setFeedback({ ok: false, message: res.error });
+      return;
+    }
+    audioFX.playVictory();
+    setFeedback({
+      ok: true,
+      message: `已調整人數為 ${res.playerCount} 人（保留既有陣營，補齊 ${res.addedCount} 人、清除 ${res.removedCount} 筆溢位）→ 藍 ${res.blueCount} ／ 紅 ${res.redCount}。`,
+    });
+    onToast?.(`已調整人數為 ${res.playerCount} 人`);
+  };
+
+  const handleCopyFactionRoster = async () => {
+    const blues = baseRows.filter((r) => r.faction === 'blue').map((r) => r.cardSerial);
+    const reds = baseRows.filter((r) => r.faction === 'red').map((r) => r.cardSerial);
+    const lines = baseRows.map(
+      (r) => `${r.cardSerial}號 ${r.playerName}：${r.faction === 'blue' ? '🔵藍' : r.faction === 'red' ? '🔴紅' : '未設'}`,
+    );
+    const text =
+      `《聖誕極地山村》陣營對照名單（共 ${activePlayerCount} 人｜藍 ${blues.length}：紅 ${reds.length}）\n` +
+      `🔵 藍隊 (${blues.length})：${blues.join(', ') || '無'}\n` +
+      `🔴 紅隊 (${reds.length})：${reds.join(', ') || '無'}\n\n` +
+      lines.join('\n');
+    try {
+      await navigator.clipboard.writeText(text);
+      onToast?.('已複製陣營對照名單！');
+      setFeedback({ ok: true, message: '已複製陣營對照名單，可直接貼到群組或對照實體卡。' });
+    } catch {
+      setFeedback({ ok: true, message: text });
+    }
+    audioFX.playTick();
+  };
+
+  const handleSetPlayerFaction = async (cardSerial: string, nextFaction: SnitchFaction) => {
+    if (!isCommand || busyKey) return;
+    setBusyKey(`fac:${cardSerial}`);
     const res = await savePlayerFactionInCloud(
-      entry.cardSerial,
-      resolveName(entry.cardSerial),
+      cardSerial,
+      resolveName(cardSerial),
       nextFaction,
       Date.now() + serverTimeOffsetRef.current,
     );
@@ -311,6 +403,11 @@ export const GmSnitchPanel: React.FC<GmSnitchPanelProps> = ({
       return;
     }
     audioFX.playTick();
+    onToast?.(`${formatPlayerLabel(cardSerial)} 已設為${nextFaction === 'red' ? '🔴 紅隊' : '🔵 藍隊'}`);
+  };
+
+  const handleToggleFaction = async (entry: GmFactionEntry) => {
+    await handleSetPlayerFaction(entry.cardSerial, entry.faction === 'red' ? 'blue' : 'red');
   };
 
   const handleResetOne = async (cardSerial: string) => {
@@ -357,7 +454,7 @@ export const GmSnitchPanel: React.FC<GmSnitchPanelProps> = ({
               <span>須登入總控帳號方可檢視陣營總覽</span>
             </div>
             <div className="text-[11px] text-sky-200/85">
-              登入後可監控 40 位玩家陣營、被指證次數與執行強制坐監（釋放僅限獄卒）。
+              登入後可監控 {activePlayerCount} 位玩家陣營、被指證次數與執行強制坐監（釋放僅限獄卒）。
             </div>
           </div>
           {onOpenCloudLogin && (
@@ -412,10 +509,158 @@ export const GmSnitchPanel: React.FC<GmSnitchPanelProps> = ({
         <div className="rounded-2xl pv-well border border-gold-400/35 p-2.5">
           <div className="text-[10.5px] font-bold text-[#bfd7cd]">已篤灰</div>
           <div className="font-mono tabular-nums text-xl font-extrabold text-gold-200 mt-0.5">
-            {submissions.length}/{OFFICIAL_PLAYER_COUNT}
+            {submissions.length}/{activePlayerCount}
           </div>
         </div>
       </div>
+
+      {/* 1B. Collapsible Player Count & 1:2 Randomized Faction Setup (GM ONLY) */}
+      {isCommand && (
+        <section className="rounded-2xl pv-well border border-gold-400/40 p-3 space-y-2.5">
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <div className="min-w-0 space-y-0.5">
+              <div className="font-serif text-xs font-extrabold text-gold-200">
+                🎲 人數與陣營派發（藍:紅 = 1:2）
+              </div>
+              <div className="text-[10.5px] font-mono text-[#b7cfc5]">
+                全場 <strong className="text-white">{activePlayerCount}</strong> 人｜🔵 藍{' '}
+                <strong className="text-sky-200">{currentVaultBlue}</strong> ／ 🔴 紅{' '}
+                <strong className="text-rose-200">{currentVaultRed}</strong>
+                {activeTarget.blueCount !== currentVaultBlue || activeTarget.redCount !== currentVaultRed
+                  ? `（目標 1:2 → 藍 ${activeTarget.blueCount}：紅 ${activeTarget.redCount}）`
+                  : '（符合 1:2）'}
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                audioFX.playTick();
+                setFactionSetupOpen((v) => !v);
+              }}
+              aria-expanded={factionSetupOpen}
+              className="min-h-[34px] px-2.5 py-1 rounded-lg pv-btn-ghost border border-gold-400/40 text-[10.5px] font-extrabold text-gold-200 shrink-0"
+            >
+              {factionSetupOpen ? '收合 ▴' : '調整人數／隨機派發 ▾'}
+            </button>
+          </div>
+
+          {(factionSetupOpen || factions.length === 0) && (
+            <div className="space-y-2.5 pt-2 border-t border-white/10">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-[11px] font-bold text-[#cfe3da]">
+                  總人數（{MIN_PLAYER_COUNT}–{MAX_PLAYER_COUNT} 人）：
+                </span>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    aria-label="總人數減 1"
+                    onClick={() => setDraftPlayerCount((n) => clampPlayerCount(n - 1))}
+                    className="w-8 h-8 rounded-lg pv-btn-ghost font-mono text-sm font-extrabold flex items-center justify-center"
+                  >
+                    −
+                  </button>
+                  <input
+                    type="number"
+                    inputMode="numeric"
+                    min={MIN_PLAYER_COUNT}
+                    max={MAX_PLAYER_COUNT}
+                    aria-label="調整全場總人數"
+                    value={draftPlayerCount}
+                    onChange={(e) => {
+                      const val = Number(e.target.value);
+                      if (Number.isFinite(val)) setDraftPlayerCount(val);
+                    }}
+                    onBlur={() => setDraftPlayerCount((n) => clampPlayerCount(n))}
+                    className="w-14 h-8 rounded-lg bg-pine-950/95 border border-gold-500/40 text-center font-mono tabular-nums text-sm font-extrabold text-gold-200 focus:outline-none focus:border-gold-300"
+                  />
+                  <button
+                    type="button"
+                    aria-label="總人數加 1"
+                    onClick={() => setDraftPlayerCount((n) => clampPlayerCount(n + 1))}
+                    className="w-8 h-8 rounded-lg pv-btn-brass font-mono text-sm font-extrabold flex items-center justify-center"
+                  >
+                    +
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap gap-1.5">
+                {[30, 36, 40, 45, 50].map((preset) => (
+                  <button
+                    key={preset}
+                    type="button"
+                    onClick={() => {
+                      audioFX.playTick();
+                      setDraftPlayerCount(preset);
+                    }}
+                    className={`px-2.5 py-1 rounded-full font-mono text-[10.5px] font-extrabold border ${
+                      clampPlayerCount(draftPlayerCount) === preset
+                        ? 'bg-gold-400 text-pine-950 border-gold-200'
+                        : 'bg-black/25 text-[#bfd7cd] border-white/15'
+                    }`}
+                  >
+                    {preset} 人
+                  </button>
+                ))}
+              </div>
+
+              <div className="rounded-lg bg-black/30 border border-gold-500/25 px-3 py-2 text-[11px] font-mono text-[#dceae3]">
+                目標比例（藍:紅 = 1:2）：共{' '}
+                <strong className="text-gold-200">{draftTarget.totalPlayers}</strong> 人 → 🔵 藍隊{' '}
+                <strong className="text-sky-200">{draftTarget.blueCount}</strong> 人 ／ 🔴 紅隊{' '}
+                <strong className="text-rose-200">{draftTarget.redCount}</strong> 人
+              </div>
+
+              <button
+                type="button"
+                disabled={busyKey !== null}
+                onClick={() => void handleRandomizeFactions()}
+                className={`w-full min-h-[42px] rounded-xl font-extrabold text-xs border flex items-center justify-center gap-1.5 disabled:opacity-50 ${
+                  confirmRandomize
+                    ? 'bg-amber-400 border-amber-200 text-pine-950'
+                    : 'pv-btn-brass'
+                }`}
+              >
+                <Sparkles className="w-4 h-4 shrink-0" aria-hidden="true" />
+                <span>
+                  {busyKey === 'sync'
+                    ? '派發同步中…'
+                    : confirmRandomize
+                    ? `⚠️ 再點確認重新洗牌 ${draftTarget.totalPlayers} 人（覆寫現有陣營）`
+                    : `🎲 隨機派發 ${draftTarget.totalPlayers} 人陣營（藍 ${draftTarget.blueCount}：紅 ${draftTarget.redCount}）`}
+                </span>
+              </button>
+
+              <div className="flex flex-wrap gap-2">
+                {clampPlayerCount(draftPlayerCount) !== activePlayerCount && (
+                  <button
+                    type="button"
+                    disabled={busyKey !== null}
+                    onClick={() => void handleResizePreservingFactions()}
+                    className="flex-1 min-h-[38px] px-3 rounded-xl pv-btn-ghost border border-emerald-400/45 text-emerald-200 text-[11px] font-extrabold disabled:opacity-50"
+                  >
+                    {busyKey === 'resize'
+                      ? '調整中…'
+                      : `套用人數 ${draftTarget.totalPlayers} 人（保留既有陣營）`}
+                  </button>
+                )}
+                {baseRows.some((r) => r.faction) && (
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyFactionRoster()}
+                    className="flex-1 min-h-[38px] px-3 rounded-xl pv-btn-ghost border border-gold-400/35 text-gold-200 text-[11px] font-extrabold"
+                  >
+                    📋 複製陣營名單（對照實體卡）
+                  </button>
+                )}
+              </div>
+              <p className="text-[10px] text-[#9ebbb0] leading-snug">
+                提示：發放實體卡後，直接點擊下方每位玩家的「紅隊／藍隊」標籤即可單筆修改陣營。
+              </p>
+            </div>
+          )}
+        </section>
+      )}
 
       {/* 2. Unified Snitch & Player Status Table */}
       <section className="rounded-2xl pv-gold-card p-3.5 space-y-2.5">
@@ -426,7 +671,7 @@ export const GmSnitchPanel: React.FC<GmSnitchPanelProps> = ({
               <span>篤灰與玩家狀態總覽</span>
             </h3>
             <p className="text-[10.5px] text-[#9ebbb0] mt-0.5">
-              陣營與監獄控管（總控可強制坐監，解除坐監僅限獄卒帳戶）
+              點擊紅／藍標籤可直接切換玩家陣營以配合實體卡（解除坐監僅限獄卒帳戶）
             </p>
           </div>
           <button
@@ -434,14 +679,14 @@ export const GmSnitchPanel: React.FC<GmSnitchPanelProps> = ({
             onClick={() => setTableSort((s) => (s === 'exposed_desc' ? 'card_asc' : 'exposed_desc'))}
             className="min-h-[34px] px-2.5 py-1 rounded-lg pv-well border border-gold-400/35 text-[10.5px] font-bold text-gold-200 shrink-0"
           >
-            排序：{tableSort === 'exposed_desc' ? '被指證高→低' : '編號 1→40'}
+            排序：{tableSort === 'exposed_desc' ? '被指證高→低' : `編號 1→${activePlayerCount}`}
           </button>
         </div>
 
         <div className="flex items-center gap-1.5 flex-wrap">
           {(
             [
-              { id: 'all', label: `全部 (${OFFICIAL_PLAYER_COUNT})` },
+              { id: 'all', label: `全部 (${activePlayerCount})` },
               { id: 'jailed', label: `坐監中 (${jailedCount})` },
               { id: 'high_risk', label: `高危被指認 ≥ 3 次 (${highRiskCount})` },
             ] as const
@@ -496,7 +741,32 @@ export const GmSnitchPanel: React.FC<GmSnitchPanelProps> = ({
                       <span className="font-bold text-white truncate max-w-[120px]">
                         {row.playerName}
                       </span>
-                      {row.faction ? (
+                      {isCommand ? (
+                        <button
+                          type="button"
+                          disabled={busyKey === `fac:${row.cardSerial}`}
+                          onClick={() =>
+                            void handleSetPlayerFaction(
+                              row.cardSerial,
+                              row.faction === 'red' ? 'blue' : 'red',
+                            )
+                          }
+                          title="點擊切換紅／藍陣營（配合實體卡）"
+                          className={`px-2 py-0.5 rounded border text-[10px] font-extrabold transition-colors active:scale-95 disabled:opacity-50 ${
+                            row.faction === 'red'
+                              ? 'bg-crimson-800/90 border-rose-400/60 text-rose-100'
+                              : row.faction === 'blue'
+                              ? 'bg-sky-900/90 border-sky-400/60 text-sky-100'
+                              : 'bg-black/40 border-white/20 text-[#9ebbb0]'
+                          }`}
+                        >
+                          {row.faction === 'red'
+                            ? '🔴 紅隊 ⇄'
+                            : row.faction === 'blue'
+                            ? '🔵 藍隊 ⇄'
+                            : '未設（點擊設定）'}
+                        </button>
+                      ) : row.faction ? (
                         <span
                           className={`px-1.5 py-0.5 rounded text-[9.5px] font-extrabold ${
                             row.faction === 'red'
@@ -679,7 +949,7 @@ export const GmSnitchPanel: React.FC<GmSnitchPanelProps> = ({
             className="w-full flex items-center justify-between gap-2 text-left"
           >
             <span className="font-serif text-sm font-extrabold text-gold-200">
-              ⚙️ 參數設定與 40 位陣營保密庫（{liveStatus}）
+              ⚙️ 參數設定與 {activePlayerCount} 位陣營保密庫（{liveStatus}）
             </span>
             {settingsExpanded ? (
               <ChevronUp className="w-4 h-4 text-gold-300 shrink-0" aria-hidden="true" />
@@ -703,11 +973,19 @@ export const GmSnitchPanel: React.FC<GmSnitchPanelProps> = ({
                 <button
                   type="button"
                   disabled={busyKey === 'sync'}
-                  onClick={() => void handleSyncOfficialFactions()}
-                  className="w-full min-h-[44px] rounded-xl pv-btn-brass font-extrabold text-xs flex items-center justify-center gap-1.5 disabled:opacity-50"
+                  onClick={() => void handleRandomizeFactions()}
+                  className={`w-full min-h-[44px] rounded-xl font-extrabold text-xs border flex items-center justify-center gap-1.5 disabled:opacity-50 ${
+                    confirmRandomize ? 'bg-amber-400 border-amber-200 text-pine-950' : 'pv-btn-brass'
+                  }`}
                 >
                   <Sparkles className="w-4 h-4 shrink-0" aria-hidden="true" />
-                  <span>{busyKey === 'sync' ? '同步中…' : '✨ 同步官方 40 位村民陣營至保密庫'}</span>
+                  <span>
+                    {busyKey === 'sync'
+                      ? '派發同步中…'
+                      : confirmRandomize
+                      ? `⚠️ 再點確認洗牌 ${draftTarget.totalPlayers} 人陣營`
+                      : `🎲 隨機派發 ${draftTarget.totalPlayers} 人陣營（藍 ${draftTarget.blueCount}：紅 ${draftTarget.redCount}）`}
+                  </span>
                 </button>
               )}
 

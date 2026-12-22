@@ -13,7 +13,8 @@ import {
 import { audioFX } from '../lib/audio';
 import { isValidOfficialCardSerial } from '../data/cards';
 import { isLiveSyncConfigured } from '../lib/firebaseConfig';
-import { getAllOfficialCardSerials, OFFICIAL_CARD_RANGE_LABEL } from '../lib/playerConfig';
+import { getAllOfficialCardSerials, formatCardRangeLabel, OFFICIAL_PLAYER_COUNT } from '../lib/playerConfig';
+import { subscribeSnitchConfig } from '../lib/snitchSystem';
 import {
   PLAYER_IDENTITY_EVENT,
   bindPlayerCardInCloud,
@@ -48,7 +49,15 @@ export const PermanentRiddlePage: React.FC<PermanentRiddlePageProps> = ({
   onNavigate,
 }) => {
   const syncConfigured = useMemo(() => isLiveSyncConfigured(), []);
-  const officialSerials = useMemo(() => getAllOfficialCardSerials(), []);
+  const [activePlayerCount, setActivePlayerCount] = useState<number>(OFFICIAL_PLAYER_COUNT);
+  const cardRangeLabel = useMemo(() => formatCardRangeLabel(activePlayerCount), [activePlayerCount]);
+  const officialSerials = useMemo(() => getAllOfficialCardSerials(activePlayerCount), [activePlayerCount]);
+
+  useEffect(() => {
+    return subscribeSnitchConfig({
+      onConfig: (cfg) => setActivePlayerCount(cfg.playerCount),
+    });
+  }, []);
 
   const [identity, setIdentity] = useState<PlayerIdentity | null>(() => loadPlayerIdentity());
   const [draftSerial, setDraftSerial] = useState<string>(() => loadPlayerIdentity()?.cardSerial ?? '');
@@ -116,7 +125,7 @@ export const PermanentRiddlePage: React.FC<PermanentRiddlePageProps> = ({
     const cleanName = draftName.trim().slice(0, 32);
     if (!isValidCardSerialFormat(normSerial) || !isValidOfficialCardSerial(normSerial)) {
       audioFX.playError();
-      setBindError(`請選擇或輸入有效臨時村民證編號（${OFFICIAL_CARD_RANGE_LABEL}）。`);
+      setBindError(`請選擇或輸入有效臨時村民證編號（${cardRangeLabel}）。`);
       return;
     }
     if (!cleanName) {
@@ -282,7 +291,7 @@ export const PermanentRiddlePage: React.FC<PermanentRiddlePageProps> = ({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <div>
               <label htmlFor="riddle-card-select" className="block text-[11px] font-bold text-gold-300 mb-1">
-                玩家數字編號（{OFFICIAL_CARD_RANGE_LABEL}）
+                玩家數字編號（{cardRangeLabel}）
               </label>
               <select
                 id="riddle-card-select"
@@ -293,7 +302,7 @@ export const PermanentRiddlePage: React.FC<PermanentRiddlePageProps> = ({
                 }}
                 className="w-full min-h-[44px] px-3 py-2 rounded-xl pv-well border border-gold-500/35 font-mono text-xs font-bold text-white"
               >
-                <option value="">選擇 {OFFICIAL_CARD_RANGE_LABEL}</option>
+                <option value="">選擇 {cardRangeLabel}</option>
                 {officialSerials.map((s) => (
                   <option key={s} value={s}>
                     {s} 號

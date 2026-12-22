@@ -1,5 +1,5 @@
 import { fnv1aHash } from '../lib/prng';
-import { OFFICIAL_PLAYER_COUNT } from '../lib/playerConfig';
+import { MAX_PLAYER_COUNT, OFFICIAL_PLAYER_COUNT } from '../lib/playerConfig';
 
 /**
  * Hashed ID Card & Anti-Counterfeit Registry for 《聖誕極地山村》.
@@ -7,7 +7,7 @@ import { OFFICIAL_PLAYER_COUNT } from '../lib/playerConfig';
  *   1. Card Authenticity Check (驗出假卡) — detects forged card serials.
  *   2. Skill-Gated Identity Inspection (查驗陣營) — requires valid skill auth key.
  *
- * Official villager card serials (40 total: 27 Red + 13 Blue, non-sequentially shuffled)
+ * Official villager card serials (up to 50 total: 33 Red + 17 Blue; default 40: 27 Red + 13 Blue)
  * and skill authorization keys are stored strictly as precomputed salted FNV-1a hex hashes.
  */
 
@@ -20,7 +20,7 @@ export interface HashedCardEntry {
   factionHash: string;
 }
 
-// 27 shuffled Red official villager card hashes (precomputed salted FNV-1a, sorted lexicographically)
+// 33 shuffled Red official villager card hashes (27 in #1..40 + 6 in #41..50, salted FNV-1a)
 const RED_CARD_HASHES = new Set<string>([
   '26f8ac2c',
   '2bf8b40b',
@@ -38,22 +38,29 @@ const RED_CARD_HASHES = new Set<string>([
   '98fddcd0',
   '9bfde189',
   '9c002020',
+  '9cf355c0',
+  '9df35753',
   '9dfde4af',
   '9e002346',
+  '9ef358e6',
   '9efde642',
   '9f0024d9',
   '9ffde7d5',
   'a000266c',
   'a10027ff',
+  'a1f35d9f',
   'a2002992',
   'a2f35f32',
   'a2fdec8e',
+  'a3f360c5',
   'a8003304',
+  'abf36d5d',
 ]);
 
-// 13 shuffled Blue official villager card hashes (precomputed salted FNV-1a, sorted lexicographically)
+// 17 shuffled Blue official villager card hashes (13 in #1..40 + 4 in #41..50, salted FNV-1a)
 const BLUE_CARD_HASHES = new Set<string>([
   '27f8adbf',
+  '28f670bb',
   '2af8b278',
   '2bfaf2a2',
   '2df8b731',
@@ -63,9 +70,12 @@ const BLUE_CARD_HASHES = new Set<string>([
   '99fdde63',
   '9cfde31c',
   '9d0021b3',
+  '9ff35a79',
+  'a0f35c0c',
   'a3002b25',
   'a3fdee21',
   'a9003497',
+  'aaf36bca',
 ]);
 
 // Precomputed salted FNV-1a hashes for production skill-card authorization keys
@@ -95,7 +105,7 @@ function normalizeForCardHash(rawSerial: string): { display: string; hashSerial:
     .trim();
   if (/^0*[1-9]\d*$/.test(stripped)) {
     const num = Number(stripped);
-    if (Number.isInteger(num) && num >= 1 && num <= OFFICIAL_PLAYER_COUNT) {
+    if (Number.isInteger(num) && num >= 1 && num <= MAX_PLAYER_COUNT) {
       const numStr = String(num);
       const legacyPrefix = ['P', 'V', '-'].join('');
       return {
@@ -171,11 +181,15 @@ export function isValidOfficialCardSerial(rawSerial: string): boolean {
   return RED_CARD_HASHES.has(cardHash) || BLUE_CARD_HASHES.has(cardHash);
 }
 
-export function getOfficialVillagerSerialsByFaction(faction: 'red' | 'blue'): string[] {
+export function getOfficialVillagerSerialsByFaction(
+  faction: 'red' | 'blue',
+  count = OFFICIAL_PLAYER_COUNT,
+): string[] {
   const targetHashes = faction === 'red' ? RED_CARD_HASHES : BLUE_CARD_HASHES;
+  const safeCount = Math.max(1, Math.min(MAX_PLAYER_COUNT, Math.floor(Number.isFinite(count) ? count : OFFICIAL_PLAYER_COUNT)));
   const serials: string[] = [];
   const legacyPrefix = ['P', 'V', '-'].join('');
-  for (let n = 1; n <= OFFICIAL_PLAYER_COUNT; n += 1) {
+  for (let n = 1; n <= safeCount; n += 1) {
     const hashSerial = `${legacyPrefix}${String(n).padStart(2, '0')}`;
     const cardHash = fnv1aHash(`${CARD_SALT}${hashSerial}`);
     if (targetHashes.has(cardHash)) {

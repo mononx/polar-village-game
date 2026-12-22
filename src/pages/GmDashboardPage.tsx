@@ -3,7 +3,13 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import QRCode from 'qrcode';
 import { STAFF_ROLES, TIMELINE_STEPS, type StaffRoleId, type TimelineStep } from '../data/handbook';
 import { useSiteCopy } from '../context/SiteCopyContext';
-import { OFFICIAL_PLAYER_COUNT } from '../lib/playerConfig';
+import {
+  MAX_PLAYER_COUNT,
+  MIN_PLAYER_COUNT,
+  OFFICIAL_PLAYER_COUNT,
+  clampPlayerCount,
+  computeDynamicFactionCounts,
+} from '../lib/playerConfig';
 import {
   resolveOmenCards,
   resolvePhysicalPuzzle,
@@ -46,11 +52,13 @@ import { clearAllRiddleClaimsInCloud } from '../lib/secretRiddles';
 import { clearAllGameLedgerInCloud } from '../lib/gmEventLedger';
 import { clearAllSecretScriptClaimsInCloud } from '../lib/secretScriptsGm';
 import { resetCloudAreaControl } from '../lib/areaControlSync';
+import { subscribeSnitchConfig } from '../lib/snitchSystem';
 import {
   clearAllSnitchSubmissionsInCloud,
+  randomizeAndSyncFactionsToCloud,
   savePlayerFactionInCloud,
   subscribeGmSnitchOverview,
-  syncOfficialFactionsToCloud,
+  updatePlayerCountPreservingFactionsInCloud,
   type GmFactionEntry,
 } from '../lib/snitchSystemGm';
 import { clearPuzzleSession, formatMMSS } from '../lib/storage';
@@ -61,6 +69,7 @@ import { FORMAL_MISSION_COUNT, PHYSICAL_PUZZLES } from '../data/physicalPuzzles'
 import { SeededAnswerPreview } from '../components/GmPinModal';
 import { ChristmasGarlandDivider } from '../components/ChristmasAtmosphere';
 import { AreaControlPanel } from '../components/gm/AreaControlPanel';
+import { DuskAuctionPanel } from '../components/gm/DuskAuctionPanel';
 import { GmSnitchPanel } from '../components/gm/GmSnitchPanel';
 import { FrontlineJailPanel } from '../components/gm/FrontlineJailPanel';
 import { StaffItemQuickCheckCard } from '../components/gm/StaffItemQuickCheckCard';
@@ -373,6 +382,8 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
   const [cloudPlotError, setCloudPlotError] = useState<string>('');
 
   // Faction Vault state for Gear Maintenance tab
+  const [activePlayerCount, setActivePlayerCount] = useState<number>(OFFICIAL_PLAYER_COUNT);
+  const [draftVaultPlayerCount, setDraftVaultPlayerCount] = useState<number>(OFFICIAL_PLAYER_COUNT);
   const [vaultFactions, setVaultFactions] = useState<GmFactionEntry[]>([]);
   const [vaultExpanded, setVaultExpanded] = useState<boolean>(false);
   const [confirmSyncFactions, setConfirmSyncFactions] = useState<boolean>(false);
@@ -747,6 +758,17 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
       },
     });
   }, [unlocked, isGmView, syncConfigured, isCloudCommand]);
+
+  // Subscribe public playerCount config for all unlocked roles
+  useEffect(() => {
+    if (!unlocked) return;
+    return subscribeSnitchConfig({
+      onConfig: (cfg) => {
+        setActivePlayerCount(cfg.playerCount);
+        setDraftVaultPlayerCount(cfg.playerCount);
+      },
+    });
+  }, [unlocked]);
 
   // Subscribe confidential factions ONLY when GM Gear Maintenance tab is open
   useEffect(() => {
@@ -1337,6 +1359,14 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
     audioFX.playTick();
   };
 
+  const buildVaultExistingNames = (): Record<string, string> => {
+    const existingNames: Record<string, string> = {};
+    for (const f of vaultFactions) {
+      existingNames[f.cardSerial] = f.playerName;
+    }
+    return existingNames;
+  };
+
   const handleSyncOfficialFactionsTap = async () => {
     if (!isGmView || maintenanceBusy) return;
     if (!confirmSyncFactions) {
@@ -1347,14 +1377,11 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
     setConfirmSyncFactions(false);
     setMaintenanceBusy(true);
     setMaintenanceNotice('');
-    const existingNames: Record<string, string> = {};
-    for (const f of vaultFactions) {
-      existingNames[f.cardSerial] = f.playerName;
-    }
-    const res = await syncOfficialFactionsToCloud(
-      existingNames,
-      Date.now() + serverTimeOffsetRef.current,
-    );
+    const res = await randomizeAndSyncFactionsToCloud({
+      playerCount: draftVaultPlayerCount,
+      existingNames: buildVaultExistingNames(),
+      nowMs: Date.now() + serverTimeOffsetRef.current,
+    });
     setMaintenanceBusy(false);
     if (!res.ok) {
       audioFX.playError();
@@ -1362,8 +1389,47 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
       return;
     }
     audioFX.playVictory();
-    setMaintenanceNotice(`✅ 已同步 ${res.count} 位官方村民陣營至保密庫！`);
-    showToast('已同步官方 40 位陣營保密庫');
+    setMaintenanceNotice(
+      `✅ 已隨機派發 ${res.count} 位玩家陣營（🔵 藍 ${res.blueCount} 人 ／ 🔴 紅 ${res.redCount} 人）並同步至保密庫！`,
+    );
+    showToast(`已隨機派發 ${res.count} 位陣營保密庫`);
+  };
+
+  const handleResizeVaultPlayerCount = async () => {
+    if (!isGmView || maintenanceBusy) return;
+    setConfirmSyncFactions(false);
+    setMaintenanceBusy(true);
+    setMaintenanceNotice('');
+    const res = await updatePlayerCountPreservingFactionsInCloud({
+      playerCount: draftVaultPlayerCount,
+      existingFactions: vaultFactions,
+      existingNames: buildVaultExistingNames(),
+      nowMs: Date.now() + serverTimeOffsetRef.current,
+    });
+    setMaintenanceBusy(false);
+    if (!res.ok) {
+      audioFX.playError();
+      setMaintenanceNotice(`❌ ${res.error}`);
+      return;
+    }
+    audioFX.playVictory();
+    setMaintenanceNotice(
+      `✅ 已調整總人數至 ${res.playerCount} 人（保留既有陣營，補齊 ${res.addedCount} 人、移除 ${res.removedCount} 筆）→ 藍 ${res.blueCount} ／ 紅 ${res.redCount}。`,
+    );
+    showToast(`已調整總人數為 ${res.playerCount} 人`);
+  };
+
+  const handleCopyVaultFactionRoster = async () => {
+    const blues = vaultFactions.filter((f) => f.faction === 'blue').map((f) => f.cardSerial);
+    const reds = vaultFactions.filter((f) => f.faction === 'red').map((f) => f.cardSerial);
+    const text =
+      `《聖誕極地山村》陣營對照名單（共 ${activePlayerCount} 人｜藍 ${blues.length}：紅 ${reds.length}）\n` +
+      `🔵 藍隊 (${blues.length})：${blues.join(', ') || '無'}\n` +
+      `🔴 紅隊 (${reds.length})：${reds.join(', ') || '無'}\n\n` +
+      vaultFactions
+        .map((f) => `${f.cardSerial}號 ${f.playerName}：${f.faction === 'blue' ? '🔵藍' : '🔴紅'}`)
+        .join('\n');
+    await copyText(text, '已複製陣營對照名單！');
   };
 
   const handleToggleVaultFaction = async (entry: GmFactionEntry) => {
@@ -2148,6 +2214,21 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
             onToast={showToast}
           />
 
+          {/* 1B-2. Chimney House Bed Overview, Statistics & Min-Bid Table (GM) */}
+          <DuskAuctionPanel
+            key={`dusk-${restoreRevision}`}
+            syncConfigured={syncConfigured}
+            liveStatus={liveStatus}
+            cloudRole={cloudRole}
+            roleId="command"
+            roleShortTag="總控"
+            totalPlayers={activePlayerCount}
+            defaultEditorExpanded={false}
+            serverTimeOffsetMs={serverTimeOffsetMs}
+            onOpenCloudLogin={() => openGearModal('maintenance')}
+            onToast={showToast}
+          />
+
           {/* 1C. Snitch & Player Jail Status Overview (NO personal scores, NO release button) */}
           <GmSnitchPanel
             syncConfigured={syncConfigured}
@@ -2169,17 +2250,34 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
         <section className="space-y-3.5">
           {/* Frontline Player Lookup, Force Jail & (Jailer-Only) Release */}
           {isFrontlineView && (
-            <FrontlineJailPanel
-              syncConfigured={syncConfigured}
-              liveStatus={liveStatus}
-              cloudRole={cloudRole}
-              canRelease={isJailerView}
-              canForceJail={!syncConfigured || cloudRole === 'staff' || cloudRole === 'jailer' || cloudRole === 'command'}
-              actorLabel={isJailerView ? '獄卒強制收押' : '關主強制收押'}
-              serverTimeOffsetMs={serverTimeOffsetMs}
-              onOpenCloudLogin={() => openModal('account')}
-              onToast={showToast}
-            />
+            <>
+              <FrontlineJailPanel
+                syncConfigured={syncConfigured}
+                liveStatus={liveStatus}
+                cloudRole={cloudRole}
+                canRelease={isJailerView}
+                canForceJail={!syncConfigured || cloudRole === 'staff' || cloudRole === 'jailer' || cloudRole === 'command'}
+                actorLabel={isJailerView ? '獄卒強制收押' : '關主強制收押'}
+                serverTimeOffsetMs={serverTimeOffsetMs}
+                onOpenCloudLogin={() => openModal('account')}
+                onToast={showToast}
+              />
+
+              {/* Frontline Chimney House Bed Overview & Min-Bid Quick Table */}
+              <DuskAuctionPanel
+                key={`dusk-front-${restoreRevision}`}
+                syncConfigured={syncConfigured}
+                liveStatus={liveStatus}
+                cloudRole={cloudRole}
+                roleId={roleId}
+                roleShortTag={activeRoleShortTag}
+                totalPlayers={activePlayerCount}
+                defaultEditorExpanded={false}
+                serverTimeOffsetMs={serverTimeOffsetMs}
+                onOpenCloudLogin={() => openModal('account')}
+                onToast={showToast}
+              />
+            </>
           )}
 
           {/* Shared Item Quick Check & Void */}
@@ -2841,35 +2939,132 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
                 )}
               </div>
 
-              {/* Official 40-Villager Faction Vault Sync */}
+              {/* Dynamic 30–50 Villager Faction Vault Sync */}
               <div className="rounded-2xl pv-well border border-gold-400/35 p-3.5 space-y-2.5">
-                <div className="font-extrabold text-gold-200 flex items-center justify-between gap-2">
-                  <span>✨ 保密陣營庫管理（{vaultFactions.length}/{OFFICIAL_PLAYER_COUNT}）</span>
-                  <button
-                    type="button"
-                    onClick={() => setVaultExpanded((v) => !v)}
-                    className="text-[10.5px] font-bold text-[#a7c2b6]"
-                  >
-                    {vaultExpanded ? '收合' : '檢視'}
-                  </button>
-                </div>
-                <button
-                  type="button"
-                  disabled={maintenanceBusy}
-                  onClick={() => void handleSyncOfficialFactionsTap()}
-                  className={`w-full min-h-[44px] rounded-xl font-extrabold text-xs border flex items-center justify-center gap-1.5 disabled:opacity-50 ${
-                    confirmSyncFactions
-                      ? 'bg-amber-400 border-amber-200 text-pine-950'
-                      : 'pv-btn-brass'
-                  }`}
-                >
-                  <Sparkles className="w-4 h-4 shrink-0" aria-hidden="true" />
-                  <span>
-                    {confirmSyncFactions
-                      ? '⚠️ 再點一次確認同步官方 40 位陣營'
-                      : '同步官方 40 位村民陣營至保密庫'}
-                  </span>
-                </button>
+                {(() => {
+                  const vaultBlueCount = vaultFactions.filter((f) => f.faction === 'blue').length;
+                  const vaultRedCount = vaultFactions.filter((f) => f.faction === 'red').length;
+                  const safeDraftCount = clampPlayerCount(draftVaultPlayerCount);
+                  const draftRatio = computeDynamicFactionCounts(safeDraftCount);
+                  return (
+                    <>
+                      <div className="font-extrabold text-gold-200 flex items-center justify-between gap-2 flex-wrap">
+                        <span>
+                          ✨ 保密陣營庫（{vaultFactions.length}/{activePlayerCount} 人｜🔵藍 {vaultBlueCount} / 🔴紅 {vaultRedCount}）
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setVaultExpanded((v) => !v)}
+                          className="text-[10.5px] font-bold text-[#a7c2b6]"
+                        >
+                          {vaultExpanded ? '收合' : '檢視'}
+                        </button>
+                      </div>
+
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                        <span className="font-bold text-[#cfe3da]">
+                          總人數（{MIN_PLAYER_COUNT}–{MAX_PLAYER_COUNT}）：
+                        </span>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            aria-label="保密庫總人數減 1"
+                            onClick={() => setDraftVaultPlayerCount((n) => clampPlayerCount(n - 1))}
+                            className="w-8 h-8 rounded-lg pv-btn-ghost font-mono text-sm font-extrabold flex items-center justify-center"
+                          >
+                            −
+                          </button>
+                          <input
+                            type="number"
+                            inputMode="numeric"
+                            min={MIN_PLAYER_COUNT}
+                            max={MAX_PLAYER_COUNT}
+                            aria-label="保密庫全場總人數"
+                            value={draftVaultPlayerCount}
+                            onChange={(e) => {
+                              const val = Number(e.target.value);
+                              if (Number.isFinite(val)) setDraftVaultPlayerCount(val);
+                            }}
+                            onBlur={() => setDraftVaultPlayerCount((n) => clampPlayerCount(n))}
+                            className="w-14 h-8 rounded-lg bg-pine-950/95 border border-gold-500/40 text-center font-mono tabular-nums text-sm font-extrabold text-gold-200"
+                          />
+                          <button
+                            type="button"
+                            aria-label="保密庫總人數加 1"
+                            onClick={() => setDraftVaultPlayerCount((n) => clampPlayerCount(n + 1))}
+                            className="w-8 h-8 rounded-lg pv-btn-brass font-mono text-sm font-extrabold flex items-center justify-center"
+                          >
+                            +
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap gap-1.5">
+                        {[30, 36, 40, 45, 50].map((preset) => (
+                          <button
+                            key={preset}
+                            type="button"
+                            onClick={() => {
+                              audioFX.playTick();
+                              setDraftVaultPlayerCount(preset);
+                            }}
+                            className={`px-2 py-0.5 rounded-full font-mono text-[10px] font-extrabold border ${
+                              safeDraftCount === preset
+                                ? 'bg-gold-400 text-pine-950 border-gold-200'
+                                : 'bg-black/25 text-[#bfd7cd] border-white/15'
+                            }`}
+                          >
+                            {preset} 人
+                          </button>
+                        ))}
+                      </div>
+
+                      <div className="rounded-lg bg-black/30 border border-gold-500/25 px-2.5 py-1.5 text-[10.5px] font-mono text-[#dceae3]">
+                        目標比例（藍:紅 = 1:2）：🔵 藍 <strong className="text-sky-200">{draftRatio.blueCount}</strong> 人 ／ 🔴 紅 <strong className="text-rose-200">{draftRatio.redCount}</strong> 人
+                      </div>
+
+                      <button
+                        type="button"
+                        disabled={maintenanceBusy}
+                        onClick={() => void handleSyncOfficialFactionsTap()}
+                        className={`w-full min-h-[44px] rounded-xl font-extrabold text-xs border flex items-center justify-center gap-1.5 disabled:opacity-50 ${
+                          confirmSyncFactions
+                            ? 'bg-amber-400 border-amber-200 text-pine-950'
+                            : 'pv-btn-brass'
+                        }`}
+                      >
+                        <Sparkles className="w-4 h-4 shrink-0" aria-hidden="true" />
+                        <span>
+                          {confirmSyncFactions
+                            ? `⚠️ 再點一次確認隨機洗牌 ${draftRatio.totalPlayers} 人陣營`
+                            : `🎲 隨機派發 ${draftRatio.totalPlayers} 人陣營並同步保密庫`}
+                        </span>
+                      </button>
+
+                      <div className="flex flex-wrap gap-2">
+                        {safeDraftCount !== activePlayerCount && (
+                          <button
+                            type="button"
+                            disabled={maintenanceBusy}
+                            onClick={() => void handleResizeVaultPlayerCount()}
+                            className="flex-1 min-h-[38px] px-2.5 rounded-xl pv-btn-ghost border border-emerald-400/45 text-emerald-200 text-[10.5px] font-extrabold disabled:opacity-50"
+                          >
+                            套用 {draftRatio.totalPlayers} 人（保留既有陣營）
+                          </button>
+                        )}
+                        {vaultFactions.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => void handleCopyVaultFactionRoster()}
+                            className="flex-1 min-h-[38px] px-2.5 rounded-xl pv-btn-ghost border border-gold-400/35 text-gold-200 text-[10.5px] font-extrabold"
+                          >
+                            📋 複製陣營名單
+                          </button>
+                        )}
+                      </div>
+                    </>
+                  );
+                })()}
                 {vaultExpanded && vaultFactions.length > 0 && (
                   <div className="grid grid-cols-2 gap-1.5 max-h-52 overflow-y-auto pr-0.5">
                     {vaultFactions.map((f) => (

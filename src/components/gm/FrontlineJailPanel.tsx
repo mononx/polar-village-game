@@ -10,7 +10,7 @@ import {
 import { audioFX } from '../../lib/audio';
 import { isLiveSyncConfigured } from '../../lib/firebaseConfig';
 import type { LiveConnectionStatus, StaffCloudRole } from '../../lib/liveSync';
-import { formatPlayerLabel } from '../../lib/playerConfig';
+import { OFFICIAL_PLAYER_COUNT, formatPlayerLabel } from '../../lib/playerConfig';
 import { isValidCardSerialFormat, normalizeCardSerial } from '../../lib/playerIdentity';
 import {
   JAIL_THRESHOLD,
@@ -66,6 +66,7 @@ export const FrontlineJailPanel: React.FC<FrontlineJailPanelProps> = ({
   const [exposures, setExposures] = useState<Record<string, SnitchExposureRecord>>({});
   const [roster, setRoster] = useState<SnitchRosterEntry[]>([]);
   const [playerNames, setPlayerNames] = useState<Record<string, string>>({});
+  const [activePlayerCount, setActivePlayerCount] = useState<number>(OFFICIAL_PLAYER_COUNT);
   const [syncError, setSyncError] = useState('');
 
   const [queryInput, setQueryInput] = useState('');
@@ -88,6 +89,7 @@ export const FrontlineJailPanel: React.FC<FrontlineJailPanelProps> = ({
       return;
     }
     return subscribeJailerOverview({
+      onConfig: (cfg) => setActivePlayerCount(cfg.playerCount),
       onExposures: (map) => {
         setSyncError('');
         setExposures(map);
@@ -137,7 +139,7 @@ export const FrontlineJailPanel: React.FC<FrontlineJailPanelProps> = ({
     const norm = normalizeCardSerial(queryInput);
     if (!isValidCardSerialFormat(norm)) {
       setLookupSerial(null);
-      setLookupError('請輸入有效玩家數字編號（1 至 40）');
+      setLookupError(`請輸入有效玩家數字編號（1 至 ${activePlayerCount}）`);
       return;
     }
     setLookupError('');
@@ -270,7 +272,7 @@ export const FrontlineJailPanel: React.FC<FrontlineJailPanelProps> = ({
               setQueryInput(e.target.value);
               if (lookupError) setLookupError('');
             }}
-            placeholder="輸入編號（1–40）"
+            placeholder={`輸入編號（1–${activePlayerCount}）`}
             className="flex-1 min-w-0 min-h-[46px] px-3 py-2 rounded-xl pv-well border border-gold-500/40 font-mono text-sm font-bold text-white placeholder:font-sans placeholder:text-xs placeholder:text-[#78978a] focus:outline-none focus:border-gold-300"
           />
           <button

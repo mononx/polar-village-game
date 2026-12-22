@@ -26,7 +26,7 @@ import {
   savePlayerIdentity,
   type PlayerIdentity,
 } from '../lib/playerIdentity';
-import { OFFICIAL_CARD_RANGE_LABEL, formatPlayerLabel } from '../lib/playerConfig';
+import { formatCardRangeLabel, formatPlayerLabel } from '../lib/playerConfig';
 import {
   DEFAULT_SNITCH_CONFIG,
   JAIL_THRESHOLD,
@@ -173,7 +173,7 @@ export const SnitchPage: React.FC<SnitchPageProps> = ({
     const cleanName = draftName.trim().slice(0, 32);
     if (!isValidCardSerialFormat(normSerial) || !isValidOfficialCardSerial(normSerial)) {
       audioFX.playError();
-      setIdentityError(`請輸入有效臨時村民證編號（${OFFICIAL_CARD_RANGE_LABEL}，例如 1）。`);
+      setIdentityError(`請輸入有效臨時村民證編號（${formatCardRangeLabel(config.playerCount)}，例如 1）。`);
       return;
     }
     if (!cleanName) {
@@ -261,15 +261,18 @@ export const SnitchPage: React.FC<SnitchPageProps> = ({
   };
 
   const selectableTargets = useMemo(() => {
-    const base =
-      roster.length > 0
-        ? roster
-        : Array.from({ length: 40 }, (_, i) => ({
-            cardSerial: String(i + 1),
-            playerName: `村民 ${i + 1}`,
-          }));
-    return base.filter((entry) => entry.cardSerial !== identity?.cardSerial);
-  }, [roster, identity]);
+    const rosterBySerial = new Map<string, string>();
+    for (const entry of roster) {
+      rosterBySerial.set(entry.cardSerial, entry.playerName);
+    }
+    return Array.from({ length: config.playerCount }, (_, i) => {
+      const cardSerial = String(i + 1);
+      return {
+        cardSerial,
+        playerName: rosterBySerial.get(cardSerial) || `村民 ${cardSerial}`,
+      };
+    }).filter((entry) => entry.cardSerial !== identity?.cardSerial);
+  }, [roster, identity, config.playerCount]);
 
   if (isGmMode) {
     const isCommandCloud = !syncConfigured || cloudRole === 'command';
@@ -403,7 +406,7 @@ export const SnitchPage: React.FC<SnitchPageProps> = ({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <label className="space-y-1">
                 <span className="block font-bold text-gold-200">
-                  臨時村民證編號（{OFFICIAL_CARD_RANGE_LABEL}）
+                  臨時村民證編號（{formatCardRangeLabel(config.playerCount)}）
                 </span>
                 <input
                   type="text"

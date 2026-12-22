@@ -1233,15 +1233,20 @@ function sanitizeUpdatedBy(raw: unknown): string | undefined {
 
 export type DuskNightKey = 'n1' | 'n2' | 'n3';
 
+export const DEFAULT_DUSK_BEDS_PER_HOUSE = 3;
+export const MIN_DUSK_BEDS = 0;
+export const MAX_DUSK_BEDS = 20;
+
 export interface CloudDuskHouse {
   attendance: number;
   minBid: number;
+  beds?: number;
   updatedAtMs: number;
   updatedBy?: string;
 }
 
 export interface CloudDuskNight {
-  bedsPerHouse: 3 | 4;
+  bedsPerHouse: number;
   bedsUpdatedAtMs?: number;
   bedsUpdatedBy?: string;
   houses: Partial<Record<1 | 2 | 3 | 4 | 5, CloudDuskHouse>>;
@@ -1262,7 +1267,10 @@ export function parseCloudDuskAuctions(raw: unknown): CloudDuskAuctions | null {
     const rawNight = rootObj[nk];
     if (!rawNight || typeof rawNight !== 'object' || Array.isArray(rawNight)) continue;
     const nightObj = rawNight as Record<string, unknown>;
-    const bedsPerHouse: 3 | 4 = nightObj.bedsPerHouse === 3 ? 3 : 4;
+    const bedsPerHouse =
+      typeof nightObj.bedsPerHouse === 'number' && Number.isFinite(nightObj.bedsPerHouse)
+        ? clampInt(nightObj.bedsPerHouse, MIN_DUSK_BEDS, MAX_DUSK_BEDS)
+        : DEFAULT_DUSK_BEDS_PER_HOUSE;
     const bedsUpdatedAtMs =
       typeof nightObj.bedsUpdatedAtMs === 'number' && Number.isFinite(nightObj.bedsUpdatedAtMs)
         ? Math.max(0, Math.floor(nightObj.bedsUpdatedAtMs))
@@ -1282,9 +1290,11 @@ export function parseCloudDuskAuctions(raw: unknown): CloudDuskAuctions | null {
       if (!hRaw || typeof hRaw !== 'object' || Array.isArray(hRaw)) continue;
       const hObj = hRaw as Record<string, unknown>;
       const updatedBy = sanitizeUpdatedBy(hObj.updatedBy);
+      const hasCustomBeds = typeof hObj.beds === 'number' && Number.isFinite(hObj.beds);
       houses[hid] = {
         attendance: clampInt(hObj.attendance, 0, 99),
         minBid: clampInt(hObj.minBid, 0, 999),
+        ...(hasCustomBeds ? { beds: clampInt(hObj.beds, MIN_DUSK_BEDS, MAX_DUSK_BEDS) } : {}),
         updatedAtMs:
           typeof hObj.updatedAtMs === 'number' && Number.isFinite(hObj.updatedAtMs)
             ? Math.max(0, Math.floor(hObj.updatedAtMs))
@@ -1324,6 +1334,7 @@ export function subscribeDuskAuctions(callbacks: {
       },
     ],
     callbacks.onError,
+    { allowedRoles: ['command', 'staff', 'jailer'] },
   );
 }
 
@@ -1332,6 +1343,7 @@ export async function publishDuskHouseUpdate(params: {
   houseId: 1 | 2 | 3 | 4 | 5;
   attendance: number;
   minBid: number;
+  beds?: number;
   updatedAtMs: number;
   updatedBy?: string;
 }): Promise<{ ok: true } | { ok: false; error: string }> {
@@ -1340,11 +1352,11 @@ export async function publishDuskHouseUpdate(params: {
   }
 
   try {
-    const staffAuth = await ensureStaffAuthReady();
+    const staffAuth = await ensureAnyManagementAuthReady();
     if (!staffAuth.ok) {
       return { ok: false, error: '請先登入工作人員或總控雲端帳號後再同步煙囪屋數據' };
     }
-    const [db, { ref, set }] = await Promise.all([
+    const [db, { ref, update }] = await Promise.all([
       getFirebaseDatabaseLazy(),
       import('firebase/database'),
     ]);
@@ -1355,11 +1367,14 @@ export async function publishDuskHouseUpdate(params: {
       minBid: clampInt(params.minBid, 0, 999),
       updatedAtMs: Math.max(0, Math.floor(Number.isFinite(params.updatedAtMs) ? params.updatedAtMs : Date.now())),
     };
+    if (params.beds !== undefined) {
+      payload.beds = clampInt(params.beds, MIN_DUSK_BEDS, MAX_DUSK_BEDS);
+    }
     if (cleanUpdatedBy) {
       payload.updatedBy = cleanUpdatedBy;
     }
 
-    await set(ref(db, `${DUSK_AUCTIONS_PATH}/${params.nightKey}/houses/${params.houseId}`), payload);
+    await update(ref(db, `${DUSK_AUCTIONS_PATH}/${params.nightKey}/houses/${params.houseId}`), payload);
     return { ok: true };
   } catch (err) {
     return { ok: false, error: formatLiveSyncErrorZh(err) };
@@ -1368,7 +1383,8 @@ export async function publishDuskHouseUpdate(params: {
 
 export async function publishDuskBedsUpdate(params: {
   nightKey: DuskNightKey;
-  bedsPerHouse: 3 | 4;
+  bedsPerHouse: number;
+  clearPerHouseOverrides?: boolean;
   updatedAtMs: number;
   updatedBy?: string;
 }): Promise<{ ok: true } | { ok: false; error: string }> {
@@ -1377,7 +1393,7 @@ export async function publishDuskBedsUpdate(params: {
   }
 
   try {
-    const staffAuth = await ensureStaffAuthReady();
+    const staffAuth = await ensureAnyManagementAuthReady();
     if (!staffAuth.ok) {
       return { ok: false, error: '請先登入工作人員或總控雲端帳號後再同步床位設定' };
     }
@@ -1387,8 +1403,9 @@ export async function publishDuskBedsUpdate(params: {
     ]);
 
     const cleanUpdatedBy = sanitizeUpdatedBy(params.updatedBy);
+    const safeBeds = clampInt(params.bedsPerHouse, MIN_DUSK_BEDS, MAX_DUSK_BEDS);
     const payload: Record<string, unknown> = {
-      bedsPerHouse: params.bedsPerHouse === 3 ? 3 : 4,
+      bedsPerHouse: safeBeds,
       bedsUpdatedAtMs: Math.max(
         0,
         Math.floor(Number.isFinite(params.updatedAtMs) ? params.updatedAtMs : Date.now()),
@@ -1396,6 +1413,11 @@ export async function publishDuskBedsUpdate(params: {
     };
     if (cleanUpdatedBy) {
       payload.bedsUpdatedBy = cleanUpdatedBy;
+    }
+    if (params.clearPerHouseOverrides !== false) {
+      for (const hid of HOUSE_IDS) {
+        payload[`houses/${hid}/beds`] = null;
+      }
     }
 
     await update(ref(db, `${DUSK_AUCTIONS_PATH}/${params.nightKey}`), payload);
@@ -1407,7 +1429,7 @@ export async function publishDuskBedsUpdate(params: {
 
 export async function resetCloudDuskNight(params: {
   nightKey: DuskNightKey;
-  bedsPerHouse: 3 | 4;
+  bedsPerHouse: number;
   updatedAtMs: number;
   updatedBy?: string;
 }): Promise<{ ok: true } | { ok: false; error: string }> {
@@ -1416,7 +1438,7 @@ export async function resetCloudDuskNight(params: {
   }
 
   try {
-    const staffAuth = await ensureStaffAuthReady();
+    const staffAuth = await ensureCommandAuthReady();
     if (!staffAuth.ok) {
       return { ok: false, error: '請先登入總控雲端帳號後再清空本晚雲端紀錄' };
     }
@@ -1427,6 +1449,7 @@ export async function resetCloudDuskNight(params: {
 
     const cleanUpdatedBy = sanitizeUpdatedBy(params.updatedBy);
     const nowMs = Math.max(0, Math.floor(Number.isFinite(params.updatedAtMs) ? params.updatedAtMs : Date.now()));
+    const safeBeds = clampInt(params.bedsPerHouse, MIN_DUSK_BEDS, MAX_DUSK_BEDS);
     const houses: Record<string, Record<string, unknown>> = {};
     for (const hid of HOUSE_IDS) {
       houses[String(hid)] = {
@@ -1437,7 +1460,7 @@ export async function resetCloudDuskNight(params: {
     }
 
     const payload: Record<string, unknown> = {
-      bedsPerHouse: params.bedsPerHouse === 3 ? 3 : 4,
+      bedsPerHouse: safeBeds,
       bedsUpdatedAtMs: nowMs,
       ...(cleanUpdatedBy ? { bedsUpdatedBy: cleanUpdatedBy } : {}),
       houses,

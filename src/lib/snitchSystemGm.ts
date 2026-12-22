@@ -9,7 +9,15 @@ import {
   runTransactionWithLiveSeed,
   subscribeStaffRtdbNodes,
 } from './liveSync';
-import { getAllOfficialCardSerials, isCanonicalCardSerialKey, toPlayerProfileKey } from './playerConfig';
+import {
+  MAX_PLAYER_COUNT,
+  OFFICIAL_PLAYER_COUNT,
+  clampPlayerCount,
+  computeDynamicFactionCounts,
+  getAllOfficialCardSerials,
+  isCanonicalCardSerialKey,
+  toPlayerProfileKey,
+} from './playerConfig';
 import {
   LOCAL_PLAYERS_STORAGE_KEY,
   isValidCardSerialFormat,
@@ -42,12 +50,58 @@ export interface GmFactionEntry {
   updatedAtMs: number;
 }
 
+function cryptoRandomFloat(): number {
+  const c = globalThis.crypto;
+  if (c && typeof c.getRandomValues === 'function') {
+    const buf = new Uint32Array(1);
+    c.getRandomValues(buf);
+    return buf[0] / 0x100000000;
+  }
+  return Math.random();
+}
+
+export function buildRandomizedFactionMap(options?: {
+  playerCount?: number;
+  existingNames?: Record<string, string>;
+  nowMs?: number;
+  rng?: () => number;
+}): GmFactionEntry[] {
+  const { totalPlayers, blueCount, redCount } = computeDynamicFactionCounts(
+    options?.playerCount ?? OFFICIAL_PLAYER_COUNT,
+  );
+  const existingNames = options?.existingNames ?? {};
+  const nowMs = Math.max(1, Math.floor(Number.isFinite(options?.nowMs) ? (options?.nowMs as number) : Date.now()));
+  const rng = options?.rng ?? cryptoRandomFloat;
+
+  const pool: SnitchFaction[] = [
+    ...Array.from({ length: blueCount }, (): SnitchFaction => 'blue'),
+    ...Array.from({ length: redCount }, (): SnitchFaction => 'red'),
+  ];
+  for (let i = pool.length - 1; i > 0; i -= 1) {
+    const raw = rng();
+    const r = Number.isFinite(raw) ? Math.min(0.999999999, Math.max(0, raw)) : 0;
+    const j = Math.floor(r * (i + 1));
+    const tmp = pool[i];
+    pool[i] = pool[j];
+    pool[j] = tmp;
+  }
+
+  return getAllOfficialCardSerials(totalPlayers).map((cardSerial, idx) => ({
+    cardSerial,
+    playerName: existingNames[cardSerial]?.trim() || `村民 ${cardSerial}`,
+    faction: pool[idx],
+    updatedAtMs: nowMs,
+  }));
+}
+
 export function buildOfficialDefaultFactionMap(
   existingNames: Record<string, string> = {},
   nowMs = Date.now(),
+  playerCount = OFFICIAL_PLAYER_COUNT,
 ): GmFactionEntry[] {
-  const redSet = new Set(getOfficialVillagerSerialsByFaction('red'));
-  return getAllOfficialCardSerials().map((cardSerial) => ({
+  const safeCount = clampPlayerCount(playerCount);
+  const redSet = new Set(getOfficialVillagerSerialsByFaction('red', safeCount));
+  return getAllOfficialCardSerials(safeCount).map((cardSerial) => ({
     cardSerial,
     playerName: existingNames[cardSerial]?.trim() || `村民 ${cardSerial}`,
     faction: redSet.has(cardSerial) ? 'red' : 'blue',
@@ -257,6 +311,7 @@ export function subscribeGmSnitchOverview(callbacks: {
  * Reads ONLY `exposures`, `roster`, and `players` — NEVER accesses `gmFactions` or `attempts`.
  */
 export function subscribeJailerOverview(callbacks: {
+  onConfig?: (config: SnitchConfig) => void;
   onExposures: (exposures: Record<string, SnitchExposureRecord>) => void;
   onRoster: (roster: SnitchRosterEntry[]) => void;
   onPlayerNames: (names: Record<string, string>) => void;
@@ -265,8 +320,9 @@ export function subscribeJailerOverview(callbacks: {
   if (!isLiveSyncConfigured()) {
     const emitLocal = () => {
       const store = readLocalSnitchStore();
+      callbacks.onConfig?.(store.config);
       callbacks.onExposures(store.exposures ?? {});
-      callbacks.onRoster(parseSnitchRoster(store.rosterNames));
+      callbacks.onRoster(parseSnitchRoster(store.rosterNames, store.config.playerCount));
       callbacks.onPlayerNames(readLocalPlayerNamesMap());
     };
     emitLocal();
@@ -279,8 +335,23 @@ export function subscribeJailerOverview(callbacks: {
     };
   }
 
+  let latestPlayerCount: number | undefined;
+  let latestRosterRaw: unknown = undefined;
+  const emitRoster = () => {
+    callbacks.onRoster(parseSnitchRoster(latestRosterRaw, latestPlayerCount));
+  };
+
   return subscribeStaffRtdbNodes(
     [
+      {
+        path: `${SNITCH_SYSTEM_ROOT}/config`,
+        onSnapshot: (snap) => {
+          const parsed = parseSnitchConfig(snap.val());
+          latestPlayerCount = parsed.playerCount;
+          callbacks.onConfig?.(parsed);
+          if (latestRosterRaw !== undefined) emitRoster();
+        },
+      },
       {
         path: `${SNITCH_SYSTEM_ROOT}/exposures`,
         onSnapshot: (snap) => {
@@ -290,7 +361,8 @@ export function subscribeJailerOverview(callbacks: {
       {
         path: `${SNITCH_SYSTEM_ROOT}/roster`,
         onSnapshot: (snap) => {
-          callbacks.onRoster(parseSnitchRoster(snap.val()));
+          latestRosterRaw = snap.val();
+          emitRoster();
         },
       },
       {
@@ -490,7 +562,12 @@ export async function updateSnitchRequiredCountInCloud(
 
   if (!isLiveSyncConfigured()) {
     const store = readLocalSnitchStore();
-    store.config = { requiredCount: count, updatedAtMs: ts };
+    store.config = {
+      ...store.config,
+      requiredCount: count,
+      playerCount: clampPlayerCount(store.config.playerCount),
+      updatedAtMs: ts,
+    };
     writeLocalSnitchStore(store);
     return { ok: true };
   }
@@ -500,11 +577,11 @@ export async function updateSnitchRequiredCountInCloud(
     if (!staffAuth.ok) {
       return { ok: false, error: '請先登入總控雲端帳號後再設定篤灰人數上限' };
     }
-    const [db, { ref, set }] = await Promise.all([
+    const [db, { ref, update }] = await Promise.all([
       getFirebaseDatabaseLazy(),
       import('firebase/database'),
     ]);
-    await set(ref(db, `${SNITCH_SYSTEM_ROOT}/config`), {
+    await update(ref(db, `${SNITCH_SYSTEM_ROOT}/config`), {
       requiredCount: count,
       updatedAtMs: ts,
     });
@@ -514,31 +591,54 @@ export async function updateSnitchRequiredCountInCloud(
   }
 }
 
-export async function syncOfficialFactionsToCloud(
-  existingNames: Record<string, string> = {},
-  nowMs = Date.now(),
-): Promise<{ ok: true; count: number } | { ok: false; error: string }> {
-  const ts = Math.max(1, Math.floor(nowMs));
-  const entries = buildOfficialDefaultFactionMap(existingNames, ts);
+export async function randomizeAndSyncFactionsToCloud(params?: {
+  playerCount?: number;
+  existingNames?: Record<string, string>;
+  nowMs?: number;
+  rng?: () => number;
+}): Promise<
+  | { ok: true; count: number; blueCount: number; redCount: number; entries: GmFactionEntry[] }
+  | { ok: false; error: string }
+> {
+  const { totalPlayers, blueCount, redCount } = computeDynamicFactionCounts(
+    params?.playerCount ?? OFFICIAL_PLAYER_COUNT,
+  );
+  const ts = Math.max(
+    1,
+    Math.floor(Number.isFinite(params?.nowMs) ? (params?.nowMs as number) : Date.now()),
+  );
+  const entries = buildRandomizedFactionMap({
+    playerCount: totalPlayers,
+    existingNames: params?.existingNames,
+    nowMs: ts,
+    rng: params?.rng,
+  });
 
   if (!isLiveSyncConfigured()) {
     const store = readLocalSnitchStore();
+    const nextFactions: Record<string, SnitchFaction> = {};
     for (const e of entries) {
-      store.factions[e.cardSerial] = e.faction;
+      nextFactions[e.cardSerial] = e.faction;
       store.rosterNames[e.cardSerial] = e.playerName;
     }
+    for (let n = totalPlayers + 1; n <= MAX_PLAYER_COUNT; n += 1) {
+      delete store.rosterNames[String(n)];
+    }
+    store.factions = nextFactions;
     store.config = {
       requiredCount: DEFAULT_SNITCH_TARGET_COUNT,
+      playerCount: totalPlayers,
+      randomizedAtMs: ts,
       updatedAtMs: ts,
     };
     writeLocalSnitchStore(store);
-    return { ok: true, count: entries.length };
+    return { ok: true, count: entries.length, blueCount, redCount, entries };
   }
 
   try {
     const staffAuth = await ensureCommandAuthReady();
     if (!staffAuth.ok) {
-      return { ok: false, error: '請先登入總控雲端帳號後再同步官方陣營名單' };
+      return { ok: false, error: '請先登入總控雲端帳號後再隨機派發陣營名單' };
     }
     const [db, { ref, update }] = await Promise.all([
       getFirebaseDatabaseLazy(),
@@ -548,6 +648,8 @@ export async function syncOfficialFactionsToCloud(
     const patch: Record<string, unknown> = {
       config: {
         requiredCount: DEFAULT_SNITCH_TARGET_COUNT,
+        playerCount: totalPlayers,
+        randomizedAtMs: ts,
         updatedAtMs: ts,
       },
     };
@@ -563,11 +665,210 @@ export async function syncOfficialFactionsToCloud(
         playerName: e.playerName,
       };
     }
+    for (let n = totalPlayers + 1; n <= MAX_PLAYER_COUNT; n += 1) {
+      const k = String(n);
+      patch[`gmFactions/${k}`] = null;
+      patch[`roster/${k}`] = null;
+    }
     await update(ref(db, SNITCH_SYSTEM_ROOT), patch);
-    return { ok: true, count: entries.length };
+    return { ok: true, count: entries.length, blueCount, redCount, entries };
   } catch (err) {
     return { ok: false, error: formatLiveSyncErrorZh(err) };
   }
+}
+
+export async function updatePlayerCountPreservingFactionsInCloud(params: {
+  playerCount: number;
+  existingFactions?: GmFactionEntry[];
+  existingNames?: Record<string, string>;
+  nowMs?: number;
+  rng?: () => number;
+}): Promise<
+  | {
+      ok: true;
+      playerCount: number;
+      blueCount: number;
+      redCount: number;
+      addedCount: number;
+      removedCount: number;
+    }
+  | { ok: false; error: string }
+> {
+  const { totalPlayers, blueCount, redCount } = computeDynamicFactionCounts(params.playerCount);
+  const ts = Math.max(
+    1,
+    Math.floor(Number.isFinite(params.nowMs) ? (params.nowMs as number) : Date.now()),
+  );
+  const rng = params.rng ?? cryptoRandomFloat;
+  const existingNames = params.existingNames ?? {};
+
+  const computeMerged = (
+    currentMap: Record<string, SnitchFaction>,
+    currentNames: Record<string, string>,
+  ) => {
+    const kept: Record<string, SnitchFaction> = {};
+    let keptBlue = 0;
+    let keptRed = 0;
+    let removedCount = 0;
+
+    for (const [serial, fac] of Object.entries(currentMap)) {
+      const num = Number(serial);
+      if (Number.isInteger(num) && num >= 1 && num <= totalPlayers) {
+        kept[serial] = fac;
+        if (fac === 'blue') keptBlue += 1;
+        else keptRed += 1;
+      } else {
+        removedCount += 1;
+      }
+    }
+
+    const missingSerials: string[] = [];
+    for (let n = 1; n <= totalPlayers; n += 1) {
+      const serial = String(n);
+      if (!kept[serial]) missingSerials.push(serial);
+    }
+
+    const blueNeed = Math.max(0, blueCount - keptBlue);
+    const redNeed = Math.max(0, redCount - keptRed);
+    const fillPool: SnitchFaction[] = [];
+    for (let i = 0; i < Math.min(blueNeed, missingSerials.length); i += 1) {
+      fillPool.push('blue');
+    }
+    for (let i = 0; i < Math.min(redNeed, missingSerials.length - fillPool.length); i += 1) {
+      fillPool.push('red');
+    }
+    while (fillPool.length < missingSerials.length) {
+      fillPool.push(keptBlue + fillPool.filter((f) => f === 'blue').length < blueCount ? 'blue' : 'red');
+    }
+    for (let i = fillPool.length - 1; i > 0; i -= 1) {
+      const raw = rng();
+      const r = Number.isFinite(raw) ? Math.min(0.999999999, Math.max(0, raw)) : 0;
+      const j = Math.floor(r * (i + 1));
+      const tmp = fillPool[i];
+      fillPool[i] = fillPool[j];
+      fillPool[j] = tmp;
+    }
+
+    const addedEntries: GmFactionEntry[] = missingSerials.map((cardSerial, idx) => ({
+      cardSerial,
+      playerName: currentNames[cardSerial]?.trim() || `村民 ${cardSerial}`,
+      faction: fillPool[idx],
+      updatedAtMs: ts,
+    }));
+
+    let finalBlue = keptBlue;
+    let finalRed = keptRed;
+    for (const e of addedEntries) {
+      if (e.faction === 'blue') finalBlue += 1;
+      else finalRed += 1;
+    }
+    return { kept, addedEntries, removedCount, finalBlue, finalRed };
+  };
+
+  if (!isLiveSyncConfigured()) {
+    const store = readLocalSnitchStore();
+    const mergedNames = { ...store.rosterNames, ...existingNames };
+    const { kept, addedEntries, removedCount, finalBlue, finalRed } = computeMerged(
+      store.factions,
+      mergedNames,
+    );
+    const nextFactions: Record<string, SnitchFaction> = { ...kept };
+    for (const e of addedEntries) {
+      nextFactions[e.cardSerial] = e.faction;
+      store.rosterNames[e.cardSerial] = e.playerName;
+    }
+    for (let n = totalPlayers + 1; n <= MAX_PLAYER_COUNT; n += 1) {
+      delete store.rosterNames[String(n)];
+    }
+    store.factions = nextFactions;
+    store.config = {
+      ...store.config,
+      requiredCount: DEFAULT_SNITCH_TARGET_COUNT,
+      playerCount: totalPlayers,
+      updatedAtMs: ts,
+    };
+    writeLocalSnitchStore(store);
+    return {
+      ok: true,
+      playerCount: totalPlayers,
+      blueCount: finalBlue,
+      redCount: finalRed,
+      addedCount: addedEntries.length,
+      removedCount,
+    };
+  }
+
+  try {
+    const staffAuth = await ensureCommandAuthReady();
+    if (!staffAuth.ok) {
+      return { ok: false, error: '請先登入總控雲端帳號後再調整人數設定' };
+    }
+    const [db, { ref, update }] = await Promise.all([
+      getFirebaseDatabaseLazy(),
+      import('firebase/database'),
+    ]);
+
+    const currentMap: Record<string, SnitchFaction> = {};
+    const mergedNames: Record<string, string> = { ...existingNames };
+    for (const e of params.existingFactions ?? []) {
+      currentMap[e.cardSerial] = e.faction;
+      if (!mergedNames[e.cardSerial]?.trim() && e.playerName.trim()) {
+        mergedNames[e.cardSerial] = e.playerName.trim();
+      }
+    }
+
+    const { addedEntries, removedCount, finalBlue, finalRed } = computeMerged(
+      currentMap,
+      mergedNames,
+    );
+    const patch: Record<string, unknown> = {
+      'config/requiredCount': DEFAULT_SNITCH_TARGET_COUNT,
+      'config/playerCount': totalPlayers,
+      'config/updatedAtMs': ts,
+    };
+    for (const e of addedEntries) {
+      patch[`gmFactions/${e.cardSerial}`] = {
+        cardSerial: e.cardSerial,
+        playerName: e.playerName,
+        faction: e.faction,
+        updatedAtMs: ts,
+      };
+      patch[`roster/${e.cardSerial}`] = {
+        cardSerial: e.cardSerial,
+        playerName: e.playerName,
+      };
+    }
+    for (let n = totalPlayers + 1; n <= MAX_PLAYER_COUNT; n += 1) {
+      const k = String(n);
+      patch[`gmFactions/${k}`] = null;
+      patch[`roster/${k}`] = null;
+    }
+    await update(ref(db, SNITCH_SYSTEM_ROOT), patch);
+    return {
+      ok: true,
+      playerCount: totalPlayers,
+      blueCount: finalBlue,
+      redCount: finalRed,
+      addedCount: addedEntries.length,
+      removedCount,
+    };
+  } catch (err) {
+    return { ok: false, error: formatLiveSyncErrorZh(err) };
+  }
+}
+
+export async function syncOfficialFactionsToCloud(
+  existingNames: Record<string, string> = {},
+  nowMs = Date.now(),
+  playerCount = OFFICIAL_PLAYER_COUNT,
+): Promise<{ ok: true; count: number } | { ok: false; error: string }> {
+  const res = await randomizeAndSyncFactionsToCloud({
+    playerCount,
+    existingNames,
+    nowMs,
+  });
+  if (!res.ok) return res;
+  return { ok: true, count: res.count };
 }
 
 export async function savePlayerFactionInCloud(

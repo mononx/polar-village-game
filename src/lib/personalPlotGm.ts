@@ -29,7 +29,10 @@ import {
   type VaultClueEntry,
 } from './personalPlot';
 
-export function buildMissionVaultEntries(mission: GmPlotMission): Record<string, VaultClueEntry> {
+export function buildMissionVaultEntries(
+  mission: GmPlotMission,
+  factionSerialsOverride?: { red?: string[]; blue?: string[] },
+): Record<string, VaultClueEntry> {
   if (!mission.active || !isValidMissionId(mission.id)) return {};
   const normCode = normalizeVerificationCode(mission.verificationCode);
   if (!normCode) return {};
@@ -61,10 +64,16 @@ export function buildMissionVaultEntries(mission: GmPlotMission): Record<string,
     return vault;
   }
 
-  const serials =
-    mission.targetScope === 'cards'
-      ? parseAllowedCardsCsv(mission.allowedCardsCsv)
-      : getOfficialVillagerSerialsByFaction(mission.targetScope);
+  let serials: string[];
+  if (mission.targetScope === 'cards') {
+    serials = parseAllowedCardsCsv(mission.allowedCardsCsv);
+  } else {
+    const override = factionSerialsOverride?.[mission.targetScope];
+    serials =
+      override && override.length > 0
+        ? override
+        : getOfficialVillagerSerialsByFaction(mission.targetScope);
+  }
 
   for (const serial of serials) {
     vault[computeClueVaultKey(mission.id, normCode, `CARD:${serial}`)] = {
@@ -403,18 +412,41 @@ export async function saveGmPlotMissionInCloud(
     updatedAtMs: normalizedMission.updatedAtMs,
   };
 
-  const vaultMap = buildMissionVaultEntries(normalizedMission);
-  const vaultKeysCount = Object.keys(vaultMap).length;
-
   try {
     const staffAuth = await ensureCommandAuthReady();
     if (!staffAuth.ok) {
       return { ok: false, error: '請先登入總控雲端帳號後再儲存任務與線索' };
     }
-    const [db, { ref, update }] = await Promise.all([
+    const [db, { get, ref, update }] = await Promise.all([
       getFirebaseDatabaseLazy(),
       import('firebase/database'),
     ]);
+
+    let factionSerialsOverride: { red?: string[]; blue?: string[] } | undefined;
+    if (targetScope === 'red' || targetScope === 'blue') {
+      try {
+        const facSnap = await get(ref(db, 'snitchSystem/gmFactions'));
+        const facRaw = facSnap.val();
+        if (facRaw && typeof facRaw === 'object') {
+          const red: string[] = [];
+          const blue: string[] = [];
+          for (const [k, v] of Object.entries(facRaw as Record<string, unknown>)) {
+            if (!isCanonicalCardSerialKey(k) || !v || typeof v !== 'object' || Array.isArray(v)) continue;
+            const fac = (v as Record<string, unknown>).faction;
+            if (fac === 'red') red.push(normalizeCardSerial(k));
+            else if (fac === 'blue') blue.push(normalizeCardSerial(k));
+          }
+          if (red.length > 0 || blue.length > 0) {
+            factionSerialsOverride = { red, blue };
+          }
+        }
+      } catch {
+        // Fallback to static official card mapping if live faction lookup is unavailable
+      }
+    }
+
+    const vaultMap = buildMissionVaultEntries(normalizedMission, factionSerialsOverride);
+    const vaultKeysCount = Object.keys(vaultMap).length;
 
     await update(ref(db, PERSONAL_PLOT_ROOT), {
       [`gmMissions/${missionId}`]: normalizedMission,

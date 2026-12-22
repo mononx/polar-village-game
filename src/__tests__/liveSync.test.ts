@@ -486,6 +486,35 @@ describe('2-Tier Staff Auth Roles & Multi-Staff Dusk Auction Sync', () => {
       },
     });
   });
+
+  it('supports customizable bedsPerHouse (0..20) and optional per-house beds overrides without polluting absent entries', () => {
+    const parsed = parseCloudDuskAuctions({
+      n1: {
+        bedsPerHouse: 5,
+        houses: {
+          '1': { attendance: 8, minBid: 10, beds: 2, updatedAtMs: 100 },
+          '2': { attendance: 4, minBid: 6, beds: 25, updatedAtMs: 200 },
+          '3': { attendance: 3, minBid: 4, updatedAtMs: 300 },
+        },
+      },
+      n2: {
+        bedsPerHouse: -2,
+        houses: {},
+      },
+      n3: {
+        bedsPerHouse: 99,
+        houses: {},
+      },
+    });
+
+    expect(parsed?.n1?.bedsPerHouse).toBe(5);
+    expect(parsed?.n1?.houses[1]).toEqual({ attendance: 8, minBid: 10, beds: 2, updatedAtMs: 100 });
+    expect(parsed?.n1?.houses[2]).toEqual({ attendance: 4, minBid: 6, beds: 20, updatedAtMs: 200 });
+    expect(parsed?.n1?.houses[3]).toEqual({ attendance: 3, minBid: 4, updatedAtMs: 300 });
+    expect('beds' in (parsed?.n1?.houses[3] ?? {})).toBe(false);
+    expect(parsed?.n2?.bedsPerHouse).toBe(0);
+    expect(parsed?.n3?.bedsPerHouse).toBe(20);
+  });
 });
 
 describe('Player Score Submission, Review Parsing, Leaderboard Sorting & RTDB Rules Schema', () => {
@@ -922,7 +951,7 @@ describe('Personal Plot & Clue Vault (Zero-Spoiler Crypto, Parsers & RTDB Rules)
     const jsonMatch = md.match(/```json\s*([\s\S]*?)```/);
     expect(jsonMatch).not.toBeNull();
     const jsonText = jsonMatch![1];
-    expect(jsonText).toContain('/^([1-9]|[1-3][0-9]|40)$/');
+    expect(jsonText).toContain('/^([1-9]|[1-4][0-9]|50)$/');
     expect(jsonText).toContain('players/player_');
     expect(jsonText).not.toContain('/^PV-(0[1-9]|[12][0-9]|30)$/');
 

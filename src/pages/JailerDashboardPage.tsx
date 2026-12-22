@@ -73,6 +73,7 @@ export const JailerDashboardPage: React.FC<JailerDashboardPageProps> = ({
   const [exposures, setExposures] = useState<Record<string, SnitchExposureRecord>>({});
   const [roster, setRoster] = useState<SnitchRosterEntry[]>([]);
   const [playerNames, setPlayerNames] = useState<Record<string, string>>({});
+  const [activePlayerCount, setActivePlayerCount] = useState<number>(OFFICIAL_PLAYER_COUNT);
   const [syncError, setSyncError] = useState('');
 
   const [confirmReleaseCard, setConfirmReleaseCard] = useState<string | null>(null);
@@ -106,6 +107,7 @@ export const JailerDashboardPage: React.FC<JailerDashboardPageProps> = ({
       return;
     }
     return subscribeJailerOverview({
+      onConfig: (cfg) => setActivePlayerCount(cfg.playerCount),
       onExposures: (map) => {
         setSyncError('');
         setExposures(map);
@@ -144,7 +146,7 @@ export const JailerDashboardPage: React.FC<JailerDashboardPageProps> = ({
 
   const freePlayersList = useMemo(
     () =>
-      Array.from({ length: OFFICIAL_PLAYER_COUNT }, (_, idx) => {
+      Array.from({ length: activePlayerCount }, (_, idx) => {
         const cardSerial = String(idx + 1);
         const rec = exposures[cardSerial];
         return {
@@ -153,7 +155,7 @@ export const JailerDashboardPage: React.FC<JailerDashboardPageProps> = ({
           isJailed: Boolean(rec?.isJailed),
         };
       }).filter((p) => !p.isJailed),
-    [exposures],
+    [exposures, activePlayerCount],
   );
 
   useEffect(() => {

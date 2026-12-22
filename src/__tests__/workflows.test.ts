@@ -133,13 +133,23 @@ import {
 } from '../data/physicalPuzzles';
 import {
   CARD_SERIAL_RE,
+  MAX_PLAYER_COUNT,
+  MIN_PLAYER_COUNT,
   OFFICIAL_BLUE_COUNT,
   OFFICIAL_PLAYER_COUNT,
   OFFICIAL_RED_COUNT,
+  clampPlayerCount,
+  computeDynamicFactionCounts,
   formatPlayerLabel,
   getAllOfficialCardSerials,
   toPlayerProfileKey,
 } from '../lib/playerConfig';
+import { isValidOfficialCardSerial, verifyCardAuthenticity } from '../data/cards';
+import {
+  buildRandomizedFactionMap,
+  randomizeAndSyncFactionsToCloud,
+  updatePlayerCountPreservingFactionsInCloud,
+} from '../lib/snitchSystemGm';
 import {
   NAME_MISMATCH_ERROR_MSG,
   bindPlayerCardInCloud,
@@ -1834,7 +1844,9 @@ describe('Workflow 10: 40-Player Capacity, 36-Mission Architecture & SiteCopy CM
 
     expect(CARD_SERIAL_RE.test('1')).toBe(true);
     expect(CARD_SERIAL_RE.test('40')).toBe(true);
-    expect(CARD_SERIAL_RE.test('41')).toBe(false);
+    expect(CARD_SERIAL_RE.test('41')).toBe(true);
+    expect(CARD_SERIAL_RE.test('50')).toBe(true);
+    expect(CARD_SERIAL_RE.test('51')).toBe(false);
     expect(CARD_SERIAL_RE.test('0')).toBe(false);
     expect(CARD_SERIAL_RE.test('PV-01')).toBe(false);
   });
@@ -3275,6 +3287,119 @@ describe('Announcements Colors, GM Twist Card, Multi-Answer Riddles, and GM God 
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+});
+
+describe('Workflow 16: 30-50 Dynamic Player Count, 1:2 Randomized Factions & Custom Dusk Beds Rules', () => {
+  it('clamps player count to 30..50 and computes exact Blue:Red = 1:2 counts', () => {
+    expect(MIN_PLAYER_COUNT).toBe(30);
+    expect(MAX_PLAYER_COUNT).toBe(50);
+    expect(clampPlayerCount(10)).toBe(30);
+    expect(clampPlayerCount(99)).toBe(50);
+    expect(clampPlayerCount(NaN)).toBe(40);
+
+    expect(computeDynamicFactionCounts(30)).toEqual({ totalPlayers: 30, blueCount: 10, redCount: 20 });
+    expect(computeDynamicFactionCounts(33)).toEqual({ totalPlayers: 33, blueCount: 11, redCount: 22 });
+    expect(computeDynamicFactionCounts(36)).toEqual({ totalPlayers: 36, blueCount: 12, redCount: 24 });
+    expect(computeDynamicFactionCounts(40)).toEqual({ totalPlayers: 40, blueCount: 13, redCount: 27 });
+    expect(computeDynamicFactionCounts(45)).toEqual({ totalPlayers: 45, blueCount: 15, redCount: 30 });
+    expect(computeDynamicFactionCounts(50)).toEqual({ totalPlayers: 50, blueCount: 17, redCount: 33 });
+  });
+
+  it('builds shuffled unique 1..N faction maps matching 1:2 ratio and accepts PV-41..PV-50 while rejecting PV-51', () => {
+    const seq = (seed: number) => {
+      let s = seed >>> 0;
+      return () => {
+        s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
+        return s / 0x100000000;
+      };
+    };
+
+    const a = buildRandomizedFactionMap({ playerCount: 45, rng: seq(123) });
+    const b = buildRandomizedFactionMap({ playerCount: 45, rng: seq(999) });
+    expect(a).toHaveLength(45);
+    expect(new Set(a.map((e) => e.cardSerial)).size).toBe(45);
+    expect(a.filter((e) => e.faction === 'blue')).toHaveLength(15);
+    expect(a.filter((e) => e.faction === 'red')).toHaveLength(30);
+    expect(a.map((e) => e.faction)).not.toEqual(b.map((e) => e.faction));
+
+    for (let n = 41; n <= 50; n += 1) {
+      expect(verifyCardAuthenticity(String(n)).authentic).toBe(true);
+      expect(isValidOfficialCardSerial(String(n))).toBe(true);
+    }
+    expect(verifyCardAuthenticity('51').authentic).toBe(false);
+    expect(isValidOfficialCardSerial('51')).toBe(false);
+  });
+
+  it('cleans stale slots when shrinking 50 -> 32 and preserves manual edits on resize in local mode', async () => {
+    const mem = new Map<string, string>();
+    vi.stubGlobal('localStorage', {
+      getItem: (k: string) => mem.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        mem.set(k, v);
+      },
+      removeItem: (k: string) => {
+        mem.delete(k);
+      },
+    });
+    try {
+      const r50 = await randomizeAndSyncFactionsToCloud({ playerCount: 50, nowMs: 1_000 });
+      expect(r50.ok).toBe(true);
+      if (!r50.ok) return;
+      expect(r50.count).toBe(50);
+      expect(r50.blueCount).toBe(17);
+      expect(r50.redCount).toBe(33);
+
+      const firstFiveBefore = r50.entries.slice(0, 5).map((e) => e.faction);
+      const r32 = await updatePlayerCountPreservingFactionsInCloud({ playerCount: 32, nowMs: 2_000 });
+      expect(r32.ok).toBe(true);
+      if (!r32.ok) return;
+      expect(r32.playerCount).toBe(32);
+      expect(r32.removedCount).toBe(18);
+
+      const raw = JSON.parse(mem.get('polar_snitch_local_v1') ?? '{}') as {
+        config?: { playerCount?: number };
+        factions?: Record<string, string>;
+        rosterNames?: Record<string, string>;
+      };
+      expect(raw.config?.playerCount).toBe(32);
+      expect(Object.keys(raw.factions ?? {})).toHaveLength(32);
+      expect(raw.factions?.['33']).toBeUndefined();
+      expect(raw.rosterNames?.['50']).toBeUndefined();
+      const firstFiveAfter = ['1', '2', '3', '4', '5'].map((k) => raw.factions?.[k]);
+      expect(firstFiveAfter).toEqual(firstFiveBefore);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('FIREBASE_SETUP.md permits jailer + 0..20 beds on duskAuctions and 30..50 playerCount on snitchSystem/config', () => {
+    const md = fs.readFileSync(path.resolve(__dirname, '../..', 'FIREBASE_SETUP.md'), 'utf8');
+    const jsonMatch = md.match(/```json\s*([\s\S]*?)```/);
+    expect(jsonMatch).not.toBeNull();
+    const parsed = JSON.parse(jsonMatch![1]) as {
+      rules: {
+        duskAuctions: {
+          '.read': string;
+          $nightKey: {
+            bedsPerHouse: { '.write': string; '.validate': string };
+            houses: { $houseId: { '.write': string; '.validate': string } };
+          };
+        };
+        snitchSystem: {
+          config: { '.validate': string };
+        };
+      };
+    };
+
+    expect(parsed.rules.duskAuctions['.read']).toContain('jailer@polar-village.hk');
+    expect(parsed.rules.duskAuctions.$nightKey.bedsPerHouse['.write']).toContain('jailer@polar-village.hk');
+    expect(parsed.rules.duskAuctions.$nightKey.bedsPerHouse['.validate']).toContain('<= 20');
+    expect(parsed.rules.duskAuctions.$nightKey.houses.$houseId['.write']).toContain('jailer@polar-village.hk');
+    expect(parsed.rules.duskAuctions.$nightKey.houses.$houseId['.validate']).toContain("hasChild('beds')");
+    expect(parsed.rules.snitchSystem.config['.validate']).toContain('playerCount');
+    expect(parsed.rules.snitchSystem.config['.validate']).toContain('>= 30');
+    expect(parsed.rules.snitchSystem.config['.validate']).toContain('<= 50');
   });
 });
 
