@@ -12,6 +12,11 @@ import type { TorusSavedState } from '../puzzles/yuan-r3-2/TorusDualPuzzle';
 import type { SagradaSavedState } from '../puzzles/yuan-r3-3/SagradaPuzzle';
 import type { SolitaireChessSavedState } from '../puzzles/yuan-r4-1/SolitaireChessPuzzle';
 import type { XiangqiSavedState } from '../puzzles/yi-r1-1/XiangqiPuzzle';
+import type { PeepholeSavedState } from '../puzzles/yi-r2-2/PeepholePuzzle';
+import type { HearthLockSavedState } from '../puzzles/shi-r4-1/HearthLockPuzzle';
+
+const PeepholePuzzle = lazy(() => import('../puzzles/yi-r2-2/PeepholePuzzle').then((m) => ({ default: m.PeepholePuzzle })));
+const HearthLockPuzzle = lazy(() => import('../puzzles/shi-r4-1/HearthLockPuzzle').then((m) => ({ default: m.HearthLockPuzzle })));
 
 const KlotskiPuzzle = lazy(() =>
   import('../puzzles/tao-r1-1/KlotskiPuzzle').then((m) => ({ default: m.KlotskiPuzzle })),
@@ -237,6 +242,8 @@ export const PuzzlePage: React.FC<PuzzlePageProps> = ({
           )}
         </PuzzleShell>
       );
+case 'yi-r2-2': return (<PuzzleShell<PeepholeSavedState> meta={shellMeta} onBackHome={onBackHome} onNavigate={onNavigate} isGmMode={isGmMode} serverTimeOffsetMs={serverTimeOffsetMs}>{(ctx) => (<Suspense fallback={<PuzzleBodyFallback />}><PeepholePuzzle ctx={ctx} /></Suspense>)}</PuzzleShell>);
+case 'shi-r4-1': return (<PuzzleShell<HearthLockSavedState> meta={shellMeta} onBackHome={onBackHome} onNavigate={onNavigate} isGmMode={isGmMode} serverTimeOffsetMs={serverTimeOffsetMs}>{(ctx) => (<Suspense fallback={<PuzzleBodyFallback />}><HearthLockPuzzle ctx={ctx} /></Suspense>)}</PuzzleShell>);
     default:
       return null;
   }
