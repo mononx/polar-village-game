@@ -912,7 +912,7 @@ export const AreaControlPanel: React.FC<AreaControlPanelProps> = ({
         )}
       </div>
 
-      {/* Primary Frontline Tool: 1-3 Player Team Coin Betting Machine (Confidential!) */}
+      {/* Primary Frontline Tool: 1-5 Player Team Coin Betting Machine (Confidential!) */}
       <TeamCoinBetPanel
         syncConfigured={syncConfigured}
         cloudRole={cloudRole}
@@ -925,7 +925,7 @@ export const AreaControlPanel: React.FC<AreaControlPanelProps> = ({
         jailStatusMap={jailStatusMap}
         playerNamesMap={playerNamesMap}
         checkpointNamesMap={checkpointCopyMap}
-        gmFactionsMap={isCommand ? gmFactionsMap : undefined}
+        gmFactionsMap={isCommand && Object.keys(gmFactionsMap).length > 0 ? gmFactionsMap : undefined}
         overridesMap={isCommand ? overridesMap : undefined}
         onToast={onToast}
       />

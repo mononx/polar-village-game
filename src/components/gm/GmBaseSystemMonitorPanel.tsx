@@ -201,7 +201,7 @@ export const GmBaseSystemMonitorPanel: React.FC<GmBaseSystemMonitorPanelProps> =
         logId: target.id,
         serverNowMs: Date.now() + serverTimeOffsetRef.current,
         actorRoleTag: roleShortTag,
-        gmFactionsMap,
+        gmFactionsMap: Object.keys(gmFactionsMap).length > 0 ? gmFactionsMap : undefined,
         overridesMap,
       });
       if (res.ok) okCount += 1;
@@ -279,7 +279,7 @@ export const GmBaseSystemMonitorPanel: React.FC<GmBaseSystemMonitorPanelProps> =
       setFeedback({ ok: false, text: res.error });
       return;
     }
-    const msg = '已清空所有冷卻紀錄、坐監標記、轉身份覆寫與投幣流水帳。';
+    const msg = '已清空所有冷卻紀錄、轉身份覆寫與投幣流水帳。';
     setFeedback({ ok: true, text: msg });
     onToast?.(msg);
   };
@@ -553,9 +553,14 @@ export const GmBaseSystemMonitorPanel: React.FC<GmBaseSystemMonitorPanelProps> =
                   >
                     <div className="flex items-center justify-between gap-2">
                       <span className="font-mono tabular-nums text-[#b4cec2] truncate">
-                        {log.betTimeText}・據點{log.baseId}・{log.submittedByRole}
+                        {log.betTimeText}・據點{log.baseId}・{log.coins}幣・{log.submittedByRole}
                       </span>
-                      <div className="flex items-center gap-1 shrink-0">
+                      <div className="flex items-center gap-1 shrink-0 flex-wrap justify-end">
+                        {log.cappedByLimit && (
+                          <span className="px-1.5 py-0.5 rounded-full bg-rose-950/85 border border-rose-400/55 text-[9.5px] font-extrabold text-rose-200 whitespace-nowrap">
+                            上限3格封頂
+                          </span>
+                        )}
                         {log.hasRedNoseCaptain && (
                           <span className="px-1.5 py-0.5 rounded-full bg-amber-950/85 border border-gold-400/60 text-[10px] font-extrabold text-gold-200 whitespace-nowrap">
                             🦌紅鼻+1
@@ -565,6 +570,8 @@ export const GmBaseSystemMonitorPanel: React.FC<GmBaseSystemMonitorPanelProps> =
                           className={`px-2 py-0.5 rounded-full font-mono tabular-nums text-[10px] font-extrabold border shrink-0 ${
                             !isSettled
                               ? 'bg-amber-950/80 border-amber-400/60 text-amber-200'
+                              : log.delta === 0
+                              ? 'bg-zinc-900/90 border-zinc-500/60 text-zinc-200'
                               : log.direction === '+'
                               ? 'bg-navy-900/90 border-sky-400/60 text-sky-200'
                               : 'bg-crimson-900/90 border-rose-400/60 text-rose-200'
@@ -574,6 +581,17 @@ export const GmBaseSystemMonitorPanel: React.FC<GmBaseSystemMonitorPanelProps> =
                         </span>
                       </div>
                     </div>
+                    {isSettled && (
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] text-[#9bb8ab] font-mono tabular-nums">
+                        {log.ruleLabel && <span className="text-gold-200/90">{log.ruleLabel}</span>}
+                        <span className="text-amber-200/90">
+                          貼紙 {log.stickersToAward ?? (log.baseSteps ?? 0) * 2} 張
+                        </span>
+                        {log.remainderCoins && log.remainderCoins > 0 ? (
+                          <span>餘 {log.remainderCoins} 幣</span>
+                        ) : null}
+                      </div>
+                    )}
                     <div className="flex flex-wrap items-center gap-1">
                       {log.cardSerials.map((serial, idx) => {
                         const resolved = log.resolvedMembers?.find((m) => m.cardSerial === serial);
@@ -627,7 +645,7 @@ export const GmBaseSystemMonitorPanel: React.FC<GmBaseSystemMonitorPanelProps> =
       >
         <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
         <span>
-          {confirmResetAll ? '⚠️ 再點一次清空全部冷卻與投幣流水帳' : '清空全部冷卻／坐監／覆寫／流水帳'}
+          {confirmResetAll ? '⚠️ 再點一次清空全部冷卻與投幣流水帳' : '清空全部冷卻／轉身份覆寫／投幣流水帳'}
         </span>
       </button>
     </div>

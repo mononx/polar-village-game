@@ -56,6 +56,7 @@ import { resetCloudAreaControl } from '../lib/areaControlSync';
 import {
   DEFAULT_BASE_SYSTEM_CONFIG,
   createEmptyCooldownsByBase,
+  resetBaseSystemInCloud,
   settleCoinBetLog,
   subscribeBaseSystemForGm,
   subscribeBaseSystemForStaff,
@@ -870,8 +871,8 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
         logId: log.id,
         serverNowMs: Date.now() + serverTimeOffsetRef.current,
         actorRoleTag: roleShortTagRef.current,
-        gmFactionsMap: baseGmFactions,
-        overridesMap: baseOverrides,
+        gmFactionsMap: Object.keys(baseGmFactions).length > 0 ? baseGmFactions : undefined,
+        overridesMap: undefined,
       }).finally(() => {
         window.setTimeout(() => {
           settlingLogIdsRef.current.delete(log.id);
@@ -1551,6 +1552,7 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
     const results = await Promise.allSettled([
       clearAllSnitchSubmissionsInCloud(),
       resetCloudAreaControl({ updatedAtMs: Date.now() + serverTimeOffsetRef.current, updatedBy: '總控' }),
+      resetBaseSystemInCloud(),
       clearAllPlotUnlocksInCloud(),
       clearAllPrizeRedemptionsInCloud(),
       clearAllRiddleClaimsInCloud(),

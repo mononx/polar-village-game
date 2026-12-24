@@ -12,18 +12,31 @@ import {
   subscribeStaffRtdbNodes,
 } from './liveSync';
 import {
+  MAX_PLAYER_COUNT,
+  clampPlayerCount,
   getAllOfficialCardSerials,
+  isCanonicalCardSerialKey,
   toPlayerProfileKey,
 } from './playerConfig';
 import { isValidCardSerialFormat, normalizeCardSerial } from './playerIdentity';
+import {
+  LOCAL_SNITCH_EVENT,
+  readLocalSnitchStore,
+  type SnitchExposureRecord,
+} from './snitchSystem';
+import { parseAllSnitchExposures } from './snitchSystemGm';
 
 export const BASE_SYSTEM_ROOT = 'baseSystem';
 export const LOCAL_BASE_SYSTEM_KEY = 'polar_base_system_local_v1';
 export const LOCAL_BASE_SYSTEM_EVENT = 'polar-local-base-system-change';
 
-/** 上限：單次組隊最多 5 人，若有紅鼻隊長結算額外 +1 格進度（總上限 6 格） */
+/** 上限：單次組隊最多 5 人；一般投幣上限 3 格；若有紅鼻隊長於上限外額外 +1 格（最高 +4 格） */
 export const MAX_TEAM_BET_SIZE = 5;
-export const MAX_SINGLE_BET_STEPS = 6;
+export const MAX_BASE_BET_STEPS = 3;
+export const MAX_SINGLE_BET_STEPS = 4;
+export const STICKERS_PER_PAID_STEP = 2;
+export const MIN_BET_COINS = 1;
+export const MAX_BET_COINS = 99;
 
 export const DEFAULT_COOLDOWN_MINUTES = 10;
 export const MIN_COOLDOWN_MINUTES = 1;
@@ -90,13 +103,38 @@ export interface CoinBetMemberResolution {
   overrideSource?: string;
 }
 
+export interface CoinBetOutcome {
+  hasBlue: boolean;
+  direction: BetDirection;
+  coins: number;
+  coinsPerStep: 2 | 3;
+  isSoloBlue: boolean;
+  baseSteps: number;
+  redNoseBonus: 0 | 1;
+  cappedByLimit: boolean;
+  remainderCoins: number;
+  stickersToAward: number;
+  steps: number;
+  delta: number;
+  ruleLabel: string;
+}
+
 export interface CoinBetLogRecord {
   id: string;
   baseId: CheckpointId;
   playerIds: string[];
   cardSerials: string[];
   playerNames: string[];
-  stepCount: number;
+  coins: number;
+  stepCount?: number;
+  coinsPerStep?: 2 | 3;
+  baseSteps?: number;
+  redNoseBonus?: 0 | 1;
+  cappedByLimit?: boolean;
+  isSoloBlue?: boolean;
+  remainderCoins?: number;
+  stickersToAward?: number;
+  ruleLabel?: string;
   hasRedNoseCaptain?: boolean;
   manualDirection?: BetDirection;
   betAtMs: number;
@@ -135,13 +173,76 @@ export function clampCooldownMinutes(raw: unknown): number {
   return Math.max(MIN_COOLDOWN_MINUTES, Math.min(MAX_COOLDOWN_MINUTES, Math.floor(n)));
 }
 
-export function computeBetSteps(playerCount: number, hasRedNoseCaptain = false): number {
-  const safe = Number.isFinite(playerCount) ? Math.floor(playerCount) : 0;
-  const base = Math.max(1, Math.min(MAX_TEAM_BET_SIZE, safe));
-  return Math.min(MAX_SINGLE_BET_STEPS, base + (hasRedNoseCaptain ? 1 : 0));
+export function clampBetCoins(raw: unknown): number {
+  const n = typeof raw === 'number' ? raw : Number(raw);
+  if (!Number.isFinite(n)) return 0;
+  return Math.max(0, Math.min(MAX_BET_COINS, Math.floor(n)));
 }
 
-export function parsePlayerNumberListInput(raw: string): { valid: string[]; invalid: string[] } {
+/**
+ * 保密不洩漏陣營之前線最低投幣門檻：
+ * - 有紅鼻隊長：允許 1 枚起（額外 +1 格）
+ * - 2 人組（不論紅紅／紅藍／藍藍均為每 3 枚推 1 格）：至少 3 枚
+ * - 1 人（藍隊單人僅需 2 枚）或 3–5 人（每 2 枚推 1 格）：至少 2 枚
+ */
+export function getMinCoinsForBet(playerCount: number, hasRedNoseCaptain = false): number {
+  if (hasRedNoseCaptain) return MIN_BET_COINS;
+  return playerCount === 2 ? 3 : 2;
+}
+
+export interface StaffStickerGuidance {
+  exact: number | null;
+  paidStepsExact: number | null;
+  generalStickers: number;
+  soloBlueStickers: number;
+}
+
+/**
+ * 保密計算關主應派發之「統一金色貼紙」數量（每「付費」推動 1 格派發 2 張；紅鼻隊長免費 +1 格不計貼紙）。
+ * 當為「1 人且無紅鼻隊長」時，若 2 幣/格與 3 幣/格所得付費格數不同，回傳 exact: null 並同時給出兩組數值避免洩漏陣營。
+ */
+export function computeStickerGuidanceForStaff(
+  playerCount: number,
+  coins: number,
+  hasRedNoseCaptain = false,
+): StaffStickerGuidance {
+  const safeCoins = clampBetCoins(coins);
+  if (playerCount === 1 && !hasRedNoseCaptain) {
+    const generalPaidSteps = Math.min(MAX_BASE_BET_STEPS, Math.floor(safeCoins / 3));
+    const soloBluePaidSteps = Math.min(MAX_BASE_BET_STEPS, Math.floor(safeCoins / 2));
+    const generalStickers = generalPaidSteps * STICKERS_PER_PAID_STEP;
+    const soloBlueStickers = soloBluePaidSteps * STICKERS_PER_PAID_STEP;
+    if (generalStickers === soloBlueStickers) {
+      return {
+        exact: generalStickers,
+        paidStepsExact: generalPaidSteps,
+        generalStickers,
+        soloBlueStickers,
+      };
+    }
+    return {
+      exact: null,
+      paidStepsExact: null,
+      generalStickers,
+      soloBlueStickers,
+    };
+  }
+  const rate = playerCount === 2 ? 3 : 2;
+  const paidSteps = Math.min(MAX_BASE_BET_STEPS, Math.floor(safeCoins / rate));
+  const exact = paidSteps * STICKERS_PER_PAID_STEP;
+  return {
+    exact,
+    paidStepsExact: paidSteps,
+    generalStickers: exact,
+    soloBlueStickers: exact,
+  };
+}
+
+export function parsePlayerNumberListInput(
+  raw: string,
+  maxPlayerCount = MAX_PLAYER_COUNT,
+): { valid: string[]; invalid: string[] } {
+  const maxCount = clampPlayerCount(maxPlayerCount);
   const normalized = raw
     .replace(/\u3000/g, ' ')
     .replace(/[\uFF01-\uFF5E]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) - 0xfee0))
@@ -154,7 +255,8 @@ export function parsePlayerNumberListInput(raw: string): { valid: string[]; inva
   const seen = new Set<string>();
   for (const tok of tokens) {
     const clean = normalizeCardSerial(tok);
-    if (isValidCardSerialFormat(clean)) {
+    const num = Number(clean);
+    if (isValidCardSerialFormat(clean) && Number.isFinite(num) && num <= maxCount) {
       if (!seen.has(clean)) {
         seen.add(clean);
         valid.push(clean);
@@ -263,10 +365,11 @@ export function parsePlayerCooldown(
 
 export function parseCooldownsByBase(raw: unknown): CooldownsByBase {
   const out = createEmptyCooldownsByBase();
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+  // Firebase RTDB 會將連續數字鍵（1..5）自動轉成 JS Array，不可用 Array.isArray 直接擋掉！
+  if (!raw || typeof raw !== 'object') return out;
   const rootObj = raw as Record<string, unknown>;
   for (const baseId of CHECKPOINT_IDS) {
-    const baseRaw = Array.isArray(rootObj) ? rootObj[baseId] : rootObj[String(baseId)];
+    const baseRaw = Array.isArray(raw) ? raw[baseId] : rootObj[String(baseId)];
     if (!baseRaw || typeof baseRaw !== 'object' || Array.isArray(baseRaw)) continue;
     for (const [playerKey, entry] of Object.entries(baseRaw as Record<string, unknown>)) {
       const parsed = parsePlayerCooldown(baseId, playerKey, entry);
@@ -280,7 +383,7 @@ export function parseCooldownsByBase(raw: unknown): CooldownsByBase {
 
 export function parseJailStatusMap(raw: unknown): Record<string, PlayerJailStatus> {
   const out: Record<string, PlayerJailStatus> = {};
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+  if (!raw || typeof raw !== 'object') return out;
   for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
     if (!v || typeof v !== 'object' || Array.isArray(v)) continue;
     const obj = v as Record<string, unknown>;
@@ -303,6 +406,39 @@ export function parseJailStatusMap(raw: unknown): Record<string, PlayerJailStatu
     };
   }
   return out;
+}
+
+export function buildJailStatusMapFromExposures(
+  exposures: Record<string, SnitchExposureRecord>,
+): Record<string, PlayerJailStatus> {
+  const out: Record<string, PlayerJailStatus> = {};
+  for (const rec of Object.values(exposures)) {
+    if (!rec || !isValidCardSerialFormat(rec.cardSerial)) continue;
+    const playerId = toPlayerProfileKey(rec.cardSerial);
+    out[playerId] = {
+      playerId,
+      cardSerial: rec.cardSerial,
+      isJailed: rec.isJailed === true,
+      updatedAtMs: rec.updatedAtMs,
+      ...(rec.jailedBy ? { updatedBy: rec.jailedBy } : {}),
+    };
+  }
+  return out;
+}
+
+export function parseExposuresToJailStatusMap(raw: unknown): Record<string, PlayerJailStatus> {
+  return buildJailStatusMapFromExposures(parseAllSnitchExposures(raw));
+}
+
+export function mergeJailStatusMaps(
+  primary: Record<string, PlayerJailStatus>,
+  secondary: Record<string, PlayerJailStatus>,
+): Record<string, PlayerJailStatus> {
+  const merged: Record<string, PlayerJailStatus> = { ...secondary };
+  for (const [k, rec] of Object.entries(primary)) {
+    merged[k] = rec;
+  }
+  return merged;
 }
 
 export function parseFactionOverridesMap(raw: unknown): Record<string, PlayerFactionOverride> {
@@ -402,11 +538,30 @@ export function parseCoinBetLog(fallbackId: string, raw: unknown): CoinBetLogRec
   const hasRedNoseCaptain = obj.hasRedNoseCaptain === true;
   const manualDirection: BetDirection | undefined =
     obj.manualDirection === '+' || obj.manualDirection === '-' ? obj.manualDirection : undefined;
-  const stepCountRaw =
+  const coins = clampBetCoins(obj.coins);
+  const stepCount =
     typeof obj.stepCount === 'number' && Number.isFinite(obj.stepCount)
-      ? Math.floor(obj.stepCount)
-      : cardSerials.length + (hasRedNoseCaptain ? 1 : 0);
-  const stepCount = Math.max(1, Math.min(MAX_SINGLE_BET_STEPS, stepCountRaw));
+      ? Math.max(0, Math.min(MAX_SINGLE_BET_STEPS, Math.floor(obj.stepCount)))
+      : undefined;
+  const coinsPerStep: 2 | 3 | undefined =
+    obj.coinsPerStep === 2 || obj.coinsPerStep === 3 ? obj.coinsPerStep : undefined;
+  const baseSteps =
+    typeof obj.baseSteps === 'number' && Number.isFinite(obj.baseSteps)
+      ? Math.max(0, Math.min(MAX_BASE_BET_STEPS, Math.floor(obj.baseSteps)))
+      : undefined;
+  const redNoseBonus: 0 | 1 | undefined =
+    obj.redNoseBonus === 0 || obj.redNoseBonus === 1 ? obj.redNoseBonus : undefined;
+  const cappedByLimit = typeof obj.cappedByLimit === 'boolean' ? obj.cappedByLimit : undefined;
+  const isSoloBlue = typeof obj.isSoloBlue === 'boolean' ? obj.isSoloBlue : undefined;
+  const remainderCoins =
+    typeof obj.remainderCoins === 'number' && Number.isFinite(obj.remainderCoins)
+      ? Math.max(0, Math.floor(obj.remainderCoins))
+      : undefined;
+  const stickersToAward =
+    typeof obj.stickersToAward === 'number' && Number.isFinite(obj.stickersToAward)
+      ? Math.max(0, Math.min(MAX_BASE_BET_STEPS * STICKERS_PER_PAID_STEP, Math.floor(obj.stickersToAward)))
+      : undefined;
+  const ruleLabel = sanitizeShortText(obj.ruleLabel, 48);
   const cooldownMinutes = clampCooldownMinutes(obj.cooldownMinutes);
   const betTimeText = sanitizeShortText(obj.betTimeText, 16) ?? formatClockHMS(betAtMs);
   const submittedByRole = sanitizeShortText(obj.submittedByRole, 32) ?? '關主';
@@ -435,7 +590,16 @@ export function parseCoinBetLog(fallbackId: string, raw: unknown): CoinBetLogRec
     playerIds,
     cardSerials,
     playerNames,
-    stepCount,
+    coins,
+    ...(stepCount !== undefined ? { stepCount } : {}),
+    ...(coinsPerStep !== undefined ? { coinsPerStep } : {}),
+    ...(baseSteps !== undefined ? { baseSteps } : {}),
+    ...(redNoseBonus !== undefined ? { redNoseBonus } : {}),
+    ...(cappedByLimit !== undefined ? { cappedByLimit } : {}),
+    ...(isSoloBlue !== undefined ? { isSoloBlue } : {}),
+    ...(remainderCoins !== undefined ? { remainderCoins } : {}),
+    ...(stickersToAward !== undefined ? { stickersToAward } : {}),
+    ...(ruleLabel ? { ruleLabel } : {}),
     ...(hasRedNoseCaptain ? { hasRedNoseCaptain: true } : {}),
     ...(manualDirection ? { manualDirection } : {}),
     betAtMs,
@@ -481,11 +645,14 @@ export function buildOfficialFactionFallbackMap(): Record<string, EffectiveFacti
 
 export function parseGmFactionsNode(raw: unknown): Record<string, EffectiveFaction> {
   const out: Record<string, EffectiveFaction> = {};
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+  // Firebase RTDB 會將連續數字鍵（1..50）自動轉成 JS Array，不可用 Array.isArray 直接擋掉！
+  if (!raw || typeof raw !== 'object') return out;
   for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    if (v === null || v === undefined) continue;
+    if (!isCanonicalCardSerialKey(k)) continue;
     const serial = normalizeCardSerial(k);
     if (!isValidCardSerialFormat(serial)) continue;
-    if (v && typeof v === 'object' && !Array.isArray(v)) {
+    if (typeof v === 'object' && !Array.isArray(v)) {
       const f = sanitizeFaction((v as Record<string, unknown>).faction);
       if (f) out[serial] = f;
     } else {
@@ -523,35 +690,68 @@ export function resolveMemberEffectiveFaction(params: {
   };
 }
 
+/**
+ * 正式投幣換算規則：
+ * - 藍隊單人（1 人且為藍隊／紅鼻隊長）：每 2 枚薑餅幣 → +1 格
+ * - 1–2 人（不含單人藍隊；含 2 藍或 1 紅 1 藍）：每 3 枚薑餅幣 → ±1 格
+ * - 3–5 人：每 2 枚薑餅幣 → ±1 格
+ * - 一般投幣單次推動上限為 3 格；若有紅鼻隊長則強制歸藍（+）並於上限外額外 +1 格（最高 +4 格）
+ */
 export function evaluateGroupBetDirection(
   members: readonly CoinBetMemberResolution[],
-  stepCount?: number,
+  coins: number,
   options?: { hasRedNoseCaptain?: boolean; manualDirection?: BetDirection },
-): {
-  hasBlue: boolean;
-  direction: BetDirection;
-  steps: number;
-  delta: number;
-} {
+): CoinBetOutcome {
+  const safeCoins = clampBetCoins(coins);
   const hasRedNose = options?.hasRedNoseCaptain === true;
-  const baseSteps =
-    stepCount !== undefined
-      ? Math.max(1, Math.min(MAX_SINGLE_BET_STEPS, Math.floor(stepCount)))
-      : computeBetSteps(members.length, hasRedNose);
+  const memberHasBlue = members.some((m) => m.effectiveFaction === 'blue');
   const hasBlue =
     options?.manualDirection !== undefined
       ? options.manualDirection === '+'
-      : members.some((m) => m.effectiveFaction === 'blue');
+      : memberHasBlue || hasRedNose;
   const direction: BetDirection = options?.manualDirection ?? (hasBlue ? '+' : '-');
-  const delta = direction === '+' ? baseSteps : -baseSteps;
-  return { hasBlue, direction, steps: baseSteps, delta };
+  const isSoloBlue = members.length === 1 && hasBlue;
+  const coinsPerStep: 2 | 3 = members.length >= 3 || isSoloBlue ? 2 : 3;
+  const rawBaseSteps = Math.floor(safeCoins / coinsPerStep);
+  const baseSteps = Math.min(MAX_BASE_BET_STEPS, rawBaseSteps);
+  const cappedByLimit = rawBaseSteps > MAX_BASE_BET_STEPS;
+  const redNoseBonus: 0 | 1 = hasRedNose ? 1 : 0;
+  const steps = Math.min(MAX_SINGLE_BET_STEPS, baseSteps + redNoseBonus);
+  const delta = steps === 0 ? 0 : direction === '+' ? steps : -steps;
+  const remainderCoins = Math.max(0, safeCoins - baseSteps * coinsPerStep);
+  const stickersToAward = baseSteps * STICKERS_PER_PAID_STEP;
+  const ruleLabel = isSoloBlue
+    ? '藍隊單人 2幣/格'
+    : members.length >= 3
+    ? hasBlue
+      ? '3–5人(含藍) 2幣/格'
+      : '3–5人(無藍) 2幣/格'
+    : hasBlue
+    ? '1–2人(含藍) 3幣/格'
+    : '1–2人(無藍) 3幣/格';
+
+  return {
+    hasBlue,
+    direction,
+    coins: safeCoins,
+    coinsPerStep,
+    isSoloBlue,
+    baseSteps,
+    redNoseBonus,
+    cappedByLimit,
+    remainderCoins,
+    stickersToAward,
+    steps,
+    delta,
+    ruleLabel,
+  };
 }
 
 export type GroupBetEligibilityResult =
-  | { ok: true; cardSerials: string[]; playerIds: string[]; stepCount: number }
+  | { ok: true; cardSerials: string[]; playerIds: string[]; coins: number }
   | {
       ok: false;
-      reason: 'invalid_players' | 'jailed' | 'cooldown';
+      reason: 'invalid_players' | 'invalid_coins' | 'jailed' | 'cooldown';
       offendingCardSerial?: string;
       remainingMs?: number;
       error: string;
@@ -562,16 +762,21 @@ export function validateGroupBetEligibility(params: {
   cooldownsForBase: Record<string, PlayerCooldownRecord> | undefined;
   jailStatusMap: Record<string, PlayerJailStatus>;
   serverNowMs: number;
+  maxPlayerCount?: number;
+  coins?: number;
+  hasRedNoseCaptain?: boolean;
 }): GroupBetEligibilityResult {
+  const safeMax = clampPlayerCount(params.maxPlayerCount ?? MAX_PLAYER_COUNT);
   const cardSerials: string[] = [];
   const seen = new Set<string>();
   for (const raw of params.rawCardSerials) {
     const norm = normalizeCardSerial(raw);
-    if (!isValidCardSerialFormat(norm)) {
+    const num = Number(norm);
+    if (!isValidCardSerialFormat(norm) || !Number.isFinite(num) || num > safeMax) {
       return {
         ok: false,
         reason: 'invalid_players',
-        error: `玩家編號「${raw}」格式無效，請選擇 1 至 40 號。`,
+        error: `玩家編號「${raw}」格式無效，請選擇 1 至 ${safeMax} 號。`,
       };
     }
     if (!seen.has(norm)) {
@@ -592,6 +797,23 @@ export function validateGroupBetEligibility(params: {
       reason: 'invalid_players',
       error: `單次組隊上限為 ${MAX_TEAM_BET_SIZE} 人。`,
     };
+  }
+
+  let validatedCoins = 0;
+  if (params.coins !== undefined) {
+    const minCoins = getMinCoinsForBet(cardSerials.length, params.hasRedNoseCaptain === true);
+    const rawCoins = typeof params.coins === 'number' ? params.coins : Number(params.coins);
+    if (!Number.isFinite(rawCoins) || Math.floor(rawCoins) !== rawCoins || rawCoins < minCoins || rawCoins > MAX_BET_COINS) {
+      return {
+        ok: false,
+        reason: 'invalid_coins',
+        error:
+          cardSerials.length === 2 && !params.hasRedNoseCaptain
+            ? `2 人組隊每 3 枚薑餅幣推 1 格，請輸入 ${minCoins} 至 ${MAX_BET_COINS} 的整數。`
+            : `請輸入有效薑餅幣數量（${minCoins} 至 ${MAX_BET_COINS} 的整數）。`,
+      };
+    }
+    validatedCoins = Math.floor(rawCoins);
   }
 
   for (const serial of cardSerials) {
@@ -621,7 +843,7 @@ export function validateGroupBetEligibility(params: {
     ok: true,
     cardSerials,
     playerIds: cardSerials.map((s) => toPlayerProfileKey(s)),
-    stepCount: computeBetSteps(cardSerials.length),
+    coins: validatedCoins,
   };
 }
 
@@ -716,17 +938,20 @@ export function subscribeBaseSystemForStaff(callbacks: {
   if (!isLiveSyncConfigured()) {
     const emitLocal = () => {
       const store = readLocalBaseSystemStore();
+      const snitchJailMap = buildJailStatusMapFromExposures(readLocalSnitchStore().exposures);
       callbacks.onConfig(store.config);
       callbacks.onCooldowns(store.cooldowns);
-      callbacks.onJailStatus(store.jailStatus);
+      callbacks.onJailStatus(mergeJailStatusMaps(snitchJailMap, store.jailStatus));
       callbacks.onPlayerNames?.(store.localNames);
     };
     emitLocal();
     if (typeof window === 'undefined') return () => {};
     window.addEventListener(LOCAL_BASE_SYSTEM_EVENT, emitLocal);
+    window.addEventListener(LOCAL_SNITCH_EVENT, emitLocal);
     window.addEventListener('storage', emitLocal);
     return () => {
       window.removeEventListener(LOCAL_BASE_SYSTEM_EVENT, emitLocal);
+      window.removeEventListener(LOCAL_SNITCH_EVENT, emitLocal);
       window.removeEventListener('storage', emitLocal);
     };
   }
@@ -746,9 +971,9 @@ export function subscribeBaseSystemForStaff(callbacks: {
         },
       },
       {
-        path: `${BASE_SYSTEM_ROOT}/jailStatus`,
+        path: 'snitchSystem/exposures',
         onSnapshot: (snap) => {
-          callbacks.onJailStatus(parseJailStatusMap(snap.val()));
+          callbacks.onJailStatus(parseExposuresToJailStatusMap(snap.val()));
         },
       },
       ...(callbacks.onPlayerNames
@@ -829,23 +1054,25 @@ export interface SubmitTeamCoinBetResult {
 
 export interface SubmitTeamCoinBetError {
   ok: false;
-  reason: 'invalid_players' | 'jailed' | 'cooldown' | 'auth' | 'network';
+  reason: 'invalid_players' | 'invalid_coins' | 'jailed' | 'cooldown' | 'auth' | 'network';
   offendingCardSerial?: string;
   remainingMs?: number;
   error: string;
 }
 
 /**
- * 登記 1~3 人組隊投幣（原子檢查坐監與 per 玩家 × per 據點冷卻）。
- * 前線關主（staff）呼叫時只寫入 cooldowns 與 pending coinLogs，絕不讀取 gmFactions 或回傳方向/陣營！
+ * 登記 1~5 人組隊投幣（原子檢查真實坐監 snitchSystem/exposures 與 per 玩家 × per 據點冷卻）。
+ * 前線關主（staff）呼叫時只寫入 cooldowns 與 pending coinLogs（含 coins，不含 stepCount/coinsPerStep/direction/陣營），
+ * 絕不讀取 gmFactions 或回傳方向/陣營！
  * 若呼叫者為總控（command），於登記成功後立即背景自動結算並推動據點。
  */
 export async function submitTeamCoinBet(params: {
   baseId: CheckpointId;
   cardSerials: readonly string[];
+  coins: number;
+  maxPlayerCount?: number;
   playerNamesMap?: Record<string, string>;
   hasRedNoseCaptain?: boolean;
-  manualDirection?: BetDirection;
   serverNowMs: number;
   actorRoleTag: string;
   actorEmail?: string;
@@ -857,19 +1084,20 @@ export async function submitTeamCoinBet(params: {
   const cleanRoleTag = sanitizeShortText(params.actorRoleTag, 32) ?? '關主';
   const cleanEmail = sanitizeShortText(params.actorEmail, 80);
   const hasRedNoseCaptain = params.hasRedNoseCaptain === true;
-  const manualDirection: BetDirection | undefined =
-    params.manualDirection === '+' || params.manualDirection === '-'
-      ? params.manualDirection
-      : undefined;
   const logId = generateCoinLogId(betAtMs);
 
   if (!isLiveSyncConfigured()) {
     const store = readLocalBaseSystemStore();
+    const snitchJailMap = buildJailStatusMapFromExposures(readLocalSnitchStore().exposures);
+    const mergedJailMap = mergeJailStatusMaps(snitchJailMap, store.jailStatus);
     const eligibility = validateGroupBetEligibility({
       rawCardSerials: params.cardSerials,
       cooldownsForBase: store.cooldowns[params.baseId],
-      jailStatusMap: store.jailStatus,
+      jailStatusMap: mergedJailMap,
       serverNowMs: betAtMs,
+      maxPlayerCount: params.maxPlayerCount,
+      coins: params.coins,
+      hasRedNoseCaptain,
     });
     if (!eligibility.ok) {
       return {
@@ -881,7 +1109,6 @@ export async function submitTeamCoinBet(params: {
       };
     }
 
-    const totalSteps = computeBetSteps(eligibility.cardSerials.length, hasRedNoseCaptain);
     const cooldownMinutes = clampCooldownMinutes(store.config.cooldownMinutes);
     const cooldownEndAt = betAtMs + cooldownMinutes * 60 * 1000;
     const betTimeText = formatClockHMS(betAtMs);
@@ -913,9 +1140,8 @@ export async function submitTeamCoinBet(params: {
       playerIds: eligibility.playerIds,
       cardSerials: eligibility.cardSerials,
       playerNames,
-      stepCount: totalSteps,
+      coins: eligibility.coins,
       ...(hasRedNoseCaptain ? { hasRedNoseCaptain: true } : {}),
-      ...(manualDirection ? { manualDirection } : {}),
       betAtMs,
       betTimeText,
       cooldownEndAt,
@@ -933,7 +1159,10 @@ export async function submitTeamCoinBet(params: {
         logId,
         serverNowMs: betAtMs,
         actorRoleTag: cleanRoleTag,
-        gmFactionsMap: params.gmFactionsMap ?? buildOfficialFactionFallbackMap(),
+        gmFactionsMap:
+          params.gmFactionsMap && Object.keys(params.gmFactionsMap).length > 0
+            ? params.gmFactionsMap
+            : buildOfficialFactionFallbackMap(),
         overridesMap: params.overridesMap ?? store.gmFactionOverrides,
       });
       return {
@@ -966,21 +1195,24 @@ export async function submitTeamCoinBet(params: {
       import('firebase/database'),
     ]);
 
-    // Step 1: Preflight read of config, jailStatus, and current base cooldowns
-    const [cfgSnap, cdSnap, jailSnap] = await Promise.all([
+    // Step 1: Preflight read of config, current base cooldowns, and canonical snitchSystem/exposures jail status
+    const [cfgSnap, cdSnap, expSnap] = await Promise.all([
       get(ref(db, `${BASE_SYSTEM_ROOT}/config`)).catch(() => null),
       get(ref(db, `${BASE_SYSTEM_ROOT}/cooldowns/${params.baseId}`)).catch(() => null),
-      get(ref(db, `${BASE_SYSTEM_ROOT}/jailStatus`)).catch(() => null),
+      get(ref(db, 'snitchSystem/exposures')).catch(() => null),
     ]);
     const config = parseBaseSystemConfig(cfgSnap?.val());
     const cooldownsByBase = parseCooldownsByBase({ [String(params.baseId)]: cdSnap?.val() });
-    const jailStatusMap = parseJailStatusMap(jailSnap?.val());
+    const jailStatusMap = parseExposuresToJailStatusMap(expSnap?.val());
 
     const eligibility = validateGroupBetEligibility({
       rawCardSerials: params.cardSerials,
       cooldownsForBase: cooldownsByBase[params.baseId],
       jailStatusMap,
       serverNowMs: betAtMs,
+      maxPlayerCount: params.maxPlayerCount,
+      coins: params.coins,
+      hasRedNoseCaptain,
     });
     if (!eligibility.ok) {
       return {
@@ -992,7 +1224,6 @@ export async function submitTeamCoinBet(params: {
       };
     }
 
-    const totalSteps = computeBetSteps(eligibility.cardSerials.length, hasRedNoseCaptain);
     const cooldownMinutes = clampCooldownMinutes(config.cooldownMinutes);
     const cooldownEndAt = betAtMs + cooldownMinutes * 60 * 1000;
     const betTimeText = formatClockHMS(betAtMs);
@@ -1024,7 +1255,7 @@ export async function submitTeamCoinBet(params: {
       playerIds: eligibility.playerIds,
       cardSerials: eligibility.cardSerials,
       playerNames,
-      stepCount: totalSteps,
+      coins: eligibility.coins,
       betAtMs,
       betTimeText,
       cooldownEndAt,
@@ -1036,9 +1267,6 @@ export async function submitTeamCoinBet(params: {
     if (hasRedNoseCaptain) {
       pendingPayload.hasRedNoseCaptain = true;
     }
-    if (manualDirection) {
-      pendingPayload.manualDirection = manualDirection;
-    }
     if (cleanEmail) {
       pendingPayload.submittedByEmail = cleanEmail;
     }
@@ -1049,15 +1277,18 @@ export async function submitTeamCoinBet(params: {
     } catch (err) {
       if (isFirebasePermissionDeniedError(err)) {
         // Re-check server state to surface the exact offending player/cooldown
-        const [reCdSnap, reJailSnap] = await Promise.all([
+        const [reCdSnap, reExpSnap] = await Promise.all([
           get(ref(db, `${BASE_SYSTEM_ROOT}/cooldowns/${params.baseId}`)).catch(() => null),
-          get(ref(db, `${BASE_SYSTEM_ROOT}/jailStatus`)).catch(() => null),
+          get(ref(db, 'snitchSystem/exposures')).catch(() => null),
         ]);
         const reEligibility = validateGroupBetEligibility({
           rawCardSerials: params.cardSerials,
           cooldownsForBase: parseCooldownsByBase({ [String(params.baseId)]: reCdSnap?.val() })[params.baseId],
-          jailStatusMap: parseJailStatusMap(reJailSnap?.val()),
+          jailStatusMap: parseExposuresToJailStatusMap(reExpSnap?.val()),
           serverNowMs: betAtMs,
+          maxPlayerCount: params.maxPlayerCount,
+          coins: params.coins,
+          hasRedNoseCaptain,
         });
         if (!reEligibility.ok) {
           return {
@@ -1079,7 +1310,10 @@ export async function submitTeamCoinBet(params: {
         logId,
         serverNowMs: betAtMs,
         actorRoleTag: cleanRoleTag,
-        gmFactionsMap: params.gmFactionsMap,
+        gmFactionsMap:
+          params.gmFactionsMap && Object.keys(params.gmFactionsMap).length > 0
+            ? params.gmFactionsMap
+            : undefined,
         overridesMap: params.overridesMap,
       });
       return {
@@ -1126,7 +1360,10 @@ export async function settleCoinBetLog(params: {
     if (existing.status === 'settled') {
       return { ok: true, alreadySettled: true, log: existing };
     }
-    const factionsMap = params.gmFactionsMap ?? officialFallback;
+    const factionsMap =
+      params.gmFactionsMap && Object.keys(params.gmFactionsMap).length > 0
+        ? params.gmFactionsMap
+        : officialFallback;
     const overridesMap = params.overridesMap ?? store.gmFactionOverrides;
     const resolvedMembers = existing.cardSerials.map((serial, idx) =>
       resolveMemberEffectiveFaction({
@@ -1137,13 +1374,22 @@ export async function settleCoinBetLog(params: {
         officialFallback,
       }),
     );
-    const decision = evaluateGroupBetDirection(resolvedMembers, existing.stepCount, {
+    const decision = evaluateGroupBetDirection(resolvedMembers, existing.coins, {
       hasRedNoseCaptain: existing.hasRedNoseCaptain,
       manualDirection: existing.manualDirection,
     });
     const settledLog: CoinBetLogRecord = {
       ...existing,
       status: 'settled',
+      stepCount: decision.steps,
+      coinsPerStep: decision.coinsPerStep,
+      baseSteps: decision.baseSteps,
+      redNoseBonus: decision.redNoseBonus,
+      cappedByLimit: decision.cappedByLimit,
+      isSoloBlue: decision.isSoloBlue,
+      remainderCoins: decision.remainderCoins,
+      stickersToAward: decision.stickersToAward,
+      ruleLabel: decision.ruleLabel,
       direction: decision.direction,
       delta: decision.delta,
       hasBlue: decision.hasBlue,
@@ -1167,7 +1413,11 @@ export async function settleCoinBetLog(params: {
       import('firebase/database'),
     ]);
 
-    let factionsMap = params.gmFactionsMap;
+    // 避免傳入尚未載入完成的空物件 {} 而誤跳過即時讀取雲端真實陣營與覆寫資料
+    let factionsMap =
+      params.gmFactionsMap && Object.keys(params.gmFactionsMap).length > 0
+        ? params.gmFactionsMap
+        : undefined;
     let overridesMap = params.overridesMap;
     if (!factionsMap || !overridesMap) {
       const [facSnap, ovSnap] = await Promise.all([
@@ -1198,13 +1448,22 @@ export async function settleCoinBetLog(params: {
           officialFallback,
         }),
       );
-      const decision = evaluateGroupBetDirection(resolvedMembers, current.stepCount, {
+      const decision = evaluateGroupBetDirection(resolvedMembers, current.coins, {
         hasRedNoseCaptain: current.hasRedNoseCaptain,
         manualDirection: current.manualDirection,
       });
       const next: CoinBetLogRecord = {
         ...current,
         status: 'settled',
+        stepCount: decision.steps,
+        coinsPerStep: decision.coinsPerStep,
+        baseSteps: decision.baseSteps,
+        redNoseBonus: decision.redNoseBonus,
+        cappedByLimit: decision.cappedByLimit,
+        isSoloBlue: decision.isSoloBlue,
+        remainderCoins: decision.remainderCoins,
+        stickersToAward: decision.stickersToAward,
+        ruleLabel: decision.ruleLabel,
         direction: decision.direction,
         delta: decision.delta,
         hasBlue: decision.hasBlue,
@@ -1230,8 +1489,9 @@ export async function settleCoinBetLog(params: {
     const areaRes = await publishAreaBarrierActionInCloud({
       cpId: finalLog.baseId,
       delta: finalLog.delta ?? 0,
-      stickersAdded: finalLog.cardSerials.length,
-      label: `組隊投幣(${finalLog.cardSerials.length}人：${memberDesc}${redNoseSuffix})`,
+      stickersAdded:
+        finalLog.stickersToAward ?? (finalLog.baseSteps ?? 0) * STICKERS_PER_PAID_STEP,
+      label: `組隊投幣(${finalLog.cardSerials.length}人·${finalLog.coins}幣：${memberDesc}${redNoseSuffix})`,
       ts: finalLog.betTimeText,
       createdAtMs: nowMs,
       actorRoleTag: finalLog.submittedByRole || actorTag,
@@ -1314,55 +1574,6 @@ export async function updateCooldownMinutesInCloud(params: {
       updatedBy,
     });
     return { ok: true, cooldownMinutes };
-  } catch (err) {
-    return { ok: false, error: formatLiveSyncErrorZh(err) };
-  }
-}
-
-export async function setPlayerJailStatusInCloud(params: {
-  cardSerial: string;
-  isJailed: boolean;
-  serverNowMs: number;
-  actorRoleTag?: string;
-}): Promise<{ ok: true } | { ok: false; error: string }> {
-  const serial = normalizeCardSerial(params.cardSerial);
-  if (!isValidCardSerialFormat(serial)) {
-    return { ok: false, error: '無效的玩家編號' };
-  }
-  const playerId = toPlayerProfileKey(serial);
-  const updatedAtMs = Math.max(1, Math.floor(params.serverNowMs));
-  const updatedBy = sanitizeShortText(params.actorRoleTag, 32) ?? '關主';
-
-  if (!isLiveSyncConfigured()) {
-    const store = readLocalBaseSystemStore();
-    store.jailStatus[playerId] = {
-      playerId,
-      cardSerial: serial,
-      isJailed: params.isJailed,
-      updatedAtMs,
-      updatedBy,
-    };
-    writeLocalBaseSystemStore(store);
-    return { ok: true };
-  }
-
-  try {
-    const staffAuth = await ensureStaffAuthReady();
-    if (!staffAuth.ok) {
-      return { ok: false, error: '請先登入工作人員或總控雲端帳號後再更新坐監狀態' };
-    }
-    const [db, { ref, set }] = await Promise.all([
-      getFirebaseDatabaseLazy(),
-      import('firebase/database'),
-    ]);
-    await set(ref(db, `${BASE_SYSTEM_ROOT}/jailStatus/${playerId}`), {
-      playerId,
-      cardSerial: serial,
-      isJailed: params.isJailed,
-      updatedAtMs,
-      updatedBy,
-    });
-    return { ok: true };
   } catch (err) {
     return { ok: false, error: formatLiveSyncErrorZh(err) };
   }

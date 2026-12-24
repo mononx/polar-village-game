@@ -19,16 +19,21 @@ import {
   saveGmSecretWorkspaceFileInCloud,
 } from '../lib/secretWorkspaces';
 import {
+  MAX_BASE_BET_STEPS,
+  MAX_SINGLE_BET_STEPS,
   MAX_TEAM_BET_SIZE,
   STAFF_CONFIDENTIAL_BET_DONE_MSG,
+  STICKERS_PER_PAID_STEP,
   clearPlayerCooldownInCloud,
-  computeBetSteps,
+  computeStickerGuidanceForStaff,
   evaluateGroupBetDirection,
+  getMinCoinsForBet,
+  parseCooldownsByBase,
+  parseGmFactionsNode,
   parsePlayerNumberListInput,
   readLocalBaseSystemStore,
   resolveMemberEffectiveFaction,
   setPlayerFactionOverrideInCloud,
-  setPlayerJailStatusInCloud,
   settleCoinBetLog,
   submitTeamCoinBet,
   updateCooldownMinutesInCloud,
@@ -3450,8 +3455,8 @@ describe('Workflow 16: 30-50 Dynamic Player Count, 1:2 Randomized Factions & Cus
   });
 });
 
-describe('Workflow 16: 1-5 Player Auto-Resolved Team Coin Betting, Red-Nose +1 & Per-Base Cooldowns', () => {
-  it('enforces 1-5 player group eligibility, number input parsing, automatic Blue/Red direction from effective factions, Red-Nose +1 step, jail locks, per-base 10m cooldowns, and GM atomic settlement', async () => {
+describe('Workflow 16: 1-5 Player Auto-Resolved Team Coin Betting, Exact Coin Table, Red-Nose +1, Jail Sync & Per-Base Cooldowns', () => {
+  it('enforces exact coin-to-step table, solo Blue rate, 3-step cap + Red-Nose +1, RTDB array coercion fixes, canonical jail sync, per-base 10m cooldowns, and GM atomic settlement', async () => {
     const store = new Map<string, string>();
     vi.stubGlobal('localStorage', {
       getItem: (k: string) => store.get(k) ?? null,
@@ -3467,17 +3472,57 @@ describe('Workflow 16: 1-5 Player Auto-Resolved Team Coin Betting, Red-Nose +1 &
     try {
       const t0 = 1_766_500_000_000;
 
-      // 1. Group eligibility rules (max 5 players, >5 rejected) + typed list parser (supports up to 50)
+      // 1. Group eligibility rules (max 5 players, >5 rejected) + dynamic maxPlayerCount input parser
       expect(MAX_TEAM_BET_SIZE).toBe(5);
-      expect(parsePlayerNumberListInput(' 1, ５、50 99 bad ')).toEqual({
+      expect(MAX_BASE_BET_STEPS).toBe(3);
+      expect(MAX_SINGLE_BET_STEPS).toBe(4);
+      expect(STICKERS_PER_PAID_STEP).toBe(2);
+      expect(parsePlayerNumberListInput(' 1, ５、50 99 bad ', 50)).toEqual({
         valid: ['1', '5', '50'],
         invalid: ['99', 'bad'],
       });
+      expect(parsePlayerNumberListInput('1, 40, 41', 40)).toEqual({
+        valid: ['1', '40'],
+        invalid: ['41'],
+      });
+
+      // Confidential min coins & sticker guidance helpers (never leak solo player's faction)
+      expect(getMinCoinsForBet(1, false)).toBe(2);
+      expect(getMinCoinsForBet(2, false)).toBe(3);
+      expect(getMinCoinsForBet(3, false)).toBe(2);
+      expect(getMinCoinsForBet(2, true)).toBe(1);
+      expect(computeStickerGuidanceForStaff(1, 3, false)).toEqual({
+        exact: 2,
+        paidStepsExact: 1,
+        generalStickers: 2,
+        soloBlueStickers: 2,
+      });
+      expect(computeStickerGuidanceForStaff(1, 4, false)).toEqual({
+        exact: null,
+        paidStepsExact: null,
+        generalStickers: 2,
+        soloBlueStickers: 4,
+      });
+      expect(computeStickerGuidanceForStaff(2, 6, false)).toEqual({
+        exact: 4,
+        paidStepsExact: 2,
+        generalStickers: 4,
+        soloBlueStickers: 4,
+      });
+      expect(computeStickerGuidanceForStaff(4, 6, true)).toEqual({
+        exact: 6,
+        paidStepsExact: 3,
+        generalStickers: 6,
+        soloBlueStickers: 6,
+      });
+
       const fiveOk = validateGroupBetEligibility({
         rawCardSerials: ['1', '2', '3', '4', '5'],
         cooldownsForBase: {},
         jailStatusMap: {},
         serverNowMs: t0,
+        maxPlayerCount: 40,
+        coins: 6,
       });
       expect(fiveOk.ok).toBe(true);
       const tooMany = validateGroupBetEligibility({
@@ -3485,54 +3530,259 @@ describe('Workflow 16: 1-5 Player Auto-Resolved Team Coin Betting, Red-Nose +1 &
         cooldownsForBase: {},
         jailStatusMap: {},
         serverNowMs: t0,
+        coins: 6,
       });
       expect(tooMany.ok).toBe(false);
       if (!tooMany.ok) expect(tooMany.reason).toBe('invalid_players');
 
-      // 2. Step calculation with Red-Nose Captain (+1 extra step, max 6)
-      expect(computeBetSteps(3, false)).toBe(3);
-      expect(computeBetSteps(3, true)).toBe(4);
-      expect(computeBetSteps(5, true)).toBe(6);
+      const outOfDynamicRange = validateGroupBetEligibility({
+        rawCardSerials: ['41'],
+        cooldownsForBase: {},
+        jailStatusMap: {},
+        serverNowMs: t0,
+        maxPlayerCount: 40,
+        coins: 3,
+      });
+      expect(outOfDynamicRange.ok).toBe(false);
+      if (!outOfDynamicRange.ok) expect(outOfDynamicRange.error).toContain('1 至 40 號');
 
-      // 3. Automatic direction resolution from players' effective factions + role-switch override
+      // 2. Exact Coin-to-Step & Direction Table Matrix
       const gmFactions: Record<string, 'red' | 'blue'> = {
         '1': 'red',
         '2': 'red',
         '3': 'blue',
         '4': 'red',
         '6': 'red',
+        '7': 'blue',
       };
-      const pureRedWithCaptain = evaluateGroupBetDirection(
-        ['1', '2'].map((s) =>
+      const mkMembers = (serials: string[]) =>
+        serials.map((s) =>
           resolveMemberEffectiveFaction({
             cardSerial: s,
             gmFactionsMap: gmFactions,
             overridesMap: {},
           }),
-        ),
-        undefined,
-        { hasRedNoseCaptain: true },
-      );
-      expect(pureRedWithCaptain).toEqual({ hasBlue: false, direction: '-', steps: 3, delta: -3 });
+        );
 
-      const mixedWithBlue = evaluateGroupBetDirection(
-        ['1', '2', '3'].map((s) =>
-          resolveMemberEffectiveFaction({
-            cardSerial: s,
-            gmFactionsMap: gmFactions,
-            overridesMap: {},
-          }),
-        ),
-        undefined,
-        { hasRedNoseCaptain: true },
-      );
-      expect(mixedWithBlue).toEqual({ hasBlue: true, direction: '+', steps: 4, delta: 4 });
+      // Solo Red (3 coins/step, cap 3, 2 gold stickers per paid step)
+      expect(evaluateGroupBetDirection(mkMembers(['1']), 2)).toMatchObject({
+        hasBlue: false,
+        direction: '-',
+        isSoloBlue: false,
+        coinsPerStep: 3,
+        baseSteps: 0,
+        stickersToAward: 0,
+        steps: 0,
+        delta: 0,
+        remainderCoins: 2,
+      });
+      expect(evaluateGroupBetDirection(mkMembers(['1']), 3)).toMatchObject({
+        coinsPerStep: 3,
+        baseSteps: 1,
+        stickersToAward: 2,
+        cappedByLimit: false,
+        delta: -1,
+      });
+      expect(evaluateGroupBetDirection(mkMembers(['1']), 9)).toMatchObject({
+        coinsPerStep: 3,
+        baseSteps: 3,
+        stickersToAward: 6,
+        cappedByLimit: false,
+        delta: -3,
+      });
+      expect(evaluateGroupBetDirection(mkMembers(['1']), 12)).toMatchObject({
+        coinsPerStep: 3,
+        baseSteps: 3,
+        stickersToAward: 6,
+        cappedByLimit: true,
+        delta: -3,
+        remainderCoins: 3,
+      });
 
-      // 4. Mark player 5 as jailed -> blocked from betting
-      await setPlayerJailStatusInCloud({ cardSerial: '5', isJailed: true, serverNowMs: t0 });
+      // Solo Blue (ONLY 1-person Blue gets 2 coins/step, cap 3)
+      expect(evaluateGroupBetDirection(mkMembers(['3']), 2)).toMatchObject({
+        hasBlue: true,
+        direction: '+',
+        isSoloBlue: true,
+        coinsPerStep: 2,
+        baseSteps: 1,
+        stickersToAward: 2,
+        delta: 1,
+      });
+      expect(evaluateGroupBetDirection(mkMembers(['3']), 6)).toMatchObject({
+        isSoloBlue: true,
+        coinsPerStep: 2,
+        baseSteps: 3,
+        stickersToAward: 6,
+        cappedByLimit: false,
+        delta: 3,
+      });
+      expect(evaluateGroupBetDirection(mkMembers(['3']), 8)).toMatchObject({
+        isSoloBlue: true,
+        coinsPerStep: 2,
+        baseSteps: 3,
+        stickersToAward: 6,
+        cappedByLimit: true,
+        delta: 3,
+        remainderCoins: 2,
+      });
+
+      // Solo Red/Blue with Red-Nose Captain -> forced Blue (+), +1 FREE step ABOVE cap (max +4, stickers still baseSteps*2 = 6!)
+      expect(evaluateGroupBetDirection(mkMembers(['1']), 6, { hasRedNoseCaptain: true })).toMatchObject({
+        hasBlue: true,
+        direction: '+',
+        isSoloBlue: true,
+        coinsPerStep: 2,
+        baseSteps: 3,
+        redNoseBonus: 1,
+        stickersToAward: 6,
+        steps: 4,
+        delta: 4,
+      });
+
+      // 2-person teams: ALL use 3 coins/step (even 2 Blue!)
+      expect(evaluateGroupBetDirection(mkMembers(['1', '2']), 6)).toMatchObject({
+        hasBlue: false,
+        direction: '-',
+        isSoloBlue: false,
+        coinsPerStep: 3,
+        stickersToAward: 4,
+        delta: -2,
+      });
+      expect(evaluateGroupBetDirection(mkMembers(['1', '3']), 6)).toMatchObject({
+        hasBlue: true,
+        direction: '+',
+        isSoloBlue: false,
+        coinsPerStep: 3,
+        stickersToAward: 4,
+        delta: 2,
+      });
+      expect(evaluateGroupBetDirection(mkMembers(['3', '7']), 6)).toMatchObject({
+        hasBlue: true,
+        direction: '+',
+        isSoloBlue: false,
+        coinsPerStep: 3,
+        stickersToAward: 4,
+        delta: 2,
+      });
+
+      // 3-5 person teams: 2 coins/step, cap 3 (+1 FREE above cap with Red-Nose Captain -> +4, stickers = 6)
+      expect(evaluateGroupBetDirection(mkMembers(['1', '2', '4']), 4)).toMatchObject({
+        hasBlue: false,
+        direction: '-',
+        coinsPerStep: 2,
+        stickersToAward: 4,
+        delta: -2,
+      });
+      expect(evaluateGroupBetDirection(mkMembers(['1', '2', '4']), 6)).toMatchObject({
+        hasBlue: false,
+        direction: '-',
+        coinsPerStep: 2,
+        baseSteps: 3,
+        stickersToAward: 6,
+        delta: -3,
+      });
+      expect(evaluateGroupBetDirection(mkMembers(['1', '2', '4']), 10)).toMatchObject({
+        hasBlue: false,
+        direction: '-',
+        coinsPerStep: 2,
+        baseSteps: 3,
+        stickersToAward: 6,
+        cappedByLimit: true,
+        delta: -3,
+        remainderCoins: 4,
+      });
+      expect(evaluateGroupBetDirection(mkMembers(['1', '2', '3', '4']), 6, { hasRedNoseCaptain: true })).toMatchObject({
+        hasBlue: true,
+        direction: '+',
+        coinsPerStep: 2,
+        baseSteps: 3,
+        redNoseBonus: 1,
+        stickersToAward: 6,
+        steps: 4,
+        delta: 4,
+      });
+
+      // Role-switch override turning solo Red into effective Blue -> solo Blue 2 coins/step '+'
+      const switchedSolo = resolveMemberEffectiveFaction({
+        cardSerial: '1',
+        gmFactionsMap: gmFactions,
+        overridesMap: {
+          player_1: {
+            playerId: 'player_1',
+            cardSerial: '1',
+            faction: 'blue',
+            active: true,
+            source: '轉身份道具',
+            updatedAtMs: t0,
+          },
+        },
+      });
+      expect(evaluateGroupBetDirection([switchedSolo], 4)).toMatchObject({
+        hasBlue: true,
+        direction: '+',
+        isSoloBlue: true,
+        coinsPerStep: 2,
+        stickersToAward: 4,
+        delta: 2,
+      });
+
+      // 3. Firebase RTDB array coercion regression tests
+      const coercedCooldowns = parseCooldownsByBase([
+        undefined,
+        {
+          player_1: {
+            baseId: 1,
+            playerId: 'player_1',
+            cardSerial: '1',
+            betAtMs: t0,
+            betTimeText: '12:00:00',
+            cooldownEndAt: t0 + 600_000,
+            cooldownMinutes: 10,
+            lastLogId: 'bet_a',
+            updatedAtMs: t0,
+          },
+        },
+        undefined,
+        {
+          player_2: {
+            baseId: 3,
+            playerId: 'player_2',
+            cardSerial: '2',
+            betAtMs: t0,
+            betTimeText: '12:01:00',
+            cooldownEndAt: t0 + 600_000,
+            cooldownMinutes: 10,
+            lastLogId: 'bet_b',
+            updatedAtMs: t0,
+          },
+        },
+      ]);
+      expect(coercedCooldowns[1].player_1?.cardSerial).toBe('1');
+      expect(coercedCooldowns[3].player_2?.cardSerial).toBe('2');
+      expect(Object.keys(coercedCooldowns[2])).toHaveLength(0);
+      expect(Object.keys(coercedCooldowns[4])).toHaveLength(0);
+      expect(Object.keys(coercedCooldowns[5])).toHaveLength(0);
+
+      const coercedFactions = parseGmFactionsNode([
+        null,
+        { faction: 'blue' },
+        { faction: 'red' },
+        { faction: 'blue' },
+      ]);
+      expect(coercedFactions).toEqual({
+        '1': 'blue',
+        '2': 'red',
+        '3': 'blue',
+      });
+
+      // 4. Canonical jail status sync via snitchSystem/exposures (forceJail -> blocked; release -> allowed)
+      await forceJailPlayerInCloud('5', '關主強制收押', t0);
       const jailedAttempt = await submitTeamCoinBet({
         baseId: 1,
         cardSerials: ['1', '5'],
+        coins: 6,
+        maxPlayerCount: 40,
         serverNowMs: t0,
         actorRoleTag: '關主1',
         callerIsCommand: false,
@@ -3542,11 +3792,24 @@ describe('Workflow 16: 1-5 Player Auto-Resolved Team Coin Betting, Red-Nose +1 &
         expect(jailedAttempt.reason).toBe('jailed');
         expect(jailedAttempt.error).toContain('編號 5');
       }
+      await releaseJailedPlayerInCloud('5', '獄卒', t0 + 1_000);
+      const afterReleaseBet = await submitTeamCoinBet({
+        baseId: 5,
+        cardSerials: ['5'],
+        coins: 3,
+        maxPlayerCount: 40,
+        serverNowMs: t0 + 2_000,
+        actorRoleTag: '關主5',
+        callerIsCommand: false,
+      });
+      expect(afterReleaseBet.ok).toBe(true);
 
-      // 5. Frontline staff submits confidential 4-player bet with Red-Nose Captain (+1 => 5 steps)
+      // 5. Frontline staff submits confidential 4-player bet with 6 coins & Red-Nose Captain
       const staffBet = await submitTeamCoinBet({
         baseId: 1,
         cardSerials: ['1', '2', '4', '6'],
+        coins: 6,
+        maxPlayerCount: 40,
         hasRedNoseCaptain: true,
         serverNowMs: t0,
         actorRoleTag: '關主1',
@@ -3564,9 +3827,12 @@ describe('Workflow 16: 1-5 Player Auto-Resolved Team Coin Betting, Red-Nose +1 &
       }
 
       const localAfterStaff = readLocalBaseSystemStore();
-      const pendingLog = Object.values(localAfterStaff.coinLogs)[0];
+      const pendingLog = Object.values(localAfterStaff.coinLogs).find((l) => l.baseId === 1)!;
       expect(pendingLog.status).toBe('pending');
-      expect(pendingLog.stepCount).toBe(5);
+      expect(pendingLog.coins).toBe(6);
+      expect(pendingLog.stepCount).toBeUndefined();
+      expect(pendingLog.coinsPerStep).toBeUndefined();
+      expect(pendingLog.stickersToAward).toBeUndefined();
       expect(pendingLog.hasRedNoseCaptain).toBe(true);
       expect(pendingLog.manualDirection).toBeUndefined();
       expect(pendingLog.direction).toBeUndefined();
@@ -3578,6 +3844,7 @@ describe('Workflow 16: 1-5 Player Auto-Resolved Team Coin Betting, Red-Nose +1 &
       const blockedRepeat = await submitTeamCoinBet({
         baseId: 1,
         cardSerials: ['2', '3'],
+        coins: 6,
         serverNowMs: t0 + 90_000,
         actorRoleTag: '關主1',
         callerIsCommand: false,
@@ -3592,13 +3859,14 @@ describe('Workflow 16: 1-5 Player Auto-Resolved Team Coin Betting, Red-Nose +1 &
       const allowedOtherBase = await submitTeamCoinBet({
         baseId: 2,
         cardSerials: ['2'],
+        coins: 3,
         serverNowMs: t0 + 90_000,
         actorRoleTag: '關主2',
         callerIsCommand: false,
       });
       expect(allowedOtherBase.ok).toBe(true);
 
-      // 7. GM settles pending log atomically: player 2 has active role-switch to blue -> auto resolves '+' with 5 steps!
+      // 7. GM settles pending log atomically: 4 players, 6 coins, Red-Nose (+1 above cap 3 => +4, stickers = 3*2 = 6!)
       await setPlayerFactionOverrideInCloud({
         cardSerial: '2',
         active: true,
@@ -3617,7 +3885,12 @@ describe('Workflow 16: 1-5 Player Auto-Resolved Team Coin Betting, Red-Nose +1 &
         expect(firstSettle.alreadySettled).toBe(false);
         expect(firstSettle.log.direction).toBe('+');
         expect(firstSettle.log.hasBlue).toBe(true);
-        expect(firstSettle.log.delta).toBe(5);
+        expect(firstSettle.log.coinsPerStep).toBe(2);
+        expect(firstSettle.log.baseSteps).toBe(3);
+        expect(firstSettle.log.redNoseBonus).toBe(1);
+        expect(firstSettle.log.stickersToAward).toBe(6);
+        expect(firstSettle.log.stepCount).toBe(4);
+        expect(firstSettle.log.delta).toBe(4);
       }
 
       const secondSettle = await settleCoinBetLog({
@@ -3645,7 +3918,7 @@ describe('Workflow 16: 1-5 Player Auto-Resolved Team Coin Betting, Red-Nose +1 &
       vi.unstubAllGlobals();
     }
 
-    // 9. RTDB rules (supporting 1..50 dynamic player IDs) & confidential UI contracts
+    // 9. RTDB rules (supporting 1..50 dynamic player IDs + canonical snitchSystem/exposures jail) & confidential UI contracts
     const rootDir = path.resolve(__dirname, '../..');
     const setupMd = fs.readFileSync(path.join(rootDir, 'FIREBASE_SETUP.md'), 'utf8');
     const jsonMatch = setupMd.match(/```json\s*([\s\S]*?)```/);
@@ -3653,7 +3926,7 @@ describe('Workflow 16: 1-5 Player Auto-Resolved Team Coin Betting, Red-Nose +1 &
       rules: {
         snitchSystem: { gmFactions: { '.read': string } };
         baseSystem: {
-          jailStatus: { $playerId: { '.validate': string } };
+          jailStatus?: unknown;
           coinLogs: { '.read': string; $logId: { '.write': string; '.validate': string } };
           gmFactionOverrides: { '.read': string };
           cooldowns: { $baseId: { $playerId: { '.write': string; '.validate': string } } };
@@ -3663,7 +3936,7 @@ describe('Workflow 16: 1-5 Player Auto-Resolved Team Coin Betting, Red-Nose +1 &
     expect(parsed.rules.snitchSystem.gmFactions['.read']).toBe(
       "auth != null && auth.token.email == 'gm@polar-village.hk'",
     );
-    expect(parsed.rules.baseSystem.jailStatus.$playerId['.validate']).toContain('50');
+    expect(parsed.rules.baseSystem.jailStatus).toBeUndefined();
     expect(parsed.rules.baseSystem.coinLogs['.read']).toBe(
       "auth != null && auth.token.email == 'gm@polar-village.hk'",
     );
@@ -3672,10 +3945,15 @@ describe('Workflow 16: 1-5 Player Auto-Resolved Team Coin Betting, Red-Nose +1 &
     );
     expect(parsed.rules.baseSystem.coinLogs.$logId['.write']).toContain("!newData.hasChild('direction')");
     expect(parsed.rules.baseSystem.coinLogs.$logId['.write']).toContain("!newData.hasChild('manualDirection')");
-    expect(parsed.rules.baseSystem.coinLogs.$logId['.validate']).toContain('<= 6');
+    expect(parsed.rules.baseSystem.coinLogs.$logId['.write']).toContain("!newData.hasChild('stepCount')");
+    expect(parsed.rules.baseSystem.coinLogs.$logId['.write']).toContain("!newData.hasChild('coinsPerStep')");
+    expect(parsed.rules.baseSystem.coinLogs.$logId['.write']).toContain("!newData.hasChild('stickersToAward')");
+    expect(parsed.rules.baseSystem.coinLogs.$logId['.validate']).toContain("'coins'");
+    expect(parsed.rules.baseSystem.coinLogs.$logId['.validate']).toContain('<= 4');
     expect(parsed.rules.baseSystem.coinLogs.$logId['.validate']).toContain('hasRedNoseCaptain');
     expect(parsed.rules.baseSystem.cooldowns.$baseId.$playerId['.write']).toContain('50');
-    expect(parsed.rules.baseSystem.cooldowns.$baseId.$playerId['.write']).toContain('jailStatus');
+    expect(parsed.rules.baseSystem.cooldowns.$baseId.$playerId['.write']).toContain('snitchSystem/exposures');
+    expect(parsed.rules.baseSystem.cooldowns.$baseId.$playerId['.write']).not.toContain('baseSystem/jailStatus');
     expect(parsed.rules.baseSystem.cooldowns.$baseId.$playerId['.write']).toContain('cooldownEndAt');
 
     const betPanel = fs.readFileSync(
@@ -3683,9 +3961,14 @@ describe('Workflow 16: 1-5 Player Auto-Resolved Team Coin Betting, Red-Nose +1 &
       'utf8',
     );
     expect(betPanel).toContain('team-bet-player-input');
-    expect(betPanel).toContain('有紅鼻隊長（+1 格）');
+    expect(betPanel).toContain('team-bet-coins-input');
+    expect(betPanel).toContain('上限外 +1 格');
+    expect(betPanel).toContain('每「付費」推動 1 格派發 2 張統一金色貼紙');
+    expect(betPanel).not.toContain('每枚派發 1 張');
     expect(betPanel).toContain('MAX_TEAM_BET_SIZE');
     expect(betPanel).toContain('STAFF_CONFIDENTIAL_BET_DONE_MSG');
+    expect(betPanel).not.toContain('setPlayerJailStatusInCloud');
+    expect(betPanel).not.toContain('監獄狀態標記');
     expect(betPanel).not.toContain('往藍移 (+)');
     expect(betPanel).not.toContain('往紅移 (−)');
     expect(betPanel).not.toContain('selectedDirection');
@@ -3697,18 +3980,18 @@ describe('Workflow 16: 1-5 Player Auto-Resolved Team Coin Betting, Red-Nose +1 &
           id: 'l1',
           ts: '12:00:00',
           cpId: 1,
-          label: '組隊投幣(2人：1號、2號・紅鼻+1)',
-          delta: 3,
-          stickersAdded: 2,
+          label: '組隊投幣(4人·6幣：1號、2號、4號、6號・紅鼻+1)',
+          delta: 4,
+          stickersAdded: 6,
           prevBarrier: 0,
-          playerIds: ['player_1', 'player_2'],
-          cardSerials: ['1', '2'],
+          playerIds: ['player_1', 'player_2', 'player_4', 'player_6'],
+          cardSerials: ['1', '2', '4', '6'],
         },
       },
       updatedAtMs: 1_766_500_000_000,
     });
-    expect(parsedArea?.logs[0]?.playerIds).toEqual(['player_1', 'player_2']);
-    expect(parsedArea?.logs[0]?.cardSerials).toEqual(['1', '2']);
+    expect(parsedArea?.logs[0]?.playerIds).toEqual(['player_1', 'player_2', 'player_4', 'player_6']);
+    expect(parsedArea?.logs[0]?.cardSerials).toEqual(['1', '2', '4', '6']);
   });
 });
 

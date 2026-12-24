@@ -6,17 +6,18 @@ import {
   Lock,
   Plus,
   ShieldAlert,
-  Unlock,
 } from 'lucide-react';
 import { audioFX } from '../../lib/audio';
 import type { CheckpointId } from '../../lib/areaControlSync';
 import {
+  MAX_BET_COINS,
   MAX_TEAM_BET_SIZE,
+  MIN_BET_COINS,
   STAFF_CONFIDENTIAL_BET_DONE_MSG,
-  computeBetSteps,
+  computeStickerGuidanceForStaff,
   formatRemainingMMSS,
+  getMinCoinsForBet,
   parsePlayerNumberListInput,
-  setPlayerJailStatusInCloud,
   submitTeamCoinBet,
   type BaseSystemConfig,
   type CooldownsByBase,
@@ -34,6 +35,7 @@ import { BottomSheetModal } from '../ui/BottomSheetModal';
 
 const STAFF_ASSIGNED_BASE_KEY = 'polar_staff_selected_base_v1';
 const CHECKPOINT_IDS: readonly CheckpointId[] = [1, 2, 3, 4, 5];
+const QUICK_COIN_PRESETS = [2, 3, 4, 6, 9] as const;
 
 function loadSavedAssignedBase(): CheckpointId {
   try {
@@ -65,8 +67,9 @@ export interface TeamCoinBetPanelProps {
 
 /**
  * 現場關主 / 總控共用「組隊投幣機」。
- * 支援最多 5 人（可點選或直接輸入編號）、選擇是否存在「紅鼻隊長」（有則結算按規則額外 +1 格進度）。
- * 移動方向（藍 / 紅）由系統後台依投幣玩家真實有效陣營（含生效中之轉身份道具）自動判定結算，前線畫面嚴格保密。
+ * 支援 1–5 人（可點選或直接輸入編號）、輸入投入薑餅幣數量、選擇是否存在「紅鼻隊長」（上限外額外 +1 格）。
+ * 換算率（藍單人 2幣/格、1–2人 3幣/格、3–5人 2幣/格）與移動方向（藍 / 紅）
+ * 由系統後台依真實有效陣營（含生效中之轉身份道具）自動判定結算，前線畫面嚴格保密。
  */
 export const TeamCoinBetPanel: React.FC<TeamCoinBetPanelProps> = ({
   syncConfigured,
@@ -88,12 +91,11 @@ export const TeamCoinBetPanel: React.FC<TeamCoinBetPanelProps> = ({
   const [selectedBaseId, setSelectedBaseId] = useState<CheckpointId>(loadSavedAssignedBase);
   const [selectedSerials, setSelectedSerials] = useState<string[]>([]);
   const [playerInputText, setPlayerInputText] = useState('');
+  const [coinsInput, setCoinsInput] = useState<number>(3);
   const [hasRedNoseCaptain, setHasRedNoseCaptain] = useState<boolean>(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [statusBanner, setStatusBanner] = useState<{ ok: boolean; text: string } | null>(null);
-  const [jailDrawerOpen, setJailDrawerOpen] = useState(false);
-  const [jailBusySerial, setJailBusySerial] = useState<string | null>(null);
   const [serverNowMs, setServerNowMs] = useState<number>(() => Date.now() + serverTimeOffsetMs);
 
   const serverTimeOffsetRef = useRef(serverTimeOffsetMs);
@@ -118,11 +120,12 @@ export const TeamCoinBetPanel: React.FC<TeamCoinBetPanelProps> = ({
     return () => window.clearInterval(id);
   }, [serverTimeOffsetMs]);
 
-  // Clear selection if a selected player enters jail or cooldown externally
+  // Clear selection if a selected player enters jail, cooldown, or exceeds dynamic totalPlayers
   useEffect(() => {
     const baseCds = cooldowns[selectedBaseId] ?? {};
     setSelectedSerials((prev) =>
       prev.filter((serial) => {
+        if (Number(serial) > totalPlayers) return false;
         const pid = toPlayerProfileKey(serial);
         if (jailStatusMap[pid]?.isJailed === true) return false;
         const cd = baseCds[pid];
@@ -130,27 +133,60 @@ export const TeamCoinBetPanel: React.FC<TeamCoinBetPanelProps> = ({
         return true;
       }),
     );
-  }, [selectedBaseId, cooldowns, jailStatusMap, serverNowMs]);
+  }, [selectedBaseId, cooldowns, jailStatusMap, serverNowMs, totalPlayers]);
 
   const baseCooldowns = cooldowns[selectedBaseId] ?? {};
   const activeBaseInfo = checkpointNamesMap.get(selectedBaseId);
 
-  const activeCooldownCount = useMemo(
+  const cooldownCountByBase = useMemo<Record<CheckpointId, number>>(() => {
+    const counts: Record<CheckpointId, number> = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
+    for (const id of CHECKPOINT_IDS) {
+      const cds = cooldowns[id] ?? {};
+      let n = 0;
+      for (const s of allSerials) {
+        const pid = toPlayerProfileKey(s);
+        if (jailStatusMap[pid]?.isJailed === true) continue;
+        const cd = cds[pid];
+        if (cd && cd.cooldownEndAt > serverNowMs) n += 1;
+      }
+      counts[id] = n;
+    }
+    return counts;
+  }, [allSerials, cooldowns, jailStatusMap, serverNowMs]);
+
+  const { eligibleCount, activeCooldownCount, jailedCount } = useMemo(() => {
+    let eligible = 0;
+    let cooling = 0;
+    let jailed = 0;
+    for (const s of allSerials) {
+      const pid = toPlayerProfileKey(s);
+      if (jailStatusMap[pid]?.isJailed === true) {
+        jailed += 1;
+        continue;
+      }
+      const cd = baseCooldowns[pid];
+      if (cd && cd.cooldownEndAt > serverNowMs) {
+        cooling += 1;
+        continue;
+      }
+      eligible += 1;
+    }
+    return { eligibleCount: eligible, activeCooldownCount: cooling, jailedCount: jailed };
+  }, [allSerials, baseCooldowns, jailStatusMap, serverNowMs]);
+
+  const safeCoinsDisplay = Number.isFinite(coinsInput)
+    ? Math.max(0, Math.min(MAX_BET_COINS, Math.floor(coinsInput)))
+    : 0;
+
+  const stickerGuide = useMemo(
     () =>
-      allSerials.filter((s) => {
-        const cd = baseCooldowns[toPlayerProfileKey(s)];
-        return Boolean(cd && cd.cooldownEndAt > serverNowMs);
-      }).length,
-    [allSerials, baseCooldowns, serverNowMs],
+      computeStickerGuidanceForStaff(
+        selectedSerials.length,
+        safeCoinsDisplay,
+        hasRedNoseCaptain,
+      ),
+    [selectedSerials.length, safeCoinsDisplay, hasRedNoseCaptain],
   );
-
-  const jailedCount = useMemo(
-    () => allSerials.filter((s) => jailStatusMap[toPlayerProfileKey(s)]?.isJailed === true).length,
-    [allSerials, jailStatusMap],
-  );
-
-  const previewSteps =
-    selectedSerials.length > 0 ? computeBetSteps(selectedSerials.length, hasRedNoseCaptain) : 0;
 
   const togglePlayer = (serial: string) => {
     if (!canOperate || submitting) return;
@@ -186,7 +222,7 @@ export const TeamCoinBetPanel: React.FC<TeamCoinBetPanelProps> = ({
 
   const handleApplyPlayerInput = () => {
     if (!canOperate || submitting) return;
-    const { valid, invalid } = parsePlayerNumberListInput(playerInputText);
+    const { valid, invalid } = parsePlayerNumberListInput(playerInputText, totalPlayers);
     if (invalid.length > 0) {
       audioFX.playError();
       setStatusBanner({
@@ -244,6 +280,23 @@ export const TeamCoinBetPanel: React.FC<TeamCoinBetPanelProps> = ({
       setStatusBanner({ ok: false, text: `請先點選或輸入 1 至 ${MAX_TEAM_BET_SIZE} 位玩家編號。` });
       return;
     }
+    const minCoins = getMinCoinsForBet(selectedSerials.length, hasRedNoseCaptain);
+    if (
+      !Number.isFinite(coinsInput) ||
+      Math.floor(coinsInput) !== coinsInput ||
+      coinsInput < minCoins ||
+      coinsInput > MAX_BET_COINS
+    ) {
+      audioFX.playError();
+      setStatusBanner({
+        ok: false,
+        text:
+          selectedSerials.length === 2 && !hasRedNoseCaptain
+            ? `2 人組隊每 3 枚推 1 格，至少需投入 ${minCoins} 枚薑餅幣。`
+            : `請至少投入 ${minCoins} 枚薑餅幣（上限 ${MAX_BET_COINS} 枚）。`,
+      });
+      return;
+    }
     audioFX.playTick();
     setStatusBanner(null);
     setConfirmOpen(true);
@@ -254,19 +307,24 @@ export const TeamCoinBetPanel: React.FC<TeamCoinBetPanelProps> = ({
     audioFX.playTick();
     setSubmitting(true);
     setStatusBanner(null);
-    const betCount = selectedSerials.length;
+    const coinsToCommit = safeCoinsDisplay;
     const redNose = hasRedNoseCaptain;
 
     const res = await submitTeamCoinBet({
       baseId: selectedBaseId,
       cardSerials: selectedSerials,
+      coins: coinsToCommit,
+      maxPlayerCount: totalPlayers,
       playerNamesMap,
       hasRedNoseCaptain: redNose,
       serverNowMs: Date.now() + serverTimeOffsetRef.current,
       actorRoleTag: roleShortTag,
       actorEmail,
       callerIsCommand: isCallerCommand,
-      gmFactionsMap: isCallerCommand ? gmFactionsMap : undefined,
+      gmFactionsMap:
+        isCallerCommand && gmFactionsMap && Object.keys(gmFactionsMap).length > 0
+          ? gmFactionsMap
+          : undefined,
       overridesMap: isCallerCommand ? overridesMap : undefined,
     });
 
@@ -283,34 +341,11 @@ export const TeamCoinBetPanel: React.FC<TeamCoinBetPanelProps> = ({
     audioFX.playVictory();
     setSelectedSerials([]);
     setHasRedNoseCaptain(false);
-    // 保密防洩漏：絕不顯示方向或陣營字眼，系統後台自動結算
+    setCoinsInput(3);
+    // 保密防洩漏：絕不顯示方向、換算率或陣營字眼，系統後台自動結算
     setStatusBanner({ ok: true, text: STAFF_CONFIDENTIAL_BET_DONE_MSG });
-    onBetCommitted?.(betCount);
+    onBetCommitted?.(stickerGuide.exact ?? stickerGuide.generalStickers);
     onToast?.(STAFF_CONFIDENTIAL_BET_DONE_MSG);
-  };
-
-  const handleToggleJail = async (serial: string) => {
-    if (!canOperate || jailBusySerial) return;
-    const pid = toPlayerProfileKey(serial);
-    const nextJailed = !(jailStatusMap[pid]?.isJailed === true);
-    audioFX.playTick();
-    setJailBusySerial(serial);
-    const res = await setPlayerJailStatusInCloud({
-      cardSerial: serial,
-      isJailed: nextJailed,
-      serverNowMs: Date.now() + serverTimeOffsetRef.current,
-      actorRoleTag: roleShortTag,
-    });
-    setJailBusySerial(null);
-    if (!res.ok) {
-      audioFX.playError();
-      setStatusBanner({ ok: false, text: res.error });
-      return;
-    }
-    const msg = nextJailed
-      ? `🔒 已將編號 ${serial} 標記為坐監中（暫停投幣）`
-      : `🔓 已解除編號 ${serial} 坐監標記`;
-    onToast?.(msg);
   };
 
   return (
@@ -322,18 +357,18 @@ export const TeamCoinBetPanel: React.FC<TeamCoinBetPanelProps> = ({
             <span>組隊投幣機（上限 {MAX_TEAM_BET_SIZE} 人）</span>
           </h3>
           <p className="text-[11px] text-[#d5c3d1] leading-snug">
-            輸入或點選最多 {MAX_TEAM_BET_SIZE} 人 → 選紅鼻隊長（有則 +1 格）→ 系統自動結算方向
+            選據點與 1–{MAX_TEAM_BET_SIZE} 人 → 填投入薑餅幣 → 選紅鼻隊長 → 系統保密自動結算
           </p>
         </div>
         <span className="px-2 py-0.5 rounded-full bg-black/35 border border-gold-400/40 font-mono tabular-nums text-[10px] font-extrabold text-gold-200 shrink-0 whitespace-nowrap">
-          冷卻 {activeCooldownCount}｜坐監 {jailedCount}
+          可投 {eligibleCount}｜冷卻 {activeCooldownCount}｜坐監 {jailedCount}
         </span>
       </div>
 
-      {/* Step 1: Assigned Checkpoint Selector (Persisted locally) */}
+      {/* Step 1: Assigned Checkpoint Selector (Persisted locally, independent cooldown per base) */}
       <div className="space-y-1.5">
         <div className="flex items-center justify-between gap-2 text-[11px]">
-          <span className="font-bold text-gold-300">① 駐守據點（自動記憶）</span>
+          <span className="font-bold text-gold-300">① 駐守據點（各據點獨立計算冷卻）</span>
           <span className="text-[#d5c3d1] truncate">
             {activeBaseInfo?.name ?? `據點 ${selectedBaseId}`}
           </span>
@@ -345,6 +380,7 @@ export const TeamCoinBetPanel: React.FC<TeamCoinBetPanelProps> = ({
         >
           {CHECKPOINT_IDS.map((id) => {
             const active = selectedBaseId === id;
+            const cdCnt = cooldownCountByBase[id] ?? 0;
             return (
               <button
                 key={id}
@@ -353,15 +389,27 @@ export const TeamCoinBetPanel: React.FC<TeamCoinBetPanelProps> = ({
                 onClick={() => {
                   audioFX.playTick();
                   setSelectedBaseId(id);
+                  setSelectedSerials([]);
                   setStatusBanner(null);
                 }}
-                className={`min-h-[42px] rounded-lg font-mono tabular-nums text-xs font-extrabold border transition-all active:scale-95 ${
+                className={`min-h-[46px] px-0.5 py-1 rounded-lg border flex flex-col items-center justify-center leading-tight transition-all active:scale-95 ${
                   active
                     ? 'pv-btn-brass'
                     : 'bg-transparent text-[#d5c3d1] border-transparent hover:bg-white/[0.06] hover:text-white'
                 }`}
               >
-                據點{id}
+                <span className="font-mono tabular-nums text-[11.5px] font-extrabold">據點{id}</span>
+                <span
+                  className={`font-mono tabular-nums text-[9px] mt-0.5 ${
+                    active
+                      ? 'text-pine-950/85 font-bold'
+                      : cdCnt > 0
+                      ? 'text-amber-300 font-bold'
+                      : 'text-emerald-300/80'
+                  }`}
+                >
+                  {cdCnt > 0 ? `${cdCnt}冷卻` : '全可投'}
+                </span>
               </button>
             );
           })}
@@ -371,7 +419,7 @@ export const TeamCoinBetPanel: React.FC<TeamCoinBetPanelProps> = ({
       {/* Step 2: Direct Player Number Input + Selected Chips */}
       <div className="space-y-2">
         <label htmlFor="team-bet-player-input" className="block text-[11px] font-bold text-gold-300">
-          ② 輸入或點選投幣玩家編號（1～{MAX_TEAM_BET_SIZE} 人・每據點冷卻{' '}
+          ② 輸入或點選投幣玩家編號（1～{MAX_TEAM_BET_SIZE} 人・本據點冷卻{' '}
           <span className="font-mono tabular-nums">{config.cooldownMinutes}</span> 分）
         </label>
         <div className="flex items-center gap-1.5">
@@ -387,7 +435,7 @@ export const TeamCoinBetPanel: React.FC<TeamCoinBetPanelProps> = ({
                 handleApplyPlayerInput();
               }
             }}
-            placeholder="輸入編號，例如：1, 5, 12"
+            placeholder={`輸入編號（1–${totalPlayers}），例如：1, 5, 12`}
             disabled={!canOperate || submitting}
             className="flex-1 min-w-0 min-h-[42px] px-3 rounded-xl bg-pine-950/90 border border-gold-500/35 text-xs font-mono text-white placeholder:text-[#7f9c90] focus:outline-none focus:border-gold-300 disabled:opacity-50"
           />
@@ -458,26 +506,31 @@ export const TeamCoinBetPanel: React.FC<TeamCoinBetPanelProps> = ({
         </div>
       )}
 
-      {/* Legend */}
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] font-bold text-[#c7dbd2] px-0.5">
-        <span className="inline-flex items-center gap-1">
-          <span className="w-2 h-2 rounded-full bg-emerald-400" aria-hidden="true" />
-          可參與
-        </span>
-        <span className="inline-flex items-center gap-1">
-          <span className="w-2 h-2 rounded-full bg-zinc-500" aria-hidden="true" />
-          冷卻中（MM:SS）
-        </span>
-        <span className="inline-flex items-center gap-1">
-          <span className="w-2 h-2 rounded-full bg-rose-500" aria-hidden="true" />
-          坐監中（禁用）
-        </span>
+      {/* Per-base Summary Bar & Legend */}
+      <div className="space-y-1.5">
+        <div className="rounded-lg bg-black/30 border border-white/10 px-2.5 py-1.5 text-[10.5px] font-bold text-[#dceae3] font-mono tabular-nums text-center">
+          目前檢視：據點 {selectedBaseId}（獨立冷卻）｜可投 {eligibleCount}｜冷卻 {activeCooldownCount}｜坐監 {jailedCount}
+        </div>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] font-bold text-[#c7dbd2] px-0.5">
+          <span className="inline-flex items-center gap-1">
+            <span className="w-2 h-2 rounded-full bg-emerald-400" aria-hidden="true" />
+            可參與
+          </span>
+          <span className="inline-flex items-center gap-1">
+            <span className="w-2 h-2 rounded-full bg-zinc-500" aria-hidden="true" />
+            本據點冷卻中（MM:SS）
+          </span>
+          <span className="inline-flex items-center gap-1">
+            <span className="w-2 h-2 rounded-full bg-rose-500" aria-hidden="true" />
+            坐監中（禁用）
+          </span>
+        </div>
       </div>
 
-      {/* 1..40 Numeric Player Grid */}
+      {/* 1..totalPlayers Numeric Player Grid */}
       <div
         role="group"
-        aria-label="全場玩家編號投幣選單"
+        aria-label={`據點 ${selectedBaseId} 玩家編號投幣選單`}
         className="grid grid-cols-5 sm:grid-cols-8 gap-1.5"
       >
         {allSerials.map((serial) => {
@@ -485,7 +538,7 @@ export const TeamCoinBetPanel: React.FC<TeamCoinBetPanelProps> = ({
           const isJailed = jailStatusMap[pid]?.isJailed === true;
           const cd = baseCooldowns[pid];
           const remainingMs = cd ? cd.cooldownEndAt - serverNowMs : 0;
-          const isCooling = remainingMs > 0;
+          const isCooling = !isJailed && remainingMs > 0;
           const isSelected = selectedSerials.includes(serial);
           const lastTimeShort = cd?.betTimeText ? cd.betTimeText : '';
           const playerName = playerNamesMap[serial];
@@ -498,8 +551,8 @@ export const TeamCoinBetPanel: React.FC<TeamCoinBetPanelProps> = ({
               aria-pressed={isSelected}
               title={
                 playerName
-                  ? `${serial} 號 ${playerName}${lastTimeShort ? `・上次 ${lastTimeShort}` : ''}`
-                  : `${serial} 號${lastTimeShort ? `・上次 ${lastTimeShort}` : ''}`
+                  ? `${serial} 號 ${playerName}${lastTimeShort ? `・據點${selectedBaseId}上次 ${lastTimeShort}` : ''}`
+                  : `${serial} 號${lastTimeShort ? `・據點${selectedBaseId}上次 ${lastTimeShort}` : ''}`
               }
               onClick={() => togglePlayer(serial)}
               className={`min-h-[54px] px-1 py-1.5 rounded-xl border flex flex-col items-center justify-center leading-tight transition-all ${
@@ -554,10 +607,88 @@ export const TeamCoinBetPanel: React.FC<TeamCoinBetPanelProps> = ({
         })}
       </div>
 
-      {/* Step 3: Red-Nose Captain Toggle (+1 progress step) */}
+      {/* Step 3: Gingerbread Coins Input (Confidential — NEVER reveals effective rate/steps/direction!) */}
+      <div className="space-y-2 pt-1.5 border-t border-white/10">
+        <label htmlFor="team-bet-coins-input" className="block text-[11px] font-bold text-gold-300">
+          ③ 投入「薑餅幣」數量（每「付費」推動 1 格派發 2 張統一金色貼紙）
+        </label>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            disabled={!canOperate || submitting || safeCoinsDisplay <= MIN_BET_COINS}
+            aria-label="薑餅幣減 1"
+            onClick={() => {
+              audioFX.playTick();
+              setCoinsInput((v) => Math.max(MIN_BET_COINS, Math.floor(v) - 1));
+            }}
+            className="min-w-[44px] min-h-[44px] rounded-xl pv-btn-ghost font-mono text-lg font-extrabold flex items-center justify-center shrink-0 disabled:opacity-40"
+          >
+            −
+          </button>
+          <input
+            id="team-bet-coins-input"
+            type="number"
+            inputMode="numeric"
+            min={MIN_BET_COINS}
+            max={MAX_BET_COINS}
+            value={coinsInput}
+            onFocus={(e) => e.currentTarget.select()}
+            onChange={(e) => {
+              const raw = e.target.value;
+              if (raw === '') {
+                setCoinsInput(0);
+                return;
+              }
+              const parsed = Math.floor(Number(raw));
+              if (Number.isFinite(parsed)) {
+                setCoinsInput(Math.max(0, Math.min(MAX_BET_COINS, parsed)));
+              }
+            }}
+            disabled={!canOperate || submitting}
+            className="flex-1 min-w-0 min-h-[44px] px-3 rounded-xl bg-pine-950/90 border border-gold-500/40 text-center font-mono tabular-nums text-base font-extrabold text-gold-200 focus:outline-none focus:border-gold-300 disabled:opacity-50 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+          />
+          <button
+            type="button"
+            disabled={!canOperate || submitting || safeCoinsDisplay >= MAX_BET_COINS}
+            aria-label="薑餅幣加 1"
+            onClick={() => {
+              audioFX.playTick();
+              setCoinsInput((v) => Math.min(MAX_BET_COINS, Math.floor(v) + 1));
+            }}
+            className="min-w-[44px] min-h-[44px] rounded-xl pv-btn-brass font-mono text-lg font-extrabold flex items-center justify-center shrink-0 disabled:opacity-40"
+          >
+            +
+          </button>
+        </div>
+        <div className="flex flex-wrap items-center gap-1.5">
+          {QUICK_COIN_PRESETS.map((preset) => (
+            <button
+              key={preset}
+              type="button"
+              disabled={!canOperate || submitting}
+              onClick={() => {
+                audioFX.playTick();
+                setCoinsInput(preset);
+              }}
+              className={`flex-1 min-w-[48px] min-h-[34px] px-2 rounded-lg border font-mono tabular-nums text-[11px] font-extrabold transition-all active:scale-95 disabled:opacity-45 ${
+                safeCoinsDisplay === preset
+                  ? 'bg-gold-400 text-pine-950 border-gold-200'
+                  : 'pv-well border-white/15 text-[#dceae3] hover:border-gold-400/50'
+              }`}
+            >
+              {preset} 幣
+            </button>
+          ))}
+        </div>
+        <div className="rounded-lg bg-black/30 border border-white/10 px-2.5 py-2 text-[10.5px] text-[#cfe3da] leading-relaxed">
+          3–5 人：每 2 枚薑餅幣推 1 格｜1–2 人：每 3 枚薑餅幣推 1 格｜藍隊單人：每 2 枚薑餅幣推 1 格（單次上限 3 格；紅鼻隊長額外 +1 格）。每「付費」推動 1 格派發 2 張統一金色貼紙；紅鼻隊長額外 +1 格為免費推動不計貼紙。
+        </div>
+      </div>
+
+      {/* Step 4: Red-Nose Captain Toggle (+1 progress step above cap) */}
       <div className="space-y-1.5 pt-1 border-t border-white/10">
         <div className="text-[11px] font-bold text-gold-300">
-          ③ 是否存在紅鼻隊長？（有則結算按規則 +1 格進度）
+          ④ 是否存在紅鼻隊長？（上限外額外 +1 格）
         </div>
         <div className="grid grid-cols-2 gap-2" role="group" aria-label="是否存在紅鼻隊長">
           <button
@@ -590,12 +721,12 @@ export const TeamCoinBetPanel: React.FC<TeamCoinBetPanelProps> = ({
                 : 'pv-well border-amber-400/35 text-amber-200 hover:bg-amber-950/50'
             }`}
           >
-            <span>🦌 有紅鼻隊長（+1 格）</span>
+            <span>🦌 有紅鼻隊長（上限外 +1 格）</span>
           </button>
         </div>
       </div>
 
-      {/* Primary Action Button (Confidential: zero direction/faction info!) */}
+      {/* Primary Action Button (Strictly Confidential: zero direction/faction/rate/steps!) */}
       <button
         type="button"
         disabled={!canOperate || submitting || selectedSerials.length === 0}
@@ -604,64 +735,18 @@ export const TeamCoinBetPanel: React.FC<TeamCoinBetPanelProps> = ({
       >
         <Coins className="w-4 h-4 shrink-0" aria-hidden="true" />
         <span className="font-mono tabular-nums">
-          確認登記投幣（{selectedSerials.length}/{MAX_TEAM_BET_SIZE} 人
-          {previewSteps > 0 ? `・${previewSteps} 格` : ''}）
+          確認登記投幣（{selectedSerials.length}/{MAX_TEAM_BET_SIZE} 人・{safeCoinsDisplay} 幣
+          {hasRedNoseCaptain ? '・紅鼻+1' : ''}）
         </span>
       </button>
 
-      {/* Collapsible Field Jail Toggle */}
-      <div className="pt-1 border-t border-white/10">
-        <button
-          type="button"
-          aria-expanded={jailDrawerOpen}
-          onClick={() => {
-            audioFX.playTick();
-            setJailDrawerOpen((v) => !v);
-          }}
-          className="w-full min-h-[42px] px-3 py-1.5 rounded-xl pv-btn-ghost text-[11px] font-extrabold flex items-center justify-between gap-2 text-rose-200"
-        >
-          <span className="flex items-center gap-1.5">
-            <Lock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-            <span>監獄狀態標記（目前 {jailedCount} 人坐監）</span>
-          </span>
-          <span>{jailDrawerOpen ? '收合 ▴' : '展開 ▾'}</span>
-        </button>
-        {jailDrawerOpen && (
-          <div className="mt-2 rounded-xl pv-well p-2.5 space-y-2 pv-pop-in">
-            <p className="text-[10.5px] text-[#c7dbd2] leading-snug">
-              點選編號可即時切換「坐監中／已釋放」狀態，坐監者將自動禁止參與任何據點投幣。
-            </p>
-            <div className="grid grid-cols-5 sm:grid-cols-8 gap-1">
-              {allSerials.map((serial) => {
-                const isJailed = jailStatusMap[toPlayerProfileKey(serial)]?.isJailed === true;
-                const busy = jailBusySerial === serial;
-                return (
-                  <button
-                    key={serial}
-                    type="button"
-                    disabled={busy || !canOperate}
-                    onClick={() => void handleToggleJail(serial)}
-                    className={`min-h-[38px] rounded-lg border font-mono tabular-nums text-[11px] font-extrabold flex items-center justify-center gap-0.5 transition-all active:scale-95 disabled:opacity-50 ${
-                      isJailed
-                        ? 'bg-crimson-800 border-rose-400 text-white'
-                        : 'bg-black/30 border-white/15 text-[#c7dbd2] hover:border-white/35'
-                    }`}
-                  >
-                    {isJailed ? (
-                      <Lock className="w-2.5 h-2.5 shrink-0" aria-hidden="true" />
-                    ) : (
-                      <Unlock className="w-2.5 h-2.5 shrink-0 opacity-60" aria-hidden="true" />
-                    )}
-                    <span>{serial}</span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        )}
+      {/* Unified Jail Sync Notice (Read-only; replaces duplicate jail toggle drawer) */}
+      <div className="pt-1.5 border-t border-white/10 text-[10.5px] text-[#bfd7cd] leading-snug flex items-start gap-1.5">
+        <Lock className="w-3.5 h-3.5 text-rose-300 shrink-0 mt-0.5" aria-hidden="true" />
+        <span>坐監名單已自動同步全場監獄系統（坐監者自動禁用投幣；收押／放監請於上方監獄面板操作）。</span>
       </div>
 
-      {/* Secondary Confirmation Modal (Zero faction/direction leakage!) */}
+      {/* Secondary Confirmation Modal (Zero faction/direction/rate leakage!) */}
       <BottomSheetModal
         open={confirmOpen}
         onClose={() => {
@@ -670,7 +755,7 @@ export const TeamCoinBetPanel: React.FC<TeamCoinBetPanelProps> = ({
         variant="twist"
         emoji="🪙"
         title="確認登記投幣"
-        subtitle={`據點 ${selectedBaseId}・送出後由系統自動判定方向並保密結算`}
+        subtitle={`據點 ${selectedBaseId}・送出後由系統自動判定方向與格數並保密結算`}
       >
         <div className="space-y-4 text-xs">
           <div className="rounded-xl pv-twist-well border-gold-400/40 p-3.5 space-y-2.5">
@@ -687,17 +772,19 @@ export const TeamCoinBetPanel: React.FC<TeamCoinBetPanelProps> = ({
               </span>
             </div>
             <div className="flex items-center justify-between gap-2">
-              <span className="text-[#d5c3d1] font-bold">紅鼻隊長</span>
-              <span className="font-extrabold text-gold-200">
-                {hasRedNoseCaptain ? '🦌 有（結算額外 +1 格進度）' : '無'}
+              <span className="text-[#d5c3d1] font-bold">投入薑餅幣</span>
+              <span className="font-mono tabular-nums font-extrabold text-gold-100 text-base">
+                {safeCoinsDisplay} 枚
               </span>
             </div>
-            <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-white/10">
-              <span className="text-[#d5c3d1] font-bold">推進格數</span>
-              <span className="font-mono tabular-nums font-extrabold text-base text-gold-100">
-                {selectedSerials.length}
-                {hasRedNoseCaptain ? ' + 1' : ''} ＝ {previewSteps} 格（方向由系統自動結算）
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[#d5c3d1] font-bold">紅鼻隊長</span>
+              <span className="font-extrabold text-gold-200">
+                {hasRedNoseCaptain ? '🦌 有（上限外額外 +1 格）' : '無'}
               </span>
+            </div>
+            <div className="rounded-lg bg-black/25 border border-gold-400/25 px-3 py-2 text-[11px] text-[#e7d8e4] leading-relaxed">
+              方向與推動格數將由系統後台依真實陣營保密自動結算。
             </div>
             <div className="space-y-1.5 pt-1 border-t border-white/10">
               <div className="text-[11px] text-[#d5c3d1] font-bold">參與玩家編號</div>
@@ -713,9 +800,32 @@ export const TeamCoinBetPanel: React.FC<TeamCoinBetPanelProps> = ({
               </div>
             </div>
             <div className="rounded-lg bg-black/30 border border-white/10 px-3 py-2 text-[11px] text-[#cfe3da] leading-relaxed">
-              確認後將為上述成員鎖定{' '}
+              確認後將僅鎖定上述成員於{' '}
+              <strong className="font-mono text-gold-200">據點 {selectedBaseId}</strong> 的{' '}
               <strong className="font-mono text-gold-200">{config.cooldownMinutes} 分鐘</strong>{' '}
-              本據點冷卻，請於完成後統一派發<strong>金色榮譽貼紙</strong>。
+              獨立冷卻（不影響其他據點），請於完成後
+              {stickerGuide.exact !== null ? (
+                <>
+                  統一派發{' '}
+                  <strong className="font-mono text-gold-200">
+                    {stickerGuide.exact} 張金色榮譽貼紙
+                  </strong>
+                  （付費推動 {stickerGuide.paidStepsExact} 格 × 2 張
+                  {hasRedNoseCaptain ? '；紅鼻隊長額外 +1 格不計貼紙' : ''}）。
+                </>
+              ) : (
+                <>
+                  依每「付費」推動 1 格派發 2 張統一金色貼紙（一般單人每 3 幣/格：派{' '}
+                  <strong className="font-mono text-gold-200">
+                    {stickerGuide.generalStickers} 張
+                  </strong>
+                  ；藍隊單人每 2 幣/格：派{' '}
+                  <strong className="font-mono text-gold-200">
+                    {stickerGuide.soloBlueStickers} 張
+                  </strong>
+                  ）。
+                </>
+              )}
             </div>
           </div>
 
