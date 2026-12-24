@@ -1097,8 +1097,13 @@ describe('Progressive Disclosure UX Contracts (Participant & Staff)', () => {
 
   it('HomePage.tsx implements phase-aware single-open rules accordion, 30s story strip, and collapsible calculators/tips', () => {
     const home = readSrc('pages/HomePage.tsx');
-    // Story 30-second quick summary strip
+    // Story 30-second quick summary strip & collapsible story accordion (default all collapsed)
     expect(home).toContain('⚡ 30 秒速覽');
+    expect(home).toContain('type StoryAccordionId');
+    expect(home).toContain('const [openStorySection, setOpenStorySection] = useState<StoryAccordionId | null>(null)');
+    expect(home).toContain('const toggleStorySection');
+    expect(home).toContain('setOpenStorySection(null)');
+    expect(home).toContain('⚔️ 兩大陣營對決（紅隊 vs 藍隊）');
 
     // Rules modal: always-visible 3x2 stat grid + phase-aware single-open accordion
     expect(home).toContain('RULES_STAT_TILES');

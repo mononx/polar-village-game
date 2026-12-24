@@ -48,6 +48,17 @@ interface HomePageProps {
 
 type HomeModalId = 'story' | 'map' | 'rules' | null;
 type RulesAccordionId = 'control' | 'sled' | 'shop' | 'dusk' | 'night' | 'team';
+type StoryAccordionId =
+  | 'pre_summary'
+  | 'pre_ch1'
+  | 'pre_ch2'
+  | 'pre_ch3'
+  | 'pre_ch4'
+  | 'post_summary'
+  | 'post_ch1'
+  | 'post_ch2'
+  | 'post_factions'
+  | 'post_rules';
 
 const PREVIEW_STORAGE_KEY = 'polar_player_preview_v1';
 
@@ -138,6 +149,61 @@ const RULES_STAT_TILES = [
   { icon: '🚌', title: '嚴禁校巴', sub: '全程徒步禁躲廁' },
 ];
 
+interface StoryAccordionItemProps {
+  isOpen: boolean;
+  onToggle: () => void;
+  title: React.ReactNode;
+  titleClassName?: string;
+  badge?: string;
+  badgeClassName?: string;
+  containerClassName: string;
+  bodyBorderClassName?: string;
+  chevronClassName?: string;
+  children: React.ReactNode;
+}
+
+const StoryAccordionItem: React.FC<StoryAccordionItemProps> = ({
+  isOpen,
+  onToggle,
+  title,
+  titleClassName = 'text-gold-200',
+  badge,
+  badgeClassName = '',
+  containerClassName,
+  bodyBorderClassName = 'border-white/10',
+  chevronClassName = 'text-gold-300',
+  children,
+}) => (
+  <article className={`rounded-2xl overflow-hidden transition-colors ${containerClassName}`}>
+    <button
+      type="button"
+      aria-expanded={isOpen}
+      onClick={onToggle}
+      className="w-full min-h-[48px] px-3.5 py-2.5 flex items-center justify-between gap-2 text-left active:bg-white/5"
+    >
+      <span className={`font-serif text-[13.5px] font-extrabold tracking-wide leading-snug ${titleClassName}`}>
+        {title}
+      </span>
+      <span className="inline-flex items-center gap-1.5 shrink-0">
+        {badge && (
+          <span className={`px-2 py-0.5 rounded-full text-[10.5px] font-mono font-bold tabular-nums ${badgeClassName}`}>
+            {badge}
+          </span>
+        )}
+        <ChevronDown
+          aria-hidden="true"
+          className={`w-4 h-4 transition-transform duration-200 ${chevronClassName} ${isOpen ? 'rotate-180' : ''}`}
+        />
+      </span>
+    </button>
+    {isOpen && (
+      <div className={`px-3.5 pb-3.5 pt-2.5 border-t ${bodyBorderClassName} pv-pop-in`}>
+        {children}
+      </div>
+    )}
+  </article>
+);
+
 export const HomePage: React.FC<HomePageProps> = ({
   twistUnlocked,
   justAwakened = false,
@@ -167,6 +233,7 @@ export const HomePage: React.FC<HomePageProps> = ({
   const [openRuleSection, setOpenRuleSection] = useState<RulesAccordionId | null>(() =>
     getDefaultRulesSection(initialPreview.selectedRound, initialPreview.selectedPhase, twistUnlocked),
   );
+  const [openStorySection, setOpenStorySection] = useState<StoryAccordionId | null>(null);
 
   const { publicState } = useSiteCopy();
   const timelineSteps = useMemo(() => resolveTimelineSteps(publicState), [publicState]);
@@ -211,6 +278,10 @@ export const HomePage: React.FC<HomePageProps> = ({
   }, [twistUnlocked, selectedRound, openRuleSection]);
 
   useEffect(() => {
+    setOpenStorySection(null);
+  }, [twistUnlocked]);
+
+  useEffect(() => {
     try {
       const payload: StoredPreviewState = {
         selectedRound: !twistUnlocked && (selectedRound === 'twist' || selectedRound === 'r3' || selectedRound === 'r4') ? 'r1' : selectedRound,
@@ -234,6 +305,7 @@ export const HomePage: React.FC<HomePageProps> = ({
       }
       if (!didAutoOpenStoryRef.current) {
         didAutoOpenStoryRef.current = true;
+        setOpenStorySection(null);
         setActiveModal('story');
       }
     } else if (!justAwakened) {
@@ -294,6 +366,9 @@ export const HomePage: React.FC<HomePageProps> = ({
     if (!activeModal && document.activeElement instanceof HTMLElement) {
       previousFocusRef.current = document.activeElement;
     }
+    if (id === 'story') {
+      setOpenStorySection(null);
+    }
     if (id === 'rules') {
       setOpenRuleSection(getDefaultRulesSection(selectedRound, selectedPhase, twistUnlocked));
     }
@@ -309,6 +384,12 @@ export const HomePage: React.FC<HomePageProps> = ({
     audioFX.unlock();
     audioFX.playTick();
     setOpenRuleSection((prev) => (prev === id ? null : id));
+  };
+
+  const toggleStorySection = (id: StoryAccordionId) => {
+    audioFX.unlock();
+    audioFX.playTick();
+    setOpenStorySection((prev) => (prev === id ? null : id));
   };
 
   const activeStep = useMemo(() => {
@@ -882,18 +963,26 @@ export const HomePage: React.FC<HomePageProps> = ({
                 ref={modalBodyRef}
                 className="overflow-y-auto overscroll-contain px-4 py-3.5 pb-5 space-y-3.5 flex-1"
               >
-                {/* MODAL 1: 遊戲背景 (Detailed Immersive Story) */}
+                {/* MODAL 1: 遊戲背景 (Collapsible Accordion) */}
                 {activeModal === 'story' && !twistUnlocked && (
-                  <div className="space-y-3">
-                    <div className="rounded-2xl bg-gold-500/15 border border-gold-400/45 p-3.5 space-y-2.5">
-                      <div className="flex items-center justify-between gap-2">
-                        <h3 className="font-serif text-[13.5px] font-extrabold text-gold-200 tracking-wide">
-                          ⚡ 30 秒速覽
-                        </h3>
-                        <span className="text-[10px] font-mono font-bold text-gold-300/90 uppercase tracking-wider">
-                          3 步重點
-                        </span>
-                      </div>
+                  <div className="space-y-2.5">
+                    <p className="text-[11px] text-[#bfd7cd] px-1">
+                      點選以下項目展開閱讀
+                    </p>
+
+                    <StoryAccordionItem
+                      isOpen={openStorySection === 'pre_summary'}
+                      onToggle={() => toggleStorySection('pre_summary')}
+                      title="⚡ 30 秒速覽"
+                      badge="3 步重點"
+                      badgeClassName="bg-gold-400/15 border border-gold-400/35 text-gold-200"
+                      containerClassName={
+                        openStorySection === 'pre_summary'
+                          ? 'bg-gold-500/15 border border-gold-400/50'
+                          : 'bg-gold-500/10 border border-gold-400/35'
+                      }
+                      bodyBorderClassName="border-gold-400/20"
+                    >
                       <ol className="space-y-2 text-[13px] text-[#f1f8f4] leading-relaxed">
                         {[
                           '日間 40 分鐘探索 5 處據點解題賺「薑餅幣」、實體道具卡與自動入冊的電子線索（第 1 回合固定 5 人組隊，第 2 回合起 1–5 人自由組隊），並到龐萬倫 202「炎公雪具」選購道具。',
@@ -910,7 +999,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                           </li>
                         ))}
                       </ol>
-                    </div>
+                    </StoryAccordionItem>
 
                     <div className="flex items-center gap-2 pt-0.5 px-1">
                       <span className="text-[11px] font-mono font-bold tracking-[0.14em] text-gold-300/85 uppercase">
@@ -919,67 +1008,89 @@ export const HomePage: React.FC<HomePageProps> = ({
                       <span className="flex-1 pv-gold-divider" aria-hidden="true" />
                     </div>
 
-                    <article className="rounded-2xl pv-well border-l-2 border-l-gold-400 p-4 space-y-2">
-                      <h3 className="font-serif text-[13.5px] font-extrabold text-gold-300 tracking-wide">
-                        <EditableText copyKey="home__story_pre_ch1_title" fallback="❄️ 序章・暴雪孤村與失去的記憶" />
-                      </h3>
+                    <StoryAccordionItem
+                      isOpen={openStorySection === 'pre_ch1'}
+                      onToggle={() => toggleStorySection('pre_ch1')}
+                      title={<EditableText copyKey="home__story_pre_ch1_title" fallback="❄️ 序章・暴雪孤村與失去的記憶" />}
+                      titleClassName="text-gold-300"
+                      containerClassName={`${openStorySection === 'pre_ch1' ? cardClass : wellClass} border-l-2 border-l-gold-400`}
+                    >
                       <p className="text-[13.5px] leading-[1.75] text-[#eef6f2]">
                         <EditableText
                           copyKey="home__story_pre_ch1_body"
                           fallback="刺骨寒風拍打著結霜的木窗，你與眾人一覺醒來全數失憶，發現自己被困於大雪封山、與世隔絕的「極地山村」。腦海一片空白，無人記得自己為何流落此地，只知道眼前白茫茫的山嶺與殘舊木屋之間，暗藏著令人不安的異象……"
                         />
                       </p>
-                    </article>
+                    </StoryAccordionItem>
 
-                    <article className="rounded-2xl pv-well border-l-2 border-l-rose-400 p-4 space-y-2">
-                      <h3 className="font-serif text-[13.5px] font-extrabold text-rose-300 tracking-wide">
-                        <EditableText copyKey="home__story_pre_ch2_title" fallback="🦌 陰影・血腥老翁與溫迪哥夜巡" />
-                      </h3>
+                    <StoryAccordionItem
+                      isOpen={openStorySection === 'pre_ch2'}
+                      onToggle={() => toggleStorySection('pre_ch2')}
+                      title={<EditableText copyKey="home__story_pre_ch2_title" fallback="🦌 陰影・血腥老翁與溫迪哥夜巡" />}
+                      titleClassName="text-rose-300"
+                      chevronClassName="text-rose-300"
+                      containerClassName={`${openStorySection === 'pre_ch2' ? cardClass : wellClass} border-l-2 border-l-rose-400`}
+                    >
                       <p className="text-[13.5px] leading-[1.75] text-[#f6e8eb]">
                         <EditableText
                           copyKey="home__story_pre_ch2_body"
                           fallback="山村傳說這片極寒之地由冷酷無情的「血腥老翁」暗中統治。每逢入夜、四條山道大雪封山，長有發光鹿角的恐怖「溫迪哥部隊」便會傾巢而出，沿主幹道分段巡邏捕獵！凡流落街頭被捕之人須全程高舉「押送中」標示證，並於下一輪日間尚餘足夠刑期前赴大學站 Inno 330「反省室（監獄）」報到（保底 10 分鐘＋$5，破解縱橫填字可即減 10 分鐘刑期）。"
                         />
                       </p>
-                    </article>
+                    </StoryAccordionItem>
 
-                    <article className="rounded-2xl pv-well border-l-2 border-l-amber-400 p-4 space-y-2">
-                      <h3 className="font-serif text-[13.5px] font-extrabold text-gold-300 tracking-wide">
-                        <EditableText copyKey="home__story_pre_ch3_title" fallback="🔥 生路・日間解謎與煙囪屋求生" />
-                      </h3>
+                    <StoryAccordionItem
+                      isOpen={openStorySection === 'pre_ch3'}
+                      onToggle={() => toggleStorySection('pre_ch3')}
+                      title={<EditableText copyKey="home__story_pre_ch3_title" fallback="🔥 生路・日間解謎與煙囪屋求生" />}
+                      titleClassName="text-gold-300"
+                      containerClassName={`${openStorySection === 'pre_ch3' ? cardClass : wellClass} border-l-2 border-l-amber-400`}
+                    >
                       <p className="text-[13.5px] leading-[1.75] text-[#eef6f2]">
                         <EditableText
                           copyKey="home__story_pre_ch3_body"
                           fallback="白晝 40 分鐘是探索與求生的唯一時段（第 1 回合固定 5 人同行，第 2 回合起可 1–5 人自由拆夥結盟）：走訪五處據點限時 5 分鐘解題（每點每輪限訪 1 次），賺取「薑餅幣」、實體道具卡與自動保存的網上電子線索，並前往龐萬倫 202「炎公雪具」（公開貨架 7 件）添置道具。每逢黃昏，五處據點同步化身為「煙囪屋」，每屋僅設 3 個床位（全場共 15 床）——首 5 分鐘領籌暗拍留宿，落選者須把握 3 分鐘逃生緩衝撤入主幹道熬過寒夜！"
                         />
                       </p>
-                    </article>
+                    </StoryAccordionItem>
 
-                    <article className="rounded-2xl pv-well border-l-2 border-l-emerald-400 p-4 space-y-2">
-                      <h3 className="font-serif text-[13.5px] font-extrabold text-emerald-300 tracking-wide">
-                        <EditableText copyKey="home__story_pre_ch4_title" fallback="🧭 懸念・拼湊記憶，找出逃離之路" />
-                      </h3>
+                    <StoryAccordionItem
+                      isOpen={openStorySection === 'pre_ch4'}
+                      onToggle={() => toggleStorySection('pre_ch4')}
+                      title={<EditableText copyKey="home__story_pre_ch4_title" fallback="🧭 懸念・拼湊記憶，找出逃離之路" />}
+                      titleClassName="text-emerald-300"
+                      chevronClassName="text-emerald-300"
+                      containerClassName={`${openStorySection === 'pre_ch4' ? cardClass : wellClass} border-l-2 border-l-emerald-400`}
+                    >
                       <p className="text-[13.5px] leading-[1.75] text-[#e7f5ee]">
                         <EditableText
                           copyKey="home__story_pre_ch4_body"
                           fallback="散落在山村各處的電子線索、神秘暗語與零碎傳聞，正悄悄勾勒出一個被掩蓋已久的秘密。活過寒夜、善用每一次合作與交易，逐步尋回失去的記憶，找出逃離極地山村的方法！"
                         />
                       </p>
-                    </article>
+                    </StoryAccordionItem>
                   </div>
                 )}
 
                 {activeModal === 'story' && twistUnlocked && (
-                  <div className="space-y-3">
-                    <div className="rounded-2xl bg-gold-500/15 border border-gold-400/50 p-3.5 space-y-2.5">
-                      <div className="flex items-center justify-between gap-2">
-                        <h3 className="font-serif text-[13.5px] font-extrabold text-gold-200 tracking-wide">
-                          ⚡ 30 秒速覽
-                        </h3>
-                        <span className="text-[10px] font-mono font-bold text-gold-300/90 uppercase tracking-wider">
-                          3 步重點
-                        </span>
-                      </div>
+                  <div className="space-y-2.5">
+                    <p className="text-[11px] text-[#d3c1cf] px-1">
+                      點選以下項目展開閱讀
+                    </p>
+
+                    <StoryAccordionItem
+                      isOpen={openStorySection === 'post_summary'}
+                      onToggle={() => toggleStorySection('post_summary')}
+                      title="⚡ 30 秒速覽"
+                      badge="3 步重點"
+                      badgeClassName="bg-gold-400/15 border border-gold-400/35 text-gold-200"
+                      containerClassName={
+                        openStorySection === 'post_summary'
+                          ? 'bg-gold-500/15 border border-gold-400/50'
+                          : 'bg-gold-500/10 border border-gold-400/35'
+                      }
+                      bodyBorderClassName="border-gold-400/20"
+                    >
                       <ol className="space-y-2 text-[13px] text-[#f7eef5] leading-relaxed">
                         {[
                           '記憶迷霧散去！這裡實為聖誕老人設立的「極地感化村」——立即刮開身份卡，確認自己屬於紅隊「壞小孩」或藍隊「乖孩子」（紅藍比例約 2:1）。',
@@ -996,7 +1107,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                           </li>
                         ))}
                       </ol>
-                    </div>
+                    </StoryAccordionItem>
 
                     <div className="flex items-center gap-2 pt-0.5 px-1">
                       <span className="text-[11px] font-mono font-bold tracking-[0.14em] text-gold-300/85 uppercase">
@@ -1005,81 +1116,103 @@ export const HomePage: React.FC<HomePageProps> = ({
                       <span className="flex-1 pv-gold-divider" aria-hidden="true" />
                     </div>
 
-                    <article className="rounded-2xl pv-twist-well border-l-2 border-l-gold-400 p-4 space-y-2">
-                      <h3 className="font-serif text-[13.5px] font-extrabold text-gold-300 tracking-wide">
-                        <EditableText copyKey="home__story_post_ch1_title" fallback="🎄 真相揭曉・極地感化村與現實污染" />
-                      </h3>
+                    <StoryAccordionItem
+                      isOpen={openStorySection === 'post_ch1'}
+                      onToggle={() => toggleStorySection('post_ch1')}
+                      title={<EditableText copyKey="home__story_post_ch1_title" fallback="🎄 真相揭曉・極地感化村與現實污染" />}
+                      titleClassName="text-gold-300"
+                      containerClassName={`${openStorySection === 'post_ch1' ? cardClass : wellClass} border-l-2 border-l-gold-400`}
+                    >
                       <p className="text-[13.5px] leading-[1.75] text-[#f5edf3]">
                         <EditableText
                           copyKey="home__story_post_ch1_body"
                           fallback="記憶迷霧徹底散去！「極地山村」從來不是「血腥老翁」的牢籠，而是慈悲的聖誕老人親手設立的「極地感化村」，專門收容史上最頑劣的「壞小孩」（聖誕惡魔爪牙）。上個聖誕，聖誕老人擊敗突襲村落的聖誕惡魔「坎卜斯」並將其封印於大冰湖底，卻因此重傷力衰。"
                         />
                       </p>
-                    </article>
+                    </StoryAccordionItem>
 
-                    <article className="rounded-2xl pv-twist-well border-l-2 border-l-rose-400 p-4 space-y-2">
-                      <h3 className="font-serif text-[13.5px] font-extrabold text-rose-300 tracking-wide">
-                        <EditableText copyKey="home__story_post_ch2_title" fallback="🦌 封印鬆動・神聖馴鹿巡邏隊" />
-                      </h3>
+                    <StoryAccordionItem
+                      isOpen={openStorySection === 'post_ch2'}
+                      onToggle={() => toggleStorySection('post_ch2')}
+                      title={<EditableText copyKey="home__story_post_ch2_title" fallback="🦌 封印鬆動・神聖馴鹿巡邏隊" />}
+                      titleClassName="text-rose-300"
+                      chevronClassName="text-rose-300"
+                      containerClassName={`${openStorySection === 'post_ch2' ? cardClass : wellClass} border-l-2 border-l-rose-400`}
+                    >
                       <p className="text-[13.5px] leading-[1.75] text-[#f5edf3]">
                         <EditableText
                           copyKey="home__story_post_ch2_body"
                           fallback="今年惡魔勢力暗中偷襲令湖底封印鬆動，湧出的魔力造成「現實污染」，使溫馨山村在眾人眼中扭曲成血腥孤村——聖誕老人被誤認為「血腥老翁」，忠心守護山村的「神聖馴鹿巡邏隊」則被誤認為「溫迪哥部隊」。忘憂魔法與現實污染對撞的迷霧如今散去，眾人終於記起真正本心，正式分裂為兩大陣營："
                         />
                       </p>
-                    </article>
+                    </StoryAccordionItem>
 
-                    {/* Red vs Blue Faction Cards */}
-                    <div className="grid grid-cols-2 gap-2.5">
-                      <div className="rounded-2xl bg-crimson-900/80 border border-rose-400/55 p-3.5 space-y-1.5">
-                        <div className="font-serif text-[13px] font-extrabold text-rose-200">
-                          <EditableText copyKey="home__faction_red_title" fallback="🔴 紅隊「壞小孩」" />
+                    <StoryAccordionItem
+                      isOpen={openStorySection === 'post_factions'}
+                      onToggle={() => toggleStorySection('post_factions')}
+                      title="⚔️ 兩大陣營對決（紅隊 vs 藍隊）"
+                      titleClassName="text-gold-200"
+                      badge="紅藍 2:1"
+                      badgeClassName="bg-white/[0.06] border border-white/10 text-[#e6d8e2]"
+                      containerClassName={`${openStorySection === 'post_factions' ? cardClass : wellClass} border-l-2 border-l-sky-400`}
+                    >
+                      <div className="grid grid-cols-2 gap-2.5">
+                        <div className="rounded-2xl bg-crimson-900/80 border border-rose-400/55 p-3.5 space-y-1.5">
+                          <div className="font-serif text-[13px] font-extrabold text-rose-200">
+                            <EditableText copyKey="home__faction_red_title" fallback="🔴 紅隊「壞小孩」" />
+                          </div>
+                          <div className="inline-block px-2 py-0.5 rounded-full bg-black/30 border border-rose-400/35 text-[11px] font-mono font-bold text-gold-200 tabular-nums">
+                            <EditableText copyKey="home__faction_red_count" fallback="多數陣營（比例 2:1）" />
+                          </div>
+                          <p className="text-xs text-rose-100/95 leading-relaxed">
+                            <EditableText
+                              copyKey="home__faction_red_body"
+                              fallback="本性難移！協力拉低據點封印結界（−），終局佔領 3 個或以上據點（< 0）衝破感化村枷鎖；同時留意散落各處的隱秘線索，為自己謀求脫身之計！"
+                            />
+                          </p>
                         </div>
-                        <div className="inline-block px-2 py-0.5 rounded-full bg-black/30 border border-rose-400/35 text-[11px] font-mono font-bold text-gold-200 tabular-nums">
-                          <EditableText copyKey="home__faction_red_count" fallback="多數陣營（比例 2:1）" />
+                        <div className="rounded-2xl bg-navy-900/85 border border-sky-400/55 p-3.5 space-y-1.5">
+                          <div className="font-serif text-[13px] font-extrabold text-sky-200">
+                            <EditableText copyKey="home__faction_blue_title" fallback="🔵 藍隊「乖孩子」" />
+                          </div>
+                          <div className="inline-block px-2 py-0.5 rounded-full bg-black/30 border border-sky-400/35 text-[11px] font-mono font-bold text-gold-200 tabular-nums">
+                            <EditableText copyKey="home__faction_blue_count" fallback="少數陣營（比例 1:2）" />
+                          </div>
+                          <p className="text-xs text-sky-100/95 leading-relaxed">
+                            <EditableText
+                              copyKey="home__faction_blue_body"
+                              fallback="真心悔改覺醒！善用單人投幣與「混藍全劫」機制加固封印（＋），終局守住 3 個或以上據點（> 0）即奪得團隊與個人勝利！"
+                            />
+                          </p>
                         </div>
-                        <p className="text-xs text-rose-100/95 leading-relaxed">
+                      </div>
+                    </StoryAccordionItem>
+
+                    <StoryAccordionItem
+                      isOpen={openStorySection === 'post_rules'}
+                      onToggle={() => toggleStorySection('post_rules')}
+                      title="⚖️ 下半場新規速覽"
+                      titleClassName="text-gold-300"
+                      badge="投幣拔河"
+                      badgeClassName="bg-white/[0.06] border border-white/10 text-[#e6d8e2]"
+                      containerClassName={`${openStorySection === 'post_rules' ? cardClass : wellClass} border-l-2 border-l-gold-400`}
+                    >
+                      <div className="space-y-2.5">
+                        <p className="text-[13px] text-[#eadde7] leading-relaxed">
                           <EditableText
-                            copyKey="home__faction_red_body"
-                            fallback="本性難移！協力拉低據點封印結界（−），終局佔領 3 個或以上據點（< 0）衝破感化村枷鎖；同時留意散落各處的隱秘線索，為自己謀求脫身之計！"
+                            copyKey="home__story_post_rules_body"
+                            fallback="5 處據點翻轉為「封印魔法陣」（0 分中立起步，範圍 −10 至 +10），採組隊申報＋「混藍全劫」投幣拔河（3–5 人每 2 幣推 1 格、1–2 人每 3 幣推 1 格、藍隊單人每 2 幣推 1 格；只要隊伍含藍隊即全轉為藍方 +1 格，單次上限 3 格）。每推動 1 格獲發 2 張金色榮譽貼紙（每張 +1 分），戰況每 10 分鐘整點於網頁刷新；第 4 回合不設黃昏與夜間，展開終局總決戰！"
                           />
                         </p>
+                        <button
+                          type="button"
+                          onClick={() => openModal('rules')}
+                          className="w-full min-h-[44px] py-2.5 px-3 rounded-xl pv-btn-ghost font-extrabold text-xs flex items-center justify-center gap-1.5"
+                        >
+                          🎒 查看據點投幣效率表與下半場規則
+                        </button>
                       </div>
-                      <div className="rounded-2xl bg-navy-900/85 border border-sky-400/55 p-3.5 space-y-1.5">
-                        <div className="font-serif text-[13px] font-extrabold text-sky-200">
-                          <EditableText copyKey="home__faction_blue_title" fallback="🔵 藍隊「乖孩子」" />
-                        </div>
-                        <div className="inline-block px-2 py-0.5 rounded-full bg-black/30 border border-sky-400/35 text-[11px] font-mono font-bold text-gold-200 tabular-nums">
-                          <EditableText copyKey="home__faction_blue_count" fallback="少數陣營（比例 1:2）" />
-                        </div>
-                        <p className="text-xs text-sky-100/95 leading-relaxed">
-                          <EditableText
-                            copyKey="home__faction_blue_body"
-                            fallback="真心悔改覺醒！善用單人投幣與「混藍全劫」機制加固封印（＋），終局守住 3 個或以上據點（> 0）即奪得團隊與個人勝利！"
-                          />
-                        </p>
-                      </div>
-                    </div>
-
-                    {/* Concise Summary Link to Rules Modal */}
-                    <div className="rounded-2xl pv-twist-well border-l-2 border-l-gold-400 p-3.5 space-y-2.5">
-                      <h3 className="font-serif text-[13.5px] font-extrabold text-gold-300">
-                        ⚖️ 下半場新規速覽
-                      </h3>
-                      <p className="text-[13px] text-[#eadde7] leading-relaxed">
-                        <EditableText
-                          copyKey="home__story_post_rules_body"
-                          fallback="5 處據點翻轉為「封印魔法陣」（0 分中立起步，範圍 −10 至 +10），採組隊申報＋「混藍全劫」投幣拔河（3–5 人每 2 幣推 1 格、1–2 人每 3 幣推 1 格、藍隊單人每 2 幣推 1 格；只要隊伍含藍隊即全轉為藍方 +1 格，單次上限 3 格）。每推動 1 格獲發 2 張金色榮譽貼紙（每張 +1 分），戰況每 10 分鐘整點於網頁刷新；第 4 回合不設黃昏與夜間，展開終局總決戰！"
-                        />
-                      </p>
-                      <button
-                        type="button"
-                        onClick={() => openModal('rules')}
-                        className="w-full min-h-[44px] py-2.5 px-3 rounded-xl pv-btn-ghost font-extrabold text-xs flex items-center justify-center gap-1.5"
-                      >
-                        🎒 查看據點投幣效率表與下半場規則
-                      </button>
-                    </div>
+                    </StoryAccordionItem>
                   </div>
                 )}
 
