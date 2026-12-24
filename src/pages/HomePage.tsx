@@ -11,7 +11,6 @@ import { computeRemainingSec, type LiveClockState } from '../lib/gameClock';
 import { CHECKPOINT_MAX_BARRIER } from '../lib/scoring';
 import { formatMMSS } from '../lib/storage';
 import type { LiveConnectionStatus } from '../lib/liveSync';
-import { ChristmasGarlandDivider } from '../components/ChristmasAtmosphere';
 import { useSiteCopy } from '../context/SiteCopyContext';
 import { EditableText } from '../components/EditableText';
 import {
@@ -25,9 +24,9 @@ import {
   Backpack,
   BookOpen,
   ChevronDown,
-  ChevronRight,
   Clock,
   Compass,
+  Gift,
   MapPin,
   Shield,
   X,
@@ -234,6 +233,11 @@ export const HomePage: React.FC<HomePageProps> = ({
     getDefaultRulesSection(initialPreview.selectedRound, initialPreview.selectedPhase, twistUnlocked),
   );
   const [openStorySection, setOpenStorySection] = useState<StoryAccordionId | null>(null);
+  const [openCoreDrawer, setOpenCoreDrawer] = useState<'rewards' | 'warnings' | null>(null);
+
+  useEffect(() => {
+    setOpenCoreDrawer(null);
+  }, [selectedRound, selectedPhase, twistUnlocked]);
 
   const { publicState } = useSiteCopy();
   const timelineSteps = useMemo(() => resolveTimelineSteps(publicState), [publicState]);
@@ -517,34 +521,56 @@ export const HomePage: React.FC<HomePageProps> = ({
         </div>
       )}
 
-      {/* 1. Engraved Polar Village Field Almanac Hero Plaque */}
-      <section
-        className={`rounded-2xl ${cardClass} pv-hero-plaque px-4 py-4 text-center space-y-2 relative overflow-hidden`}
+      {/* 1. Compact Single-Line Top Bar: 極地行動 Title + Live Countdown Capsule */}
+      <header
+        className={`rounded-2xl ${cardClass} px-3.5 py-2.5 flex items-center justify-between gap-2 shadow-md`}
       >
-        <div className="inline-flex items-center gap-2 text-[10px] font-mono font-bold tracking-[0.24em] text-gold-300/90 uppercase">
-          <span className="w-4 h-px bg-gold-400/45" aria-hidden="true" />
-          <span>
-            <EditableText copyKey="home__hero_eyebrow" fallback="中大棋會・聖誕聯歡" />
+        <div className="flex items-center gap-2 min-w-0">
+          <span
+            className={`w-8 h-8 rounded-xl border flex items-center justify-center shrink-0 ${
+              twistUnlocked
+                ? 'bg-rose-500/15 border-rose-400/45 text-rose-200'
+                : 'bg-emerald-400/15 border-emerald-400/40 text-emerald-200'
+            }`}
+          >
+            <Compass className="w-4 h-4" strokeWidth={2.2} aria-hidden="true" />
           </span>
-          <span className="w-4 h-px bg-gold-400/45" aria-hidden="true" />
+          <h1
+            onClick={handleTitleTap}
+            className="font-serif text-[17px] sm:text-[18px] leading-tight font-extrabold tracking-wide text-gold-200 truncate select-none cursor-pointer"
+          >
+            {twistUnlocked ? (
+              <EditableText copyKey="home__hero_title_post" fallback="聖誕極地惡童感化村" />
+            ) : (
+              <EditableText copyKey="home__hero_title_pre" fallback="聖誕極地山村" />
+            )}
+          </h1>
         </div>
 
-        <h1
-          onClick={handleTitleTap}
-          className="font-serif text-[27px] leading-tight font-extrabold tracking-[0.08em] text-gold-200 drop-shadow-sm select-none"
-        >
-          {twistUnlocked ? (
-            <EditableText copyKey="home__hero_title_post" fallback="聖誕極地惡童感化村" />
-          ) : (
-            <EditableText copyKey="home__hero_title_pre" fallback="聖誕極地山村" />
-          )}
-        </h1>
-
-        <ChristmasGarlandDivider twistUnlocked={twistUnlocked} />
-
-        <div className="pt-0.5">
+        {syncedLiveStep && liveClock ? (
           <span
-            className={`inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full text-xs font-extrabold border ${
+            aria-label={`現場剩餘時間 ${formatMMSS(liveRemSec * 1000)}`}
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-mono tabular-nums font-extrabold border whitespace-nowrap shrink-0 ${
+              liveClock.running
+                ? 'bg-emerald-950/85 border-emerald-400/60 text-emerald-200'
+                : 'bg-black/45 border-gold-400/45 text-gold-200'
+            }`}
+          >
+            <span
+              aria-hidden="true"
+              className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                liveStatus === 'offline'
+                  ? 'bg-amber-400'
+                  : liveClock.running
+                  ? 'bg-emerald-400 pv-live-dot'
+                  : 'bg-gold-300'
+              }`}
+            />
+            <span>{formatMMSS(liveRemSec * 1000)}</span>
+          </span>
+        ) : (
+          <span
+            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10.5px] font-extrabold border whitespace-nowrap shrink-0 ${
               twistUnlocked
                 ? 'bg-crimson-900/75 border-rose-400/55 text-rose-100'
                 : 'bg-pine-950/85 border-gold-500/45 text-gold-200'
@@ -556,139 +582,82 @@ export const HomePage: React.FC<HomePageProps> = ({
               <EditableText copyKey="home__hero_badge_pre" fallback="❄️ 雪夜求生" />
             )}
           </span>
-        </div>
-      </section>
+        )}
+      </header>
 
       {liveSyncError && (
         <div
           role="alert"
-          className="rounded-2xl bg-amber-950/85 border border-amber-400/55 px-3.5 py-2.5 text-xs font-bold text-amber-100 flex items-start gap-2"
+          className="rounded-2xl bg-amber-950/85 border border-amber-400/55 px-3.5 py-2 text-xs font-bold text-amber-100 flex items-start gap-2"
         >
           <span aria-hidden="true" className="shrink-0">⚠️</span>
           <span className="leading-relaxed">{liveSyncError}</span>
         </div>
       )}
 
-      {/* 2. All-in-One Inline "當刻行動" Board (No modal needed) */}
+      {/* 2. Round Switcher Row (Spoiler-Gated: 2 tabs pre-twist, 5 tabs post-twist) */}
+      <div
+        className={`grid ${twistUnlocked ? 'grid-cols-5' : 'grid-cols-2'} gap-1.5`}
+        role="group"
+        aria-label="選擇回合"
+      >
+        {visibleRoundOptions.map((opt) => {
+          const active = selectedRound === opt.id;
+          return (
+            <button
+              key={opt.id}
+              type="button"
+              aria-pressed={active}
+              onClick={() => handleSelectRound(opt.id)}
+              className={`min-h-[38px] py-1.5 px-1 rounded-xl text-[11.5px] sm:text-xs font-extrabold border whitespace-nowrap transition-all active:scale-[0.97] ${
+                active
+                  ? twistUnlocked && opt.lockedBeforeTwist
+                    ? 'bg-gradient-to-b from-rose-500 to-crimson-700 text-white border-rose-300 shadow'
+                    : 'bg-gold-400 text-pine-950 border-gold-200 shadow'
+                  : 'bg-white/[0.05] hover:bg-white/[0.09] text-[#d7e8e0] border-white/10'
+              }`}
+            >
+              {opt.short}
+            </button>
+          );
+        })}
+      </div>
+
+      {/* 3 & 4. Status Bar + Core 3-Item Action Card */}
       <section
         aria-label="當刻行動"
         className={`rounded-2xl ${cardClass} pv-tile overflow-hidden`}
       >
-        <div className="px-3.5 pt-3.5 pb-3 space-y-2.5">
-          {/* Header row */}
+        {/* 3. Status Bar: Left (Round · Phase + Clock) | Right (Phase Light Toggle) */}
+        <div className="px-3.5 py-2.5 border-b border-white/10 bg-black/20 space-y-2">
           <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <span className="w-9 h-9 rounded-xl bg-emerald-400/15 border border-emerald-400/40 flex items-center justify-center text-emerald-200 shadow-inner shrink-0">
-                <Compass className="w-5 h-5" strokeWidth={2} aria-hidden="true" />
-              </span>
-              <div className="min-w-0">
-                <h2 className="font-serif text-[15px] font-extrabold text-gold-200 leading-tight truncate">
-                  當刻行動
-                </h2>
-                <div className="text-[10.5px] font-semibold text-[#bfd8ce] leading-tight truncate mt-0.5">
-                  點選回合與時段即時查看
-                </div>
+            <div className="min-w-0">
+              <div className="font-serif text-[14.5px] sm:text-[15.5px] font-extrabold text-gold-100 leading-tight truncate">
+                {activeStep.roundLabel} · {activeStep.phaseLabel}
+              </div>
+              <div className="mt-0.5 flex items-center gap-1.5 text-[10.5px] font-mono tabular-nums text-[#bfd8ce]">
+                <Clock className="w-3 h-3 text-gold-300/85 shrink-0" aria-hidden="true" />
+                <span>{activeStep.meetingClock}</span>
+                <span className="text-white/30">·</span>
+                <span>{activeStepMinutes} 分鐘</span>
               </div>
             </div>
-            {syncedLiveStep && liveClock && (
-              <span
-                aria-label={`現場剩餘時間 ${formatMMSS(liveRemSec * 1000)}`}
-                className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-mono tabular-nums font-extrabold border whitespace-nowrap shrink-0 ${
-                  liveClock.running
-                    ? 'bg-emerald-950/85 border-emerald-400/60 text-emerald-200'
-                    : 'bg-black/45 border-gold-400/45 text-gold-200'
-                }`}
+
+            {/* Right Phase Light / Segmented Switcher */}
+            {selectedRound === 'twist' ? (
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-rose-500/20 border border-rose-400/55 text-[11px] font-extrabold text-rose-100 shrink-0">
+                <span className="w-2 h-2 rounded-full bg-rose-400 pv-live-dot" aria-hidden="true" />
+                <span>真相</span>
+              </span>
+            ) : selectedRound === 'r4' ? (
+              <div
+                className="inline-flex items-center gap-1 p-0.5 rounded-xl bg-black/40 border border-white/10 shrink-0"
+                role="group"
+                aria-label="快速切換終局時段"
               >
-                <span
-                  aria-hidden="true"
-                  className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                    liveStatus === 'offline'
-                      ? 'bg-amber-400'
-                      : liveClock.running
-                      ? 'bg-emerald-400 pv-live-dot'
-                      : 'bg-gold-300'
-                  }`}
-                />
-                <span>現場 {formatMMSS(liveRemSec * 1000)}</span>
-              </span>
-            )}
-          </div>
-
-          {/* Round Switcher Row */}
-          <div
-            className={`grid ${twistUnlocked ? 'grid-cols-5' : 'grid-cols-2'} gap-1.5`}
-            role="group"
-            aria-label="選擇回合"
-          >
-            {visibleRoundOptions.map((opt) => {
-              const active = selectedRound === opt.id;
-              return (
-                <button
-                  key={opt.id}
-                  type="button"
-                  aria-pressed={active}
-                  onClick={() => handleSelectRound(opt.id)}
-                  className={`min-h-[40px] py-1.5 px-1 rounded-xl text-[11px] sm:text-xs font-extrabold border whitespace-nowrap transition-all active:scale-[0.97] ${
-                    active
-                      ? twistUnlocked && opt.lockedBeforeTwist
-                        ? 'bg-gradient-to-b from-rose-500 to-crimson-700 text-white border-rose-300 shadow'
-                        : 'bg-gold-400 text-pine-950 border-gold-200 shadow'
-                      : 'bg-white/[0.05] hover:bg-white/[0.09] text-[#d7e8e0] border-white/10'
-                  }`}
-                >
-                  {opt.short}
-                </button>
-              );
-            })}
-          </div>
-
-          {/* 2-Column Round & Time Spotlight Grid */}
-          <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.08fr)] gap-2">
-            <div
-              className={`rounded-xl px-3 py-2.5 border flex flex-col justify-between gap-1 min-w-0 ${
-                twistUnlocked
-                  ? 'bg-gradient-to-br from-rose-500/20 via-rose-500/10 to-black/35 border-rose-400/45'
-                  : 'bg-gradient-to-br from-gold-400/18 via-gold-400/8 to-black/30 border-gold-400/45'
-              }`}
-            >
-              <span className="text-[10px] font-bold tracking-[0.14em] uppercase text-gold-300/90">
-                目前回合
-              </span>
-              <span className="font-serif text-[18px] sm:text-[20px] font-black leading-tight text-gold-100 truncate">
-                {activeStep.roundLabel}
-              </span>
-              <span className="text-[11px] font-bold text-[#e2f0e9] truncate">
-                {activeStep.phaseLabel}
-              </span>
-            </div>
-
-            <div
-              className={`rounded-xl px-3 py-2.5 border flex flex-col justify-between gap-1 min-w-0 ${
-                syncedLiveStep && liveClock?.running
-                  ? 'border-emerald-400/45 bg-emerald-950/35'
-                  : 'bg-black/35 border-white/15'
-              }`}
-            >
-              <span className="inline-flex items-center gap-1 text-[10px] font-bold tracking-[0.14em] uppercase text-gold-300/90">
-                <Clock className="w-3 h-3 shrink-0" aria-hidden="true" />
-                <span>時段時間</span>
-              </span>
-              <span className="font-mono tabular-nums text-[17px] sm:text-[19px] font-black leading-tight text-[#fffaf0] tracking-tight whitespace-nowrap">
-                {activeStep.meetingClock}
-              </span>
-              <span className="flex items-center gap-1.5 text-[11px] font-mono font-bold text-gold-300/95 tabular-nums">
-                <span>共 {activeStepMinutes} 分鐘</span>
-              </span>
-            </div>
-          </div>
-
-          {/* 3-Phase Quick Switcher (or 2-phase for R4) */}
-          {selectedRound !== 'twist' && (
-            selectedRound === 'r4' ? (
-              <div className="grid grid-cols-2 gap-1.5" role="group" aria-label="快速切換終局時段">
                 {[
-                  { kind: 'final1' as PhaseKind, label: '☀️ 日間', hint: '40m' },
-                  { kind: 'final2' as PhaseKind, label: '🛷 最後決戰', hint: '20m' },
+                  { kind: 'final1' as PhaseKind, label: '日間', dot: 'bg-amber-300' },
+                  { kind: 'final2' as PhaseKind, label: '決戰', dot: 'bg-rose-400' },
                 ].map((p) => {
                   const active = selectedPhase === p.kind;
                   return (
@@ -700,24 +669,35 @@ export const HomePage: React.FC<HomePageProps> = ({
                         audioFX.unlock();
                         handleSelectPhase(p.kind);
                       }}
-                      className={`min-h-[44px] py-1.5 px-2 rounded-xl text-xs font-extrabold border flex items-center justify-center gap-1.5 whitespace-nowrap transition-all active:scale-[0.97] ${
+                      className={`min-h-[32px] px-2.5 py-1 rounded-lg text-[11px] font-extrabold flex items-center gap-1 whitespace-nowrap transition-all ${
                         active
-                          ? 'bg-gold-400 text-pine-950 border-gold-200 shadow'
-                          : 'bg-white/[0.05] hover:bg-white/[0.09] text-[#d7e8e0] border-white/10'
+                          ? 'bg-gold-400 text-pine-950 shadow'
+                          : 'text-[#cfe3da] hover:text-white'
                       }`}
                     >
+                      <span
+                        aria-hidden="true"
+                        className={`w-1.5 h-1.5 rounded-full ${active ? 'bg-pine-950' : p.dot}`}
+                      />
                       <span>{p.label}</span>
-                      <span className={`font-mono text-[10px] ${active ? 'text-pine-900/80' : 'text-gold-300/80'}`}>
-                        {p.hint}
-                      </span>
                     </button>
                   );
                 })}
               </div>
             ) : (
-              <div className="grid grid-cols-3 gap-1.5" role="group" aria-label="快速切換時段">
+              <div
+                className="inline-flex items-center gap-0.5 p-0.5 rounded-xl bg-black/40 border border-white/10 shrink-0"
+                role="group"
+                aria-label="快速切換時段"
+              >
                 {STANDARD_PHASES.map((p) => {
                   const active = selectedPhase === p.kind;
+                  const dotColor =
+                    p.kind === 'day'
+                      ? 'bg-emerald-400'
+                      : p.kind === 'dusk'
+                      ? 'bg-amber-400'
+                      : 'bg-rose-400';
                   return (
                     <button
                       key={p.kind}
@@ -727,23 +707,23 @@ export const HomePage: React.FC<HomePageProps> = ({
                         audioFX.unlock();
                         handleSelectPhase(p.kind);
                       }}
-                      className={`min-h-[44px] py-1.5 px-1.5 rounded-xl text-xs font-extrabold border flex items-center justify-center gap-1 whitespace-nowrap transition-all active:scale-[0.97] ${
+                      className={`min-h-[32px] px-2 py-1 rounded-lg text-[11px] font-extrabold flex items-center gap-1 whitespace-nowrap transition-all ${
                         active
-                          ? 'bg-gold-400 text-pine-950 border-gold-200 shadow'
-                          : 'bg-white/[0.05] hover:bg-white/[0.09] text-[#d7e8e0] border-white/10'
+                          ? 'bg-gold-400 text-pine-950 shadow'
+                          : 'text-[#cfe3da] hover:text-white'
                       }`}
                     >
-                      <span aria-hidden="true">{p.emoji}</span>
+                      <span
+                        aria-hidden="true"
+                        className={`w-1.5 h-1.5 rounded-full ${active ? 'bg-pine-950' : dotColor}`}
+                      />
                       <span>{p.label}</span>
-                      <span className={`font-mono text-[10px] ${active ? 'text-pine-900/80' : 'text-gold-300/75'}`}>
-                        {p.durationHint}
-                      </span>
                     </button>
                   );
                 })}
               </div>
-            )
-          )}
+            )}
+          </div>
 
           {/* Post-Twist Faction View Switcher (only R3/R4 non-night) */}
           {twistUnlocked &&
@@ -765,7 +745,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                         audioFX.playTick();
                         setFactionView(f.id);
                       }}
-                      className={`min-h-[40px] py-1.5 px-1.5 rounded-xl text-xs font-extrabold border transition-all active:scale-[0.97] ${
+                      className={`min-h-[34px] py-1 px-1.5 rounded-xl text-[11.5px] font-extrabold border transition-all active:scale-[0.97] ${
                         active
                           ? f.cls
                           : 'bg-white/[0.05] hover:bg-white/[0.09] text-[#d7e8e0] border-white/10'
@@ -779,43 +759,132 @@ export const HomePage: React.FC<HomePageProps> = ({
             )}
         </div>
 
-        {/* Direct Full Action Checklist & Warnings Body */}
+        {/* 4. Core Action Area: Only the 3 Compact Tasks + Collapsible Buttons */}
         <div
           key={`${activeStep.id}-${factionView}-${twistUnlocked}`}
-          className="border-t border-white/10 px-3.5 py-3 bg-black/15 space-y-2.5 pv-pop-in"
+          className="px-3.5 py-3 space-y-2.5 pv-pop-in"
         >
-          <div className="flex items-start justify-between gap-2 min-w-0">
-            <h3 className="font-serif text-[14px] font-extrabold text-gold-200 leading-snug">
-              {nowGuide.headline}
-            </h3>
-            <span className="shrink-0 px-2 py-0.5 rounded-full bg-gold-500/20 border border-gold-400/40 text-[10.5px] font-bold text-gold-200 whitespace-nowrap">
-              {nowGuide.moodBadge}
-            </span>
+          <ol className="space-y-1.5">
+            {nowGuide.compactTasks.map((task, idx) => (
+              <li
+                key={idx}
+                className={`rounded-xl ${wellClass} px-3 py-2.5 flex items-start gap-2.5`}
+              >
+                <span className="w-5 h-5 rounded-full bg-gold-400/20 border border-gold-400/50 text-gold-200 font-mono text-[10.5px] font-extrabold flex items-center justify-center shrink-0 mt-0.5 tabular-nums">
+                  {idx + 1}
+                </span>
+                <div className="min-w-0 flex-1 space-y-0.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[13px] font-extrabold text-[#f5faf7] leading-snug">
+                      {task.title}
+                    </span>
+                    <span className="shrink-0 px-2 py-0.5 rounded-full bg-gold-500/20 border border-gold-400/45 text-[10px] font-mono font-extrabold text-gold-200 whitespace-nowrap">
+                      {task.badge}
+                    </span>
+                  </div>
+                  {task.detail && (
+                    <div className="text-[11px] text-[#bfd8ce] leading-snug">{task.detail}</div>
+                  )}
+                </div>
+              </li>
+            ))}
+          </ol>
+
+          {/* Side-by-side Collapsible Buttons: [展開獎勵表] / [注意事項] */}
+          <div
+            className={`grid ${
+              nowGuide.showRewardTable && nowGuide.warnings.length > 0 ? 'grid-cols-2' : 'grid-cols-1'
+            } gap-1.5 pt-0.5`}
+          >
+            {nowGuide.showRewardTable && (
+              <button
+                type="button"
+                aria-expanded={openCoreDrawer === 'rewards'}
+                onClick={() => {
+                  audioFX.playTick();
+                  setOpenCoreDrawer((prev) => (prev === 'rewards' ? null : 'rewards'));
+                }}
+                className={`min-h-[40px] px-3 py-1.5 rounded-xl text-xs font-extrabold border flex items-center justify-between gap-1.5 transition-all active:scale-[0.98] ${
+                  openCoreDrawer === 'rewards'
+                    ? 'bg-gold-500/20 border-gold-400/65 text-gold-100'
+                    : 'bg-white/[0.05] hover:bg-white/[0.09] border-white/15 text-[#dcece5]'
+                }`}
+              >
+                <span className="inline-flex items-center gap-1.5 truncate">
+                  <Gift className="w-3.5 h-3.5 text-gold-300 shrink-0" aria-hidden="true" />
+                  <span>{openCoreDrawer === 'rewards' ? '收合獎勵表' : '展開獎勵表'}</span>
+                </span>
+                <ChevronDown
+                  aria-hidden="true"
+                  className={`w-3.5 h-3.5 shrink-0 transition-transform ${
+                    openCoreDrawer === 'rewards' ? 'rotate-180 text-gold-200' : 'text-[#9cb8ab]'
+                  }`}
+                />
+              </button>
+            )}
+
+            {nowGuide.warnings.length > 0 && (
+              <button
+                type="button"
+                aria-expanded={openCoreDrawer === 'warnings'}
+                onClick={() => {
+                  audioFX.playTick();
+                  setOpenCoreDrawer((prev) => (prev === 'warnings' ? null : 'warnings'));
+                }}
+                className={`min-h-[40px] px-3 py-1.5 rounded-xl text-xs font-extrabold border flex items-center justify-between gap-1.5 transition-all active:scale-[0.98] ${
+                  openCoreDrawer === 'warnings'
+                    ? 'bg-rose-950/70 border-rose-400/65 text-rose-100'
+                    : 'bg-white/[0.05] hover:bg-white/[0.09] border-white/15 text-[#dcece5]'
+                }`}
+              >
+                <span className="inline-flex items-center gap-1.5 truncate">
+                  <AlertTriangle className="w-3.5 h-3.5 text-rose-300 shrink-0" aria-hidden="true" />
+                  <span>注意事項（{nowGuide.warnings.length}）</span>
+                </span>
+                <ChevronDown
+                  aria-hidden="true"
+                  className={`w-3.5 h-3.5 shrink-0 transition-transform ${
+                    openCoreDrawer === 'warnings' ? 'rotate-180 text-rose-200' : 'text-[#9cb8ab]'
+                  }`}
+                />
+              </button>
+            )}
           </div>
 
-          <div className="space-y-1.5">
-            <div className="text-[10.5px] font-mono font-bold tracking-[0.12em] text-gold-300/85 uppercase px-0.5">
-              本段行動清單
+          {/* Expanded Reward Table Drawer */}
+          {openCoreDrawer === 'rewards' && nowGuide.showRewardTable && (
+            <div className="rounded-xl bg-gold-500/10 border border-gold-400/40 p-3 space-y-2 pv-pop-in">
+              <div className="text-[11px] font-extrabold text-gold-200">
+                🍪 5 處據點劃一解題獎勵（依答題人數）
+              </div>
+              <div className="grid grid-cols-5 gap-1 text-center font-mono text-[10.5px]">
+                {[
+                  { n: '1人', r: '$6' },
+                  { n: '2人', r: '$8+1卡' },
+                  { n: '3人', r: '$30+1卡' },
+                  { n: '4人', r: '$32+2卡' },
+                  { n: '5人', r: '$30+2卡' },
+                ].map((row) => (
+                  <div
+                    key={row.n}
+                    className="rounded-lg bg-black/40 border border-gold-400/25 py-1.5 px-1"
+                  >
+                    <div className="text-[10px] text-[#bfd8ce] font-bold">{row.n}</div>
+                    <div className="font-extrabold text-gold-200 mt-0.5 leading-tight">{row.r}</div>
+                  </div>
+                ))}
+              </div>
+              {twistUnlocked && (selectedRound === 'r3' || selectedRound === 'r4') && (
+                <div className="text-[11px] text-[#e7f3ed] border-t border-gold-400/25 pt-2 leading-snug">
+                  ⚖️ 投幣拔河：1–2 人 $3/格｜3–5 人 $2/格｜藍隊單人 $2/格（上限 3 格，每付費 1 格派 2 張金色貼紙）
+                </div>
+              )}
             </div>
-            <ol className="space-y-1.5">
-              {nowGuide.actions.map((act, idx) => (
-                <li
-                  key={idx}
-                  className={`rounded-xl ${wellClass} px-3 py-2 flex items-start gap-2.5`}
-                >
-                  <span className="w-5 h-5 rounded-full bg-gold-400/20 border border-gold-400/50 text-gold-200 font-mono text-[10.5px] font-extrabold flex items-center justify-center shrink-0 mt-0.5 tabular-nums">
-                    {idx + 1}
-                  </span>
-                  <span className="text-[12.5px] leading-relaxed text-[#f2f8f5] font-medium">
-                    {act}
-                  </span>
-                </li>
-              ))}
-            </ol>
-          </div>
+          )}
 
-          {nowGuide.warnings.length > 0 && (
-            <div className="rounded-xl bg-rose-950/55 border border-rose-500/35 border-l-2 border-l-rose-400 px-3 py-2 space-y-1">
+          {/* Expanded Warnings Drawer */}
+          {openCoreDrawer === 'warnings' && nowGuide.warnings.length > 0 && (
+            <div className="rounded-xl bg-rose-950/55 border border-rose-500/40 border-l-2 border-l-rose-400 px-3 py-2.5 space-y-1.5 pv-pop-in">
               {nowGuide.warnings.map((w, i) => (
                 <div key={i} className="flex items-start gap-2 text-[11.5px] text-rose-100 leading-snug">
                   <AlertTriangle className="w-3.5 h-3.5 text-rose-400 shrink-0 mt-0.5" aria-hidden="true" />
@@ -827,80 +896,33 @@ export const HomePage: React.FC<HomePageProps> = ({
         </div>
       </section>
 
-      {/* 3. Streamlined 2+1 Tactile Almanac Bento Grid */}
-      <section className="grid grid-cols-2 gap-2.5">
+      {/* Compact Single-Row Reference Toolbar (Preserves Story / Map / Rules Modals) */}
+      <section className="grid grid-cols-3 gap-2" aria-label="延伸查閱">
         <button
           type="button"
           onClick={() => openModal('story')}
-          className={`rounded-2xl ${cardClass} pv-tile p-3.5 text-left flex flex-col justify-between min-h-[124px] relative overflow-hidden`}
+          className={`rounded-2xl ${cardClass} pv-tile px-2 py-2.5 flex flex-col items-center justify-center gap-1 text-center min-h-[64px] active:scale-[0.97] transition-transform`}
         >
-          <div className="flex items-start justify-between gap-1.5">
-            <span className="w-10 h-10 rounded-xl bg-gold-400/15 border border-gold-400/40 flex items-center justify-center text-gold-200 shadow-inner">
-              <BookOpen className="w-5 h-5" strokeWidth={2} aria-hidden="true" />
-            </span>
-            <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-black/40 border border-gold-500/30 text-gold-300">
-              {twistUnlocked ? '01 真相解封' : '01 必讀故事'}
-            </span>
-          </div>
-          <div className="space-y-1 pt-2.5">
-            <div className="font-serif text-[15px] font-extrabold text-gold-200 flex items-center justify-between">
-              <span>遊戲背景</span>
-              <ChevronRight className="w-3.5 h-3.5 text-gold-400/75" aria-hidden="true" />
-            </div>
-            <div className="text-xs text-[#cfe3da] leading-snug">
-              {twistUnlocked ? '感化村真相・紅藍勝利條件' : '為何被困？如何活過雪夜'}
-            </div>
-          </div>
+          <BookOpen className="w-4 h-4 text-gold-300" strokeWidth={2.1} aria-hidden="true" />
+          <span className="font-serif text-xs font-extrabold text-gold-200">遊戲背景</span>
         </button>
 
         <button
           type="button"
           onClick={() => openModal('map')}
-          className={`rounded-2xl ${cardClass} pv-tile p-3.5 text-left flex flex-col justify-between min-h-[124px] relative overflow-hidden`}
+          className={`rounded-2xl ${cardClass} pv-tile px-2 py-2.5 flex flex-col items-center justify-center gap-1 text-center min-h-[64px] active:scale-[0.97] transition-transform`}
         >
-          <div className="flex items-start justify-between gap-1.5">
-            <span className="w-10 h-10 rounded-xl bg-sky-400/15 border border-sky-400/40 flex items-center justify-center text-sky-200 shadow-inner">
-              <MapPin className="w-5 h-5" strokeWidth={2} aria-hidden="true" />
-            </span>
-            <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-black/40 border border-sky-400/30 text-sky-200">
-              02 5處據點
-            </span>
-          </div>
-          <div className="space-y-1 pt-2.5">
-            <div className="font-serif text-[15px] font-extrabold text-gold-200 flex items-center justify-between">
-              <span>山村輿圖</span>
-              <ChevronRight className="w-3.5 h-3.5 text-sky-300/80" aria-hidden="true" />
-            </div>
-            <div className="text-xs text-[#cfe3da] leading-snug">
-              5 處據點與 4 條官方山道
-            </div>
-          </div>
+          <MapPin className="w-4 h-4 text-sky-300" strokeWidth={2.1} aria-hidden="true" />
+          <span className="font-serif text-xs font-extrabold text-gold-200">山村輿圖</span>
         </button>
 
         <button
           type="button"
           onClick={() => openModal('rules')}
-          className={`col-span-2 rounded-2xl ${cardClass} pv-tile px-3.5 py-3 text-left flex items-center justify-between gap-3 min-h-[76px] relative overflow-hidden`}
+          className={`rounded-2xl ${cardClass} pv-tile px-2 py-2.5 flex flex-col items-center justify-center gap-1 text-center min-h-[64px] active:scale-[0.97] transition-transform`}
         >
-          <div className="flex items-center gap-3 min-w-0">
-            <span className="w-10 h-10 rounded-xl bg-rose-400/15 border border-rose-400/40 flex items-center justify-center text-rose-200 shadow-inner shrink-0">
-              <Backpack className="w-5 h-5" strokeWidth={2} aria-hidden="true" />
-            </span>
-            <div className="min-w-0 space-y-0.5">
-              <div className="font-serif text-[15px] font-extrabold text-gold-200 truncate">
-                規則速查
-              </div>
-              <div className="text-xs text-[#cfe3da] leading-snug truncate">
-                {twistUnlocked ? '佔點倍率、雪橇座位與商店' : '裝備、炎公雪具、煙囪屋暗拍與越獄'}
-              </div>
-            </div>
-          </div>
-          <div className="flex items-center gap-1.5 shrink-0">
-            <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-black/40 border border-rose-400/35 text-rose-200 whitespace-nowrap">
-              03 重點表
-            </span>
-            <ChevronRight className="w-4 h-4 text-rose-300/80" aria-hidden="true" />
-          </div>
+          <Backpack className="w-4 h-4 text-rose-300" strokeWidth={2.1} aria-hidden="true" />
+          <span className="font-serif text-xs font-extrabold text-gold-200">規則速查</span>
         </button>
       </section>
 

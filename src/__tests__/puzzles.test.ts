@@ -1129,7 +1129,9 @@ describe('Progressive Disclosure UX Contracts (Participant & Staff)', () => {
     expect(home).not.toContain('nowGuide.routeStatus');
     expect(home).toContain('activeStep.roundLabel');
     expect(home).toContain('activeStep.meetingClock');
-    expect(home).toContain('本段行動清單');
+    expect(home).toContain('nowGuide.compactTasks');
+    expect(home).toContain('展開獎勵表');
+    expect(home).toContain('注意事項（');
   });
 
   it('PuzzleShell.tsx auto-collapses common rules after first puzzle and collapses clean solved stats unless reloaded', () => {

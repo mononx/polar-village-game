@@ -206,10 +206,18 @@ export interface RouteStatusBadge {
   detail: string;
 }
 
+export interface CompactGuideTask {
+  title: string;
+  badge: string;
+  detail?: string;
+}
+
 export interface PlayerNowGuide {
   headline: string;
   moodBadge: string;
   actions: string[];
+  compactTasks: CompactGuideTask[];
+  showRewardTable?: boolean;
   routeStatus: RouteStatusBadge[];
   tips: string[];
   warnings: string[];
@@ -231,6 +239,10 @@ export function getPlayerNowGuide(
         '🧭 先完成第 1、2 回合探索與解謎',
         '📢 留意大會廣播最新通知',
       ],
+      compactTasks: [
+        { title: '先完成第 1、2 回合探索與解謎', badge: '進行中' },
+        { title: '留意公告欄與大會即時廣播', badge: '待通知' },
+      ],
       routeStatus: [
         { label: '🌲 捷徑', open: true, detail: '依時段' },
         { label: '🛍️ 雪具店', open: true, detail: '日間營業' },
@@ -251,6 +263,11 @@ export function getPlayerNowGuide(
         '🪪 刮開銀卡確認自己是 🔴 紅隊 或 🔵 藍隊',
         '🔀 立即決定拆夥逃散、重組新隊或暗中潛伏',
         '⚖️ 細閱規則速查內的投幣拔河與雪橇終局新規',
+      ],
+      compactTasks: [
+        { title: '刮開銀卡確認陣營', badge: '紅隊／藍隊', detail: '遮擋卡面防止曝光' },
+        { title: '拆夥、重組新隊或暗中潛伏', badge: '休戰 15m' },
+        { title: '查閱投幣拔河與雪橇終局規則', badge: '規則速查' },
       ],
       routeStatus: [
         { label: '⏸️ 休戰', open: true, detail: '15分鐘免捕' },
@@ -297,6 +314,36 @@ export function getPlayerNowGuide(
       }
     }
 
+    const compactTasks: CompactGuideTask[] = isR1
+      ? [
+          { title: '固定 5 人小隊訪據點 1–5 解謎', badge: '每點 1 次 · 5m', detail: '先交印花卡再開題' },
+          { title: '賺取薑餅幣、道具卡與電子線索', badge: '5 人 $30+2卡', detail: '點擊下方展開完整人數獎勵表' },
+          { title: '龐萬倫 202「炎公雪具」選購道具', badge: '公開 5 件', detail: '每次限 1 隊入店' },
+        ]
+      : isR2
+      ? [
+          { title: '1–5 人自由組隊解謎探索', badge: '可拆夥結盟', detail: '每點限訪 1 次、限時 5 分鐘' },
+          { title: '賺取薑餅幣、道具卡與電子線索', badge: '依人數發獎', detail: '點擊下方展開完整人數獎勵表' },
+          { title: 'R1 被捕者赴 Inno 330 服刑／越獄', badge: '大學站 330', detail: '破縱橫填字可減刑' },
+        ]
+      : faction === 'red'
+      ? [
+          { title: '解題賺幣並集齊雪橇部件', badge: '需 3 件部件', detail: '商店不販售雪橇部件' },
+          { title: '組隊投幣拔河壓低據點（−）', badge: '上限 3 格', detail: '3–5 人 $2/格｜1–2 人 $3/格' },
+          { title: '每付費推 1 格領統一金色貼紙', badge: '2 張／格', detail: '同時留意最後一晚暗拍入住' },
+        ]
+      : faction === 'blue'
+      ? [
+          { title: '單人或混隊投幣守住 ≥3 據點（＋）', badge: '藍單 $2/格', detail: '隊伍含藍隊即全歸藍方' },
+          { title: '紅鼻子隊長亮信物額外推進', badge: '上限外 +1 格', detail: '並享全場 1 次「隊長號令」' },
+          { title: '追查暗線拆穿 PML 202 店主真身', badge: '手令 +15 分' },
+        ]
+      : [
+          { title: '5 據點組隊投幣拔河搶點', badge: '上限 3 格', detail: '每 10 分鐘網頁更新戰況' },
+          { title: '每付費推 1 格領金色榮譽貼紙', badge: '2 張／格' },
+          { title: '龐萬倫 202 選購道具＆推進暗線', badge: '黃昏封館' },
+        ];
+
     return {
       headline: isR1
         ? '☀️ 第 1 回合日間・5 人小隊解謎逛店'
@@ -305,6 +352,8 @@ export function getPlayerNowGuide(
         : '✨ 第 3 回合日間・解題與投幣拔河',
       moodBadge: isR3 ? '陣營拔河' : isR2 ? '1–5 人自由' : '固定 5 人隊',
       actions,
+      compactTasks,
+      showRewardTable: true,
       routeStatus: [
         { label: '🌲 山道捷徑', open: true, detail: '4條全開' },
         { label: '🛍️ 雪具店', open: true, detail: '公開貨架' },
@@ -334,6 +383,11 @@ export function getPlayerNowGuide(
         '🛍️ 商店「炎公雪具」準時封館！前 5 分鐘趕赴 5 間煙囪屋排隊領籌號（1 號起，每屋僅 3 個床位）',
         '✊ 第 5 分鐘截龍同步握幣亮牌暗拍，最高出價前 3 名付幣入住（同價按籌號先後決定，開標不可改數）',
         '🏃 第 4 名起落選不扣幣，須於後 3 分鐘逃生緩衝內撤入戶外主幹道，留意司令台廣播各屋行情',
+      ],
+      compactTasks: [
+        { title: '赴 5 間煙囪屋排隊領籌號', badge: '前 5 分鐘', detail: '商店封館｜每屋僅 3 床位' },
+        { title: '截龍同步握幣亮牌暗拍入住', badge: '高價前 3 名', detail: '同價按籌號先後，開標禁改' },
+        { title: '落選者免扣幣撤往主幹道', badge: '緩衝 3 分鐘', detail: '留意廣播各屋最低成交價' },
       ],
       routeStatus: [
         { label: '🏠 煙囪屋', open: true, detail: '3床暗拍' },
@@ -382,6 +436,12 @@ export function getPlayerNowGuide(
       ],
     };
 
+    const compactNightTasks: CompactGuideTask[] = [
+      { title: '屋內留宿：休息、交易、查線索', badge: '安全免捕', detail: '禁止霸位後擅自外出' },
+      { title: '戶外逃亡：沿 1 號校巴主幹道避巡邏', badge: '禁室內／廁所', detail: '1x 拍照＋叫名即捕' },
+      { title: '被捕押送：高舉「押送中」證', badge: 'Inno 330', detail: '下輪日間報到服刑（10m+$5）' },
+    ];
+
     return {
       headline:
         nightStatus === 'overview'
@@ -398,6 +458,7 @@ export function getPlayerNowGuide(
           ? '押送護盾'
           : '追逐 10m＋緩衝 2m',
       actions: statusActions[nightStatus],
+      compactTasks: compactNightTasks,
       routeStatus: [
         { label: '🛣️ 主幹道', open: true, detail: '1號線步行' },
         { label: '🌲 山道捷徑', open: false, detail: '大雪封鎖' },
@@ -444,12 +505,44 @@ export function getPlayerNowGuide(
           '🏁 18:15 前完成網頁「紅毛羅賓」指認，完場返龐萬倫 202 結算頒獎',
         ];
 
+  const compactR4Tasks: CompactGuideTask[] =
+    faction === 'red'
+      ? [
+          {
+            title: isFinal2 ? '赴大學站極地雪橇驗票領順位籌' : '補齊 3 件雪橇部件＋壓低結界',
+            badge: isFinal2 ? '驗票中' : '無夜晚',
+            detail: '須出示 3 件雪橇部件（無現金折抵）',
+          },
+          { title: '紅隊佔點決定雪橇座位數', badge: '0/1/2/3+點', detail: '3 席｜8 席｜14 席｜無限席' },
+          { title: '登車 +8 分；未登車扣 40% 個人分', badge: '18:15 截龍' },
+        ]
+      : faction === 'blue'
+      ? [
+          {
+            title: isFinal2 ? '最後 20 分鐘死守 ≥3 據點' : '最後日間搶點與完成暗線',
+            badge: '≥3 據點勝',
+            detail: '每 10 分鐘查閱網頁戰況',
+          },
+          { title: '提防「聖誕之父的手令」逆轉據點', badge: '多守保險' },
+          { title: '守住 ≥3 點即全員穩奪 100% 積分', badge: '18:15 截數' },
+        ]
+      : [
+          {
+            title: isFinal2 ? '大學站極地雪橇開放驗票' : '最後一輪解題、拔河搶點與暗線',
+            badge: isFinal2 ? '3 件部件' : '不設夜晚',
+          },
+          { title: '據點投幣拔河＆商店營業至完場', badge: '2 貼紙／格' },
+          { title: '18:15 截數截龍返 PML 202 頒獎', badge: '準時完場' },
+        ];
+
   return {
     headline: isFinal2
       ? '🛷 最後決戰（17:55–18:15）・極地雪橇解封'
       : '🔥 第 4 回合日間（17:15–17:55）・終局搶點',
     moodBadge: isFinal2 ? '最後 20 分鐘' : '終局無夜晚',
     actions: r4Actions,
+    compactTasks: compactR4Tasks,
+    showRewardTable: !isFinal2,
     routeStatus: [
       { label: '🛷 極地雪橇', open: isFinal2, detail: isFinal2 ? '驗票中' : '17:55解封' },
       { label: '🛍️ 雪具店', open: true, detail: '至18:15' },

@@ -223,7 +223,7 @@ export const NavBar: React.FC<NavBarProps> = ({
         }`}
       >
         <div
-          className={`max-w-lg mx-auto grid ${showAreaTab ? 'grid-cols-4' : 'grid-cols-3'} gap-1 px-2 py-1.5`}
+          className={`max-w-lg mx-auto grid ${showAreaTab ? 'grid-cols-4' : 'grid-cols-3'} gap-1 px-2 py-1`}
         >
           {topTabs.map((t) => {
             const isActive = t.isActive;
@@ -240,7 +240,7 @@ export const NavBar: React.FC<NavBarProps> = ({
                     : undefined
                 }
                 onClick={t.onClick}
-                className={`relative min-h-[50px] flex flex-col items-center justify-center gap-1 py-1.5 px-1 rounded-xl text-[10.5px] tracking-wide font-bold transition-all active:scale-[0.97] ${
+                className={`relative min-h-[46px] flex flex-col items-center justify-center gap-0.5 py-1 px-1 rounded-xl text-[10.5px] tracking-wide font-bold transition-all active:scale-[0.97] ${
                   isActive
                     ? twistUnlocked
                       ? 'text-gold-200 bg-rose-500/15 border border-rose-400/35 shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]'
