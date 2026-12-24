@@ -1809,8 +1809,8 @@ describe('Workflow 8: Item system hardening, edit preservation, transfer confirm
 
 describe('Workflow 9: Task End-to-End Hardening (Twist Guard, Clock Bounds, Bind Sync & Single-Record Delete)', () => {
   it('blocks post-twist puzzles on direct route access before twistUnlocked and forwards serverTimeOffsetMs + onNavigate', () => {
-    expect(isPostTwistPuzzleSlug('yuan-r3-1')).toBe(true);
-    expect(isPostTwistPuzzleSlug('yuan-r4-2')).toBe(true);
+    expect(isPostTwistPuzzleSlug('yuan-r3-1')).toBe(false);
+    expect(isPostTwistPuzzleSlug('yuan-r4-2')).toBe(false);
     expect(isPostTwistPuzzleSlug('tao-r1-1')).toBe(false);
     expect(isPostTwistPuzzleSlug('t000')).toBe(false);
 

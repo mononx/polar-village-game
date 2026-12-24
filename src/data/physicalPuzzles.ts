@@ -208,9 +208,9 @@ export const PHYSICAL_PUZZLES: PhysicalPuzzleDef[] = [
     introText: "要逃生，眼下仍有一個棘手難題：起飛需要足夠距離助跑，但四處皆是溫迪哥巡邏和防盜結界魔法，要如何避開這些障礙？\n\n就在你們一籌莫展之際，你們從驛站夾層中翻出一張滿佈煤灰的路線圖——竟然有條的秘密潛行路徑。試著依圖還原這條唯一合法路線，或許能解決難題……",
     prompt: "於方格圖中只可上下左右移動（不可斜走），由起點 S 出發至終點 E，繞開「#」格並恰好經過其餘每格各一次。將 S 記為第 1 步、E 記為第 22 步，依序讀出第 5、11、16、20 步所在格的字母，組成 4 字母英文單詞作為答案。",
     answerPlaceholder: "輸入 4 字母通關密碼",
-    acceptedAnswers: ["T302"],
+    acceptedAnswers: ["COAL"],
     durationSec: 300,
-    hint: "【答案待補】試算表尚未填入 4 字母圖表答案，目前暫以題碼 T302 作為測試密碼，可於文案編輯器補填正式答案。",
+    hint: "沿唯一合法潛行路線由 S 至 E，依序讀出第 5、11、16、20 步所在格的字母，拼出 4 字母英文單字：COAL。",
     postSolveClue: "遁逃構想・線索卡｜編號：逃 R3.2《踏雪無痕》\n\n絞盡腦汁運算後，你們終於找出溫迪哥們巡查的盲區。後來發現，這張路線圖背面散落著點點抹不去的焦痕，邊角留有一行幾乎被風雪吹淡的字跡：「別走大路，也別回頭。我已把最後的逃生提示藏在你們隨身攜帶之物裡——若想知道我當年怎麼逃出去，先記起他們都怎麼叫我吧。」\n原來真的曾有人成功逃出過極地山村！循著她留下的路線，你們更確信只要補齊餘下條件，必能殺出一條生路。\n\n{{green|【解答：山村中首個逃脱者的名號是甚麼？（答案三個字）】}}",
   },
   {
@@ -615,8 +615,9 @@ function normalizeCodeLoose(raw: string): string {
   return normalizeCodeStrict(raw).replace(/[-._·・/#]/g, '');
 }
 
-export function isPostTwistPuzzleSlug(slug: string): boolean {
-  return /^yuan-r[34]-/i.test(slug.trim());
+export function isPostTwistPuzzleSlug(_slug: string): boolean {
+  // Option B: 願力匯聚 (yuan-r3/r4) no longer locked by default; overrideable via requiresTwist.
+  return false;
 }
 
 export function isPostTwistPuzzle(

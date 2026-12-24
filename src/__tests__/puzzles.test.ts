@@ -1014,6 +1014,11 @@ describe('Physical Puzzles, Answer Normalization & Unified Code Routing', () => 
     expect(verifyPhysicalAnswer(taoR21, '１２５７')).toBe(true);
     expect(verifyPhysicalAnswer(taoR21, ' １２ ５７ ')).toBe(true);
 
+    const taoR32 = getPhysicalPuzzle('tao-r3-2')!;
+    expect(verifyPhysicalAnswer(taoR32, 'coal')).toBe(true);
+    expect(verifyPhysicalAnswer(taoR32, 'COAL')).toBe(true);
+    expect(verifyPhysicalAnswer(taoR32, 'T302')).toBe(false);
+
     const taoR41 = getPhysicalPuzzle('tao-r4-1')!;
     expect(
       verifyPhysicalAnswer(taoR41, 'r1br2k1/ppq2ppp/5n2/6N1/1Q6/3B4/P1P2PPP/1R3RK1'),
