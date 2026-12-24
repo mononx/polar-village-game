@@ -27,6 +27,7 @@ import {
   exportMissionsToCsv,
   exportSiteTextsToCsv,
   previewCsvImport,
+  resetAllPuzzleOverridesInCloud,
   resetPuzzleOverrideInCloud,
   resetSiteCopyTextOverride,
   resolvePhysicalPuzzle,
@@ -302,7 +303,7 @@ export const SiteCopyStudioModal: React.FC<SiteCopyStudioModalProps> = ({ onNavi
   // Tab 2: 36 Missions state
   const [missionQuery, setMissionQuery] = useState('');
   const [missionFilter, setMissionFilter] = useState<
-    'all' | 'placeholder' | 'R1' | 'R2' | 'R3' | 'R4' | 'web' | 'physical'
+    'all' | 'overridden' | 'placeholder' | 'R1' | 'R2' | 'R3' | 'R4' | 'web' | 'physical'
   >('all');
   const [selectedSlug, setSelectedSlug] = useState<string>('shi-r1-2');
   const [mCode, setMCode] = useState('');
@@ -365,9 +366,15 @@ export const SiteCopyStudioModal: React.FC<SiteCopyStudioModalProps> = ({ onNavi
     [allMissions],
   );
 
+  const overriddenMissionCount = useMemo(
+    () => allMissions.filter((m) => m.resolved.isOverridden).length,
+    [allMissions],
+  );
+
   const filteredMissions = useMemo(() => {
     const q = missionQuery.trim().toLowerCase();
     return allMissions.filter((m) => {
+      if (missionFilter === 'overridden' && !m.resolved.isOverridden) return false;
       if (missionFilter === 'placeholder' && !m.isPlaceholder) return false;
       if (missionFilter === 'web' && m.kind !== 'web') return false;
       if (missionFilter === 'physical' && m.kind !== 'physical') return false;
@@ -545,6 +552,33 @@ export const SiteCopyStudioModal: React.FC<SiteCopyStudioModalProps> = ({ onNavi
     audioFX.playTick();
     showCopyToast('已還原此任務預設設定');
     setMissionAlert({ ok: true, msg: '↩️ 已還原為程式預設任務內容。' });
+  };
+
+  const handleResetAllMissions = async () => {
+    if (missionBusy || overriddenMissionCount === 0) return;
+    if (
+      typeof window !== 'undefined' &&
+      !window.confirm(
+        `確定要清除全部 ${overriddenMissionCount} 筆雲端題目覆寫，改用程式碼內最新的 Google Sheet 文本與粗體／顏色格式嗎？`,
+      )
+    ) {
+      return;
+    }
+    setMissionBusy(true);
+    setMissionAlert(null);
+    const res = await resetAllPuzzleOverridesInCloud();
+    setMissionBusy(false);
+    if (!res.ok) {
+      audioFX.playError();
+      setMissionAlert({ ok: false, msg: res.error });
+      return;
+    }
+    audioFX.playVictory();
+    showCopyToast('已清除全部雲端題目覆寫，全部恢復為最新題庫！');
+    setMissionAlert({
+      ok: true,
+      msg: '✅ 已清除全部雲端舊覆寫，所有題目現已改用最新 Google Sheet 文本與格式。',
+    });
   };
 
   const handleRunPreview = (raw: string) => {
@@ -797,6 +831,7 @@ export const SiteCopyStudioModal: React.FC<SiteCopyStudioModalProps> = ({ onNavi
               {(
                 [
                   { id: 'all', label: `全部 (${allMissions.length})` },
+                  { id: 'overridden', label: `☁️ 已覆寫 (${overriddenMissionCount})` },
                   { id: 'placeholder', label: `✏️ 待填槽位 (${placeholderRemainingCount})` },
                   { id: 'R1', label: 'R1' },
                   { id: 'R2', label: 'R2' },
@@ -823,6 +858,22 @@ export const SiteCopyStudioModal: React.FC<SiteCopyStudioModalProps> = ({ onNavi
                 </button>
               ))}
             </div>
+
+            {overriddenMissionCount > 0 && (
+              <div className="rounded-xl bg-amber-950/55 border border-amber-400/50 p-3 flex flex-wrap items-center justify-between gap-2 text-[11px] text-amber-100">
+                <span className="leading-snug">
+                  ⚠ 偵測到 <strong>{overriddenMissionCount}</strong> 題仍有雲端覆寫（優先權高於程式碼最新文本）。若線索仍是舊版，可一鍵清除舊覆寫：
+                </span>
+                <button
+                  type="button"
+                  disabled={missionBusy}
+                  onClick={() => void handleResetAllMissions()}
+                  className="px-2.5 py-1.5 rounded-lg bg-amber-400 text-pine-950 font-extrabold text-[11px] border border-amber-200 shrink-0 disabled:opacity-50"
+                >
+                  ↩️ 清除全部舊覆寫
+                </button>
+              </div>
+            )}
 
             <div className="space-y-1">
               <label htmlFor="studio-mission-picker" className="block font-extrabold text-gold-300">

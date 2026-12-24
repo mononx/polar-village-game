@@ -1,5 +1,6 @@
 import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { PuzzleMeta } from '../puzzles/registry';
+import { RichClueText } from './RichClueText';
 import { stageToRoundNumber, type AutoClueReward, type PhysicalPuzzleDef } from '../data/physicalPuzzles';
 import { isValidOfficialCardSerial } from '../data/cards';
 import { isLiveSyncConfigured } from '../lib/firebaseConfig';
@@ -1544,7 +1545,7 @@ export function PuzzleShell<TState>({
                     </div>
                     {meta.autoClue.clueBody && (
                       <div className="rounded-lg bg-emerald-950/45 border border-emerald-400/35 px-3 py-2 text-xs leading-relaxed text-[#e3f2ec] whitespace-pre-wrap">
-                        {meta.autoClue.clueBody}
+                        <RichClueText text={meta.autoClue.clueBody} />
                       </div>
                     )}
                     <div className="flex items-center justify-between gap-2">

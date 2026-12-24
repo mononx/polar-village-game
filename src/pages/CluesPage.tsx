@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { RichClueText } from '../components/RichClueText';
 import { isValidOfficialCardSerial } from '../data/cards';
 import { isLiveSyncConfigured } from '../lib/firebaseConfig';
 import type { LiveClockState } from '../lib/gameClock';
@@ -954,7 +955,7 @@ export const CluesPage: React.FC<CluesPageProps> = ({
                                   {isExpanded && (
                                     <div className="px-3 pb-3 pt-2 border-t border-white/10 pv-pop-in">
                                       <div className="rounded-xl bg-black/35 border border-white/10 p-3 text-xs text-[#f5f3ea] leading-relaxed whitespace-pre-wrap break-words select-text">
-                                        {clue.clueBody}
+                                        <RichClueText text={clue.clueBody} />
                                       </div>
                                     </div>
                                   )}

@@ -965,6 +965,39 @@ export async function resetPuzzleOverrideInCloud(
   }
 }
 
+export async function resetAllPuzzleOverridesInCloud(
+  nowMs = Date.now(),
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  const ts = Math.max(1, Math.floor(Number.isFinite(nowMs) ? nowMs : Date.now()));
+
+  if (!isLiveSyncConfigured()) {
+    const curPub = readLocalPublicState();
+    writeLocalPublicState({ ...curPub, puzzles: {}, updatedAtMs: ts, updatedBy: 'local-editor' });
+    writeLocalStaffState({ puzzles: {} });
+    emitLocalSiteCopyEvent();
+    return { ok: true };
+  }
+
+  try {
+    const authRes = await ensureEditorOrCommandAuthReady();
+    if (!authRes.ok || !canUserEditSiteCopy(authRes.user)) {
+      return { ok: false, error: '只有「總控」或「文案編輯」帳號可清除全部題目覆寫' };
+    }
+    const [db, { ref, update }] = await Promise.all([
+      getFirebaseDatabaseLazy(),
+      import('firebase/database'),
+    ]);
+    await update(ref(db, SITE_COPY_ROOT), {
+      'public/puzzles': null,
+      'staff/puzzles': null,
+      'public/meta': { updatedAtMs: ts, updatedBy: authRes.user.email },
+    });
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: formatLiveSyncErrorZh(err) };
+  }
+}
+
 export async function bulkSaveSiteCopyInCloud(
   params: {
     texts?: Record<string, string | null>;

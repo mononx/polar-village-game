@@ -11,6 +11,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { audioFX } from '../lib/audio';
+import { RichClueText } from '../components/RichClueText';
 import { isValidOfficialCardSerial } from '../data/cards';
 import { isLiveSyncConfigured } from '../lib/firebaseConfig';
 import { getAllOfficialCardSerials, formatCardRangeLabel, OFFICIAL_PLAYER_COUNT } from '../lib/playerConfig';
@@ -415,7 +416,7 @@ export const PermanentRiddlePage: React.FC<PermanentRiddlePageProps> = ({
                     </div>
                     {outcome.answer.clueBody && (
                       <div className="text-xs leading-relaxed text-[#e6f3ec] whitespace-pre-wrap pt-1 border-t border-white/10">
-                        {outcome.answer.clueBody}
+                        <RichClueText text={outcome.answer.clueBody} />
                       </div>
                     )}
                   </div>
