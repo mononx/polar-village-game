@@ -42,5 +42,11 @@ describe('RichClueText formatting parser', () => {
 
     const blk01 = PHYSICAL_PUZZLES.find((p) => p.slug === 'blk-01')!;
     expect(blk01.postSolveClue).toContain('{{green|【解答：你們以往做過甚麼？】}}');
+
+    const riddleBlk01 = OFFICIAL_THINK_FIRST_RIDDLES.find((r) => r.id === 'riddle_blk01')!;
+    expect(riddleBlk01.clueBody).toContain('{{green|【解答：你們以往做過甚麼？】}}');
+
+    const riddleBlk03 = OFFICIAL_THINK_FIRST_RIDDLES.find((r) => r.id === 'riddle_blk03')!;
+    expect(riddleBlk03.clueBody).toContain('**【線索：力量為何匯聚煙囪屋？】');
   });
 });

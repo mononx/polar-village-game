@@ -32,7 +32,6 @@ export const PuzzlesHubPage: React.FC<PuzzlesHubPageProps> = ({
 
   const cardClass = twistUnlocked ? 'pv-twist-card' : 'pv-gold-card';
   const wellClass = twistUnlocked ? 'pv-twist-well' : 'pv-well';
-  const exampleCodesHint = showT000Entry ? '例：4rhf46、逃1-1、T000' : '例：4rhf46、逃1-1';
 
   const resolveAndOpenCode = (raw: string, fromScanner: boolean) => {
     if (isPlayerJailed && !isGmMode) {
@@ -42,7 +41,7 @@ export const PuzzlesHubPage: React.FC<PuzzlesHubPageProps> = ({
     }
     const trimmed = raw.trim();
     if (!trimmed) {
-      setErrorMsg(`請先輸入任務識別碼或題目編號（${exampleCodesHint}）。`);
+      setErrorMsg('請先輸入任務識別碼或題目編號。');
       audioFX.playTick();
       return;
     }
@@ -77,7 +76,7 @@ export const PuzzlesHubPage: React.FC<PuzzlesHubPageProps> = ({
     if (fromScanner) {
       setCodeInput(extracted || trimmed);
     }
-    setErrorMsg(`找不到這個任務，請核對識別碼或題目編號（${exampleCodesHint}）並改以手動輸入。`);
+    setErrorMsg('找不到這個任務，請核對識別碼或題目編號');
     audioFX.playError();
     navigator.vibrate?.(35);
   };

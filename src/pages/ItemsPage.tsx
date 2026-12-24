@@ -556,7 +556,7 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
 
     if (!isValidItemId(target)) {
       audioFX.playError();
-      setUseItemError('請輸入有效的道具序號（例如 TEST-ITEM-01）');
+      setUseItemError('請輸入有效的道具序號');
       return;
     }
 
