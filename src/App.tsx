@@ -41,6 +41,8 @@ import {
 } from './lib/roleSession';
 import {
   JAIL_THRESHOLD,
+  formatJailRemainingMMSS,
+  getJailEndAtMs,
   isJailRecordActive,
   onTriggerExposePunishment,
   subscribePlayerExposureStatus,
@@ -869,9 +871,13 @@ export const App: React.FC = () => {
       role="status"
       className="fixed top-[calc(env(safe-area-inset-top)+0.5rem)] left-1/2 -translate-x-1/2 w-[calc(100%-1.5rem)] max-w-lg z-50 rounded-2xl bg-emerald-950/95 border border-emerald-400/75 px-4 py-3 text-xs font-extrabold text-emerald-100 shadow-2xl text-center backdrop-blur-md"
     >
-      🔓 獄卒已解除你的坐監封鎖，所有遊戲互動功能已恢復！
+      🔓 坐監刑期已結束或已獲釋放，所有遊戲互動功能已恢復！
     </div>
   ) : null;
+
+  const jailBannerEndMs = playerExposure ? getJailEndAtMs(playerExposure) : undefined;
+  const jailBannerRemainingMs =
+    jailBannerEndMs !== undefined ? Math.max(0, jailBannerEndMs - jailClockMs) : null;
 
   const jailStatusBanner =
     isPlayerJailed && playerExposure ? (
@@ -879,19 +885,39 @@ export const App: React.FC = () => {
         role="alert"
         className="w-full bg-gradient-to-r from-[#8b0f24] via-[#b91c1c] to-[#8b0f24] border-b-2 border-rose-300/90 text-white shadow-[0_6px_22px_rgba(220,38,38,0.55)] px-3 py-2.5 backdrop-blur-md"
       >
-        <div className="max-w-3xl mx-auto flex items-center justify-center gap-2 text-center">
-          <AlertTriangle className="w-4 h-4 sm:w-5 sm:h-5 text-amber-200 shrink-0 animate-pulse" aria-hidden="true" />
-          <div className="min-w-0 leading-snug">
-            <div className="text-xs sm:text-sm font-extrabold tracking-wide text-white">
-              {playerExposure.jailedBy
-                ? '🚨 坐監封鎖中｜你已被強制收押坐監，所有【遊戲互動】已鎖定！'
-                : '🚨 坐監封鎖中｜你的陣營已被多人識破，所有【遊戲互動】已鎖定！'}
+        <div className="max-w-3xl mx-auto flex items-center justify-between gap-2.5 flex-wrap sm:flex-nowrap">
+          <div className="flex items-center gap-2 min-w-0 flex-1 text-left">
+            <AlertTriangle className="w-4 h-4 sm:w-5 sm:h-5 text-amber-200 shrink-0 animate-pulse" aria-hidden="true" />
+            <div className="min-w-0 leading-snug">
+              <div className="text-xs sm:text-sm font-extrabold tracking-wide text-white">
+                {playerExposure.jailedBy
+                  ? '🚨 坐監封鎖中｜你已被強制收押坐監'
+                  : '🚨 坐監封鎖中｜你的陣營已被多人識破'}
+              </div>
+              <div className="text-[10.5px] sm:text-[11px] font-mono text-rose-100/95 truncate">
+                {playerExposure.jailedBy
+                  ? `${formatPlayerLabel(playerCardSerial)} · 倒數完自動放監`
+                  : `${formatPlayerLabel(playerCardSerial)} · 指證 ${playerExposure.exposedCount}/${JAIL_THRESHOLD} 次 · 倒數完自動放監`}
+              </div>
             </div>
-            <div className="text-[10.5px] sm:text-[11px] font-mono text-rose-100/95">
-              {playerExposure.jailedBy
-                ? `${formatPlayerLabel(playerCardSerial)} · 收押方式：${playerExposure.jailedBy} · 僅可查閱規則／線索／公告，等待獄卒解鎖…`
-                : `${formatPlayerLabel(playerCardSerial)} · 累計被指證 ${playerExposure.exposedCount} 次（門檻 ${JAIL_THRESHOLD} 次）· 僅可查閱規則／線索／公告，等待獄卒解鎖…`}
-            </div>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0 ml-auto">
+            {jailBannerRemainingMs !== null && (
+              <div className="px-2.5 py-1 rounded-xl bg-black/50 border border-amber-300/80 text-center leading-tight">
+                <div className="text-[9px] font-bold text-amber-200/90 tracking-wider">剩餘時間</div>
+                <div className="font-mono tabular-nums text-sm sm:text-base font-extrabold text-amber-200">
+                  {formatJailRemainingMMSS(jailBannerRemainingMs)}
+                </div>
+              </div>
+            )}
+            <button
+              type="button"
+              onClick={() => setJailAlertPending(true)}
+              className="min-h-[36px] px-2.5 py-1 rounded-xl bg-white/15 hover:bg-white/25 border border-rose-200/60 text-[11px] font-extrabold text-white whitespace-nowrap active:scale-95 transition-transform"
+            >
+              查看詳情
+            </button>
           </div>
         </div>
       </div>
