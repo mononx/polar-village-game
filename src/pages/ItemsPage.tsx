@@ -1514,7 +1514,7 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
                       type="text"
                       value={useInput}
                       onChange={(e) => setUseInput(normalizeItemId(e.target.value))}
-                      placeholder="輸入私密核銷碼（例如 TEST-ITEM-01、TEST-ITEM-02）"
+                      placeholder="輸入私密核銷碼"
                       autoComplete="off"
                       spellCheck={false}
                       className={`flex-1 min-w-0 min-h-[48px] px-3 py-2 rounded-xl ${wellClass} border border-gold-500/40 font-mono text-sm font-bold text-white focus:outline-none focus:border-gold-300`}

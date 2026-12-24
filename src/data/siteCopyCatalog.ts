@@ -421,16 +421,16 @@ const STATIC_CATALOG_ITEMS: SiteCopyCatalogItem[] = [
   {
     key: 'page__snitch__title',
     category: 'pages',
-    section: '篤灰頁',
+    section: '陣營指認頁',
     label: '頁面標題',
-    defaultValue: '篤灰・陣營指認',
+    defaultValue: '陣營指認',
   },
   {
     key: 'page__snitch__bind_desc',
     category: 'pages',
-    section: '篤灰頁',
+    section: '陣營指認頁',
     label: '綁定引導說明',
-    defaultValue: '篤灰機會與你的村民證綁定並受雲端鎖定，全場僅限使用一次。',
+    defaultValue: '陣營指認機會與你的村民證綁定並受雲端鎖定，全場僅限使用一次。',
     multiline: true,
   },
 ];

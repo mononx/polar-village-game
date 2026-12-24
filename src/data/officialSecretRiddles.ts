@@ -1,13 +1,24 @@
 import type { SaveSecretRiddleInput } from '../lib/secretRiddles';
 
 /**
- * Official 20 secret riddles synced verbatim from Google Sheets
- * 《謎題及線索文字匯總》→「答題」系統 (問A–問C, 問1–問19; 問11+12 & 問13+14 merged).
+ * Official 21 secret riddles synced verbatim from Google Sheets
+ * 《謎題及線索文字匯總》→「答題」系統 (問(Test), 問A–問C, 問1–問19; 問11+12 & 問13+14 merged).
  *
  * SECURITY: Import ONLY from GM-side panels (e.g. GmRiddlePanel.tsx) or tests.
  * NEVER import into player-facing chunks (PermanentRiddlePage.tsx, NavBar.tsx, etc.).
  */
 export const OFFICIAL_THINK_FIRST_RIDDLES: SaveSecretRiddleInput[] = [
+  {
+    id: "riddle_test",
+    code: "Hugo",
+    codes: ["Hugo"],
+    title: "問(Test)｜邊個係棋會上最靚仔嘅人？",
+    rewardType: 'clue',
+    clueTitle: "問(Test)・邊個係棋會上最靚仔嘅人？",
+    clueBody: "無錯，我就係自肥。",
+    clueTag: 'KEY・命運樞紐',
+    active: true,
+  },
   {
     id: "riddle_q_a",
     code: "管教",

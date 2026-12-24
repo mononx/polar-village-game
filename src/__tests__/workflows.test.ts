@@ -2161,7 +2161,7 @@ describe('Workflow 12: Permanent Riddles, Server-Time Multi-Round Timer & 10-Min
     );
     expect(riddlePageSrc).toContain('RIDDLE_COOLDOWN_MS');
     expect(riddlePageSrc).toContain('submitSecretRiddleAnswer');
-    expect(riddlePageSrc).toContain('◈ ─── ◈');
+    expect(riddlePageSrc).toContain('終端破譯');
 
     const riddleLibSrc = fs.readFileSync(
       path.resolve(__dirname, '..', 'lib/secretRiddles.ts'),
@@ -2174,7 +2174,7 @@ describe('Workflow 12: Permanent Riddles, Server-Time Multi-Round Timer & 10-Min
       path.resolve(__dirname, '..', 'components/NavBar.tsx'),
       'utf8',
     );
-    expect(navBarSrc).toContain('4. ◈ ─── ◈');
+    expect(navBarSrc).toContain('4. 終端破譯');
     expect(navBarSrc).toContain('聆聽低語中的暗號，窺探被掩埋的真相。');
     expect(navBarSrc).toContain('#/riddle');
 
@@ -3268,8 +3268,8 @@ describe('Announcements Colors, GM Twist Card, Multi-Answer Riddles, and GM God 
     }
   });
 
-  it('syncs all 20 official secret riddles and classifies BLK vs KEY clues properly', async () => {
-    expect(OFFICIAL_THINK_FIRST_RIDDLES).toHaveLength(20);
+  it('syncs all 21 official secret riddles and classifies BLK vs KEY clues properly', async () => {
+    expect(OFFICIAL_THINK_FIRST_RIDDLES).toHaveLength(21);
     for (const r of OFFICIAL_THINK_FIRST_RIDDLES) {
       const expected = /^riddle_blk0[1-7]$/.test(r.id || '') ? 'BLK' : 'KEY';
       expect(classifyClueCategory({
@@ -3298,9 +3298,17 @@ describe('Announcements Colors, GM Twist Card, Multi-Answer Riddles, and GM God 
       );
       expect(res.ok).toBe(true);
       if (res.ok) {
-        expect(res.syncedCount).toBe(20);
-        expect(res.totalAnswers).toBe(58);
+        expect(res.syncedCount).toBe(21);
+        expect(res.totalAnswers).toBe(59);
       }
+
+      const testClaim = await submitSecretRiddleAnswer({
+        rawAnswer: 'hugo',
+        cardSerial: '5',
+        playerName: '阿五',
+        nowMs: 1_765_700_000_500,
+      });
+      expect(testClaim.status).toBe('claimed');
 
       const c1 = await submitSecretRiddleAnswer({
         rawAnswer: '感化',

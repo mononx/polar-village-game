@@ -244,7 +244,7 @@ export const PermanentRiddlePage: React.FC<PermanentRiddlePageProps> = ({
         </button>
 
         <h1 className="font-serif text-lg font-extrabold text-gold-200 tracking-wide truncate">
-          ◈ ─── ◈
+          終端破譯
         </h1>
 
         <span className="w-[64px] shrink-0" aria-hidden="true" />

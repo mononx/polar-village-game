@@ -592,7 +592,7 @@ export const JailerDashboardPage: React.FC<JailerDashboardPageProps> = ({
                 <CheckCircle2 className="w-7 h-7 text-emerald-300 mx-auto" aria-hidden="true" />
                 <div className="text-xs font-extrabold text-emerald-200">目前沒有正在坐監的玩家</div>
                 <div className="text-[11px] text-[#9ebbb0]">
-                  一旦有玩家累計被篤灰指證滿 {JAIL_THRESHOLD} 次，或由獄卒執行「強制坐監」，將即時出現在這裡。
+                  一旦有玩家累計被陣營指認滿 {JAIL_THRESHOLD} 次，或由獄卒執行「強制坐監」，將即時出現在這裡。
                 </div>
               </div>
             ) : (
@@ -632,7 +632,7 @@ export const JailerDashboardPage: React.FC<JailerDashboardPageProps> = ({
                               </span>
                             ) : (
                               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-rose-900/60 border border-rose-400/40 text-[10px] font-bold text-rose-100">
-                                篤灰達標
+                                陣營指認達標
                               </span>
                             )}
                           </div>
@@ -760,7 +760,7 @@ export const JailerDashboardPage: React.FC<JailerDashboardPageProps> = ({
               <span className="text-[10.5px] text-[#9ebbb0]">雙擊確認收押</span>
             </div>
             <p className="text-[11px] text-[#b9d0c6] leading-relaxed">
-              可直接指定任意未坐監玩家立即強制坐監（不改變其累計篤灰次數），對方手機將即刻鎖定全部【遊戲互動】。
+              可直接指定任意未坐監玩家立即強制坐監（不改變其累計陣營指認次數），對方手機將即刻鎖定全部【遊戲互動】。
             </p>
             {freePlayersList.length === 0 ? (
               <div className="rounded-xl bg-black/25 border border-white/10 p-3 text-center text-xs font-bold text-[#9ebbb0]">

@@ -1576,7 +1576,7 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
       setMaintenanceNotice(`⚠️ 已執行重設，但有 ${failed.length} 項雲端清理未完成，請確認總控登入與安全規則。`);
     } else {
       audioFX.playVictory();
-      setMaintenanceNotice('✅ 已完成全場遊戲資料重設（篤灰／坐監、據點、線索解鎖、兌獎、暗號領取與本機測試紀錄均已清空）。');
+      setMaintenanceNotice('✅ 已完成全場遊戲資料重設（陣營指認／坐監、據點、線索解鎖、兌獎、暗號領取與本機測試紀錄均已清空）。');
       showToast('已完成全場遊戲資料重設');
     }
   };
@@ -3476,7 +3476,7 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
                   <span>高風險：全場遊戲資料重設</span>
                 </div>
                 <p className="text-[11px] text-[#c5dcd2] leading-relaxed">
-                  一鍵清空彩排／測試期間產生的篤灰、坐監、據點、線索解鎖、兌獎、暗號領取紀錄及本機作答紀錄。
+                  一鍵清空彩排／測試期間產生的陣營指認、坐監、據點、線索解鎖、兌獎、暗號領取紀錄及本機作答紀錄。
                 </p>
                 <button
                   type="button"

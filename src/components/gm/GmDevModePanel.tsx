@@ -271,7 +271,7 @@ export const GmDevModePanel: React.FC<GmDevModePanelProps> = ({
       notify(false, res.error);
       return;
     }
-    notify(true, `已重設 ${snapshot.cardSerial} 號篤灰機會為 unused`);
+    notify(true, `已重設 ${snapshot.cardSerial} 號陣營指認機會為 unused`);
     await loadPlayerSnapshot(snapshot.cardSerial, true);
   };
 
@@ -415,7 +415,7 @@ export const GmDevModePanel: React.FC<GmDevModePanelProps> = ({
           </span>
         </div>
         <p className="text-[11px] text-[#e7dcc4] leading-relaxed">
-          僅限 <span className="font-mono text-gold-200">gm@polar-village.hk</span> 操作。提供單一玩家強制修復（補發線索、重設篤灰、解除坐監、清除暗號、解除綁定）、任意路徑 JSON 讀寫與 T000 測試開關。
+          僅限 <span className="font-mono text-gold-200">gm@polar-village.hk</span> 操作。提供單一玩家強制修復（補發線索、重設陣營指認、解除坐監、清除暗號、解除綁定）、任意路徑 JSON 讀寫與 T000 測試開關。
         </p>
       </div>
 
@@ -486,7 +486,7 @@ export const GmDevModePanel: React.FC<GmDevModePanelProps> = ({
               </div>
               <div className="grid grid-cols-2 gap-1.5 text-[11px] font-mono text-[#cfe3da]">
                 <div>被指證：{snapshot.exposure?.exposedCount ?? 0}/{JAIL_THRESHOLD}</div>
-                <div>篤灰：{snapshot.snitchStatus}</div>
+                <div>陣營指認：{snapshot.snitchStatus}</div>
                 <div>已解線索：{snapshot.clues.length} 條</div>
                 <div>已領暗號：{snapshot.riddleClaims.length} 題</div>
               </div>
@@ -498,12 +498,12 @@ export const GmDevModePanel: React.FC<GmDevModePanelProps> = ({
 
               {/* Exposed Count Edit */}
               <div className="flex items-center gap-1.5 flex-wrap">
-                <label className="text-[11px] text-[#cfe3da] shrink-0">被篤灰次數：</label>
+                <label className="text-[11px] text-[#cfe3da] shrink-0">被陣營指認次數：</label>
                 <input
                   type="number"
                   min={0}
                   max={40}
-                  aria-label="修改被篤灰次數"
+                  aria-label="修改被陣營指認次數"
                   value={exposureDraft}
                   onChange={(e) => setExposureDraft(e.target.value)}
                   className="w-16 min-h-[36px] px-2 rounded-lg bg-black/45 border border-gold-500/40 font-mono text-xs font-bold text-white text-center"
@@ -576,7 +576,7 @@ export const GmDevModePanel: React.FC<GmDevModePanelProps> = ({
                       : 'pv-btn-ghost border-gold-400/40 text-gold-200'
                   }`}
                 >
-                  {confirmAction === 'reset-snitch' ? '再點確認重設' : '重設篤灰 (unused)'}
+                  {confirmAction === 'reset-snitch' ? '再點確認重設' : '重設陣營指認 (unused)'}
                 </button>
 
                 <button

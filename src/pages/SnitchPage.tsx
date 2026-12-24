@@ -292,7 +292,7 @@ export const SnitchPage: React.FC<SnitchPageProps> = ({
           </button>
           <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-gold-500/15 border border-gold-400/45 text-[10.5px] font-extrabold text-gold-200">
             <Shield className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>{isCommandCloud ? 'GM 篤灰總覽' : '前線坐監控管'}</span>
+            <span>{isCommandCloud ? 'GM 陣營指認總覽' : '前線坐監控管'}</span>
           </span>
         </header>
 
@@ -366,7 +366,7 @@ export const SnitchPage: React.FC<SnitchPageProps> = ({
         <EditableText
           as="h1"
           copyKey="page__snitch__title"
-          fallback="篤灰（陣營指認）"
+          fallback="陣營指認"
           className="font-serif text-xl sm:text-2xl font-extrabold text-gold-200 tracking-wide"
         />
         <ChristmasGarlandDivider />
@@ -398,7 +398,7 @@ export const SnitchPage: React.FC<SnitchPageProps> = ({
           <EditableText
             as="p"
             copyKey="page__snitch__bind_desc"
-            fallback="為了確保每位參加者全場僅可使用 1 次篤灰機會，並即時監聽坐監封鎖狀態，請先輸入你的數字編號與姓名。"
+            fallback="為了確保每位參加者全場僅可使用 1 次陣營指認機會，並即時監聽坐監封鎖狀態，請先輸入你的數字編號與姓名。"
             className="text-xs text-[#c5dcd2] leading-relaxed"
           />
 
@@ -454,7 +454,7 @@ export const SnitchPage: React.FC<SnitchPageProps> = ({
               disabled={identityBusy}
               className="w-full min-h-[48px] rounded-xl pv-btn-brass font-extrabold text-sm disabled:opacity-50"
             >
-              {identityBusy ? '綁定驗證中…' : '確認綁定並進入篤灰'}
+              {identityBusy ? '綁定驗證中…' : '確認綁定並進入陣營指認'}
             </button>
           </form>
         </section>
@@ -495,7 +495,7 @@ export const SnitchPage: React.FC<SnitchPageProps> = ({
               ) : null}
               <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/[0.06] border border-white/15 text-[11px] font-bold text-[#cfe3da]">
                 <Lock className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>本場唯一一次篤灰機會已使用，外層按鈕已鎖定</span>
+                <span>本場唯一一次陣營指認機會已使用，外層按鈕已鎖定</span>
               </div>
             </section>
           ) : (
@@ -505,7 +505,7 @@ export const SnitchPage: React.FC<SnitchPageProps> = ({
                   role="alert"
                   className="rounded-xl bg-crimson-950/90 border border-rose-400/65 px-3.5 py-2.5 text-xs font-bold text-rose-100"
                 >
-                  🚨 你目前正在坐監封鎖期間，無法送出篤灰指認。
+                  🚨 你目前正在坐監封鎖期間，無法送出陣營指認。
                 </div>
               )}
 
@@ -615,7 +615,7 @@ export const SnitchPage: React.FC<SnitchPageProps> = ({
         }}
         variant="twist"
         emoji="🕵️"
-        title="確認送出秘密篤灰？"
+        title="確認送出秘密陣營指認？"
         subtitle="送出後立即鎖定，不可修改亦不會顯示對錯結果"
       >
         <div className="space-y-3 text-xs">
@@ -643,7 +643,7 @@ export const SnitchPage: React.FC<SnitchPageProps> = ({
           </div>
 
           <p className="text-[#c5dcd2] leading-relaxed">
-            每位參加者全場僅有 <span className="font-bold text-white">1 次</span> 篤灰機會。送出後系統會在背景逐一核對這{' '}
+            每位參加者全場僅有 <span className="font-bold text-white">1 次</span> 陣營指認機會。送出後系統會在背景逐一核對這{' '}
             <span className="font-mono font-bold text-gold-200">{config.requiredCount}</span>{' '}
             位目標，但畫面<span className="font-bold text-rose-200">絕對不會透露猜中幾位或哪幾位對錯</span>；被成功指證累計滿{' '}
             <span className="font-mono font-bold text-gold-200">{JAIL_THRESHOLD} 次</span> 的玩家將觸發「坐監封鎖」。確定送出？

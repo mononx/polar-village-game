@@ -200,7 +200,6 @@ export const PuzzlesHubPage: React.FC<PuzzlesHubPageProps> = ({
                   setCodeInput(e.target.value);
                   if (errorMsg) setErrorMsg(null);
                 }}
-                placeholder={exampleCodesHint}
                 autoComplete="off"
                 autoCorrect="off"
                 autoCapitalize="characters"

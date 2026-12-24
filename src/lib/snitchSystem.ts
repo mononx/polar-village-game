@@ -957,14 +957,14 @@ export async function submitSnitchAttemptInCloud(params: {
       return {
         ok: false,
         reason: 'jailed',
-        error: '🚨 你目前正在坐監封鎖期間，無法使用篤灰功能！',
+        error: '🚨 你目前正在坐監封鎖期間，無法使用陣營指認功能！',
       };
     }
     if (store.submissions[normCard] || store.attempts[normCard]) {
       return {
         ok: false,
         reason: 'already_used',
-        error: '你已經使用過篤灰機會，全場只限一次。',
+        error: '你已經使用過陣營指認機會，全場只限一次。',
         existing: store.submissions[normCard] ?? null,
       };
     }
@@ -1029,7 +1029,7 @@ export async function submitSnitchAttemptInCloud(params: {
       return {
         ok: false,
         reason: 'jailed',
-        error: '🚨 你目前正在坐監封鎖期間，無法使用篤灰功能！',
+        error: '🚨 你目前正在坐監封鎖期間，無法使用陣營指認功能！',
       };
     }
 
@@ -1040,7 +1040,7 @@ export async function submitSnitchAttemptInCloud(params: {
       return {
         ok: false,
         reason: 'already_used',
-        error: '你已經使用過篤灰機會，全場只限一次。',
+        error: '你已經使用過陣營指認機會，全場只限一次。',
         existing: existingParsed,
       };
     }
@@ -1074,7 +1074,7 @@ export async function submitSnitchAttemptInCloud(params: {
           return {
             ok: false,
             reason: 'jailed',
-            error: '🚨 你目前正在坐監封鎖期間，無法使用篤灰功能！',
+            error: '🚨 你目前正在坐監封鎖期間，無法使用陣營指認功能！',
           };
         }
         const afterSnap = await get(subRef).catch(() => null);
@@ -1082,7 +1082,7 @@ export async function submitSnitchAttemptInCloud(params: {
         return {
           ok: false,
           reason: 'already_used',
-          error: '此編號已提交過篤灰紀錄（全場僅限一次）。',
+          error: '此編號已提交過陣營指認紀錄（全場僅限一次）。',
           existing: afterParsed,
         };
       }

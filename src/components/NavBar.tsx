@@ -179,15 +179,15 @@ export const NavBar: React.FC<NavBarProps> = ({
   const snitchOptionMeta = (() => {
     if (isGmMode) {
       return {
-        title: '3. 篤灰（GM 總覽）',
-        desc: '檢視被指證排行、強制坐監與篤灰紀錄',
+        title: '3. 陣營指認（GM 總覽）',
+        desc: '檢視被指證排行、強制坐監與陣營指認紀錄',
         badge: 'GM 管理',
         badgeClass: 'bg-gold-500/20 border-gold-400/50 text-gold-200',
       };
     }
     if (jailLocked) {
       return {
-        title: '3. 篤灰',
+        title: '3. 陣營指認',
         desc: '坐監期間已鎖定所有遊戲互動功能',
         badge: '坐監封鎖',
         badgeClass: 'bg-crimson-900/90 border-rose-400/60 text-rose-200',
@@ -195,14 +195,14 @@ export const NavBar: React.FC<NavBarProps> = ({
     }
     if (playerSnitchStatus === 'used') {
       return {
-        title: '3. 篤灰',
-        desc: '你已送出本場唯一一次篤灰指認',
+        title: '3. 陣營指認',
+        desc: '你已送出本場唯一一次陣營指認',
         badge: '已使用',
         badgeClass: 'bg-crimson-900/80 border-rose-400/50 text-rose-200',
       };
     }
     return {
-      title: '3. 篤灰',
+      title: '3. 陣營指認',
       desc: `秘密指認 ${DEFAULT_SNITCH_TARGET_COUNT} 位參加者與陣營（背景核對不透露對錯）`,
       badge: '限用 1 次',
       badgeClass: 'bg-white/10 border-white/20 text-[#d3e4dc]',
@@ -305,8 +305,8 @@ export const NavBar: React.FC<NavBarProps> = ({
             : interactLevel === 'items'
             ? '即時驗證道具狀態或消耗使用次數'
             : isGmMode
-            ? 'GM 任務控場、獨立道具與篤灰總覽'
-            : '解謎任務、查驗道具或陣營篤灰'
+            ? 'GM 任務控場、獨立道具與陣營指認總覽'
+            : '解謎任務、查驗道具或陣營指認'
         }
       >
         {openSheet === 'info' && (
@@ -540,7 +540,7 @@ export const NavBar: React.FC<NavBarProps> = ({
                 </span>
                 <div className="min-w-0">
                   <div className="font-serif text-[15px] font-extrabold text-gold-200 flex items-center gap-1.5 flex-wrap">
-                    <span>4. ◈ ─── ◈</span>
+                    <span>4. 終端破譯</span>
                     {jailLocked && (
                       <span className="px-2 py-0.5 rounded-full border text-[10px] font-mono bg-crimson-900/90 border-rose-400/60 text-rose-200">
                         坐監封鎖

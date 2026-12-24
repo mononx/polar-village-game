@@ -710,7 +710,7 @@ export async function updateSnitchRequiredCountInCloud(
   try {
     const staffAuth = await ensureCommandAuthReady();
     if (!staffAuth.ok) {
-      return { ok: false, error: '請先登入總控雲端帳號後再設定篤灰人數上限' };
+      return { ok: false, error: '請先登入總控雲端帳號後再設定陣營指認人數上限' };
     }
     const [db, { ref, update }] = await Promise.all([
       getFirebaseDatabaseLazy(),
@@ -1069,7 +1069,7 @@ export async function resetPlayerSnitchInCloud(
   try {
     const staffAuth = await ensureCommandAuthReady();
     if (!staffAuth.ok) {
-      return { ok: false, error: '請先登入總控雲端帳號後再重設玩家篤灰狀態' };
+      return { ok: false, error: '請先登入總控雲端帳號後再重設玩家陣營指認狀態' };
     }
     const [db, { ref, update }] = await Promise.all([
       getFirebaseDatabaseLazy(),
@@ -1100,7 +1100,7 @@ export async function clearAllSnitchSubmissionsInCloud(): Promise<
   try {
     const staffAuth = await ensureCommandAuthReady();
     if (!staffAuth.ok) {
-      return { ok: false, error: '請先登入總控雲端帳號後再清空全部篤灰紀錄' };
+      return { ok: false, error: '請先登入總控雲端帳號後再清空全部陣營指認紀錄' };
     }
     const [db, { ref, update }] = await Promise.all([
       getFirebaseDatabaseLazy(),

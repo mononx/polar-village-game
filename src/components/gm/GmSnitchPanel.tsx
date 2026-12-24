@@ -421,7 +421,7 @@ export const GmSnitchPanel: React.FC<GmSnitchPanelProps> = ({
       return;
     }
     audioFX.playTick();
-    setFeedback({ ok: true, message: `已重設 ${formatPlayerLabel(cardSerial)} 的篤灰機會（可重新提交）。` });
+    setFeedback({ ok: true, message: `已重設 ${formatPlayerLabel(cardSerial)} 的陣營指認機會（可重新提交）。` });
   };
 
   const handleClearAll = async () => {
@@ -441,7 +441,7 @@ export const GmSnitchPanel: React.FC<GmSnitchPanelProps> = ({
       return;
     }
     audioFX.playTick();
-    setFeedback({ ok: true, message: '已清空全部篤灰提交紀錄與坐監／曝光統計。' });
+    setFeedback({ ok: true, message: '已清空全部陣營指認提交紀錄與坐監／曝光統計。' });
   };
 
   return (
@@ -507,7 +507,7 @@ export const GmSnitchPanel: React.FC<GmSnitchPanelProps> = ({
           </div>
         </div>
         <div className="rounded-2xl pv-well border border-gold-400/35 p-2.5">
-          <div className="text-[10.5px] font-bold text-[#bfd7cd]">已篤灰</div>
+          <div className="text-[10.5px] font-bold text-[#bfd7cd]">已陣營指認</div>
           <div className="font-mono tabular-nums text-xl font-extrabold text-gold-200 mt-0.5">
             {submissions.length}/{activePlayerCount}
           </div>
@@ -668,7 +668,7 @@ export const GmSnitchPanel: React.FC<GmSnitchPanelProps> = ({
           <div className="min-w-0">
             <h3 className="font-serif text-sm font-extrabold text-gold-200 flex items-center gap-1.5">
               <ShieldAlert className="w-4 h-4 text-gold-300 shrink-0" aria-hidden="true" />
-              <span>篤灰與玩家狀態總覽</span>
+              <span>陣營指認與玩家狀態總覽</span>
             </h3>
             <p className="text-[10.5px] text-[#9ebbb0] mt-0.5">
               點擊紅／藍標籤可直接切換玩家陣營以配合實體卡（解除坐監僅限獄卒帳戶）
@@ -787,7 +787,7 @@ export const GmSnitchPanel: React.FC<GmSnitchPanelProps> = ({
                           row.snitchStatus === 'used' ? 'text-emerald-300 font-bold' : 'text-[#89a599]'
                         }
                       >
-                        {row.snitchStatus === 'used' ? '已篤灰' : '未篤灰'}
+                        {row.snitchStatus === 'used' ? '已陣營指認' : '未陣營指認'}
                       </span>
                       {row.isJailed && row.jailedAtMs ? (
                         <span className="text-rose-200">
@@ -845,7 +845,7 @@ export const GmSnitchPanel: React.FC<GmSnitchPanelProps> = ({
           className="w-full flex items-center justify-between gap-2 text-left"
         >
           <span className="font-serif text-sm font-extrabold text-gold-200">
-            📜 篤灰紀錄流水帳（{attempts.length}）
+            📜 陣營指認紀錄流水帳（{attempts.length}）
           </span>
           <span className="inline-flex items-center gap-1 text-[10.5px] font-mono text-[#9ebbb0]">
             <span>{logsExpanded ? '收合' : '展開'}</span>
@@ -860,7 +860,7 @@ export const GmSnitchPanel: React.FC<GmSnitchPanelProps> = ({
         {logsExpanded && (
           attempts.length === 0 ? (
             <div className="rounded-xl bg-black/25 border border-white/10 p-4 text-center text-[#9ebbb0]">
-              尚無玩家送出篤灰紀錄
+              尚無玩家送出陣營指認紀錄
             </div>
           ) : (
             <div className="space-y-2 max-h-[360px] overflow-y-auto pr-0.5">
@@ -895,7 +895,7 @@ export const GmSnitchPanel: React.FC<GmSnitchPanelProps> = ({
                             type="button"
                             disabled={busyKey === `reset:${att.cardSerial}`}
                             onClick={() => void handleResetOne(att.cardSerial)}
-                            title="重設此玩家的篤灰機會"
+                            title="重設此玩家的陣營指認機會"
                             className="p-1.5 rounded-lg pv-well border border-white/15 text-[#cfe3da] hover:border-amber-400/55"
                           >
                             <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
@@ -962,7 +962,7 @@ export const GmSnitchPanel: React.FC<GmSnitchPanelProps> = ({
             <div className="space-y-3 pt-1">
               <div className="rounded-xl bg-pine-950/70 border border-gold-400/25 px-3 py-2.5 flex items-center justify-between gap-2 text-[11px]">
                 <span className="font-bold text-[#cfe3da]">
-                  每次篤灰指認人數：固定 {DEFAULT_SNITCH_TARGET_COUNT} 位（累計滿 {JAIL_THRESHOLD} 次成功指證觸發坐監）
+                  每次陣營指認人數：固定 {DEFAULT_SNITCH_TARGET_COUNT} 位（累計滿 {JAIL_THRESHOLD} 次成功指證觸發坐監）
                 </span>
                 <span className="px-2 py-0.5 rounded-full bg-gold-500/15 border border-gold-400/40 font-mono font-extrabold text-gold-200 shrink-0">
                   固定 {DEFAULT_SNITCH_TARGET_COUNT} 位
@@ -1029,12 +1029,12 @@ export const GmSnitchPanel: React.FC<GmSnitchPanelProps> = ({
                   {confirmClearAll ? (
                     <>
                       <AlertTriangle className="w-4 h-4 shrink-0" aria-hidden="true" />
-                      <span>再點一次確認清空全部篤灰與坐監紀錄</span>
+                      <span>再點一次確認清空全部陣營指認與坐監紀錄</span>
                     </>
                   ) : (
                     <>
                       <Trash2 className="w-4 h-4 shrink-0" aria-hidden="true" />
-                      <span>清空全部篤灰與坐監紀錄</span>
+                      <span>清空全部陣營指認與坐監紀錄</span>
                     </>
                   )}
                 </button>

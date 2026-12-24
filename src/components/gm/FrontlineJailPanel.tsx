@@ -540,7 +540,7 @@ export const FrontlineJailPanel: React.FC<FrontlineJailPanelProps> = ({
                       <div className="text-[10.5px] font-mono text-rose-200/90 mt-0.5 flex items-center gap-2 flex-wrap">
                         <span>指證 {rec.exposedCount}/{JAIL_THRESHOLD}</span>
                         <span>入獄 {formatClockHMS(rec.jailedAtMs)}</span>
-                        <span>{rec.jailedBy ? rec.jailedBy : '篤灰達標'}</span>
+                        <span>{rec.jailedBy ? rec.jailedBy : '陣營指認達標'}</span>
                       </div>
                     </div>
                     {!canRelease && (

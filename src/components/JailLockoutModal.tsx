@@ -175,7 +175,7 @@ export const JailLockoutModal: React.FC<JailLockoutModalProps> = ({
 
         <div className="rounded-2xl bg-rose-950/75 border border-rose-400/40 px-3.5 py-2.5 text-[11px] text-rose-100 leading-relaxed space-y-1">
           <div className="font-extrabold text-amber-200">
-            ⛔ 已強制鎖死：進行任務／道具查詢與使用／篤灰／暗號輸入
+            ⛔ 已強制鎖死：進行任務／道具查詢與使用／陣營指認／暗號輸入
           </div>
           <div>
             重新整理網頁（F5）仍會維持封鎖。請立即前往監獄向獄卒報到，結算薑餅幣與刑期後，待獄卒按下「一鍵解鎖」即可自動恢復。
