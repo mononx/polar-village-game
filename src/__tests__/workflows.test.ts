@@ -3268,15 +3268,16 @@ describe('Announcements Colors, GM Twist Card, Multi-Answer Riddles, and GM God 
     }
   });
 
-  it('syncs all 15 official 我諗諗先 secret riddles and classifies their clues as KEY', async () => {
-    expect(OFFICIAL_THINK_FIRST_RIDDLES).toHaveLength(15);
+  it('syncs all 20 official secret riddles and classifies BLK vs KEY clues properly', async () => {
+    expect(OFFICIAL_THINK_FIRST_RIDDLES).toHaveLength(20);
     for (const r of OFFICIAL_THINK_FIRST_RIDDLES) {
+      const expected = /^riddle_blk0[1-7]$/.test(r.id || '') ? 'BLK' : 'KEY';
       expect(classifyClueCategory({
         missionId: r.id!,
         missionTitle: r.title,
         clueTitle: r.clueTitle || r.title,
         clueTag: r.clueTag || '',
-      })).toBe('KEY');
+      })).toBe(expected);
     }
 
     const store = new Map<string, string>();
@@ -3297,8 +3298,8 @@ describe('Announcements Colors, GM Twist Card, Multi-Answer Riddles, and GM God 
       );
       expect(res.ok).toBe(true);
       if (res.ok) {
-        expect(res.syncedCount).toBe(15);
-        expect(res.totalAnswers).toBe(59);
+        expect(res.syncedCount).toBe(20);
+        expect(res.totalAnswers).toBe(58);
       }
 
       const c1 = await submitSecretRiddleAnswer({
@@ -3317,13 +3318,39 @@ describe('Announcements Colors, GM Twist Card, Multi-Answer Riddles, and GM God 
       });
       expect(c2.status).toBe('already_claimed');
 
-      const c3 = await submitSecretRiddleAnswer({
-        rawAnswer: 'rednose',
+      // Merged 問11・問12 (riddle_q11_12) deduplication
+      const m1 = await submitSecretRiddleAnswer({
+        rawAnswer: '聖誕老人',
         cardSerial: '5',
         playerName: '阿五',
         nowMs: 1_765_700_003_000,
       });
+      expect(m1.status).toBe('claimed');
+
+      const m2 = await submitSecretRiddleAnswer({
+        rawAnswer: '村長聖誕老人',
+        cardSerial: '5',
+        playerName: '阿五',
+        nowMs: 1_765_700_004_000,
+      });
+      expect(m2.status).toBe('already_claimed');
+
+      // Merged 問13・問14 (riddle_q13_14) accepts both English & Chinese aliases and deduplicates
+      const c3 = await submitSecretRiddleAnswer({
+        rawAnswer: 'rednose',
+        cardSerial: '5',
+        playerName: '阿五',
+        nowMs: 1_765_700_005_000,
+      });
       expect(c3.status).toBe('claimed');
+
+      const c4 = await submitSecretRiddleAnswer({
+        rawAnswer: '紅鼻子',
+        cardSerial: '5',
+        playerName: '阿五',
+        nowMs: 1_765_700_006_000,
+      });
+      expect(c4.status).toBe('already_claimed');
     } finally {
       vi.unstubAllGlobals();
     }

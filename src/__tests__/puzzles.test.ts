@@ -1030,7 +1030,28 @@ describe('Physical Puzzles, Answer Normalization & Unified Code Routing', () => 
     expect(verifyPhysicalAnswer(yuanR31, 'devil')).toBe(true);
 
     const yuanR32 = getPhysicalPuzzle('yuan-r3-2')!;
-    expect(verifyPhysicalAnswer(yuanR32, 'STOP')).toBe(true);
+    expect(verifyPhysicalAnswer(yuanR32, 'krampus')).toBe(true);
+    expect(verifyPhysicalAnswer(yuanR32, '坎卜斯')).toBe(true);
+
+    const shiR42 = getPhysicalPuzzle('shi-r4-2')!;
+    expect(verifyPhysicalAnswer(shiR42, '235')).toBe(true);
+
+    const yuanR41 = getPhysicalPuzzle('yuan-r4-1')!;
+    expect(verifyPhysicalAnswer(yuanR41, '火星')).toBe(true);
+
+    const box02 = getPhysicalPuzzle('box-02')!;
+    expect(verifyPhysicalAnswer(box02, 'EXIT')).toBe(true);
+
+    const box03 = getPhysicalPuzzle('box-03')!;
+    expect(verifyPhysicalAnswer(box03, 'C2C4H7')).toBe(true);
+
+    const blk04 = getPhysicalPuzzle('blk-04')!;
+    expect(verifyPhysicalAnswer(blk04, '6517')).toBe(true);
+
+    const blk05 = getPhysicalPuzzle('blk-05')!;
+    expect(verifyPhysicalAnswer(blk05, '3621')).toBe(true);
+
+    expect(PHYSICAL_PUZZLES.filter((p) => p.isPlaceholder)).toHaveLength(0);
 
     const yuanR42 = getPhysicalPuzzle('yuan-r4-2')!;
     expect(verifyPhysicalAnswer(yuanR42, '颱風')).toBe(true);
