@@ -1,6 +1,12 @@
-import React from 'react';
-import { BookOpen, Lock, Megaphone, ScrollText, ShieldAlert } from 'lucide-react';
-import { JAIL_THRESHOLD } from '../lib/snitchSystem';
+import React, { useEffect, useState } from 'react';
+import { BookOpen, Clock, Lock, Megaphone, ScrollText, ShieldAlert } from 'lucide-react';
+import {
+  JAIL_BAIL_REQUIRED_COINS,
+  JAIL_BASE_MINUTES,
+  JAIL_THRESHOLD,
+  formatJailRemainingMMSS,
+  getJailEndAtMs,
+} from '../lib/snitchSystem';
 import { formatPlayerLabel } from '../lib/playerConfig';
 
 export interface JailLockoutModalProps {
@@ -9,6 +15,10 @@ export interface JailLockoutModalProps {
   jailCount: number;
   jailedAtMs?: number;
   jailedBy?: string;
+  jailEndAtMs?: number;
+  bailPaidCoins?: number;
+  jailPenaltyMinutes?: number;
+  serverTimeOffsetMs?: number;
   onGoToInfo: (hash: '#/' | '#/clues') => void;
   onGoToAnnouncements: () => void;
 }
@@ -30,10 +40,29 @@ export const JailLockoutModal: React.FC<JailLockoutModalProps> = ({
   jailCount,
   jailedAtMs,
   jailedBy,
+  jailEndAtMs,
+  bailPaidCoins,
+  jailPenaltyMinutes,
+  serverTimeOffsetMs = 0,
   onGoToInfo,
   onGoToAnnouncements,
 }) => {
+  const [serverNowMs, setServerNowMs] = useState<number>(() => Date.now() + serverTimeOffsetMs);
+
+  useEffect(() => {
+    const tick = () => setServerNowMs(Date.now() + serverTimeOffsetMs);
+    tick();
+    const id = window.setInterval(tick, 1000);
+    return () => window.clearInterval(id);
+  }, [serverTimeOffsetMs]);
+
   const isForced = Boolean(jailedBy && jailedBy.trim());
+  const effectiveEndMs = getJailEndAtMs({ jailedAtMs, jailEndAtMs });
+  const remainingMs = effectiveEndMs !== undefined ? Math.max(0, effectiveEndMs - serverNowMs) : null;
+  const isTimeUp = remainingMs !== null && remainingMs <= 0;
+  const missingCoins =
+    bailPaidCoins !== undefined ? Math.max(0, JAIL_BAIL_REQUIRED_COINS - bailPaidCoins) : null;
+
   return (
     <div
       role="alertdialog"
@@ -67,6 +96,46 @@ export const JailLockoutModal: React.FC<JailLockoutModalProps> = ({
               : '系統判定你需要前往監獄「坐監」，在獄卒解除封鎖前無法進行任何行動。'}
           </p>
         </div>
+
+        {/* Live Jail Sentence Countdown Card */}
+        {remainingMs !== null && (
+          <div
+            className={`rounded-2xl border p-3.5 space-y-1.5 ${
+              isTimeUp
+                ? 'bg-emerald-950/75 border-emerald-400/70'
+                : 'bg-black/50 border-amber-400/60'
+            }`}
+          >
+            <div className="flex items-center justify-center gap-1.5 text-[11px] font-extrabold text-amber-200">
+              <Clock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span>{isTimeUp ? '✅ 刑期已屆滿・自動放監中' : '剩餘坐監時間（倒數完自動放監）'}</span>
+            </div>
+            <div
+              className={`font-mono tabular-nums text-4xl font-extrabold tracking-wider ${
+                isTimeUp ? 'text-emerald-200' : 'text-gold-200'
+              }`}
+            >
+              {formatJailRemainingMMSS(remainingMs)}
+            </div>
+            <div className="text-[10.5px] font-mono text-rose-100/90 flex items-center justify-center gap-2 flex-wrap">
+              <span>預計釋放：{formatClockHMS(effectiveEndMs)}</span>
+              {jailPenaltyMinutes && jailPenaltyMinutes > 0 ? (
+                <span className="px-1.5 py-0.5 rounded bg-rose-900/80 border border-rose-400/50 text-amber-200 font-bold">
+                  加罰 +{jailPenaltyMinutes} 分
+                </span>
+              ) : null}
+            </div>
+            <div className="text-[10.5px] text-[#e8d5de] leading-snug pt-0.5">
+              基本坐監 {JAIL_BASE_MINUTES} 分鐘｜結算 ${JAIL_BAIL_REQUIRED_COINS} 薑餅幣（每欠 $1 加罰 1 分鐘）
+              {bailPaidCoins !== undefined && (
+                <div className="font-mono font-bold text-gold-200 mt-0.5">
+                  已結算：${bailPaidCoins} / ${JAIL_BAIL_REQUIRED_COINS}
+                  {missingCoins && missingCoins > 0 ? `（欠 $${missingCoins}，+${missingCoins} 分）` : '（已結清）'}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
 
         <div className="grid grid-cols-2 gap-2 text-left text-xs">
           <div className="rounded-xl bg-black/40 border border-rose-400/35 px-3 py-2.5">
@@ -109,7 +178,7 @@ export const JailLockoutModal: React.FC<JailLockoutModalProps> = ({
             ⛔ 已強制鎖死：進行任務／道具查詢與使用／篤灰／暗號輸入
           </div>
           <div>
-            重新整理網頁（F5）仍會維持封鎖。請立即前往監獄向獄卒報到，待獄卒按下「一鍵解鎖」後，畫面會自動恢復所有功能。
+            重新整理網頁（F5）仍會維持封鎖。請立即前往監獄向獄卒報到，結算薑餅幣與刑期後，待獄卒按下「一鍵解鎖」即可自動恢復。
           </div>
           <div className="font-mono text-[10.5px] text-emerald-200 pt-0.5">
             ⏳ 即時監聽獄卒解鎖狀態中…

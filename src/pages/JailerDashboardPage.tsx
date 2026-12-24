@@ -3,6 +3,7 @@ import {
   AlertCircle,
   ArrowLeft,
   CheckCircle2,
+  Clock,
   Lock,
   LogOut,
   ShieldAlert,
@@ -20,7 +21,11 @@ import {
 import { OFFICIAL_PLAYER_COUNT, formatPlayerLabel } from '../lib/playerConfig';
 import { verifyJailerPin } from '../lib/prng';
 import {
+  JAIL_BAIL_REQUIRED_COINS,
+  JAIL_BASE_MINUTES,
   JAIL_THRESHOLD,
+  formatJailRemainingMMSS,
+  getJailEndAtMs,
   type SnitchExposureRecord,
   type SnitchRosterEntry,
 } from '../lib/snitchSystem';
@@ -28,7 +33,11 @@ import {
   forceJailPlayerInCloud,
   releaseJailedPlayerInCloud,
   subscribeJailerOverview,
+  updateJailBailOrExtendInCloud,
+  type JailTimeUpdateAction,
 } from '../lib/snitchSystemGm';
+
+const BAIL_COIN_OPTIONS = [5, 4, 3, 2, 1, 0] as const;
 
 const JAILER_LOCAL_SESSION_KEY = 'polar_jailer_local_v1';
 
@@ -82,9 +91,17 @@ export const JailerDashboardPage: React.FC<JailerDashboardPageProps> = ({
   const [busyCard, setBusyCard] = useState<string | null>(null);
   const [toastMsg, setToastMsg] = useState('');
   const [historyOpen, setHistoryOpen] = useState(true);
+  const [serverNowMs, setServerNowMs] = useState<number>(() => Date.now() + serverTimeOffsetMs);
 
   const serverTimeOffsetRef = useRef(serverTimeOffsetMs);
   serverTimeOffsetRef.current = serverTimeOffsetMs;
+
+  useEffect(() => {
+    const tick = () => setServerNowMs(Date.now() + serverTimeOffsetRef.current);
+    tick();
+    const id = window.setInterval(tick, 1000);
+    return () => window.clearInterval(id);
+  }, [serverTimeOffsetMs]);
 
   useEffect(() => {
     if (!syncConfigured) {
@@ -287,6 +304,33 @@ export const JailerDashboardPage: React.FC<JailerDashboardPageProps> = ({
     setToastMsg(
       `⛓️ 已強制收押 ${formatPlayerLabel(cardSerial)}・${resolvePlayerName(cardSerial)}，對方手機將立即進入坐監封鎖！`,
     );
+  };
+
+  const handleUpdateJailTime = async (cardSerial: string, action: JailTimeUpdateAction) => {
+    if (busyCard) return;
+    audioFX.playTick();
+    setBusyCard(cardSerial);
+    const res = await updateJailBailOrExtendInCloud(
+      cardSerial,
+      action,
+      Date.now() + serverTimeOffsetRef.current,
+    );
+    setBusyCard(null);
+    if (!res.ok) {
+      audioFX.playError();
+      setToastMsg(`❌ ${res.error}`);
+      return;
+    }
+    if (action.type === 'setBail') {
+      const missing = JAIL_BAIL_REQUIRED_COINS - action.paidCoins;
+      setToastMsg(
+        `💰 已結算 ${formatPlayerLabel(cardSerial)} 薑餅幣 $${action.paidCoins}/$${JAIL_BAIL_REQUIRED_COINS}${missing > 0 ? `（欠 $${missing} → 加罰 +${missing} 分）` : '（已結清，基本 10 分）'}`,
+      );
+    } else {
+      setToastMsg(
+        `⏱️ 已調整 ${formatPlayerLabel(cardSerial)} 刑期 ${action.deltaMinutes > 0 ? `+${action.deltaMinutes}` : action.deltaMinutes} 分鐘`,
+      );
+    }
   };
 
   const handleLogout = async () => {
@@ -523,6 +567,13 @@ export const JailerDashboardPage: React.FC<JailerDashboardPageProps> = ({
                 {jailedList.map((rec) => {
                   const isConfirming = confirmReleaseCard === rec.cardSerial;
                   const isBusy = busyCard === rec.cardSerial;
+                  const endMs = getJailEndAtMs(rec);
+                  const remMs = endMs !== undefined ? Math.max(0, endMs - serverNowMs) : 0;
+                  const isTimeUp = endMs !== undefined && remMs <= 0;
+                  const missing =
+                    rec.bailPaidCoins !== undefined
+                      ? Math.max(0, JAIL_BAIL_REQUIRED_COINS - rec.bailPaidCoins)
+                      : null;
                   return (
                     <div
                       key={rec.cardSerial}
@@ -556,6 +607,88 @@ export const JailerDashboardPage: React.FC<JailerDashboardPageProps> = ({
                         <span className="px-2 py-0.5 rounded-full bg-rose-700/80 border border-rose-300/60 text-[10px] font-extrabold text-white shrink-0">
                           坐監中
                         </span>
+                      </div>
+
+                      <div className="rounded-xl bg-black/35 border border-rose-400/35 p-2.5 space-y-2 text-[11px]">
+                        <div className="flex items-center justify-between gap-2 flex-wrap">
+                          <span
+                            className={`inline-flex items-center gap-1 font-mono tabular-nums font-extrabold ${
+                              isTimeUp ? 'text-emerald-200' : 'text-amber-200'
+                            }`}
+                          >
+                            <Clock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                            <span>{isTimeUp ? '刑期已滿（已自動放監）' : `剩餘 ${formatJailRemainingMMSS(remMs)}`}</span>
+                          </span>
+                          <span className="font-mono text-[10px] text-rose-100/85">
+                            預計 {formatClockHMS(endMs)}
+                            {rec.jailPenaltyMinutes && rec.jailPenaltyMinutes > 0
+                              ? `（加罰+${rec.jailPenaltyMinutes}分）`
+                              : ''}
+                          </span>
+                        </div>
+                        <div className="space-y-1">
+                          <div className="text-[10px] font-bold text-[#d5e3dc]">
+                            結算 ${JAIL_BAIL_REQUIRED_COINS} 薑餅幣（基本 {JAIL_BASE_MINUTES} 分・每欠 $1 加罰 1 分）
+                            {rec.bailPaidCoins !== undefined && (
+                              <span className="ml-1 font-mono text-gold-200">
+                                ｜已付 ${rec.bailPaidCoins}
+                                {missing && missing > 0 ? `（欠$${missing}）` : '（已清）'}
+                              </span>
+                            )}
+                          </div>
+                          <div className="grid grid-cols-6 gap-1">
+                            {BAIL_COIN_OPTIONS.map((coins) => {
+                              const active = rec.bailPaidCoins === coins;
+                              const penalty = JAIL_BAIL_REQUIRED_COINS - coins;
+                              return (
+                                <button
+                                  key={coins}
+                                  type="button"
+                                  disabled={isBusy}
+                                  onClick={() =>
+                                    void handleUpdateJailTime(rec.cardSerial, {
+                                      type: 'setBail',
+                                      paidCoins: coins,
+                                    })
+                                  }
+                                  className={`min-h-[34px] px-1 rounded-lg border font-mono text-[10px] font-extrabold leading-tight flex flex-col items-center justify-center active:scale-95 disabled:opacity-45 ${
+                                    active
+                                      ? 'bg-gold-400 text-pine-950 border-gold-200'
+                                      : 'bg-pine-950/75 text-gold-100 border-gold-500/35 hover:border-gold-300/70'
+                                  }`}
+                                >
+                                  <span>${coins}</span>
+                                  <span
+                                    className={`text-[8.5px] ${
+                                      active ? 'text-pine-900' : 'text-amber-300/90'
+                                    }`}
+                                  >
+                                    {penalty === 0 ? '10分' : `+${penalty}分`}
+                                  </span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          <span className="text-[10px] font-bold text-[#c7dbd2] shrink-0">加時調整：</span>
+                          {([1, 5, -1] as const).map((delta) => (
+                            <button
+                              key={delta}
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() =>
+                                void handleUpdateJailTime(rec.cardSerial, {
+                                  type: 'addMinutes',
+                                  deltaMinutes: delta,
+                                })
+                              }
+                              className="flex-1 min-h-[32px] rounded-lg pv-well border border-white/20 hover:border-gold-400/55 font-mono text-[10.5px] font-extrabold text-white active:scale-95 disabled:opacity-45"
+                            >
+                              {delta > 0 ? `+${delta} 分` : `${delta} 分`}
+                            </button>
+                          ))}
+                        </div>
                       </div>
 
                       <button

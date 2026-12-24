@@ -31,6 +31,9 @@ export const MIN_SNITCH_TARGETS = 1;
 export const MAX_SNITCH_TARGETS = 8;
 export const JAIL_THRESHOLD = 5;
 export const EXPOSE_PUNISHMENT_THRESHOLD = JAIL_THRESHOLD;
+export const JAIL_BASE_MINUTES = 10;
+export const JAIL_BAIL_REQUIRED_COINS = 5;
+export const JAIL_PENALTY_MINUTES_PER_MISSING_COIN = 1;
 export const LOCAL_SNITCH_FALLBACK_KEY = 'polar_snitch_local_v1';
 export const LOCAL_SNITCH_EVENT = 'polar-local-snitch-change';
 
@@ -80,6 +83,9 @@ export interface SnitchExposureRecord {
   jailCount: number;
   jailedAtMs?: number;
   jailedBy?: string;
+  jailEndAtMs?: number;
+  bailPaidCoins?: number;
+  jailPenaltyMinutes?: number;
   releasedAtMs?: number;
   releasedBy?: string;
   /** Synchronized mirror of `isJailed` kept for legacy hook consumers. */
@@ -87,6 +93,57 @@ export interface SnitchExposureRecord {
   exposedBy: Record<string, true>;
   lastBy?: string;
   updatedAtMs: number;
+}
+
+export function computeJailSentenceMinutes(paidCoins: number, extraPenaltyMinutes = 0): {
+  paidCoins: number;
+  missingCoins: number;
+  bailPenaltyMinutes: number;
+  totalMinutes: number;
+} {
+  const safePaid = Math.max(
+    0,
+    Math.min(JAIL_BAIL_REQUIRED_COINS, Math.floor(Number.isFinite(paidCoins) ? paidCoins : 0)),
+  );
+  const missingCoins = JAIL_BAIL_REQUIRED_COINS - safePaid;
+  const bailPenaltyMinutes = missingCoins * JAIL_PENALTY_MINUTES_PER_MISSING_COIN;
+  const safeExtra = Math.max(0, Math.floor(Number.isFinite(extraPenaltyMinutes) ? extraPenaltyMinutes : 0));
+  return {
+    paidCoins: safePaid,
+    missingCoins,
+    bailPenaltyMinutes,
+    totalMinutes: JAIL_BASE_MINUTES + bailPenaltyMinutes + safeExtra,
+  };
+}
+
+export function getJailEndAtMs(
+  rec: Pick<SnitchExposureRecord, 'jailedAtMs' | 'jailEndAtMs'> | null | undefined,
+): number | undefined {
+  if (!rec) return undefined;
+  if (typeof rec.jailEndAtMs === 'number' && Number.isFinite(rec.jailEndAtMs) && rec.jailEndAtMs > 0) {
+    return Math.floor(rec.jailEndAtMs);
+  }
+  if (typeof rec.jailedAtMs === 'number' && Number.isFinite(rec.jailedAtMs) && rec.jailedAtMs > 0) {
+    return Math.floor(rec.jailedAtMs) + JAIL_BASE_MINUTES * 60 * 1000;
+  }
+  return undefined;
+}
+
+export function isJailRecordActive(
+  rec: Pick<SnitchExposureRecord, 'isJailed' | 'jailedAtMs' | 'jailEndAtMs'> | null | undefined,
+  nowMs: number,
+): boolean {
+  if (!rec?.isJailed) return false;
+  const endMs = getJailEndAtMs(rec);
+  if (endMs === undefined) return true;
+  return nowMs < endMs;
+}
+
+export function formatJailRemainingMMSS(remainingMs: number): string {
+  const totalSec = Math.max(0, Math.ceil((Number.isFinite(remainingMs) ? remainingMs : 0) / 1000));
+  const mins = Math.floor(totalSec / 60);
+  const secs = totalSec % 60;
+  return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
 }
 
 export type ExposePunishmentHandler = (playerId: string, record?: SnitchExposureRecord) => void;
@@ -341,6 +398,18 @@ export function parseSnitchExposure(
     typeof obj.jailedBy === 'string' && obj.jailedBy.trim()
       ? obj.jailedBy.trim().slice(0, 32)
       : undefined;
+  const jailEndAtMs =
+    typeof obj.jailEndAtMs === 'number' && Number.isFinite(obj.jailEndAtMs) && obj.jailEndAtMs > 0
+      ? Math.floor(obj.jailEndAtMs)
+      : undefined;
+  const bailPaidCoins =
+    typeof obj.bailPaidCoins === 'number' && Number.isFinite(obj.bailPaidCoins) && obj.bailPaidCoins >= 0
+      ? Math.min(JAIL_BAIL_REQUIRED_COINS, Math.floor(obj.bailPaidCoins))
+      : undefined;
+  const jailPenaltyMinutes =
+    typeof obj.jailPenaltyMinutes === 'number' && Number.isFinite(obj.jailPenaltyMinutes) && obj.jailPenaltyMinutes >= 0
+      ? Math.min(180, Math.floor(obj.jailPenaltyMinutes))
+      : undefined;
   const releasedAtMs =
     typeof obj.releasedAtMs === 'number' && Number.isFinite(obj.releasedAtMs) && obj.releasedAtMs > 0
       ? Math.floor(obj.releasedAtMs)
@@ -378,6 +447,9 @@ export function parseSnitchExposure(
     jailCount,
     ...(jailedAtMs !== undefined ? { jailedAtMs } : {}),
     ...(jailedBy ? { jailedBy } : {}),
+    ...(jailEndAtMs !== undefined ? { jailEndAtMs } : {}),
+    ...(bailPaidCoins !== undefined ? { bailPaidCoins } : {}),
+    ...(jailPenaltyMinutes !== undefined ? { jailPenaltyMinutes } : {}),
     ...(releasedAtMs !== undefined ? { releasedAtMs } : {}),
     ...(releasedBy ? { releasedBy } : {}),
     isExposedPunished: isJailed,
@@ -442,6 +514,11 @@ export function applyExposureIncrement(
   const nextJailCount = (current?.jailCount ?? 0) + (shouldEnterJail ? 1 : 0);
   const nextJailedAtMs = shouldEnterJail ? nowMs : current?.jailedAtMs;
   const nextJailedBy = alreadyJailed ? current?.jailedBy : undefined;
+  const nextJailEndAtMs = shouldEnterJail
+    ? nowMs + JAIL_BASE_MINUTES * 60 * 1000
+    : current?.jailEndAtMs;
+  const nextBailPaidCoins = shouldEnterJail ? undefined : current?.bailPaidCoins;
+  const nextJailPenaltyMinutes = shouldEnterJail ? 0 : current?.jailPenaltyMinutes;
 
   return {
     next: {
@@ -452,6 +529,9 @@ export function applyExposureIncrement(
       jailCount: nextJailCount,
       ...(nextJailedAtMs !== undefined ? { jailedAtMs: nextJailedAtMs } : {}),
       ...(nextJailedBy ? { jailedBy: nextJailedBy } : {}),
+      ...(nextJailEndAtMs !== undefined ? { jailEndAtMs: nextJailEndAtMs } : {}),
+      ...(nextBailPaidCoins !== undefined ? { bailPaidCoins: nextBailPaidCoins } : {}),
+      ...(nextJailPenaltyMinutes !== undefined ? { jailPenaltyMinutes: nextJailPenaltyMinutes } : {}),
       ...(current?.releasedAtMs !== undefined ? { releasedAtMs: current.releasedAtMs } : {}),
       ...(current?.releasedBy ? { releasedBy: current.releasedBy } : {}),
       isExposedPunished: nextIsJailed,

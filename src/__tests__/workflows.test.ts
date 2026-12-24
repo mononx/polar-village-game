@@ -202,8 +202,14 @@ import {
 } from '../data/handbook';
 import {
   DEFAULT_SNITCH_TARGET_COUNT,
+  JAIL_BAIL_REQUIRED_COINS,
+  JAIL_BASE_MINUTES,
+  JAIL_PENALTY_MINUTES_PER_MISSING_COIN,
   JAIL_THRESHOLD,
   applyExposureIncrement,
+  computeJailSentenceMinutes,
+  formatJailRemainingMMSS,
+  getJailEndAtMs,
   onTriggerExposePunishment,
   parseSnitchConfig,
   parseSnitchExposure,
@@ -220,6 +226,7 @@ import {
   parseAllSnitchAttempts,
   parseAllSnitchExposures,
   releaseJailedPlayerInCloud,
+  updateJailBailOrExtendInCloud,
 } from '../lib/snitchSystemGm';
 import {
   clearGmSession,
@@ -3992,6 +3999,86 @@ describe('Workflow 16: 1-5 Player Auto-Resolved Team Coin Betting, Exact Coin Ta
     });
     expect(parsedArea?.logs[0]?.playerIds).toEqual(['player_1', 'player_2', 'player_4', 'player_6']);
     expect(parsedArea?.logs[0]?.cardSerials).toEqual(['1', '2', '4', '6']);
+  });
+});
+
+describe('Jail timer, $5 bail settlement, and overtime controls', () => {
+  it('computes 10-minute base sentence + 1 minute per missing coin, supports bail & overtime updates, and preserves timer metadata on release', async () => {
+    expect(JAIL_BASE_MINUTES).toBe(10);
+    expect(JAIL_BAIL_REQUIRED_COINS).toBe(5);
+    expect(JAIL_PENALTY_MINUTES_PER_MISSING_COIN).toBe(1);
+
+    expect(computeJailSentenceMinutes(5)).toEqual({
+      paidCoins: 5,
+      missingCoins: 0,
+      bailPenaltyMinutes: 0,
+      totalMinutes: 10,
+    });
+    expect(computeJailSentenceMinutes(3)).toEqual({
+      paidCoins: 3,
+      missingCoins: 2,
+      bailPenaltyMinutes: 2,
+      totalMinutes: 12,
+    });
+    expect(computeJailSentenceMinutes(0)).toEqual({
+      paidCoins: 0,
+      missingCoins: 5,
+      bailPenaltyMinutes: 5,
+      totalMinutes: 15,
+    });
+
+    expect(formatJailRemainingMMSS(0)).toBe('00:00');
+    expect(formatJailRemainingMMSS(-5000)).toBe('00:00');
+    expect(formatJailRemainingMMSS(90_000)).toBe('01:30');
+
+    const store = new Map<string, string>();
+    vi.stubGlobal('localStorage', {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        store.set(k, v);
+      },
+      removeItem: (k: string) => {
+        store.delete(k);
+      },
+    });
+    try {
+      const t0 = 1_766_600_000_000;
+      const jailed = await forceJailPlayerInCloud('12', 'staff', t0);
+      expect(jailed.ok).toBe(true);
+      if (jailed.ok) {
+        expect(jailed.record.isJailed).toBe(true);
+        expect(jailed.record.jailedAtMs).toBe(t0);
+        expect(jailed.record.jailEndAtMs).toBe(t0 + 10 * 60_000);
+        expect(jailed.record.jailPenaltyMinutes).toBe(0);
+        expect(getJailEndAtMs(jailed.record)).toBe(t0 + 10 * 60_000);
+      }
+
+      const bail3 = await updateJailBailOrExtendInCloud('12', { type: 'setBail', paidCoins: 3 }, t0 + 1000);
+      expect(bail3.ok).toBe(true);
+      if (bail3.ok) {
+        expect(bail3.record.bailPaidCoins).toBe(3);
+        expect(bail3.record.jailPenaltyMinutes).toBe(2);
+        expect(bail3.record.jailEndAtMs).toBe(t0 + 12 * 60_000);
+      }
+
+      const ext5 = await updateJailBailOrExtendInCloud('12', { type: 'addMinutes', deltaMinutes: 5 }, t0 + 2000);
+      expect(ext5.ok).toBe(true);
+      if (ext5.ok) {
+        expect(ext5.record.bailPaidCoins).toBe(3);
+        expect(ext5.record.jailPenaltyMinutes).toBe(7);
+        expect(ext5.record.jailEndAtMs).toBe(t0 + 17 * 60_000);
+      }
+
+      const released = await releaseJailedPlayerInCloud('12', 'jailer', t0 + 3000);
+      expect(released.ok).toBe(true);
+      const localAfterRelease = readLocalSnitchStore().exposures['12'];
+      expect(localAfterRelease?.isJailed).toBe(false);
+      expect(localAfterRelease?.jailEndAtMs).toBe(t0 + 17 * 60_000);
+      expect(localAfterRelease?.bailPaidCoins).toBe(3);
+      expect(localAfterRelease?.jailPenaltyMinutes).toBe(7);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
 

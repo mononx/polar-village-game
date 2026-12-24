@@ -25,8 +25,12 @@ import {
 } from './playerIdentity';
 import {
   DEFAULT_SNITCH_TARGET_COUNT,
+  JAIL_BAIL_REQUIRED_COINS,
+  JAIL_BASE_MINUTES,
   LOCAL_SNITCH_EVENT,
   SNITCH_SYSTEM_ROOT,
+  computeJailSentenceMinutes,
+  getJailEndAtMs,
   parseSnitchAttempt,
   parseSnitchConfig,
   parseSnitchExposure,
@@ -438,6 +442,9 @@ export async function releaseJailedPlayerInCloud(
         jailCount: current.jailCount,
         ...(current.jailedAtMs !== undefined ? { jailedAtMs: current.jailedAtMs } : {}),
         ...(current.jailedBy ? { jailedBy: current.jailedBy } : {}),
+        ...(current.jailEndAtMs !== undefined ? { jailEndAtMs: current.jailEndAtMs } : {}),
+        ...(current.bailPaidCoins !== undefined ? { bailPaidCoins: current.bailPaidCoins } : {}),
+        ...(current.jailPenaltyMinutes !== undefined ? { jailPenaltyMinutes: current.jailPenaltyMinutes } : {}),
         releasedAtMs: ts,
         releasedBy: actor,
         isExposedPunished: false,
@@ -460,8 +467,8 @@ export async function releaseJailedPlayerInCloud(
 }
 
 /**
- * Forces a player directly into jail (`isJailed: true`, records `jailedAtMs` & `jailedBy`, increments `jailCount`)
- * WITHOUT modifying `exposedCount` or `exposedBy`. Works even for players with 0 exposures.
+ * Forces a player directly into jail (`isJailed: true`, records `jailedAtMs` & `jailedBy`, increments `jailCount`,
+ * sets base 10-minute `jailEndAtMs`) WITHOUT modifying `exposedCount` or `exposedBy`.
  * Accessible to ALL management accounts (`gm`, `staff`, `jailer`).
  */
 export async function forceJailPlayerInCloud(
@@ -475,6 +482,7 @@ export async function forceJailPlayerInCloud(
   }
   const actor = jailedBy.trim().slice(0, 32) || '管理人員強制收押';
   const ts = Math.max(1, Math.floor(Number.isFinite(nowMs) ? nowMs : Date.now()));
+  const baseEndMs = ts + JAIL_BASE_MINUTES * 60 * 1000;
 
   if (!isLiveSyncConfigured()) {
     const store = readLocalSnitchStore();
@@ -490,6 +498,8 @@ export async function forceJailPlayerInCloud(
       jailCount: (cur?.jailCount ?? 0) + 1,
       jailedAtMs: ts,
       jailedBy: actor,
+      jailEndAtMs: baseEndMs,
+      jailPenaltyMinutes: 0,
       ...(cur?.releasedAtMs !== undefined ? { releasedAtMs: cur.releasedAtMs } : {}),
       ...(cur?.releasedBy ? { releasedBy: cur.releasedBy } : {}),
       isExposedPunished: true,
@@ -527,6 +537,8 @@ export async function forceJailPlayerInCloud(
         jailCount: (current?.jailCount ?? 0) + 1,
         jailedAtMs: ts,
         jailedBy: actor,
+        jailEndAtMs: baseEndMs,
+        jailPenaltyMinutes: 0,
         ...(current?.releasedAtMs !== undefined ? { releasedAtMs: current.releasedAtMs } : {}),
         ...(current?.releasedBy ? { releasedBy: current.releasedBy } : {}),
         isExposedPunished: true,
@@ -546,6 +558,129 @@ export async function forceJailPlayerInCloud(
     const parsed = parseSnitchExposure(serial, tx.snapshot.val());
     if (!parsed) {
       return { ok: false, error: '讀取收押後狀態失敗' };
+    }
+    return { ok: true, record: parsed };
+  } catch (err) {
+    return { ok: false, error: formatLiveSyncErrorZh(err) };
+  }
+}
+
+export type JailTimeUpdateAction =
+  | { type: 'setBail'; paidCoins: number }
+  | { type: 'addMinutes'; deltaMinutes: number };
+
+function computeUpdatedJailRecord(
+  current: SnitchExposureRecord,
+  action: JailTimeUpdateAction,
+  ts: number,
+): SnitchExposureRecord {
+  const baseStartMs = current.jailedAtMs ?? ts;
+  const baseEndMs = baseStartMs + JAIL_BASE_MINUTES * 60 * 1000;
+  let nextEndMs = getJailEndAtMs(current) ?? baseEndMs;
+  let nextBailPaid = current.bailPaidCoins;
+  let nextPenaltyMinutes = current.jailPenaltyMinutes ?? 0;
+
+  if (action.type === 'setBail') {
+    const safePaid = Math.max(
+      0,
+      Math.min(JAIL_BAIL_REQUIRED_COINS, Math.floor(Number.isFinite(action.paidCoins) ? action.paidCoins : 0)),
+    );
+    const calc = computeJailSentenceMinutes(safePaid);
+    nextBailPaid = calc.paidCoins;
+    nextPenaltyMinutes = calc.bailPenaltyMinutes;
+    nextEndMs = baseStartMs + calc.totalMinutes * 60 * 1000;
+  } else {
+    const delta = Math.trunc(Number.isFinite(action.deltaMinutes) ? action.deltaMinutes : 0);
+    const minEndMs = baseStartMs + 60 * 1000;
+    const maxEndMs = baseStartMs + 180 * 60 * 1000;
+    nextEndMs = Math.max(minEndMs, Math.min(maxEndMs, nextEndMs + delta * 60 * 1000));
+    nextPenaltyMinutes = Math.max(0, Math.round((nextEndMs - baseEndMs) / 60_000));
+  }
+
+  return {
+    ...current,
+    jailedAtMs: baseStartMs,
+    jailEndAtMs: nextEndMs,
+    ...(nextBailPaid !== undefined ? { bailPaidCoins: nextBailPaid } : {}),
+    jailPenaltyMinutes: nextPenaltyMinutes,
+    updatedAtMs: ts,
+  };
+}
+
+/**
+ * Updates a jailed player's $5 gingerbread coin bail settlement (each missing $1 adds +1 minute)
+ * or manually adds/subtracts minutes on their active jail timer.
+ * Accessible to ALL management accounts (`gm`, `staff`, `jailer`). Does NOT release the player.
+ */
+export async function updateJailBailOrExtendInCloud(
+  cardSerial: string,
+  action: JailTimeUpdateAction,
+  nowMs = Date.now(),
+): Promise<{ ok: true; record: SnitchExposureRecord } | { ok: false; error: string }> {
+  const serial = normalizeCardSerial(cardSerial);
+  if (!isValidCardSerialFormat(serial)) {
+    return { ok: false, error: '無效玩家編號' };
+  }
+  const ts = Math.max(1, Math.floor(Number.isFinite(nowMs) ? nowMs : Date.now()));
+
+  if (!isLiveSyncConfigured()) {
+    const store = readLocalSnitchStore();
+    const cur = store.exposures[serial];
+    if (!cur || !cur.isJailed) {
+      return { ok: false, error: '該玩家目前未在坐監中' };
+    }
+    const next = computeUpdatedJailRecord(cur, action, ts);
+    store.exposures[serial] = next;
+    writeLocalSnitchStore(store);
+    return { ok: true, record: next };
+  }
+
+  try {
+    const auth = await ensureAnyManagementAuthReady();
+    if (!auth.ok) {
+      return { ok: false, error: '請先登入總控、關主或獄卒雲端帳號後再調整刑期' };
+    }
+    const [db, { ref }] = await Promise.all([
+      getFirebaseDatabaseLazy(),
+      import('firebase/database'),
+    ]);
+    const expRef = ref(db, `${SNITCH_SYSTEM_ROOT}/exposures/${serial}`);
+    let notJailed = false;
+    const tx = await runTransactionWithLiveSeed(expRef, (currentRaw) => {
+      const current = parseSnitchExposure(serial, currentRaw);
+      if (!current || !current.isJailed) {
+        notJailed = true;
+        return undefined;
+      }
+      const next = computeUpdatedJailRecord(current, action, ts);
+      return {
+        cardSerial: next.cardSerial,
+        playerId: next.playerId,
+        exposedCount: next.exposedCount,
+        isJailed: true,
+        jailCount: next.jailCount,
+        ...(next.jailedAtMs !== undefined ? { jailedAtMs: next.jailedAtMs } : {}),
+        ...(next.jailedBy ? { jailedBy: next.jailedBy } : {}),
+        ...(next.jailEndAtMs !== undefined ? { jailEndAtMs: next.jailEndAtMs } : {}),
+        ...(next.bailPaidCoins !== undefined ? { bailPaidCoins: next.bailPaidCoins } : {}),
+        jailPenaltyMinutes: next.jailPenaltyMinutes ?? 0,
+        ...(next.releasedAtMs !== undefined ? { releasedAtMs: next.releasedAtMs } : {}),
+        ...(next.releasedBy ? { releasedBy: next.releasedBy } : {}),
+        isExposedPunished: true,
+        ...(Object.keys(next.exposedBy).length > 0 ? { exposedBy: next.exposedBy } : {}),
+        ...(next.lastBy ? { lastBy: next.lastBy } : {}),
+        updatedAtMs: ts,
+      };
+    });
+    if (!tx.committed) {
+      return {
+        ok: false,
+        error: notJailed ? '該玩家目前未在坐監中' : '未能更新坐監計時，請確認權限或網路連線',
+      };
+    }
+    const parsed = parseSnitchExposure(serial, tx.snapshot.val());
+    if (!parsed) {
+      return { ok: false, error: '讀取更新後坐監狀態失敗' };
     }
     return { ok: true, record: parsed };
   } catch (err) {

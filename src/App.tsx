@@ -41,6 +41,7 @@ import {
 } from './lib/roleSession';
 import {
   JAIL_THRESHOLD,
+  isJailRecordActive,
   onTriggerExposePunishment,
   subscribePlayerExposureStatus,
   subscribePlayerSnitchStatus,
@@ -595,9 +596,20 @@ export const App: React.FC = () => {
     });
   }, [isGmMode, isRoleSwitching, route.view, playerCardSerial]);
 
+  const [jailClockMs, setJailClockMs] = useState<number>(() => Date.now() + serverTimeOffsetMs);
+
+  useEffect(() => {
+    if (!playerExposure?.isJailed) return;
+    const tick = () => setJailClockMs(Date.now() + serverTimeOffsetMs);
+    tick();
+    const id = window.setInterval(tick, 1000);
+    return () => window.clearInterval(id);
+  }, [playerExposure?.isJailed, playerExposure?.jailEndAtMs, serverTimeOffsetMs]);
+
   const inStaffJailContext = isGmMode || isRoleSwitching || route.view === 'jailer';
   const isPlayerJailed =
-    !inStaffJailContext && Boolean(playerCardSerial && playerExposure?.isJailed);
+    !inStaffJailContext &&
+    Boolean(playerCardSerial && isJailRecordActive(playerExposure, jailClockMs));
 
   // Trigger full-screen alert on jail entry, hook callback per jailCount, and release toast on unlock
   useEffect(() => {
@@ -837,6 +849,10 @@ export const App: React.FC = () => {
         jailCount={playerExposure.jailCount}
         jailedAtMs={playerExposure.jailedAtMs}
         jailedBy={playerExposure.jailedBy}
+        jailEndAtMs={playerExposure.jailEndAtMs}
+        bailPaidCoins={playerExposure.bailPaidCoins}
+        jailPenaltyMinutes={playerExposure.jailPenaltyMinutes}
+        serverTimeOffsetMs={serverTimeOffsetMs}
         onGoToInfo={(hash) => {
           setJailAlertPending(false);
           navigate(hash);
