@@ -21,13 +21,6 @@ import {
   subscribePrizeRedemption,
   type PrizeRedemptionRecord,
 } from '../lib/prizeRedemption';
-import {
-  ZA_WARUDO_EXTEND_MS,
-  inferItemEffectType,
-  loadSecretItemForActivationInCloud,
-  resolveEffectiveItemStatus,
-  useGameItemInCloud,
-} from '../lib/itemSystem';
 import { subscribePuzzleExtension } from '../lib/puzzleExtensions';
 import {
   PUZZLE_SESSION_UPDATED_EVENT,
@@ -210,79 +203,8 @@ export function PuzzleShell<TState>({
 
   const getServerNow = useCallback(() => Date.now() + serverTimeOffsetRef.current, []);
 
-  const [zwOpen, setZwOpen] = useState(false);
-  const [zwPin, setZwPin] = useState('');
-  const [zwBusy, setZwBusy] = useState(false);
-  const [zwError, setZwError] = useState('');
   const [zwNotice, setZwNotice] = useState('');
   const hasUsedZaWarudo = Boolean((session.extraDurationMs ?? 0) > 0 || session.zaWarudoPin);
-
-  const handleUseZaWarudo = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (zwBusy || session.status !== 'playing' || hasUsedZaWarudo) return;
-    const rawPin = zwPin.trim();
-    if (!rawPin) {
-      setZwError('請輸入「N-30 砸瓦魯多」實體卡私密核銷碼。');
-      return;
-    }
-    audioFX.unlock();
-    setZwBusy(true);
-    setZwError('');
-    setZwNotice('');
-    try {
-      const now = getServerNow();
-      const loadRes = await loadSecretItemForActivationInCloud({
-        secretPin: rawPin,
-        actorCard: playerIdentity?.cardSerial,
-        actorName: playerIdentity?.playerName,
-        isGmStaff: isGmMode,
-        nowMs: now,
-      });
-      if (!loadRes.ok) {
-        audioFX.playError();
-        setZwError(loadRes.error);
-        return;
-      }
-      if (inferItemEffectType(loadRes.item) !== 'extend_puzzle_3m') {
-        audioFX.playError();
-        setZwError('此序號不是「N-30 砸瓦魯多」道具卡，無法用於延長解題時間。');
-        return;
-      }
-      if (resolveEffectiveItemStatus(loadRes.item, now) !== 'valid') {
-        audioFX.playError();
-        setZwError('此「砸瓦魯多」道具已失效或次數已用盡。');
-        return;
-      }
-      const useRes = await useGameItemInCloud({
-        itemId: loadRes.item.id,
-        actorCard: playerIdentity?.cardSerial,
-        actorName: playerIdentity?.playerName,
-        isGmStaff: isGmMode,
-        targetMode: 'self_or_field',
-        faceToFaceConfirmed: true,
-        nowMs: now,
-      });
-      if (!useRes.ok) {
-        audioFX.playError();
-        setZwError(useRes.error);
-        return;
-      }
-      const updated: PuzzleSession<TState> = {
-        ...session,
-        durationMs: session.durationMs + ZA_WARUDO_EXTEND_MS,
-        extraDurationMs: (session.extraDurationMs ?? 0) + ZA_WARUDO_EXTEND_MS,
-        zaWarudoPin: useRes.item.id,
-      };
-      setSession(updated);
-      savePuzzleSession(updated);
-      setZwPin('');
-      setZwOpen(false);
-      setZwNotice('✅ 砸瓦魯多發動成功！本題解題時間已延長 3 分鐘。');
-      audioFX.playVictory();
-    } finally {
-      setZwBusy(false);
-    }
-  };
 
   useEffect(() => {
     setNowMs(Date.now() + serverTimeOffsetMs);
@@ -304,8 +226,6 @@ export function PuzzleShell<TState>({
         savePuzzleSession(next);
         return next;
       });
-      setZwOpen(false);
-      setZwError('');
       setZwNotice('✅ 關主已為你發動「砸瓦魯多」！本題已延長 +03:00。');
       try {
         audioFX.playVictory();
@@ -1216,58 +1136,12 @@ export function PuzzleShell<TState>({
             </div>
           )}
 
-          {session.status === 'playing' && (
-            <div className="px-3 py-1.5 bg-black/35 border-b border-gold-500/20 shrink-0 space-y-1.5">
-              {hasUsedZaWarudo ? (
-                <div className="flex items-center justify-center gap-1.5 text-[11px] font-extrabold text-emerald-200">
-                  <Clock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                  <span>已發動砸瓦魯多（本題已延長 +03:00・限用 1 次）</span>
-                </div>
-              ) : (
-                <>
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-[10.5px] font-bold text-[#9fc0b3]">
-                      {zwNotice || '持有 N-30 砸瓦魯多？本題可延長 3 分鐘（限 1 次）'}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        audioFX.playTick();
-                        setZwError('');
-                        setZwOpen((v) => !v);
-                      }}
-                      className="min-h-[30px] px-2.5 py-0.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-gold-400/50 text-[11px] font-extrabold text-gold-200 whitespace-nowrap shrink-0 active:scale-95 transition-transform"
-                    >
-                      {zwOpen ? '收合' : '+3m 砸瓦魯多'}
-                    </button>
-                  </div>
-                  {zwOpen && (
-                    <form onSubmit={handleUseZaWarudo} className="space-y-1.5 pt-1 pv-pop-in">
-                      <div className="flex items-center gap-1.5">
-                        <input
-                          type="text"
-                          value={zwPin}
-                          onChange={(e) => setZwPin(e.target.value)}
-                          placeholder="輸入 N-30 私密核銷碼"
-                          autoComplete="off"
-                          spellCheck={false}
-                          className="flex-1 min-h-[36px] px-2.5 rounded-lg bg-[#04100b] border border-gold-400/45 text-xs font-mono text-gold-100 placeholder:text-[#6f9082] outline-none focus:border-gold-300"
-                        />
-                        <button
-                          type="submit"
-                          disabled={zwBusy}
-                          className="min-h-[36px] px-3 rounded-lg pv-btn-brass text-xs font-extrabold whitespace-nowrap disabled:opacity-50"
-                        >
-                          {zwBusy ? '核銷中…' : '確認 +3 分'}
-                        </button>
-                      </div>
-                      {zwError && (
-                        <div className="text-[11px] font-bold text-rose-300">{zwError}</div>
-                      )}
-                    </form>
-                  )}
-                </>
-              )}
+          {session.status === 'playing' && (hasUsedZaWarudo || zwNotice) && (
+            <div className="px-3 py-1.5 bg-black/35 border-b border-gold-500/20 shrink-0">
+              <div className="flex items-center justify-center gap-1.5 text-[11px] font-extrabold text-emerald-200">
+                <Clock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <span>{zwNotice || '已發動砸瓦魯多（本題已延長 +03:00・限用 1 次）'}</span>
+              </div>
             </div>
           )}
 

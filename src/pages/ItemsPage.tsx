@@ -1279,7 +1279,7 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
 
                 {inferItemEffectType(useItemData) === 'extend_puzzle_3m' && (
                   <div className="rounded-xl bg-amber-950/55 border border-gold-400/45 px-3 py-2 text-[11px] text-amber-100 leading-relaxed font-semibold">
-                    ⏱️ 若你正在作答網頁或實體謎題，可直接於謎題畫面上方點擊「+3m 砸瓦魯多」輸入私碼自動延長該題 3 分鐘（每題限用 1 次）。
+                    ⏱️ 如需延長作答時間，請於解題時向現場關主／GM 出示此卡，由關主在後台即時為你的該題延長 3 分鐘（每題限用 1 次）。
                   </div>
                 )}
 
