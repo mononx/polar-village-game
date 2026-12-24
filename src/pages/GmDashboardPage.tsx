@@ -165,6 +165,7 @@ type GearTab = 'items' | 'content' | 'schedule' | 'maintenance' | 'dev';
 type GearContentSub = 'riddles' | 'workspace' | 'clues' | 'redeem';
 type ConsoleRole = 'gm' | 'staff' | 'jailer';
 type DirectPuzzleKind = 'all' | 'web' | 'physical';
+type FrontlineSectionId = 'jail' | 'coinBet' | 'itemCheck' | 'dusk' | null;
 type GmModalId = 'steps' | 'omen' | 'twist' | 'puzzleQr' | 'verify' | 'settings' | 'account' | null;
 
 const VALID_MAIN_TABS: readonly MainTab[] = ['overview', 'rescue', 'broadcast'];
@@ -375,6 +376,7 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
   const [offlineRole, setOfflineRole] = useState<ConsoleRole>(loadSavedOfflineRole);
   const [roleId, setRoleId] = useState<StaffRoleId>(loadSavedStaffRole);
   const [frontlineHandbookOpen, setFrontlineHandbookOpen] = useState<boolean>(false);
+  const [frontlineOpenSection, setFrontlineOpenSection] = useState<FrontlineSectionId>(null);
   const [activeModal, setActiveModal] = useState<GmModalId>(null);
 
   const firebaseCfg = useMemo(() => getFirebaseConfig(), []);
@@ -2340,63 +2342,192 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
       {/* ==================== TAB 2 (ALL ROLES): 現場救援與查驗 ==================== */}
       {tab === 'rescue' && (
         <section className="space-y-3.5">
-          {/* Frontline Player Lookup, Force Jail & (Jailer-Only) Release */}
-          {isFrontlineView && (
-            <>
-              <FrontlineJailPanel
-                syncConfigured={syncConfigured}
-                liveStatus={liveStatus}
-                cloudRole={cloudRole}
-                canRelease={isJailerView}
-                canForceJail={!syncConfigured || cloudRole === 'staff' || cloudRole === 'jailer' || cloudRole === 'command'}
-                actorLabel={isJailerView ? '獄卒強制收押' : '關主強制收押'}
-                serverTimeOffsetMs={serverTimeOffsetMs}
-                onOpenCloudLogin={() => openModal('account')}
-                onToast={showToast}
-              />
+          {/* Frontline Dropdown Console: 1. 玩家編號查詢與強制坐監 / 2. 組隊投幣機 / 3. 道具真偽快查與作廢 / 4. 煙囪屋床位總覽與最低價 */}
+          {isFrontlineView ? (
+            <div className="space-y-2.5">
+              {/* 1. 玩家編號查詢與強制坐監 */}
+              <div className="rounded-2xl pv-gold-card overflow-hidden">
+                <button
+                  type="button"
+                  aria-expanded={frontlineOpenSection === 'jail'}
+                  onClick={() => {
+                    audioFX.playTick();
+                    setFrontlineOpenSection((prev) => (prev === 'jail' ? null : 'jail'));
+                  }}
+                  className="w-full min-h-[56px] px-4 py-3 flex items-center justify-between gap-2 text-left active:bg-white/[0.04] transition-colors"
+                >
+                  <div className="min-w-0">
+                    <div className="font-serif text-[15px] font-extrabold text-gold-200 flex items-center gap-2">
+                      <span aria-hidden="true">🔒</span>
+                      <span>1. 玩家編號查詢與強制坐監</span>
+                    </div>
+                    <div className="text-[11px] text-[#b7cfc4] mt-0.5 truncate">
+                      {isJailerView ? '查詢玩家狀態、強制坐監與專屬放監' : '查詢玩家編號與執行強制坐監'}
+                    </div>
+                  </div>
+                  {frontlineOpenSection === 'jail' ? (
+                    <ChevronUp className="w-5 h-5 text-gold-300 shrink-0" aria-hidden="true" />
+                  ) : (
+                    <ChevronDown className="w-5 h-5 text-gold-300 shrink-0" aria-hidden="true" />
+                  )}
+                </button>
+                {frontlineOpenSection === 'jail' && (
+                  <div className="px-2.5 pb-3 pt-1 border-t border-white/10 pv-pop-in">
+                    <FrontlineJailPanel
+                      syncConfigured={syncConfigured}
+                      liveStatus={liveStatus}
+                      cloudRole={cloudRole}
+                      canRelease={isJailerView}
+                      canForceJail={!syncConfigured || cloudRole === 'staff' || cloudRole === 'jailer' || cloudRole === 'command'}
+                      actorLabel={isJailerView ? '獄卒強制收押' : '關主強制收押'}
+                      serverTimeOffsetMs={serverTimeOffsetMs}
+                      onOpenCloudLogin={() => openModal('account')}
+                      onToast={showToast}
+                    />
+                  </div>
+                )}
+              </div>
 
-              {/* Frontline Confidential Team Coin Betting Machine (Staff Only, Hidden From Jailer) */}
+              {/* 2. 組隊投幣機 (Staff Only, Hidden From Jailer) */}
               {!isJailerView && (
-                <TeamCoinBetPanel
-                  syncConfigured={syncConfigured}
-                  cloudRole={cloudRole}
-                  roleShortTag={activeRoleShortTag}
-                  actorEmail={cloudUser?.email || cloudEmail}
-                  serverTimeOffsetMs={serverTimeOffsetMs}
-                  totalPlayers={activePlayerCount}
-                  config={baseConfig}
-                  cooldowns={baseCooldowns}
-                  jailStatusMap={baseJailStatus}
-                  playerNamesMap={basePlayerNames}
-                  checkpointNamesMap={checkpointCopyMap}
-                  onToast={showToast}
-                />
+                <div className="rounded-2xl pv-gold-card overflow-hidden">
+                  <button
+                    type="button"
+                    aria-expanded={frontlineOpenSection === 'coinBet'}
+                    onClick={() => {
+                      audioFX.playTick();
+                      setFrontlineOpenSection((prev) => (prev === 'coinBet' ? null : 'coinBet'));
+                    }}
+                    className="w-full min-h-[56px] px-4 py-3 flex items-center justify-between gap-2 text-left active:bg-white/[0.04] transition-colors"
+                  >
+                    <div className="min-w-0">
+                      <div className="font-serif text-[15px] font-extrabold text-gold-200 flex items-center gap-2">
+                        <span aria-hidden="true">🪙</span>
+                        <span>2. 組隊投幣機</span>
+                      </div>
+                      <div className="text-[11px] text-[#b7cfc4] mt-0.5 truncate">
+                        各據點獨立冷卻・1–5 人薑餅幣投幣登記
+                      </div>
+                    </div>
+                    {frontlineOpenSection === 'coinBet' ? (
+                      <ChevronUp className="w-5 h-5 text-gold-300 shrink-0" aria-hidden="true" />
+                    ) : (
+                      <ChevronDown className="w-5 h-5 text-gold-300 shrink-0" aria-hidden="true" />
+                    )}
+                  </button>
+                  {frontlineOpenSection === 'coinBet' && (
+                    <div className="px-2.5 pb-3 pt-1 border-t border-white/10 pv-pop-in">
+                      <TeamCoinBetPanel
+                        syncConfigured={syncConfigured}
+                        cloudRole={cloudRole}
+                        roleShortTag={activeRoleShortTag}
+                        actorEmail={cloudUser?.email || cloudEmail}
+                        serverTimeOffsetMs={serverTimeOffsetMs}
+                        totalPlayers={activePlayerCount}
+                        config={baseConfig}
+                        cooldowns={baseCooldowns}
+                        jailStatusMap={baseJailStatus}
+                        playerNamesMap={basePlayerNames}
+                        checkpointNamesMap={checkpointCopyMap}
+                        onToast={showToast}
+                      />
+                    </div>
+                  )}
+                </div>
               )}
 
-              {/* Frontline Chimney House Bed Overview & Min-Bid Quick Table */}
-              <DuskAuctionPanel
-                key={`dusk-front-${restoreRevision}`}
-                syncConfigured={syncConfigured}
-                liveStatus={liveStatus}
-                cloudRole={cloudRole}
-                roleId={roleId}
-                roleShortTag={activeRoleShortTag}
-                totalPlayers={activePlayerCount}
-                defaultEditorExpanded={false}
-                serverTimeOffsetMs={serverTimeOffsetMs}
-                onOpenCloudLogin={() => openModal('account')}
-                onToast={showToast}
-              />
-            </>
-          )}
+              {/* 3. 道具真偽快查與作廢 */}
+              <div className="rounded-2xl pv-gold-card overflow-hidden">
+                <button
+                  type="button"
+                  aria-expanded={frontlineOpenSection === 'itemCheck'}
+                  onClick={() => {
+                    audioFX.playTick();
+                    setFrontlineOpenSection((prev) => (prev === 'itemCheck' ? null : 'itemCheck'));
+                  }}
+                  className="w-full min-h-[56px] px-4 py-3 flex items-center justify-between gap-2 text-left active:bg-white/[0.04] transition-colors"
+                >
+                  <div className="min-w-0">
+                    <div className="font-serif text-[15px] font-extrabold text-gold-200 flex items-center gap-2">
+                      <span aria-hidden="true">🧪</span>
+                      <span>3. 道具真偽快查與作廢</span>
+                    </div>
+                    <div className="text-[11px] text-[#b7cfc4] mt-0.5 truncate">
+                      查詢公開碼／私碼狀態及現場作廢道具
+                    </div>
+                  </div>
+                  {frontlineOpenSection === 'itemCheck' ? (
+                    <ChevronUp className="w-5 h-5 text-gold-300 shrink-0" aria-hidden="true" />
+                  ) : (
+                    <ChevronDown className="w-5 h-5 text-gold-300 shrink-0" aria-hidden="true" />
+                  )}
+                </button>
+                {frontlineOpenSection === 'itemCheck' && (
+                  <div className="px-2.5 pb-3 pt-1 border-t border-white/10 pv-pop-in">
+                    <StaffItemQuickCheckCard
+                      syncConfigured={syncConfigured}
+                      canOperate={!syncConfigured || cloudRole === 'command' || cloudRole === 'staff' || cloudRole === 'jailer'}
+                      serverTimeOffsetMs={serverTimeOffsetMs}
+                      onToast={showToast}
+                    />
+                  </div>
+                )}
+              </div>
 
-          {/* Shared Item Quick Check & Void */}
-          <StaffItemQuickCheckCard
-            syncConfigured={syncConfigured}
-            canOperate={!syncConfigured || cloudRole === 'command' || cloudRole === 'staff' || cloudRole === 'jailer'}
-            serverTimeOffsetMs={serverTimeOffsetMs}
-            onToast={showToast}
-          />
+              {/* 4. 煙囪屋床位總覽與最低價 */}
+              <div className="rounded-2xl pv-gold-card overflow-hidden">
+                <button
+                  type="button"
+                  aria-expanded={frontlineOpenSection === 'dusk'}
+                  onClick={() => {
+                    audioFX.playTick();
+                    setFrontlineOpenSection((prev) => (prev === 'dusk' ? null : 'dusk'));
+                  }}
+                  className="w-full min-h-[56px] px-4 py-3 flex items-center justify-between gap-2 text-left active:bg-white/[0.04] transition-colors"
+                >
+                  <div className="min-w-0">
+                    <div className="font-serif text-[15px] font-extrabold text-gold-200 flex items-center gap-2">
+                      <span aria-hidden="true">🏠</span>
+                      <span>4. 煙囪屋床位總覽與最低價</span>
+                    </div>
+                    <div className="text-[11px] text-[#b7cfc4] mt-0.5 truncate">
+                      檢視與登記各煙囪屋床位、到場人數及最低價
+                    </div>
+                  </div>
+                  {frontlineOpenSection === 'dusk' ? (
+                    <ChevronUp className="w-5 h-5 text-gold-300 shrink-0" aria-hidden="true" />
+                  ) : (
+                    <ChevronDown className="w-5 h-5 text-gold-300 shrink-0" aria-hidden="true" />
+                  )}
+                </button>
+                {frontlineOpenSection === 'dusk' && (
+                  <div className="px-2.5 pb-3 pt-1 border-t border-white/10 pv-pop-in">
+                    <DuskAuctionPanel
+                      key={`dusk-front-${restoreRevision}`}
+                      syncConfigured={syncConfigured}
+                      liveStatus={liveStatus}
+                      cloudRole={cloudRole}
+                      roleId={roleId}
+                      roleShortTag={activeRoleShortTag}
+                      totalPlayers={activePlayerCount}
+                      defaultEditorExpanded={false}
+                      serverTimeOffsetMs={serverTimeOffsetMs}
+                      onOpenCloudLogin={() => openModal('account')}
+                      onToast={showToast}
+                    />
+                  </div>
+                )}
+              </div>
+            </div>
+          ) : (
+            /* Shared Item Quick Check & Void (GM View) */
+            <StaffItemQuickCheckCard
+              syncConfigured={syncConfigured}
+              canOperate={!syncConfigured || cloudRole === 'command' || cloudRole === 'staff' || cloudRole === 'jailer'}
+              serverTimeOffsetMs={serverTimeOffsetMs}
+              onToast={showToast}
+            />
+          )}
 
           {/* Shared Task Answer Lookup (Privacy Veil Preserved!) */}
           {selectedDirectPuzzle && (
