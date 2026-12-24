@@ -918,22 +918,24 @@ export const AreaControlPanel: React.FC<AreaControlPanelProps> = ({
       </div>
 
       {/* Primary Frontline Tool: 1-5 Player Team Coin Betting Machine (Confidential!) */}
-      <TeamCoinBetPanel
-        syncConfigured={syncConfigured}
-        cloudRole={cloudRole}
-        roleShortTag={roleShortTag}
-        actorEmail={actorEmail}
-        serverTimeOffsetMs={serverTimeOffsetMs}
-        totalPlayers={totalPlayers}
-        config={baseConfig}
-        cooldowns={baseCooldowns}
-        jailStatusMap={jailStatusMap}
-        playerNamesMap={playerNamesMap}
-        checkpointNamesMap={checkpointCopyMap}
-        gmFactionsMap={isCommand && Object.keys(gmFactionsMap).length > 0 ? gmFactionsMap : undefined}
-        overridesMap={isCommand ? overridesMap : undefined}
-        onToast={onToast}
-      />
+      {!frontlineSafeMode && (
+        <TeamCoinBetPanel
+          syncConfigured={syncConfigured}
+          cloudRole={cloudRole}
+          roleShortTag={roleShortTag}
+          actorEmail={actorEmail}
+          serverTimeOffsetMs={serverTimeOffsetMs}
+          totalPlayers={totalPlayers}
+          config={baseConfig}
+          cooldowns={baseCooldowns}
+          jailStatusMap={jailStatusMap}
+          playerNamesMap={playerNamesMap}
+          checkpointNamesMap={checkpointCopyMap}
+          gmFactionsMap={isCommand && Object.keys(gmFactionsMap).length > 0 ? gmFactionsMap : undefined}
+          overridesMap={isCommand ? overridesMap : undefined}
+          onToast={onToast}
+        />
+      )}
 
       {/* GM-Only Cooldown Monitor, Role-Switch Override & Complete Coin Bet Ledger */}
       {isCommand && (
