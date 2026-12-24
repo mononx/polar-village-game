@@ -35,6 +35,8 @@ export interface AreaActionLog {
   stickersAdded: number;
   prevBarrier: number;
   actorRoleTag?: string;
+  playerIds?: string[];
+  cardSerials?: string[];
   createdAtMs?: number;
 }
 
@@ -105,6 +107,20 @@ function sanitizeShortText(raw: unknown, maxLen: number): string | undefined {
   return trimmed || undefined;
 }
 
+function sanitizeStringList(raw: unknown, maxItems = 8, maxLen = 24): string[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const out: string[] = [];
+  for (const item of raw) {
+    if (typeof item !== 'string') continue;
+    const clean = item.trim().slice(0, maxLen);
+    if (clean && !out.includes(clean)) {
+      out.push(clean);
+      if (out.length >= maxItems) break;
+    }
+  }
+  return out.length > 0 ? out : undefined;
+}
+
 function readIndexedInt(collection: unknown, id: CheckpointId, fallback: number): number {
   if (!collection || typeof collection !== 'object') return fallback;
   const raw = Array.isArray(collection)
@@ -132,6 +148,8 @@ function parseSingleAreaLog(fallbackId: string, raw: unknown): AreaActionLog | n
   const prevRaw = typeof obj.prevBarrier === 'number' ? obj.prevBarrier : Number(obj.prevBarrier);
   const prevBarrier = clampBarrier(Number.isFinite(prevRaw) ? Math.floor(prevRaw) : 0);
   const actorRoleTag = sanitizeShortText(obj.actorRoleTag, 32);
+  const playerIds = sanitizeStringList(obj.playerIds);
+  const cardSerials = sanitizeStringList(obj.cardSerials);
   const createdAtMs =
     typeof obj.createdAtMs === 'number' && Number.isFinite(obj.createdAtMs)
       ? Math.max(0, Math.floor(obj.createdAtMs))
@@ -146,6 +164,8 @@ function parseSingleAreaLog(fallbackId: string, raw: unknown): AreaActionLog | n
     stickersAdded,
     prevBarrier,
     ...(actorRoleTag ? { actorRoleTag } : {}),
+    ...(playerIds ? { playerIds } : {}),
+    ...(cardSerials ? { cardSerials } : {}),
     ...(createdAtMs !== undefined ? { createdAtMs } : {}),
   };
 }
@@ -433,6 +453,8 @@ export async function publishAreaBarrierActionInCloud(params: {
   ts: string;
   createdAtMs: number;
   actorRoleTag?: string;
+  playerIds?: string[];
+  cardSerials?: string[];
   fallbackLocalState?: CloudAreaControlState;
 }): Promise<{ ok: true; state: CloudAreaControlState } | { ok: false; error: string }> {
   if (!isLiveSyncConfigured()) {
@@ -450,6 +472,8 @@ export async function publishAreaBarrierActionInCloud(params: {
     ]);
 
     const cleanActor = sanitizeShortText(params.actorRoleTag, 32);
+    const cleanPlayerIds = sanitizeStringList(params.playerIds);
+    const cleanCardSerials = sanitizeStringList(params.cardSerials);
     const cleanLabel = params.label.trim().slice(0, 80);
     const addStickers = clampNonNegInt(params.stickersAdded, 9999);
     const delta = Math.max(
@@ -489,6 +513,8 @@ export async function publishAreaBarrierActionInCloud(params: {
         stickersAdded: addStickers,
         prevBarrier,
         ...(cleanActor ? { actorRoleTag: cleanActor } : {}),
+        ...(cleanPlayerIds ? { playerIds: cleanPlayerIds } : {}),
+        ...(cleanCardSerials ? { cardSerials: cleanCardSerials } : {}),
         createdAtMs,
       };
 

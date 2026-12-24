@@ -33,6 +33,20 @@ import {
   type DecreeTargetTeam,
 } from '../../lib/areaControlSync';
 import { GmEventConfirmPanel } from './GmEventConfirmPanel';
+import { TeamCoinBetPanel } from './TeamCoinBetPanel';
+import { GmBaseSystemMonitorPanel } from './GmBaseSystemMonitorPanel';
+import {
+  DEFAULT_BASE_SYSTEM_CONFIG,
+  createEmptyCooldownsByBase,
+  subscribeBaseSystemForGm,
+  subscribeBaseSystemForStaff,
+  type BaseSystemConfig,
+  type CoinBetLogRecord,
+  type CooldownsByBase,
+  type EffectiveFaction,
+  type PlayerFactionOverride,
+  type PlayerJailStatus,
+} from '../../lib/baseSystem';
 import { BottomSheetModal } from '../ui/BottomSheetModal';
 import {
   AlertTriangle,
@@ -67,6 +81,8 @@ export interface AreaControlPanelProps {
   cloudRole?: StaffCloudRole;
   roleId?: StaffRoleId;
   roleShortTag?: string;
+  actorEmail?: string;
+  totalPlayers?: number;
   serverTimeOffsetMs?: number;
   onOpenCloudLogin?: () => void;
   onToast?: (msg: string) => void;
@@ -151,6 +167,8 @@ export const AreaControlPanel: React.FC<AreaControlPanelProps> = ({
   cloudRole: cloudRoleProp,
   roleId: roleIdProp,
   roleShortTag: roleShortTagProp,
+  actorEmail,
+  totalPlayers,
   serverTimeOffsetMs = 0,
   onOpenCloudLogin,
   onToast,
@@ -175,6 +193,17 @@ export const AreaControlPanel: React.FC<AreaControlPanelProps> = ({
   const roleShortTag =
     roleShortTagProp ?? STAFF_ROLES.find((r) => r.id === roleId)?.shortTag ?? '總控';
   const isCloudStaff = syncConfigured && cloudRole !== 'none';
+  const isCommand = !syncConfigured || cloudRole === 'command';
+  // 前線關主（staff）保密模式：不可見即時結界分數、方向或隊伍陣營
+  const isStaffConfidential = syncConfigured && cloudRole === 'staff';
+
+  const [baseConfig, setBaseConfig] = useState<BaseSystemConfig>({ ...DEFAULT_BASE_SYSTEM_CONFIG });
+  const [baseCooldowns, setBaseCooldowns] = useState<CooldownsByBase>(createEmptyCooldownsByBase);
+  const [jailStatusMap, setJailStatusMap] = useState<Record<string, PlayerJailStatus>>({});
+  const [playerNamesMap, setPlayerNamesMap] = useState<Record<string, string>>({});
+  const [coinLogs, setCoinLogs] = useState<CoinBetLogRecord[]>([]);
+  const [overridesMap, setOverridesMap] = useState<Record<string, PlayerFactionOverride>>({});
+  const [gmFactionsMap, setGmFactionsMap] = useState<Record<string, EffectiveFaction>>({});
 
   const [mode, setMode] = useState<AreaMode>(loadAreaMode);
   const [cpFilter, setCpFilter] = useState<CheckpointFilter>(loadCpFilter);
@@ -298,6 +327,38 @@ export const AreaControlPanel: React.FC<AreaControlPanelProps> = ({
       onError: (err) => setCloudError(err),
     });
   }, [isCloudStaff]);
+
+  useEffect(() => {
+    if (syncConfigured && cloudRole === 'none') {
+      setBaseConfig({ ...DEFAULT_BASE_SYSTEM_CONFIG });
+      setBaseCooldowns(createEmptyCooldownsByBase());
+      setJailStatusMap({});
+      setPlayerNamesMap({});
+      return;
+    }
+    return subscribeBaseSystemForStaff({
+      onConfig: setBaseConfig,
+      onCooldowns: setBaseCooldowns,
+      onJailStatus: setJailStatusMap,
+      onPlayerNames: setPlayerNamesMap,
+      onError: (err) => setCloudError(err),
+    });
+  }, [syncConfigured, cloudRole]);
+
+  useEffect(() => {
+    if (!isCommand) {
+      setCoinLogs([]);
+      setOverridesMap({});
+      setGmFactionsMap({});
+      return;
+    }
+    return subscribeBaseSystemForGm({
+      onCoinLogs: setCoinLogs,
+      onFactionOverrides: setOverridesMap,
+      onGmFactions: setGmFactionsMap,
+      onError: (err) => setCloudError(err),
+    });
+  }, [isCommand]);
 
   useEffect(() => {
     try {
@@ -707,132 +768,189 @@ export const AreaControlPanel: React.FC<AreaControlPanelProps> = ({
           </div>
         )}
 
-        <div className="grid grid-cols-4 gap-1.5 text-center">
-          <div className="rounded-xl bg-navy-900/90 border border-sky-400/50 px-1.5 py-2">
-            <div className="text-[11px] font-bold text-sky-300 whitespace-nowrap">藍隊據點</div>
-            <div className="font-mono tabular-nums text-lg font-extrabold text-white mt-0.5">
-              {mapEval.blueCount}
-            </div>
-          </div>
-          <div className="rounded-xl bg-crimson-900/90 border border-rose-400/50 px-1.5 py-2">
-            <div className="text-[11px] font-bold text-rose-300 whitespace-nowrap">紅隊據點</div>
-            <div className="font-mono tabular-nums text-lg font-extrabold text-white mt-0.5">
-              {mapEval.redCount}
-            </div>
-          </div>
-          <div className="rounded-xl pv-well border-gold-400/45 px-1.5 py-2">
-            <div className="text-[11px] font-bold text-gold-300 whitespace-nowrap">雪橇座位</div>
-            <div className="font-mono tabular-nums text-base font-extrabold text-gold-200 mt-0.5 whitespace-nowrap">
-              {mapEval.sledSeats === 'UNLIMITED' ? '無限' : `${mapEval.sledSeats}席`}
-            </div>
-          </div>
-          <div className="rounded-xl pv-well border-amber-400/45 px-1.5 py-2">
-            <div className="text-[11px] font-bold text-amber-300 whitespace-nowrap">已派貼紙</div>
-            <div className="font-mono tabular-nums text-base font-extrabold text-amber-200 mt-0.5">
-              {totalStickers}
-            </div>
-          </div>
-        </div>
-
-        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-xl pv-twist-well px-3 py-2 text-xs text-[#d3c1cf]">
-          <span>
-            結界總和：
-            <strong className="font-mono tabular-nums text-white ml-0.5">
-              {mapEval.netBarrierSum > 0 ? `+${mapEval.netBarrierSum}` : mapEval.netBarrierSum}
-            </strong>
-          </span>
-          <span>
-            目前領先：
-            <strong
-              className={
-                mapEval.winner === 'blue'
-                  ? 'text-sky-300'
-                  : mapEval.winner === 'red'
-                  ? 'text-rose-300'
-                  : 'text-gold-300'
-              }
-            >
-              {mapEval.winner === 'blue'
-                ? '🔵 藍隊洗心者'
-                : mapEval.winner === 'red'
-                ? '🔴 紅隊壞細路'
-                : '⚖️ 平手比總貼紙'}
-            </strong>
-          </span>
-        </div>
-
-        <div className="grid grid-cols-2 gap-2">
-          <button
-            type="button"
-            onClick={() => void copyBarrierBroadcast()}
-            className="min-h-[44px] py-2 px-2.5 rounded-xl pv-btn-brass text-xs font-extrabold flex items-center justify-center gap-1.5 whitespace-nowrap"
-          >
-            <Copy className="w-4 h-4 shrink-0" aria-hidden="true" />
-            <span>複製戰況廣播</span>
-          </button>
-          <button
-            type="button"
-            disabled={logs.length === 0}
-            onClick={undoLastAction}
-            className="min-h-[44px] py-2 px-2.5 rounded-xl pv-btn-ghost text-xs font-extrabold flex items-center justify-center gap-1.5 disabled:opacity-40 whitespace-nowrap"
-          >
-            <Undo2 className="w-4 h-4 shrink-0" aria-hidden="true" />
-            <span className="font-mono tabular-nums">撤銷上一步 ({logs.length})</span>
-          </button>
-        </div>
-        {copiedMsg && (
-          <div role="status" aria-live="polite" className="text-xs text-emerald-300 font-bold text-center">
-            {copiedMsg}
-          </div>
-        )}
-
-        {/* Compact Status Button for Low-Frequency Settings (Rule Mode & Santa's Decree) */}
-        <div className="pt-2.5 border-t border-white/10">
-          <button
-            type="button"
-            onClick={() => {
-              audioFX.playTick();
-              setSettingsModalOpen(true);
-            }}
-            className={`w-full min-h-[44px] px-3 py-2 rounded-xl border text-xs font-extrabold flex items-center justify-between gap-2 active:scale-[0.98] transition-colors ${
-              decreeFlipId !== null
-                ? 'bg-crimson-900/75 border-gold-400/70 text-gold-200 shadow'
-                : 'pv-btn-ghost text-[#f5f3ea]'
-            }`}
-          >
-            <span className="truncate">
-              ⚙️ 據點設定（{mode === 'rulebook' ? '標準版' : '組隊版'}・
-              {decreeFlipId !== null ? `手令逆轉據點 ${decreeFlipId}` : '未用手令'}）
-            </span>
-            <ChevronRight className="w-4 h-4 text-gold-300 shrink-0" aria-hidden="true" />
-          </button>
-        </div>
-
-        {modeSwitchWarning && logs.length > 0 && (
-          <div
-            role="alert"
-            className="rounded-xl bg-amber-950/80 border border-amber-400/60 px-3 py-2.5 text-xs text-amber-100 flex items-center justify-between gap-2"
-          >
-            <div className="flex items-start gap-2 leading-snug min-w-0">
-              <AlertTriangle className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" aria-hidden="true" />
-              <span>
-                已切換規則版本，但本機已有{' '}
-                <strong className="font-mono tabular-nums">{logs.length} 筆</strong>
-                舊投幣紀錄；請確認全場統一使用同一版本。
+        {isStaffConfidential ? (
+          <div className="rounded-xl bg-amber-950/75 border border-amber-400/50 px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs">
+            <div className="flex items-start gap-2 min-w-0">
+              <Lock className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" aria-hidden="true" />
+              <span className="font-bold text-amber-100 leading-snug">
+                陣營保密模式：結界方向、藍紅據點數與投幣流水帳僅總控可見；登記後請統一派發金色貼紙。
               </span>
             </div>
-            <button
-              type="button"
-              onClick={() => setModeSwitchWarning(false)}
-              className="min-h-[44px] px-3 py-1.5 rounded-xl bg-amber-400/20 border border-amber-300/50 text-amber-100 font-extrabold text-xs shrink-0 whitespace-nowrap active:scale-95"
-            >
-              知道了
-            </button>
+            <div className="rounded-lg pv-well border-amber-400/45 px-2.5 py-1.5 text-center shrink-0">
+              <div className="text-[10px] font-bold text-amber-300 whitespace-nowrap">已派貼紙</div>
+              <div className="font-mono tabular-nums text-sm font-extrabold text-amber-200">
+                {totalStickers}
+              </div>
+            </div>
           </div>
+        ) : (
+          <>
+            <div className="grid grid-cols-4 gap-1.5 text-center">
+              <div className="rounded-xl bg-navy-900/90 border border-sky-400/50 px-1.5 py-2">
+                <div className="text-[11px] font-bold text-sky-300 whitespace-nowrap">藍隊據點</div>
+                <div className="font-mono tabular-nums text-lg font-extrabold text-white mt-0.5">
+                  {mapEval.blueCount}
+                </div>
+              </div>
+              <div className="rounded-xl bg-crimson-900/90 border border-rose-400/50 px-1.5 py-2">
+                <div className="text-[11px] font-bold text-rose-300 whitespace-nowrap">紅隊據點</div>
+                <div className="font-mono tabular-nums text-lg font-extrabold text-white mt-0.5">
+                  {mapEval.redCount}
+                </div>
+              </div>
+              <div className="rounded-xl pv-well border-gold-400/45 px-1.5 py-2">
+                <div className="text-[11px] font-bold text-gold-300 whitespace-nowrap">雪橇座位</div>
+                <div className="font-mono tabular-nums text-base font-extrabold text-gold-200 mt-0.5 whitespace-nowrap">
+                  {mapEval.sledSeats === 'UNLIMITED' ? '無限' : `${mapEval.sledSeats}席`}
+                </div>
+              </div>
+              <div className="rounded-xl pv-well border-amber-400/45 px-1.5 py-2">
+                <div className="text-[11px] font-bold text-amber-300 whitespace-nowrap">已派貼紙</div>
+                <div className="font-mono tabular-nums text-base font-extrabold text-amber-200 mt-0.5">
+                  {totalStickers}
+                </div>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-xl pv-twist-well px-3 py-2 text-xs text-[#d3c1cf]">
+              <span>
+                結界總和：
+                <strong className="font-mono tabular-nums text-white ml-0.5">
+                  {mapEval.netBarrierSum > 0 ? `+${mapEval.netBarrierSum}` : mapEval.netBarrierSum}
+                </strong>
+              </span>
+              <span>
+                目前領先：
+                <strong
+                  className={
+                    mapEval.winner === 'blue'
+                      ? 'text-sky-300'
+                      : mapEval.winner === 'red'
+                      ? 'text-rose-300'
+                      : 'text-gold-300'
+                  }
+                >
+                  {mapEval.winner === 'blue'
+                    ? '🔵 藍隊洗心者'
+                    : mapEval.winner === 'red'
+                    ? '🔴 紅隊壞細路'
+                    : '⚖️ 平手比總貼紙'}
+                </strong>
+              </span>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => void copyBarrierBroadcast()}
+                className="min-h-[44px] py-2 px-2.5 rounded-xl pv-btn-brass text-xs font-extrabold flex items-center justify-center gap-1.5 whitespace-nowrap"
+              >
+                <Copy className="w-4 h-4 shrink-0" aria-hidden="true" />
+                <span>複製戰況廣播</span>
+              </button>
+              <button
+                type="button"
+                disabled={logs.length === 0}
+                onClick={undoLastAction}
+                className="min-h-[44px] py-2 px-2.5 rounded-xl pv-btn-ghost text-xs font-extrabold flex items-center justify-center gap-1.5 disabled:opacity-40 whitespace-nowrap"
+              >
+                <Undo2 className="w-4 h-4 shrink-0" aria-hidden="true" />
+                <span className="font-mono tabular-nums">撤銷上一步 ({logs.length})</span>
+              </button>
+            </div>
+            {copiedMsg && (
+              <div role="status" aria-live="polite" className="text-xs text-emerald-300 font-bold text-center">
+                {copiedMsg}
+              </div>
+            )}
+
+            {/* Compact Status Button for Low-Frequency Settings (Rule Mode & Santa's Decree) */}
+            <div className="pt-2.5 border-t border-white/10">
+              <button
+                type="button"
+                onClick={() => {
+                  audioFX.playTick();
+                  setSettingsModalOpen(true);
+                }}
+                className={`w-full min-h-[44px] px-3 py-2 rounded-xl border text-xs font-extrabold flex items-center justify-between gap-2 active:scale-[0.98] transition-colors ${
+                  decreeFlipId !== null
+                    ? 'bg-crimson-900/75 border-gold-400/70 text-gold-200 shadow'
+                    : 'pv-btn-ghost text-[#f5f3ea]'
+                }`}
+              >
+                <span className="truncate">
+                  ⚙️ 據點設定（{mode === 'rulebook' ? '標準版' : '組隊版'}・
+                  {decreeFlipId !== null ? `手令逆轉據點 ${decreeFlipId}` : '未用手令'}）
+                </span>
+                <ChevronRight className="w-4 h-4 text-gold-300 shrink-0" aria-hidden="true" />
+              </button>
+            </div>
+
+            {modeSwitchWarning && logs.length > 0 && (
+              <div
+                role="alert"
+                className="rounded-xl bg-amber-950/80 border border-amber-400/60 px-3 py-2.5 text-xs text-amber-100 flex items-center justify-between gap-2"
+              >
+                <div className="flex items-start gap-2 leading-snug min-w-0">
+                  <AlertTriangle className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" aria-hidden="true" />
+                  <span>
+                    已切換規則版本，但本機已有{' '}
+                    <strong className="font-mono tabular-nums">{logs.length} 筆</strong>
+                    舊投幣紀錄；請確認全場統一使用同一版本。
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setModeSwitchWarning(false)}
+                  className="min-h-[44px] px-3 py-1.5 rounded-xl bg-amber-400/20 border border-amber-300/50 text-amber-100 font-extrabold text-xs shrink-0 whitespace-nowrap active:scale-95"
+                >
+                  知道了
+                </button>
+              </div>
+            )}
+          </>
         )}
       </div>
 
-      {/* Clear 6-pill Checkpoint Filter Bar */}
+      {/* Primary Frontline Tool: 1-3 Player Team Coin Betting Machine (Confidential!) */}
+      <TeamCoinBetPanel
+        syncConfigured={syncConfigured}
+        cloudRole={cloudRole}
+        roleShortTag={roleShortTag}
+        actorEmail={actorEmail}
+        serverTimeOffsetMs={serverTimeOffsetMs}
+        totalPlayers={totalPlayers}
+        config={baseConfig}
+        cooldowns={baseCooldowns}
+        jailStatusMap={jailStatusMap}
+        playerNamesMap={playerNamesMap}
+        checkpointNamesMap={checkpointCopyMap}
+        gmFactionsMap={isCommand ? gmFactionsMap : undefined}
+        overridesMap={isCommand ? overridesMap : undefined}
+        onToast={onToast}
+      />
+
+      {/* GM-Only Cooldown Monitor, Role-Switch Override & Complete Coin Bet Ledger */}
+      {isCommand && (
+        <GmBaseSystemMonitorPanel
+          syncConfigured={syncConfigured}
+          cloudRole={cloudRole}
+          roleShortTag={roleShortTag}
+          serverTimeOffsetMs={serverTimeOffsetMs}
+          totalPlayers={totalPlayers}
+          config={baseConfig}
+          cooldowns={baseCooldowns}
+          coinLogs={coinLogs}
+          overridesMap={overridesMap}
+          gmFactionsMap={gmFactionsMap}
+          playerNamesMap={playerNamesMap}
+          checkpointNamesMap={checkpointCopyMap}
+          onToast={onToast}
+        />
+      )}
+
+      {/* Clear 6-pill Checkpoint Filter Bar (GM only when live sync enabled) */}
+      {!isStaffConfidential && (
       <div className="rounded-2xl pv-gold-card p-3 space-y-2.5">
         <div className="flex items-center justify-between gap-2 text-xs">
           <span className="font-serif font-extrabold text-gold-200 tracking-wide">📍 只看據點</span>
@@ -871,6 +989,7 @@ export const AreaControlPanel: React.FC<AreaControlPanelProps> = ({
           ))}
         </div>
       </div>
+      )}
 
       {clampNotice && (
         <div
@@ -883,7 +1002,7 @@ export const AreaControlPanel: React.FC<AreaControlPanelProps> = ({
       )}
 
       {/* MODE B: Group Betting Calculator */}
-      {mode === 'meeting' && (
+      {!isStaffConfidential && mode === 'meeting' && (
         <div className="rounded-2xl pv-twist-card p-4 space-y-3.5 text-xs">
           <div className="space-y-1">
             <h3 className="font-serif font-extrabold text-[15px] text-gold-200 tracking-wide">
@@ -1053,7 +1172,7 @@ export const AreaControlPanel: React.FC<AreaControlPanelProps> = ({
       )}
 
       {/* Checkpoint Cards (filtered by cpFilter) */}
-      {visibleCheckpoints.map((cp) => {
+      {!isStaffConfidential && visibleCheckpoints.map((cp) => {
         const pct = getBarrierProgressPercent(cp.barrier);
         const flipped = decreeFlipId === cp.id;
         const flippedOwner: 'blue' | 'red' = resolveDecreeOwner(cp.barrier);
@@ -1177,8 +1296,8 @@ export const AreaControlPanel: React.FC<AreaControlPanelProps> = ({
         );
       })}
 
-      {/* Collapsible Recent Audit Log */}
-      {logs.length > 0 && (
+      {/* Collapsible Recent Audit Log (GM-only when live sync enabled) */}
+      {!isStaffConfidential && logs.length > 0 && (
         <div className="rounded-2xl pv-gold-card p-3 space-y-2.5">
           <button
             type="button"
@@ -1206,6 +1325,9 @@ export const AreaControlPanel: React.FC<AreaControlPanelProps> = ({
                   <span className="min-w-0 truncate">
                     <span className="font-mono tabular-nums text-[#8ea99d] mr-1.5">{l.ts}</span>
                     據點{l.cpId}・{l.label}
+                    {l.cardSerials && l.cardSerials.length > 0
+                      ? ` [${l.cardSerials.map((s) => `${s}號`).join(',')}]`
+                      : ''}
                     {l.actorRoleTag ? ` · ${l.actorRoleTag}` : ''}
                   </span>
                   <span
@@ -1257,22 +1379,24 @@ export const AreaControlPanel: React.FC<AreaControlPanelProps> = ({
         )}
       </div>
 
-      <button
-        type="button"
-        onClick={handleResetTap}
-        className={`w-full min-h-[48px] py-2.5 px-3.5 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 border transition-colors active:scale-[0.98] ${
-          confirmReset
-            ? 'bg-crimson-700 border-amber-300 text-white shadow'
-            : 'pv-btn-ghost border-rose-500/45 text-rose-200'
-        }`}
-      >
-        <RotateCcw className="w-4 h-4 shrink-0" aria-hidden="true" />
-        <span>
-          {confirmReset
-            ? '⚠️ 再點一次確認清空全部據點與紀錄'
-            : '重設 5 據點回初始值（全部 0 分中立）並清空紀錄'}
-        </span>
-      </button>
+      {!isStaffConfidential && (
+        <button
+          type="button"
+          onClick={handleResetTap}
+          className={`w-full min-h-[48px] py-2.5 px-3.5 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 border transition-colors active:scale-[0.98] ${
+            confirmReset
+              ? 'bg-crimson-700 border-amber-300 text-white shadow'
+              : 'pv-btn-ghost border-rose-500/45 text-rose-200'
+          }`}
+        >
+          <RotateCcw className="w-4 h-4 shrink-0" aria-hidden="true" />
+          <span>
+            {confirmReset
+              ? '⚠️ 再點一次確認清空全部據點與紀錄'
+              : '重設 5 據點回初始值（全部 0 分中立）並清空紀錄'}
+          </span>
+        </button>
+      )}
 
       {/* Low-Frequency High-Risk Settings Modal (Rule Version + Santa's Decree) */}
       <BottomSheetModal

@@ -19,6 +19,22 @@ import {
   saveGmSecretWorkspaceFileInCloud,
 } from '../lib/secretWorkspaces';
 import {
+  MAX_TEAM_BET_SIZE,
+  STAFF_CONFIDENTIAL_BET_DONE_MSG,
+  clearPlayerCooldownInCloud,
+  computeBetSteps,
+  evaluateGroupBetDirection,
+  parsePlayerNumberListInput,
+  readLocalBaseSystemStore,
+  resolveMemberEffectiveFaction,
+  setPlayerFactionOverrideInCloud,
+  setPlayerJailStatusInCloud,
+  settleCoinBetLog,
+  submitTeamCoinBet,
+  updateCooldownMinutesInCloud,
+  validateGroupBetEligibility,
+} from '../lib/baseSystem';
+import {
   buildPrizeRecordKey,
   generateRedeemToken,
   isValidPrizeRecordKey,
@@ -815,6 +831,7 @@ describe('Security, Zero-Spoiler, Zero-Leak & RTDB Rules Contracts', () => {
       'players',
       'announcements',
       'areaControlPublic',
+      'baseSystem',
       'itemSystem',
       'snitchSystem',
       'playerBindings',
@@ -832,6 +849,7 @@ describe('Security, Zero-Spoiler, Zero-Leak & RTDB Rules Contracts', () => {
     expect(r.players).toBeDefined();
     expect(r.announcements).toBeDefined();
     expect(r.areaControlPublic).toBeDefined();
+    expect(r.baseSystem).toBeDefined();
     expect(r.itemSystem).toBeDefined();
     expect(r.snitchSystem).toBeDefined();
     expect(r.playerBindings).toBeDefined();
@@ -859,6 +877,7 @@ describe('Security, Zero-Spoiler, Zero-Leak & RTDB Rules Contracts', () => {
     };
     expect(snitch.gmFactions['.read']).not.toBe(true);
     expect(String(snitch.gmFactions['.read'])).toContain('gm@polar-village.hk');
+    expect(String(snitch.gmFactions['.read'])).not.toContain('staff@polar-village.hk');
     expect(String(snitch.gmFactions['.read'])).not.toContain('jailer@polar-village.hk');
     expect(snitch.attempts.$cardSerial['.write']).toContain('!data.exists()');
     expect(snitch.attempts.$cardSerial['.write']).toContain('isJailed');
@@ -3428,6 +3447,268 @@ describe('Workflow 16: 30-50 Dynamic Player Count, 1:2 Randomized Factions & Cus
     expect(parsed.rules.snitchSystem.config['.validate']).toContain('playerCount');
     expect(parsed.rules.snitchSystem.config['.validate']).toContain('>= 30');
     expect(parsed.rules.snitchSystem.config['.validate']).toContain('<= 50');
+  });
+});
+
+describe('Workflow 16: 1-5 Player Auto-Resolved Team Coin Betting, Red-Nose +1 & Per-Base Cooldowns', () => {
+  it('enforces 1-5 player group eligibility, number input parsing, automatic Blue/Red direction from effective factions, Red-Nose +1 step, jail locks, per-base 10m cooldowns, and GM atomic settlement', async () => {
+    const store = new Map<string, string>();
+    vi.stubGlobal('localStorage', {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        store.set(k, String(v));
+      },
+      removeItem: (k: string) => {
+        store.delete(k);
+      },
+      clear: () => store.clear(),
+    });
+
+    try {
+      const t0 = 1_766_500_000_000;
+
+      // 1. Group eligibility rules (max 5 players, >5 rejected) + typed list parser (supports up to 50)
+      expect(MAX_TEAM_BET_SIZE).toBe(5);
+      expect(parsePlayerNumberListInput(' 1, ５、50 99 bad ')).toEqual({
+        valid: ['1', '5', '50'],
+        invalid: ['99', 'bad'],
+      });
+      const fiveOk = validateGroupBetEligibility({
+        rawCardSerials: ['1', '2', '3', '4', '5'],
+        cooldownsForBase: {},
+        jailStatusMap: {},
+        serverNowMs: t0,
+      });
+      expect(fiveOk.ok).toBe(true);
+      const tooMany = validateGroupBetEligibility({
+        rawCardSerials: ['1', '2', '3', '4', '5', '6'],
+        cooldownsForBase: {},
+        jailStatusMap: {},
+        serverNowMs: t0,
+      });
+      expect(tooMany.ok).toBe(false);
+      if (!tooMany.ok) expect(tooMany.reason).toBe('invalid_players');
+
+      // 2. Step calculation with Red-Nose Captain (+1 extra step, max 6)
+      expect(computeBetSteps(3, false)).toBe(3);
+      expect(computeBetSteps(3, true)).toBe(4);
+      expect(computeBetSteps(5, true)).toBe(6);
+
+      // 3. Automatic direction resolution from players' effective factions + role-switch override
+      const gmFactions: Record<string, 'red' | 'blue'> = {
+        '1': 'red',
+        '2': 'red',
+        '3': 'blue',
+        '4': 'red',
+        '6': 'red',
+      };
+      const pureRedWithCaptain = evaluateGroupBetDirection(
+        ['1', '2'].map((s) =>
+          resolveMemberEffectiveFaction({
+            cardSerial: s,
+            gmFactionsMap: gmFactions,
+            overridesMap: {},
+          }),
+        ),
+        undefined,
+        { hasRedNoseCaptain: true },
+      );
+      expect(pureRedWithCaptain).toEqual({ hasBlue: false, direction: '-', steps: 3, delta: -3 });
+
+      const mixedWithBlue = evaluateGroupBetDirection(
+        ['1', '2', '3'].map((s) =>
+          resolveMemberEffectiveFaction({
+            cardSerial: s,
+            gmFactionsMap: gmFactions,
+            overridesMap: {},
+          }),
+        ),
+        undefined,
+        { hasRedNoseCaptain: true },
+      );
+      expect(mixedWithBlue).toEqual({ hasBlue: true, direction: '+', steps: 4, delta: 4 });
+
+      // 4. Mark player 5 as jailed -> blocked from betting
+      await setPlayerJailStatusInCloud({ cardSerial: '5', isJailed: true, serverNowMs: t0 });
+      const jailedAttempt = await submitTeamCoinBet({
+        baseId: 1,
+        cardSerials: ['1', '5'],
+        serverNowMs: t0,
+        actorRoleTag: '關主1',
+        callerIsCommand: false,
+      });
+      expect(jailedAttempt.ok).toBe(false);
+      if (!jailedAttempt.ok) {
+        expect(jailedAttempt.reason).toBe('jailed');
+        expect(jailedAttempt.error).toContain('編號 5');
+      }
+
+      // 5. Frontline staff submits confidential 4-player bet with Red-Nose Captain (+1 => 5 steps)
+      const staffBet = await submitTeamCoinBet({
+        baseId: 1,
+        cardSerials: ['1', '2', '4', '6'],
+        hasRedNoseCaptain: true,
+        serverNowMs: t0,
+        actorRoleTag: '關主1',
+        actorEmail: 'staff@polar-village.hk',
+        callerIsCommand: false,
+      });
+      expect(staffBet.ok).toBe(true);
+      if (staffBet.ok) {
+        expect(staffBet.settled).toBe(false);
+        expect(staffBet.message).toBe(STAFF_CONFIDENTIAL_BET_DONE_MSG);
+        expect(staffBet.message).not.toContain('+');
+        expect(staffBet.message).not.toContain('-');
+        expect(staffBet.message).not.toContain('藍');
+        expect(staffBet.message).not.toContain('紅');
+      }
+
+      const localAfterStaff = readLocalBaseSystemStore();
+      const pendingLog = Object.values(localAfterStaff.coinLogs)[0];
+      expect(pendingLog.status).toBe('pending');
+      expect(pendingLog.stepCount).toBe(5);
+      expect(pendingLog.hasRedNoseCaptain).toBe(true);
+      expect(pendingLog.manualDirection).toBeUndefined();
+      expect(pendingLog.direction).toBeUndefined();
+      expect(pendingLog.hasBlue).toBeUndefined();
+      expect(localAfterStaff.cooldowns[1].player_1.cooldownEndAt).toBe(t0 + 10 * 60 * 1000);
+      expect(localAfterStaff.cooldowns[1].player_6.cooldownEndAt).toBe(t0 + 10 * 60 * 1000);
+
+      // 6. Same player blocked at base 1 while cooling down, but ALLOWED at base 2 (per base × per player!)
+      const blockedRepeat = await submitTeamCoinBet({
+        baseId: 1,
+        cardSerials: ['2', '3'],
+        serverNowMs: t0 + 90_000,
+        actorRoleTag: '關主1',
+        callerIsCommand: false,
+      });
+      expect(blockedRepeat.ok).toBe(false);
+      if (!blockedRepeat.ok) {
+        expect(blockedRepeat.reason).toBe('cooldown');
+        expect(blockedRepeat.error).toContain('編號 2 尚在冷卻中（剩餘 08:30），無法參與組隊');
+      }
+      expect(readLocalBaseSystemStore().cooldowns[1].player_3).toBeUndefined();
+
+      const allowedOtherBase = await submitTeamCoinBet({
+        baseId: 2,
+        cardSerials: ['2'],
+        serverNowMs: t0 + 90_000,
+        actorRoleTag: '關主2',
+        callerIsCommand: false,
+      });
+      expect(allowedOtherBase.ok).toBe(true);
+
+      // 7. GM settles pending log atomically: player 2 has active role-switch to blue -> auto resolves '+' with 5 steps!
+      await setPlayerFactionOverrideInCloud({
+        cardSerial: '2',
+        active: true,
+        faction: 'blue',
+        source: '轉身份道具',
+        serverNowMs: t0,
+      });
+      const firstSettle = await settleCoinBetLog({
+        logId: pendingLog.id,
+        serverNowMs: t0 + 5_000,
+        actorRoleTag: '總控',
+        gmFactionsMap: gmFactions,
+      });
+      expect(firstSettle.ok).toBe(true);
+      if (firstSettle.ok) {
+        expect(firstSettle.alreadySettled).toBe(false);
+        expect(firstSettle.log.direction).toBe('+');
+        expect(firstSettle.log.hasBlue).toBe(true);
+        expect(firstSettle.log.delta).toBe(5);
+      }
+
+      const secondSettle = await settleCoinBetLog({
+        logId: pendingLog.id,
+        serverNowMs: t0 + 6_000,
+        actorRoleTag: '總控',
+        gmFactionsMap: gmFactions,
+      });
+      expect(secondSettle.ok).toBe(true);
+      if (secondSettle.ok) {
+        expect(secondSettle.alreadySettled).toBe(true);
+      }
+
+      // 8. GM clears cooldown & updates cooldown minutes
+      const cleared = await clearPlayerCooldownInCloud({ baseId: 1, playerId: 'player_1' });
+      expect(cleared).toEqual({ ok: true });
+      expect(readLocalBaseSystemStore().cooldowns[1].player_1).toBeUndefined();
+
+      const updatedCd = await updateCooldownMinutesInCloud({
+        cooldownMinutes: 15,
+        serverNowMs: t0 + 10_000,
+      });
+      expect(updatedCd).toEqual({ ok: true, cooldownMinutes: 15 });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+
+    // 9. RTDB rules (supporting 1..50 dynamic player IDs) & confidential UI contracts
+    const rootDir = path.resolve(__dirname, '../..');
+    const setupMd = fs.readFileSync(path.join(rootDir, 'FIREBASE_SETUP.md'), 'utf8');
+    const jsonMatch = setupMd.match(/```json\s*([\s\S]*?)```/);
+    const parsed = JSON.parse(jsonMatch![1]) as {
+      rules: {
+        snitchSystem: { gmFactions: { '.read': string } };
+        baseSystem: {
+          jailStatus: { $playerId: { '.validate': string } };
+          coinLogs: { '.read': string; $logId: { '.write': string; '.validate': string } };
+          gmFactionOverrides: { '.read': string };
+          cooldowns: { $baseId: { $playerId: { '.write': string; '.validate': string } } };
+        };
+      };
+    };
+    expect(parsed.rules.snitchSystem.gmFactions['.read']).toBe(
+      "auth != null && auth.token.email == 'gm@polar-village.hk'",
+    );
+    expect(parsed.rules.baseSystem.jailStatus.$playerId['.validate']).toContain('50');
+    expect(parsed.rules.baseSystem.coinLogs['.read']).toBe(
+      "auth != null && auth.token.email == 'gm@polar-village.hk'",
+    );
+    expect(parsed.rules.baseSystem.gmFactionOverrides['.read']).toBe(
+      "auth != null && auth.token.email == 'gm@polar-village.hk'",
+    );
+    expect(parsed.rules.baseSystem.coinLogs.$logId['.write']).toContain("!newData.hasChild('direction')");
+    expect(parsed.rules.baseSystem.coinLogs.$logId['.write']).toContain("!newData.hasChild('manualDirection')");
+    expect(parsed.rules.baseSystem.coinLogs.$logId['.validate']).toContain('<= 6');
+    expect(parsed.rules.baseSystem.coinLogs.$logId['.validate']).toContain('hasRedNoseCaptain');
+    expect(parsed.rules.baseSystem.cooldowns.$baseId.$playerId['.write']).toContain('50');
+    expect(parsed.rules.baseSystem.cooldowns.$baseId.$playerId['.write']).toContain('jailStatus');
+    expect(parsed.rules.baseSystem.cooldowns.$baseId.$playerId['.write']).toContain('cooldownEndAt');
+
+    const betPanel = fs.readFileSync(
+      path.resolve(__dirname, '../components/gm/TeamCoinBetPanel.tsx'),
+      'utf8',
+    );
+    expect(betPanel).toContain('team-bet-player-input');
+    expect(betPanel).toContain('有紅鼻隊長（+1 格）');
+    expect(betPanel).toContain('MAX_TEAM_BET_SIZE');
+    expect(betPanel).toContain('STAFF_CONFIDENTIAL_BET_DONE_MSG');
+    expect(betPanel).not.toContain('往藍移 (+)');
+    expect(betPanel).not.toContain('往紅移 (−)');
+    expect(betPanel).not.toContain('selectedDirection');
+
+    const parsedArea = parseCloudAreaControl({
+      barriers: { '1': 2, '2': 0, '3': 0, '4': 0, '5': 0 },
+      logs: {
+        l1: {
+          id: 'l1',
+          ts: '12:00:00',
+          cpId: 1,
+          label: '組隊投幣(2人：1號、2號・紅鼻+1)',
+          delta: 3,
+          stickersAdded: 2,
+          prevBarrier: 0,
+          playerIds: ['player_1', 'player_2'],
+          cardSerials: ['1', '2'],
+        },
+      },
+      updatedAtMs: 1_766_500_000_000,
+    });
+    expect(parsedArea?.logs[0]?.playerIds).toEqual(['player_1', 'player_2']);
+    expect(parsedArea?.logs[0]?.cardSerials).toEqual(['1', '2']);
   });
 });
 

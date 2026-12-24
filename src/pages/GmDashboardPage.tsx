@@ -11,6 +11,7 @@ import {
   computeDynamicFactionCounts,
 } from '../lib/playerConfig';
 import {
+  resolveCheckpoints,
   resolveOmenCards,
   resolvePhysicalPuzzle,
   resolveTimelineSteps,
@@ -52,6 +53,19 @@ import { clearAllRiddleClaimsInCloud } from '../lib/secretRiddles';
 import { clearAllGameLedgerInCloud } from '../lib/gmEventLedger';
 import { clearAllSecretScriptClaimsInCloud } from '../lib/secretScriptsGm';
 import { resetCloudAreaControl } from '../lib/areaControlSync';
+import {
+  DEFAULT_BASE_SYSTEM_CONFIG,
+  createEmptyCooldownsByBase,
+  settleCoinBetLog,
+  subscribeBaseSystemForGm,
+  subscribeBaseSystemForStaff,
+  type BaseSystemConfig,
+  type CoinBetLogRecord,
+  type CooldownsByBase,
+  type EffectiveFaction,
+  type PlayerFactionOverride,
+  type PlayerJailStatus,
+} from '../lib/baseSystem';
 import { subscribeSnitchConfig } from '../lib/snitchSystem';
 import {
   clearAllSnitchSubmissionsInCloud,
@@ -69,6 +83,7 @@ import { FORMAL_MISSION_COUNT, PHYSICAL_PUZZLES } from '../data/physicalPuzzles'
 import { SeededAnswerPreview } from '../components/GmPinModal';
 import { ChristmasGarlandDivider } from '../components/ChristmasAtmosphere';
 import { AreaControlPanel } from '../components/gm/AreaControlPanel';
+import { TeamCoinBetPanel } from '../components/gm/TeamCoinBetPanel';
 import { DuskAuctionPanel } from '../components/gm/DuskAuctionPanel';
 import { GmSnitchPanel } from '../components/gm/GmSnitchPanel';
 import { FrontlineJailPanel } from '../components/gm/FrontlineJailPanel';
@@ -483,6 +498,22 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
   const { publicState, staffState, canEdit, editMode, toggleEditMode, openStudio } = useSiteCopy();
   const resolvedTimelineSteps = useMemo(() => resolveTimelineSteps(publicState), [publicState]);
   const resolvedOmenCards = useMemo(() => resolveOmenCards(publicState), [publicState]);
+  const checkpointCopyMap = useMemo(() => {
+    const map = new Map<number, { name: string; location: string }>();
+    for (const cp of resolveCheckpoints(publicState)) {
+      map.set(cp.id, { name: cp.name, location: cp.location });
+    }
+    return map;
+  }, [publicState]);
+
+  const [baseConfig, setBaseConfig] = useState<BaseSystemConfig>({ ...DEFAULT_BASE_SYSTEM_CONFIG });
+  const [baseCooldowns, setBaseCooldowns] = useState<CooldownsByBase>(createEmptyCooldownsByBase);
+  const [baseJailStatus, setBaseJailStatus] = useState<Record<string, PlayerJailStatus>>({});
+  const [basePlayerNames, setBasePlayerNames] = useState<Record<string, string>>({});
+  const [baseCoinLogs, setBaseCoinLogs] = useState<CoinBetLogRecord[]>([]);
+  const [baseOverrides, setBaseOverrides] = useState<Record<string, PlayerFactionOverride>>({});
+  const [baseGmFactions, setBaseGmFactions] = useState<Record<string, EffectiveFaction>>({});
+  const settlingLogIdsRef = useRef<Set<string>>(new Set());
 
   const allDirectPuzzles = useMemo<DirectPuzzleEntry[]>(
     () => [
@@ -791,6 +822,63 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
       },
     });
   }, [unlocked, isGmView, activeModal, gearTab, syncConfigured, isCloudCommand]);
+
+  // Subscribe baseSystem config, cooldowns, jailStatus, and playerNames for staff & GM
+  useEffect(() => {
+    const canReadBaseSystem = cloudRole === 'command' || cloudRole === 'staff';
+    if (!unlocked || (syncConfigured && !canReadBaseSystem)) {
+      setBaseConfig({ ...DEFAULT_BASE_SYSTEM_CONFIG });
+      setBaseCooldowns(createEmptyCooldownsByBase());
+      setBaseJailStatus({});
+      setBasePlayerNames({});
+      return;
+    }
+    return subscribeBaseSystemForStaff({
+      onConfig: setBaseConfig,
+      onCooldowns: setBaseCooldowns,
+      onJailStatus: setBaseJailStatus,
+      onPlayerNames: setBasePlayerNames,
+    });
+  }, [unlocked, syncConfigured, cloudRole]);
+
+  // Subscribe GM-only baseSystem confidential nodes (coinLogs, faction overrides, gmFactions)
+  useEffect(() => {
+    if (!unlocked || !isGmView || !syncConfigured || !isCloudCommand) {
+      setBaseCoinLogs([]);
+      setBaseOverrides({});
+      setBaseGmFactions({});
+      return;
+    }
+    return subscribeBaseSystemForGm({
+      onCoinLogs: setBaseCoinLogs,
+      onFactionOverrides: setBaseOverrides,
+      onGmFactions: setBaseGmFactions,
+    });
+  }, [unlocked, isGmView, syncConfigured, isCloudCommand]);
+
+  // Auto-settle pending frontline coin bets whenever Command GM dashboard is online
+  useEffect(() => {
+    if (!unlocked || !isGmView || !syncConfigured || !isCloudCommand) return;
+    const pending = baseCoinLogs.filter(
+      (log) => log.status === 'pending' && !settlingLogIdsRef.current.has(log.id),
+    );
+    if (pending.length === 0) return;
+
+    for (const log of pending) {
+      settlingLogIdsRef.current.add(log.id);
+      void settleCoinBetLog({
+        logId: log.id,
+        serverNowMs: Date.now() + serverTimeOffsetRef.current,
+        actorRoleTag: roleShortTagRef.current,
+        gmFactionsMap: baseGmFactions,
+        overridesMap: baseOverrides,
+      }).finally(() => {
+        window.setTimeout(() => {
+          settlingLogIdsRef.current.delete(log.id);
+        }, 5000);
+      });
+    }
+  }, [unlocked, isGmView, syncConfigured, isCloudCommand, baseCoinLogs, baseGmFactions, baseOverrides]);
 
   // Login cooldown ticker
   useEffect(() => {
@@ -2209,6 +2297,8 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
             cloudRole={cloudRole}
             roleId="command"
             roleShortTag="總控"
+            actorEmail={cloudUser?.email || cloudEmail}
+            totalPlayers={activePlayerCount}
             serverTimeOffsetMs={serverTimeOffsetMs}
             onOpenCloudLogin={() => openGearModal('maintenance')}
             onToast={showToast}
@@ -2262,6 +2352,24 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
                 onOpenCloudLogin={() => openModal('account')}
                 onToast={showToast}
               />
+
+              {/* Frontline Confidential Team Coin Betting Machine (Staff Only, Hidden From Jailer) */}
+              {!isJailerView && (
+                <TeamCoinBetPanel
+                  syncConfigured={syncConfigured}
+                  cloudRole={cloudRole}
+                  roleShortTag={activeRoleShortTag}
+                  actorEmail={cloudUser?.email || cloudEmail}
+                  serverTimeOffsetMs={serverTimeOffsetMs}
+                  totalPlayers={activePlayerCount}
+                  config={baseConfig}
+                  cooldowns={baseCooldowns}
+                  jailStatusMap={baseJailStatus}
+                  playerNamesMap={basePlayerNames}
+                  checkpointNamesMap={checkpointCopyMap}
+                  onToast={showToast}
+                />
+              )}
 
               {/* Frontline Chimney House Bed Overview & Min-Bid Quick Table */}
               <DuskAuctionPanel

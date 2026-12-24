@@ -414,7 +414,7 @@
         ".write": "auth != null && (auth.token.email == 'gm@polar-village.hk' || auth.token.email == 'staff@polar-village.hk')"
       },
       "gmFactions": {
-        ".read": "auth != null && (auth.token.email == 'gm@polar-village.hk' || auth.token.email == 'staff@polar-village.hk')",
+        ".read": "auth != null && auth.token.email == 'gm@polar-village.hk'",
         ".write": "auth != null && auth.token.email == 'gm@polar-village.hk'"
       },
       "attempts": {
@@ -511,6 +511,52 @@
       ".read": "root.child('liveState/twistUnlocked').val() == true || (auth != null && (auth.token.email == 'gm@polar-village.hk' || auth.token.email == 'staff@polar-village.hk'))",
       ".write": "auth != null && (auth.token.email == 'gm@polar-village.hk' || auth.token.email == 'staff@polar-village.hk')",
       ".validate": "(auth != null && auth.token.email == 'gm@polar-village.hk') || (newData.hasChildren(['barriers', 'updatedAtMs']) && newData.child('updatedAtMs').isNumber())"
+    },
+    "baseSystem": {
+      ".write": "auth != null && auth.token.email == 'gm@polar-village.hk'",
+      "config": {
+        ".read": "auth != null && (auth.token.email == 'gm@polar-village.hk' || auth.token.email == 'staff@polar-village.hk')",
+        ".write": "auth != null && auth.token.email == 'gm@polar-village.hk'",
+        ".validate": "(auth != null && auth.token.email == 'gm@polar-village.hk') || (newData.hasChildren(['cooldownMinutes', 'updatedAtMs']) && newData.child('cooldownMinutes').isNumber() && newData.child('cooldownMinutes').val() >= 1 && newData.child('cooldownMinutes').val() <= 60 && newData.child('updatedAtMs').isNumber())"
+      },
+      "jailStatus": {
+        ".read": "auth != null && (auth.token.email == 'gm@polar-village.hk' || auth.token.email == 'staff@polar-village.hk')",
+        "$playerId": {
+          ".write": "auth != null && (auth.token.email == 'gm@polar-village.hk' || auth.token.email == 'staff@polar-village.hk')",
+          ".validate": "(auth != null && auth.token.email == 'gm@polar-village.hk') || ($playerId.matches(/^player_([1-9]|[1-4][0-9]|50)$/) && newData.hasChildren(['playerId', 'cardSerial', 'isJailed', 'updatedAtMs']) && newData.child('playerId').val() == $playerId && newData.child('isJailed').isBoolean() && newData.child('updatedAtMs').isNumber())"
+        }
+      },
+      "gmFactionOverrides": {
+        ".read": "auth != null && auth.token.email == 'gm@polar-village.hk'",
+        ".write": "auth != null && auth.token.email == 'gm@polar-village.hk'",
+        "$playerId": {
+          ".validate": "(auth != null && auth.token.email == 'gm@polar-village.hk') || !newData.exists() || ($playerId.matches(/^player_([1-9]|[1-4][0-9]|50)$/) && newData.hasChildren(['playerId', 'cardSerial', 'faction', 'active', 'updatedAtMs']) && newData.child('playerId').val() == $playerId && (newData.child('faction').val() == 'red' || newData.child('faction').val() == 'blue') && newData.child('active').isBoolean() && newData.child('updatedAtMs').isNumber())"
+        }
+      },
+      "cooldowns": {
+        ".read": "auth != null && (auth.token.email == 'gm@polar-village.hk' || auth.token.email == 'staff@polar-village.hk')",
+        ".write": "auth != null && auth.token.email == 'gm@polar-village.hk'",
+        "$baseId": {
+          "$playerId": {
+            ".write": "auth != null && (auth.token.email == 'gm@polar-village.hk' || (auth.token.email == 'staff@polar-village.hk' && $baseId.matches(/^[1-5]$/) && $playerId.matches(/^player_([1-9]|[1-4][0-9]|50)$/) && newData.exists() && root.child('baseSystem/jailStatus/' + $playerId + '/isJailed').val() != true && (!data.exists() || data.child('cooldownEndAt').val() <= now)))",
+            ".validate": "(auth != null && auth.token.email == 'gm@polar-village.hk') || (newData.hasChildren(['baseId', 'playerId', 'cardSerial', 'betAtMs', 'betTimeText', 'cooldownEndAt', 'cooldownMinutes', 'lastLogId', 'updatedAtMs']) && newData.child('playerId').val() == $playerId && newData.child('cooldownEndAt').val() == newData.child('betAtMs').val() + newData.child('cooldownMinutes').val() * 60000)",
+            "betAtMs": {
+              ".validate": "(auth != null && auth.token.email == 'gm@polar-village.hk') || (newData.isNumber() && newData.val() >= now - 120000 && newData.val() <= now + 30000)"
+            },
+            "cooldownMinutes": {
+              ".validate": "(auth != null && auth.token.email == 'gm@polar-village.hk') || (newData.isNumber() && newData.val() >= 1 && newData.val() <= 60 && ((root.child('baseSystem/config/cooldownMinutes').exists() && newData.val() == root.child('baseSystem/config/cooldownMinutes').val()) || (!root.child('baseSystem/config/cooldownMinutes').exists() && newData.val() == 10)))"
+            }
+          }
+        }
+      },
+      "coinLogs": {
+        ".read": "auth != null && auth.token.email == 'gm@polar-village.hk'",
+        ".write": "auth != null && auth.token.email == 'gm@polar-village.hk'",
+        "$logId": {
+          ".write": "auth != null && (auth.token.email == 'gm@polar-village.hk' || (auth.token.email == 'staff@polar-village.hk' && !data.exists() && newData.exists() && newData.child('status').val() == 'pending' && !newData.hasChild('direction') && !newData.hasChild('manualDirection') && !newData.hasChild('delta') && !newData.hasChild('hasBlue') && !newData.hasChild('resolvedMembers')))",
+          ".validate": "(auth != null && auth.token.email == 'gm@polar-village.hk') || !newData.exists() || (newData.hasChildren(['id', 'baseId', 'playerIds', 'cardSerials', 'stepCount', 'betAtMs', 'cooldownEndAt', 'status', 'updatedAtMs']) && newData.child('id').val() == $logId && newData.child('baseId').isNumber() && newData.child('baseId').val() >= 1 && newData.child('baseId').val() <= 5 && newData.child('stepCount').isNumber() && newData.child('stepCount').val() >= 1 && newData.child('stepCount').val() <= 6 && (!newData.hasChild('hasRedNoseCaptain') || newData.child('hasRedNoseCaptain').isBoolean()) && (newData.child('status').val() == 'pending' || newData.child('status').val() == 'settled'))"
+        }
+      }
     },
     "siteCopy": {
       ".write": "auth != null && (auth.token.email == 'gm@polar-village.hk' || auth.token.email == 'editor@polar-village.hk')",
@@ -609,7 +655,8 @@
 - 透過 Firebase **Anonymous（匿名登入）** 建立以純數字 `1..50`（開局可調整 `30–50` 人）搭配名字為 Key 之 `players/player_<編號>` 主檔：同名字可跨裝置或重開瀏覽器無縫重入取回原帳號進度，不同名字嘗試綁定相同編號會被拒絕。
 - `personalPlot/vault` 及 `secretScripts/vault` 禁止列出清單：唯有符合資格／首名兌換者先可以讀取正文；《幕後劇本》被人領取後會回傳中性拒絕，**絕對唔會洩漏劇本內容或持有人身份**；另開放全流程測試任務 `personalPlot/missions/t000`、`t000` 測試線索，以及正式 36 題憑 `prizeRedemptions`（且 `ownerUid == auth.uid`、未坐監）於解謎成功後自動將「解謎後線索」收藏至 `personalPlot/unlocks/$cardSerial/clues/$missionId`。
 - `itemSystem` 拆分為公開二元驗證節點 `publicStatus/$publicCode`（`2.1` 僅能讀取 `valid` / `invalid`，無法讀取名稱或次數）、私密核心節點 `secretItems/$secretPin`（寫入必須附帶未坐監且符合 `auth.uid` 綁定的 `lastActorCard`，透過 Transaction 原子扣次 `usedCount + 1`，達 `maxUses` 自動變 `'exhausted'` 且同步封存 `publicStatus`）、與結算紀錄節點 `effectEvents/$eventId`／`usageLogs/$logId`（皆於規則層封鎖坐監玩家寫入）；並支援冪等建立 `TEST-ITEM-01` 與 `TEST-ITEM-02` 測試道具。
-- `snitchSystem/gmFactions` 嚴格禁止任何參加者、關主（於極簡介面）及獄卒讀取；玩家只可寫入 1 筆 `attempts`（預設 3 位、對象不重複且非本人、未坐監）並寫入 `submissions`（單一鎖定狀態 `'used'`，無 Legendary 兌獎）。伺服器規則在 `exposures/$targetCard` **逐一比對**該名目標的猜測陣營與保密庫 `gmFactions/$targetCard/faction`，命中者原子 `+1`（以 `exposedBy/player_<編號>` 去重）；未命中者回傳 `PERMISSION_DENIED` 由前端靜默吞掉，**絕對不向舉報者透露猜中幾位或對錯**。累計達 `5` 次觸發獨立狀態 `isJailed: true`（`jailCount + 1`）；**全體管理人員（`gm` / `staff` / `jailer`）皆可強制坐監（`isJailed: true`）；一般關主（`staff`）嚴格無權將 `isJailed` 改回 `false`，日常放監由獄卒（`jailer@polar-village.hk`）執行，緊急救場可由總控（`gm@polar-village.hk`）於「⚡ 開發者模式」God Mode 執行**，且釋放後保留 `exposedCount` 不會瞬間重抓。
+- `baseSystem`（1～5 人組隊自動判定方向投幣與 10 分鐘獨立冷卻系統）：`cooldowns/$baseId/$playerId` 支援動態 `1..50` 號玩家與每據點獨立冷卻（強制驗證未坐監、禁止前線縮短／刪除）；`coinLogs` 設為 **GM 專屬讀取**，前線關主僅能寫入不含方向／陣營之 `pending` 紀錄（支援選填 `hasRedNoseCaptain` 額外 `+1` 格，上限 `6` 格），由總控後台自動依真實陣營＋`gmFactionOverrides` 轉身份覆寫原子結算並同步推動據點。
+- `snitchSystem/gmFactions` **嚴格限制僅總控（`gm@polar-village.hk`）可讀取**（禁止任何參加者、關主及獄卒讀取）；玩家只可寫入 1 筆 `attempts`（預設 3 位、對象不重複且非本人、未坐監）並寫入 `submissions`（單一鎖定狀態 `'used'`，無 Legendary 兌獎）。伺服器規則在 `exposures/$targetCard` **逐一比對**該名目標的猜測陣營與保密庫 `gmFactions/$targetCard/faction`，命中者原子 `+1`（以 `exposedBy/player_<編號>` 去重）；未命中者回傳 `PERMISSION_DENIED` 由前端靜默吞掉，**絕對不向舉報者透露猜中幾位或對錯**。累計達 `5` 次觸發獨立狀態 `isJailed: true`（`jailCount + 1`）；**全體管理人員（`gm` / `staff` / `jailer`）皆可強制坐監（`isJailed: true`）；一般關主（`staff`）嚴格無權將 `isJailed` 改回 `false`，日常放監由獄卒（`jailer@polar-village.hk`）執行，緊急救場可由總控（`gm@polar-village.hk`）於「⚡ 開發者模式」God Mode 執行**，且釋放後保留 `exposedCount` 不會瞬間重抓。
 - `prizeRedemptions` 與 `gameLedger/claims` 使用 `!data.exists()` 與原子狀態鎖：`pending -> redeemed` 僅允許單向寫入一次；且坐監期間（`isJailed == true`）禁止建立新的 `prizeRedemptions`。
 - 權限邊界：`jailer@polar-village.hk`（獄卒）可讀取 `players`、`snitchSystem/config`、`snitchSystem/roster`、`snitchSystem/exposures`、`duskAuctions`（支援檢視與修改 `0–20` 床位及最低價）、`siteCopy/staff` 及快查／作廢道具，負責日常解除坐監 `isJailed: false`；`staff@polar-village.hk`（關主）可強制坐監、快查／作廢道具、現場核銷兌獎、完整讀寫 `duskAuctions`（煙囪屋床位總覽、統一與單屋 `0–20` 床位自訂、到場人數、最低價及清空本晚紀錄）、協作據點及唯讀公告廣播，**嚴格無權解除坐監**；`editor@polar-village.hk`（文案編輯員）僅可讀寫 `/siteCopy`；`gm@polar-village.hk`（總控）擁有全資料庫最高讀寫權限（God Mode），日常介面維持不顯示解除坐監按鈕，僅於「設定 → ⚡ 開發者」救援模式提供強制釋放與 Raw Data Inspector。
 
