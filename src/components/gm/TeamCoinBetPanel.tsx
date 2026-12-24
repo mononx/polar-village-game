@@ -753,7 +753,7 @@ export const TeamCoinBetPanel: React.FC<TeamCoinBetPanelProps> = ({
           if (!submitting) setConfirmOpen(false);
         }}
         variant="twist"
-        emoji="🪙"
+        emoji="💰"
         title="確認登記投幣"
         subtitle={`據點 ${selectedBaseId}・送出後由系統自動判定方向與格數並保密結算`}
       >

@@ -114,6 +114,7 @@ import {
   ChevronRight,
   ChevronUp,
   Cloud,
+  Coins,
   Copy,
   ExternalLink,
   KeyRound,
@@ -165,7 +166,7 @@ type GearTab = 'items' | 'content' | 'schedule' | 'maintenance' | 'dev';
 type GearContentSub = 'riddles' | 'workspace' | 'clues' | 'redeem';
 type ConsoleRole = 'gm' | 'staff' | 'jailer';
 type DirectPuzzleKind = 'all' | 'web' | 'physical';
-type FrontlineSectionId = 'jail' | 'coinBet' | 'itemCheck' | 'dusk' | null;
+type FrontlineSectionId = 'jail' | 'coinBet' | 'itemCheck' | 'dusk' | 'answers' | null;
 type GmModalId = 'steps' | 'omen' | 'twist' | 'puzzleQr' | 'verify' | 'settings' | 'account' | null;
 
 const VALID_MAIN_TABS: readonly MainTab[] = ['overview', 'rescue', 'broadcast'];
@@ -2402,7 +2403,7 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
                   >
                     <div className="min-w-0">
                       <div className="font-serif text-[15px] font-extrabold text-gold-200 flex items-center gap-2">
-                        <span aria-hidden="true">🪙</span>
+                        <Coins className="w-4 h-4 text-gold-300 shrink-0" aria-hidden="true" />
                         <span>2. 組隊投幣機</span>
                       </div>
                       <div className="text-[11px] text-[#b7cfc4] mt-0.5 truncate">
@@ -2529,9 +2530,43 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
             />
           )}
 
-          {/* Shared Task Answer Lookup (Privacy Veil Preserved!) */}
-          {selectedDirectPuzzle && (
-            <div className="rounded-2xl pv-gold-card p-4 space-y-3.5 text-xs">
+          {/* Shared Task Answer Lookup (5th dropdown card in frontline console; always expanded in GM view) */}
+          {selectedDirectPuzzle && isFrontlineView && (
+            <div className="rounded-2xl pv-gold-card overflow-hidden -mt-1">
+              <button
+                type="button"
+                aria-expanded={frontlineOpenSection === 'answers'}
+                onClick={() => {
+                  audioFX.playTick();
+                  setFrontlineOpenSection((prev) => {
+                    if (prev === 'answers') {
+                      hideAnswerVeil();
+                      return null;
+                    }
+                    return 'answers';
+                  });
+                }}
+                className="w-full min-h-[56px] px-4 py-3 flex items-center justify-between gap-2 text-left active:bg-white/[0.04] transition-colors"
+              >
+                <div className="min-w-0">
+                  <div className="font-serif text-[15px] font-extrabold text-gold-200 flex items-center gap-2">
+                    <span aria-hidden="true">🔍</span>
+                    <span>5. 任務答案備查</span>
+                  </div>
+                  <div className="text-[11px] text-[#b7cfc4] mt-0.5 truncate">
+                    共 {allDirectPuzzles.length} 題（含題號查答案、防偷看遮蔽與 QR 顯示）
+                  </div>
+                </div>
+                {frontlineOpenSection === 'answers' ? (
+                  <ChevronUp className="w-5 h-5 text-gold-300 shrink-0" aria-hidden="true" />
+                ) : (
+                  <ChevronDown className="w-5 h-5 text-gold-300 shrink-0" aria-hidden="true" />
+                )}
+              </button>
+            </div>
+          )}
+          {selectedDirectPuzzle && (!isFrontlineView || frontlineOpenSection === 'answers') && (
+            <div className={`rounded-2xl pv-gold-card p-4 space-y-3.5 text-xs${isFrontlineView ? ' -mt-1.5 pv-pop-in' : ''}`}>
               <div className="flex items-center justify-between gap-2">
                 <h2 className="font-serif font-extrabold text-gold-200 text-base tracking-wide">
                   🔍 任務答案備查
