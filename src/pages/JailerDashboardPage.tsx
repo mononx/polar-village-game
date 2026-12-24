@@ -26,6 +26,7 @@ import {
   JAIL_THRESHOLD,
   formatJailRemainingMMSS,
   getJailEndAtMs,
+  isJailRecordActive,
   type SnitchExposureRecord,
   type SnitchRosterEntry,
 } from '../lib/snitchSystem';
@@ -161,6 +162,25 @@ export const JailerDashboardPage: React.FC<JailerDashboardPageProps> = ({
     );
   };
 
+  const autoReleasedKeysRef = useRef<Set<string>>(new Set());
+
+  useEffect(() => {
+    if (!authorized) return;
+    for (const rec of Object.values(exposures)) {
+      if (!rec.isJailed) continue;
+      const endMs = getJailEndAtMs(rec);
+      if (endMs === undefined || serverNowMs < endMs) continue;
+      const key = `${rec.cardSerial}:${endMs}`;
+      if (autoReleasedKeysRef.current.has(key)) continue;
+      autoReleasedKeysRef.current.add(key);
+      void releaseJailedPlayerInCloud(rec.cardSerial, '倒數屆滿自動放監', serverNowMs).then((res) => {
+        if (!res.ok) {
+          autoReleasedKeysRef.current.delete(key);
+        }
+      });
+    }
+  }, [authorized, exposures, serverNowMs]);
+
   const freePlayersList = useMemo(
     () =>
       Array.from({ length: activePlayerCount }, (_, idx) => {
@@ -169,10 +189,10 @@ export const JailerDashboardPage: React.FC<JailerDashboardPageProps> = ({
         return {
           cardSerial,
           exposedCount: rec?.exposedCount ?? 0,
-          isJailed: Boolean(rec?.isJailed),
+          isJailed: isJailRecordActive(rec, serverNowMs),
         };
       }).filter((p) => !p.isJailed),
-    [exposures, activePlayerCount],
+    [exposures, activePlayerCount, serverNowMs],
   );
 
   useEffect(() => {
@@ -188,29 +208,42 @@ export const JailerDashboardPage: React.FC<JailerDashboardPageProps> = ({
   const jailedList = useMemo(
     () =>
       Object.values(exposures)
-        .filter((rec) => rec.isJailed)
+        .filter((rec) => isJailRecordActive(rec, serverNowMs))
         .sort(
           (a, b) =>
             (a.jailedAtMs ?? 0) - (b.jailedAtMs ?? 0) ||
             Number(a.cardSerial) - Number(b.cardSerial),
         ),
-    [exposures],
+    [exposures, serverNowMs],
   );
 
   const warningList = useMemo(
     () =>
       Object.values(exposures)
-        .filter((rec) => !rec.isJailed && rec.exposedCount >= 3 && rec.exposedCount < JAIL_THRESHOLD)
+        .filter(
+          (rec) =>
+            !isJailRecordActive(rec, serverNowMs) &&
+            rec.exposedCount >= 3 &&
+            rec.exposedCount < JAIL_THRESHOLD,
+        )
         .sort((a, b) => b.exposedCount - a.exposedCount || Number(a.cardSerial) - Number(b.cardSerial)),
-    [exposures],
+    [exposures, serverNowMs],
   );
 
   const releasedList = useMemo(
     () =>
       Object.values(exposures)
-        .filter((rec) => !rec.isJailed && Boolean(rec.releasedAtMs))
-        .sort((a, b) => (b.releasedAtMs ?? 0) - (a.releasedAtMs ?? 0)),
-    [exposures],
+        .filter((rec) => {
+          if (isJailRecordActive(rec, serverNowMs)) return false;
+          if (rec.releasedAtMs) return true;
+          return Boolean(rec.isJailed && getJailEndAtMs(rec) !== undefined);
+        })
+        .sort((a, b) => {
+          const tsA = a.releasedAtMs ?? getJailEndAtMs(a) ?? 0;
+          const tsB = b.releasedAtMs ?? getJailEndAtMs(b) ?? 0;
+          return tsB - tsA;
+        }),
+    [exposures, serverNowMs],
   );
 
   const handleCloudLogin = async (e: React.FormEvent) => {

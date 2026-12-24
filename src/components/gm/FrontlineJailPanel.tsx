@@ -19,6 +19,7 @@ import {
   JAIL_THRESHOLD,
   formatJailRemainingMMSS,
   getJailEndAtMs,
+  isJailRecordActive,
   type SnitchExposureRecord,
   type SnitchRosterEntry,
 } from '../../lib/snitchSystem';
@@ -140,13 +141,13 @@ export const FrontlineJailPanel: React.FC<FrontlineJailPanelProps> = ({
   const jailedList = useMemo(
     () =>
       Object.values(exposures)
-        .filter((rec) => rec.isJailed)
+        .filter((rec) => isJailRecordActive(rec, serverNowMs))
         .sort(
           (a, b) =>
             (a.jailedAtMs ?? 0) - (b.jailedAtMs ?? 0) ||
             Number(a.cardSerial) - Number(b.cardSerial),
         ),
-    [exposures],
+    [exposures, serverNowMs],
   );
 
   const handleLookupSubmit = (e: React.FormEvent) => {
@@ -323,7 +324,7 @@ export const FrontlineJailPanel: React.FC<FrontlineJailPanelProps> = ({
   };
 
   const lookupExposure = lookupSerial ? exposures[lookupSerial] ?? null : null;
-  const lookupIsJailed = Boolean(lookupExposure?.isJailed);
+  const lookupIsJailed = isJailRecordActive(lookupExposure, serverNowMs);
 
   return (
     <div className="space-y-3 text-xs">
