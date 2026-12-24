@@ -167,7 +167,7 @@ type GearTab = 'items' | 'content' | 'schedule' | 'maintenance' | 'dev';
 type GearContentSub = 'riddles' | 'workspace' | 'clues' | 'redeem';
 type ConsoleRole = 'gm' | 'staff' | 'jailer';
 type DirectPuzzleKind = 'all' | 'web' | 'physical';
-type FrontlineSectionId = 'jail' | 'coinBet' | 'itemCheck' | 'dusk' | 'answers' | 'zaWarudo' | null;
+type FrontlineSectionId = 'jail' | 'coinBet' | 'itemCheck' | 'dusk' | 'answers' | 'zaWarudo' | 'areaControl' | null;
 type GmModalId = 'steps' | 'omen' | 'twist' | 'puzzleQr' | 'verify' | 'settings' | 'account' | null;
 
 const VALID_MAIN_TABS: readonly MainTab[] = ['overview', 'rescue', 'broadcast'];
@@ -2555,6 +2555,53 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
                   </div>
                 )}
               </div>
+              {/* 7. 據點結界即時總覽與微調（隱藏重設、手令與機密流水帳） */}
+              {!isJailerView && (
+                <div className="rounded-2xl pv-gold-card overflow-hidden">
+                  <button
+                    type="button"
+                    aria-expanded={frontlineOpenSection === 'areaControl'}
+                    onClick={() => {
+                      audioFX.playTick();
+                      setFrontlineOpenSection((prev) => (prev === 'areaControl' ? null : 'areaControl'));
+                    }}
+                    className="w-full min-h-[56px] px-4 py-3 flex items-center justify-between gap-2 text-left active:bg-white/[0.04] transition-colors"
+                  >
+                    <div className="min-w-0">
+                      <div className="font-serif text-[15px] font-extrabold text-gold-200 flex items-center gap-2">
+                        <span aria-hidden="true">📍</span>
+                        <span>7. 據點結界即時總覽與微調</span>
+                      </div>
+                      <div className="text-[11px] text-[#b7cfc4] mt-0.5 truncate">
+                        即時檢視 5 處據點並單格微調（已隱藏重設與手令）
+                      </div>
+                    </div>
+                    {frontlineOpenSection === 'areaControl' ? (
+                      <ChevronUp className="w-5 h-5 text-gold-300 shrink-0" aria-hidden="true" />
+                    ) : (
+                      <ChevronDown className="w-5 h-5 text-gold-300 shrink-0" aria-hidden="true" />
+                    )}
+                  </button>
+                  {frontlineOpenSection === 'areaControl' && (
+                    <div className="px-2.5 pb-3 pt-1 border-t border-white/10 pv-pop-in">
+                      <AreaControlPanel
+                        key={`area-front-${restoreRevision}`}
+                        syncConfigured={syncConfigured}
+                        liveStatus={liveStatus}
+                        cloudRole={cloudRole}
+                        roleId={roleId}
+                        roleShortTag={activeRoleShortTag}
+                        actorEmail={cloudUser?.email || cloudEmail}
+                        totalPlayers={activePlayerCount}
+                        serverTimeOffsetMs={serverTimeOffsetMs}
+                        frontlineSafeMode
+                        onOpenCloudLogin={() => openModal('account')}
+                        onToast={showToast}
+                      />
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           ) : (
             <div className="space-y-3">

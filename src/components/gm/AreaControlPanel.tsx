@@ -84,6 +84,8 @@ export interface AreaControlPanelProps {
   actorEmail?: string;
   totalPlayers?: number;
   serverTimeOffsetMs?: number;
+  /** Frontline staff safe mode: shows live barrier bars & +/- adjustment while hiding reset, decree flip, and confidential logs. */
+  frontlineSafeMode?: boolean;
   onOpenCloudLogin?: () => void;
   onToast?: (msg: string) => void;
 }
@@ -170,6 +172,7 @@ export const AreaControlPanel: React.FC<AreaControlPanelProps> = ({
   actorEmail,
   totalPlayers,
   serverTimeOffsetMs = 0,
+  frontlineSafeMode = false,
   onOpenCloudLogin,
   onToast,
 }) => {
@@ -194,8 +197,8 @@ export const AreaControlPanel: React.FC<AreaControlPanelProps> = ({
     roleShortTagProp ?? STAFF_ROLES.find((r) => r.id === roleId)?.shortTag ?? '總控';
   const isCloudStaff = syncConfigured && cloudRole !== 'none';
   const isCommand = !syncConfigured || cloudRole === 'command';
-  // 前線關主（staff）保密模式：不可見即時結界分數、方向或隊伍陣營
-  const isStaffConfidential = syncConfigured && cloudRole === 'staff';
+  // 前線關主（staff）保密模式：預設不可見即時結界分數；若啟用 frontlineSafeMode 僅開放結界檢視與微調，隱藏重設／手令與機密流水帳
+  const isStaffConfidential = !frontlineSafeMode && syncConfigured && cloudRole === 'staff';
 
   const [baseConfig, setBaseConfig] = useState<BaseSystemConfig>({ ...DEFAULT_BASE_SYSTEM_CONFIG });
   const [baseCooldowns, setBaseCooldowns] = useState<CooldownsByBase>(createEmptyCooldownsByBase);
@@ -865,26 +868,28 @@ export const AreaControlPanel: React.FC<AreaControlPanelProps> = ({
             )}
 
             {/* Compact Status Button for Low-Frequency Settings (Rule Mode & Santa's Decree) */}
-            <div className="pt-2.5 border-t border-white/10">
-              <button
-                type="button"
-                onClick={() => {
-                  audioFX.playTick();
-                  setSettingsModalOpen(true);
-                }}
-                className={`w-full min-h-[44px] px-3 py-2 rounded-xl border text-xs font-extrabold flex items-center justify-between gap-2 active:scale-[0.98] transition-colors ${
-                  decreeFlipId !== null
-                    ? 'bg-crimson-900/75 border-gold-400/70 text-gold-200 shadow'
-                    : 'pv-btn-ghost text-[#f5f3ea]'
-                }`}
-              >
-                <span className="truncate">
-                  ⚙️ 據點設定（{mode === 'rulebook' ? '標準版' : '組隊版'}・
-                  {decreeFlipId !== null ? `手令逆轉據點 ${decreeFlipId}` : '未用手令'}）
-                </span>
-                <ChevronRight className="w-4 h-4 text-gold-300 shrink-0" aria-hidden="true" />
-              </button>
-            </div>
+            {!frontlineSafeMode && (
+              <div className="pt-2.5 border-t border-white/10">
+                <button
+                  type="button"
+                  onClick={() => {
+                    audioFX.playTick();
+                    setSettingsModalOpen(true);
+                  }}
+                  className={`w-full min-h-[44px] px-3 py-2 rounded-xl border text-xs font-extrabold flex items-center justify-between gap-2 active:scale-[0.98] transition-colors ${
+                    decreeFlipId !== null
+                      ? 'bg-crimson-900/75 border-gold-400/70 text-gold-200 shadow'
+                      : 'pv-btn-ghost text-[#f5f3ea]'
+                  }`}
+                >
+                  <span className="truncate">
+                    ⚙️ 據點設定（{mode === 'rulebook' ? '標準版' : '組隊版'}・
+                    {decreeFlipId !== null ? `手令逆轉據點 ${decreeFlipId}` : '未用手令'}）
+                  </span>
+                  <ChevronRight className="w-4 h-4 text-gold-300 shrink-0" aria-hidden="true" />
+                </button>
+              </div>
+            )}
 
             {modeSwitchWarning && logs.length > 0 && (
               <div
@@ -1002,7 +1007,7 @@ export const AreaControlPanel: React.FC<AreaControlPanelProps> = ({
       )}
 
       {/* MODE B: Group Betting Calculator */}
-      {!isStaffConfidential && mode === 'meeting' && (
+      {!isStaffConfidential && !frontlineSafeMode && mode === 'meeting' && (
         <div className="rounded-2xl pv-twist-card p-4 space-y-3.5 text-xs">
           <div className="space-y-1">
             <h3 className="font-serif font-extrabold text-[15px] text-gold-200 tracking-wide">
@@ -1297,7 +1302,7 @@ export const AreaControlPanel: React.FC<AreaControlPanelProps> = ({
       })}
 
       {/* Collapsible Recent Audit Log (GM-only when live sync enabled) */}
-      {!isStaffConfidential && logs.length > 0 && (
+      {!isStaffConfidential && !frontlineSafeMode && logs.length > 0 && (
         <div className="rounded-2xl pv-gold-card p-3 space-y-2.5">
           <button
             type="button"
@@ -1379,7 +1384,7 @@ export const AreaControlPanel: React.FC<AreaControlPanelProps> = ({
         )}
       </div>
 
-      {!isStaffConfidential && (
+      {!isStaffConfidential && !frontlineSafeMode && (
         <button
           type="button"
           onClick={handleResetTap}
