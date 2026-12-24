@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   ArrowLeft,
@@ -44,6 +44,9 @@ import {
   isValidItemId,
   loadSecretItemForActivationInCloud,
   normalizeItemId,
+  computeWineScore,
+  inferItemEffectType,
+  resolveCurrentGameRound,
   resolveEffectiveItemStatus,
   settleItemEffectEventInCloud,
   subscribeGameItem,
@@ -54,6 +57,7 @@ import {
   type ItemEffectEventRecord,
   type PublicItemAvailability,
 } from '../lib/itemSystem';
+import { evaluateScheduleAt, type GameScheduleState } from '../lib/gameSchedule';
 import { ChristmasGarlandDivider } from '../components/ChristmasAtmosphere';
 import { LiveServerClockBanner } from '../components/LiveServerClockBanner';
 import { BottomSheetModal } from '../components/ui/BottomSheetModal';
@@ -70,6 +74,8 @@ export interface ItemsPageProps {
   serverTimeOffsetMs?: number;
   liveStatus?: LiveConnectionStatus;
   liveSyncError?: string;
+  gameSchedule?: GameScheduleState | null;
+  liveStepIdx?: number | null;
   onBack: () => void;
   onGoToGmLogin?: () => void;
 }
@@ -126,11 +132,28 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
   serverTimeOffsetMs = 0,
   liveStatus = 'unconfigured',
   liveSyncError = '',
+  gameSchedule = null,
+  liveStepIdx = null,
   onBack,
   onGoToGmLogin,
 }) => {
   const syncConfigured = useMemo(() => isLiveSyncConfigured(), []);
   const firebaseCfg = useMemo(() => getFirebaseConfig(), []);
+  const getCurrentGameRound = useCallback(
+    (nowMs: number): 1 | 2 | 3 | 4 => {
+      if (gameSchedule && gameSchedule.phases.length > 0) {
+        const evalRes = evaluateScheduleAt(gameSchedule, nowMs);
+        const phase = evalRes.currentPhase ?? evalRes.nextPhase;
+        return resolveCurrentGameRound({
+          phaseId: phase?.phaseId,
+          phaseName: phase?.phaseName,
+          liveStepIdx,
+        });
+      }
+      return resolveCurrentGameRound({ liveStepIdx });
+    },
+    [gameSchedule, liveStepIdx],
+  );
   const initialIdentity = useMemo(() => loadPlayerIdentity(), []);
   const parsedInitialId = useMemo(
     () => (initialItemId ? extractItemIdFromScan(initialItemId) : ''),
@@ -576,13 +599,16 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
     const verifiedNow = Date.now() + serverTimeOffsetRef.current;
     const effStatus = resolveEffectiveItemStatus(itemRes.item, verifiedNow);
     const canActivate = effStatus === 'valid' && itemRes.item.usedCount < itemRes.item.maxUses;
+    const isWineReadOnly =
+      inferItemEffectType(itemRes.item) === 'wine_aging' &&
+      Boolean(itemRes.item.activatedAtMs || itemRes.item.activatedRound);
 
     setUseActiveId(itemRes.item.id);
     setUseItemData(itemRes.item);
     setUseItemLoaded(true);
     setUseVerifiedAtMs(verifiedNow);
 
-    if (canActivate) {
+    if (canActivate || isWineReadOnly) {
       // Enter Stage 1: Holder Private Preview ("持有者私密預覽") WITHOUT deducting usedCount yet!
       setUseStage('preview');
       setConfirmUseError('');
@@ -666,6 +692,7 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
 
       const res = await useGameItemInCloud({
         itemId: useItemData.id,
+        activatedRound: getCurrentGameRound(now),
         actorCard: effectivePlayerIdentity?.cardSerial,
         actorName: isGmMode
           ? cloudRole === 'command'
@@ -1250,6 +1277,52 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
                   </p>
                 </div>
 
+                {inferItemEffectType(useItemData) === 'extend_puzzle_3m' && (
+                  <div className="rounded-xl bg-amber-950/55 border border-gold-400/45 px-3 py-2 text-[11px] text-amber-100 leading-relaxed font-semibold">
+                    ⏱️ 若你正在作答網頁或實體謎題，可直接於謎題畫面上方點擊「+3m 砸瓦魯多」輸入私碼自動延長該題 3 分鐘（每題限用 1 次）。
+                  </div>
+                )}
+
+                {inferItemEffectType(useItemData) === 'wine_aging' && (() => {
+                  const curRound = getCurrentGameRound(useVerifiedAtMs);
+                  const isActivated = Boolean(useItemData.activatedRound || useItemData.activatedAtMs);
+                  const startRound = useItemData.activatedRound ?? curRound;
+                  const wine = computeWineScore(isActivated ? startRound : null, curRound);
+                  return (
+                    <div className="rounded-xl bg-gradient-to-br from-[#3b0f1e]/90 to-[#1f0811]/90 border border-rose-400/55 p-3 space-y-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11px] font-extrabold text-rose-200">
+                          🍷 葡萄酒陳年計分狀態
+                        </span>
+                        <span className="px-2 py-0.5 rounded-full bg-gold-500/20 border border-gold-400/55 font-mono text-xs font-extrabold text-gold-200">
+                          目前 {wine.totalScore} 分
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-3 gap-1.5 text-center font-mono text-[10.5px]">
+                        <div className="rounded-lg bg-black/40 border border-white/10 py-1.5 px-1">
+                          <div className="text-rose-200/80">起始回合</div>
+                          <div className="font-extrabold text-white mt-0.5">
+                            {isActivated ? `第 ${startRound} 回` : '待啟用'}
+                          </div>
+                        </div>
+                        <div className="rounded-lg bg-black/40 border border-white/10 py-1.5 px-1">
+                          <div className="text-rose-200/80">當前回合</div>
+                          <div className="font-extrabold text-white mt-0.5">第 {curRound} 回</div>
+                        </div>
+                        <div className="rounded-lg bg-black/40 border border-white/10 py-1.5 px-1">
+                          <div className="text-rose-200/80">陳年加成</div>
+                          <div className="font-extrabold text-emerald-300 mt-0.5">+{wine.heldRounds} 分</div>
+                        </div>
+                      </div>
+                      <div className="text-[10.5px] text-rose-100/90 leading-snug">
+                        {isActivated
+                          ? `✅ 已於第 ${startRound} 回合啟用陳年（基礎 1 分，每經過 1 回合 +1 分；中場休整不計入回合）。`
+                          : `立即使用一次即登記於「第 ${curRound} 回合」開始陳年（基礎 1 分，之後每回合 +1 分；中場休整不計入回合）。`}
+                      </div>
+                    </div>
+                  );
+                })()}
+
                 <div className="pt-1.5 border-t border-white/10 space-y-1 text-[11.5px] text-[#cfe3da] font-mono">
                   <div className="flex items-center justify-between gap-2">
                     <span>使用道具玩家：</span>
@@ -1266,7 +1339,17 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
                 </div>
               </div>
 
-              {!canConfirmActivatedUse && !useBusy ? (
+              {inferItemEffectType(useItemData) === 'wine_aging' &&
+              Boolean(useItemData.activatedRound || useItemData.activatedAtMs) &&
+              !canConfirmActivatedUse ? (
+                <button
+                  type="button"
+                  onClick={() => handleCancelActivation(false)}
+                  className="w-full min-h-[48px] rounded-xl pv-btn-ghost font-extrabold text-xs text-gold-200 border border-gold-400/35"
+                >
+                  已了解目前分值・返回查詢
+                </button>
+              ) : !canConfirmActivatedUse && !useBusy ? (
                 <div className="space-y-2.5">
                   <div
                     role="alert"

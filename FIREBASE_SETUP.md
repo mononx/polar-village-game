@@ -341,6 +341,15 @@
           },
           "status": {
             ".validate": "(auth != null && auth.token.email == 'gm@polar-village.hk') || ((newData.val() == 'expired' && (auth.token.email == 'gm@polar-village.hk' || auth.token.email == 'staff@polar-village.hk' || auth.token.email == 'jailer@polar-village.hk' || (data.exists() && data.val() == 'expired'))) || (newData.val() == 'exhausted' && newData.parent().child('usedCount').val() >= newData.parent().child('maxUses').val() && (!data.exists() || data.val() != 'expired' || auth.token.email == 'gm@polar-village.hk' || auth.token.email == 'staff@polar-village.hk' || auth.token.email == 'jailer@polar-village.hk')) || (newData.val() == 'valid' && newData.parent().child('usedCount').val() < newData.parent().child('maxUses').val() && (!data.exists() || data.val() != 'expired' || auth.token.email == 'gm@polar-village.hk' || auth.token.email == 'staff@polar-village.hk' || auth.token.email == 'jailer@polar-village.hk')))"
+          },
+          "effectType": {
+            ".validate": "(auth != null && auth.token.email == 'gm@polar-village.hk') || (newData.isString() && (newData.val() == 'standard' || newData.val() == 'extend_puzzle_3m' || newData.val() == 'wine_aging') && (!data.exists() || newData.val() == data.val()))"
+          },
+          "activatedAtMs": {
+            ".validate": "(auth != null && auth.token.email == 'gm@polar-village.hk') || (newData.isNumber() && newData.val() > 0 && (!data.exists() || newData.val() == data.val()))"
+          },
+          "activatedRound": {
+            ".validate": "(auth != null && auth.token.email == 'gm@polar-village.hk') || (newData.isNumber() && newData.val() >= 1 && newData.val() <= 4 && (!data.exists() || newData.val() == data.val()))"
           }
         }
       },
@@ -634,6 +643,17 @@
     "secretWorkspacesGm": {
       ".read": "auth != null && (auth.token.email == 'gm@polar-village.hk' || auth.token.email == 'staff@polar-village.hk')",
       ".write": "auth != null && auth.token.email == 'gm@polar-village.hk'"
+    },
+    "puzzleExtensions": {
+      ".read": "auth != null && (auth.token.email == 'gm@polar-village.hk' || auth.token.email == 'staff@polar-village.hk' || auth.token.email == 'jailer@polar-village.hk')",
+      ".write": "auth != null && (auth.token.email == 'gm@polar-village.hk' || auth.token.email == 'staff@polar-village.hk' || auth.token.email == 'jailer@polar-village.hk')",
+      "$cardSerial": {
+        "$puzzleSlug": {
+          ".read": "auth != null",
+          ".write": "auth != null && (auth.token.email == 'gm@polar-village.hk' || auth.token.email == 'staff@polar-village.hk' || auth.token.email == 'jailer@polar-village.hk')",
+          ".validate": "(auth != null && auth.token.email == 'gm@polar-village.hk') || (newData.hasChildren(['cardSerial', 'puzzleSlug', 'extraDurationMs', 'grantedAtMs']) && newData.child('extraDurationMs').isNumber() && newData.child('extraDurationMs').val() > 0 && newData.child('extraDurationMs').val() <= 180000)"
+        }
+      }
     }
   }
 }

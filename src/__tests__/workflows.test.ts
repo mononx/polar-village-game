@@ -112,15 +112,19 @@ import {
 } from '../lib/announcements';
 import {
   TESTING_GAME_ITEMS,
+  ZA_WARUDO_EXTEND_MS,
+  computeWineScore,
   ensureTestingItemsInitializedInCloud,
   evaluatePublicItemAvailability,
   extractItemIdFromScan,
   fetchPublicItemAvailabilityOnce,
+  inferItemEffectType,
   isValidItemId,
   loadSecretItemForActivationInCloud,
   parseGameItemRecord,
   parseItemUsageLogs,
   readLocalFallbackEffectEventsMap,
+  resolveCurrentGameRound,
   resolveEffectiveItemStatus,
   settleItemEffectEventInCloud,
   subscribePublicItemAvailability,
@@ -186,7 +190,12 @@ import {
 } from '../lib/siteCopy';
 import type { FirebaseWebConfig } from '../lib/firebaseConfig';
 import { deletePrizeRedemptionInCloud } from '../lib/prizeRedemptionGm';
-import { computeRemainingMs } from '../lib/storage';
+import {
+  computeRemainingMs,
+  decodeCompactMeta,
+  encodeCompactMeta,
+  mergeStrictestCandidates,
+} from '../lib/storage';
 import {
   CHECKPOINT_MAX_BARRIER,
   CHECKPOINT_MIN_BARRIER,
@@ -4079,6 +4088,61 @@ describe('Jail timer, $5 bail settlement, and overtime controls', () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+});
+
+describe('N-30 砸瓦魯多 & N-31 葡萄酒 mechanics', () => {
+  it('infers effect types, maps twist break to Round 2 (rounds 1-4 only), computes wine score, and preserves +3m extraDurationMs across F5 codec/merge', () => {
+    expect(ZA_WARUDO_EXTEND_MS).toBe(180_000);
+
+    expect(inferItemEffectType({ id: 'N-30', publicCode: 'N-30', name: '砸瓦魯多' })).toBe('extend_puzzle_3m');
+    expect(inferItemEffectType({ id: 'ITEM-01', publicCode: 'PUB-01', name: '神秘道具（砸瓦魯多）' })).toBe('extend_puzzle_3m');
+    expect(inferItemEffectType({ id: 'N-31', publicCode: 'N-31', name: '葡萄酒' })).toBe('wine_aging');
+    expect(inferItemEffectType({ id: 'ITEM-02', publicCode: 'PUB-02', name: '陳年葡萄酒' })).toBe('wine_aging');
+    expect(inferItemEffectType({ id: 'ITEM-03', publicCode: 'PUB-03', name: '一般卡' })).toBe('standard');
+
+    // Only 4 rounds: twist break does NOT count as a round
+    expect(resolveCurrentGameRound({ phaseId: 'r1-day' })).toBe(1);
+    expect(resolveCurrentGameRound({ phaseId: 'r2-night' })).toBe(2);
+    expect(resolveCurrentGameRound({ phaseId: 'twist', phaseName: '中場真相休整' })).toBe(2);
+    expect(resolveCurrentGameRound({ liveStepIdx: 6 })).toBe(2);
+    expect(resolveCurrentGameRound({ phaseId: 'r3-day' })).toBe(3);
+    expect(resolveCurrentGameRound({ phaseId: 'r4-final2' })).toBe(4);
+
+    // Wine scoring: base 1 + held rounds
+    expect(computeWineScore(1, 1)).toEqual({ baseScore: 1, heldRounds: 0, totalScore: 1 });
+    expect(computeWineScore(1, 2)).toEqual({ baseScore: 1, heldRounds: 1, totalScore: 2 });
+    expect(computeWineScore(1, 3)).toEqual({ baseScore: 1, heldRounds: 2, totalScore: 3 });
+    expect(computeWineScore(1, 4)).toEqual({ baseScore: 1, heldRounds: 3, totalScore: 4 });
+    expect(computeWineScore(3, 2)).toEqual({ baseScore: 1, heldRounds: 0, totalScore: 1 });
+
+    // Storage compact codec & merge preserve extraDurationMs (+3m) and zaWarudoPin across F5
+    const base = {
+      puzzleId: 'test-p1',
+      status: 'playing' as const,
+      startedAtMs: 1_000_000,
+      durationMs: 300_000,
+      solvedAtMs: null,
+      cooldownUntilMs: null,
+      reloadCount: 0,
+      resetCount: 0,
+      seedNum: 1234,
+    };
+    const extended = {
+      ...base,
+      durationMs: 300_000 + ZA_WARUDO_EXTEND_MS,
+      extraDurationMs: ZA_WARUDO_EXTEND_MS,
+      zaWarudoPin: 'N-30-A',
+    };
+    const decoded = decodeCompactMeta('test-p1', encodeCompactMeta(extended));
+    expect(decoded?.durationMs).toBe(480_000);
+    expect(decoded?.extraDurationMs).toBe(180_000);
+    expect(decoded?.zaWarudoPin).toBe('N-30-A');
+
+    const merged = mergeStrictestCandidates([base, extended]);
+    expect(merged.durationMs).toBe(480_000);
+    expect(merged.extraDurationMs).toBe(180_000);
+    expect(merged.zaWarudoPin).toBe('N-30-A');
   });
 });
 

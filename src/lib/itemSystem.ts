@@ -32,6 +32,9 @@ const ITEM_ID_RE = /^[A-Z0-9][A-Z0-9_-]{2,31}$/;
 const EFFECT_EVENT_ID_RE = /^[a-zA-Z0-9_-]{6,64}$/;
 
 export type ItemStatus = 'valid' | 'exhausted' | 'expired';
+export type ItemEffectType = 'standard' | 'extend_puzzle_3m' | 'wine_aging';
+
+export const ZA_WARUDO_EXTEND_MS = 3 * 60 * 1000;
 
 export interface GameItemRecord {
   id: string;
@@ -44,6 +47,9 @@ export interface GameItemRecord {
   lastUsedAt: number | null;
   lastUsedBy?: string;
   expiresAt?: number | null;
+  effectType?: ItemEffectType;
+  activatedAtMs?: number | null;
+  activatedRound?: number | null;
   updatedAtMs: number;
 }
 
@@ -153,6 +159,72 @@ export function extractItemIdFromScan(raw: string): string {
 export function sanitizeItemStatus(raw: unknown): ItemStatus {
   if (raw === 'exhausted' || raw === 'expired' || raw === 'valid') return raw;
   return 'valid';
+}
+
+export function sanitizeItemEffectType(raw: unknown): ItemEffectType | undefined {
+  if (raw === 'standard' || raw === 'extend_puzzle_3m' || raw === 'wine_aging') return raw;
+  return undefined;
+}
+
+export function inferItemEffectType(
+  item: Pick<GameItemRecord, 'id' | 'publicCode' | 'name' | 'effectType'> | null | undefined,
+): ItemEffectType {
+  if (!item) return 'standard';
+  if (item.effectType && item.effectType !== 'standard') return item.effectType;
+  if (item.effectType === 'standard') return 'standard';
+  const hay = `${item.id} ${item.publicCode} ${item.name}`.toUpperCase();
+  if (hay.includes('N-30') || hay.includes('N30') || hay.includes('砸瓦魯多') || hay.includes('THE WORLD')) {
+    return 'extend_puzzle_3m';
+  }
+  if (hay.includes('N-31') || hay.includes('N31') || hay.includes('葡萄酒')) {
+    return 'wine_aging';
+  }
+  return 'standard';
+}
+
+/**
+ * Resolves the current game round strictly within 1..4.
+ * The mid-game twist break between Round 2 and Round 3 does NOT count as a round
+ * (returns 2 until Round 3 actually begins).
+ */
+export function resolveCurrentGameRound(params: {
+  phaseId?: string | null;
+  phaseName?: string | null;
+  liveStepIdx?: number | null;
+}): 1 | 2 | 3 | 4 {
+  const pid = (params.phaseId ?? '').toLowerCase();
+  const pname = params.phaseName ?? '';
+  if (pid.startsWith('r4') || pname.includes('第四回合') || pname.includes('最後決戰')) return 4;
+  if (pid.startsWith('r3') || pname.includes('第三回合')) return 3;
+  if (pid === 'twist' || pname.includes('中場') || pname.includes('真相') || pname.includes('休整')) return 2;
+  if (pid.startsWith('r2') || pname.includes('第二回合')) return 2;
+  if (pid.startsWith('r1') || pname.includes('第一回合')) return 1;
+
+  const idx = params.liveStepIdx;
+  if (typeof idx === 'number' && Number.isFinite(idx)) {
+    // TIMELINE_STEPS: 0-2 R1, 3-5 R2, 6 twist (counts as R2), 7-9 R3, 10-11 R4
+    if (idx >= 10) return 4;
+    if (idx >= 7) return 3;
+    if (idx >= 3) return 2;
+  }
+  return 1;
+}
+
+export function computeWineScore(
+  activatedRound: number | null | undefined,
+  currentRound: number,
+): { baseScore: number; heldRounds: number; totalScore: number } {
+  const baseScore = 1;
+  const start =
+    typeof activatedRound === 'number' && Number.isFinite(activatedRound)
+      ? Math.max(1, Math.min(4, Math.floor(activatedRound)))
+      : null;
+  const cur = Math.max(1, Math.min(4, Math.floor(Number.isFinite(currentRound) ? currentRound : 1)));
+  if (start === null) {
+    return { baseScore, heldRounds: 0, totalScore: baseScore };
+  }
+  const heldRounds = Math.max(0, cur - start);
+  return { baseScore, heldRounds, totalScore: baseScore + heldRounds };
 }
 
 export function resolveEffectiveItemStatus(
@@ -268,6 +340,20 @@ export function parseGameItemRecord(
       ? Math.floor(obj.expiresAt)
       : null;
 
+  const effectType = sanitizeItemEffectType(obj.effectType);
+
+  const activatedAtMs =
+    typeof obj.activatedAtMs === 'number' && Number.isFinite(obj.activatedAtMs) && obj.activatedAtMs > 0
+      ? Math.floor(obj.activatedAtMs)
+      : null;
+
+  const actRoundRaw =
+    typeof obj.activatedRound === 'number' ? obj.activatedRound : Number(obj.activatedRound);
+  const activatedRound =
+    Number.isFinite(actRoundRaw) && actRoundRaw >= 1 && actRoundRaw <= 4
+      ? Math.floor(actRoundRaw)
+      : null;
+
   const updatedAtMs =
     typeof obj.updatedAtMs === 'number' && Number.isFinite(obj.updatedAtMs)
       ? Math.max(0, Math.floor(obj.updatedAtMs))
@@ -295,6 +381,9 @@ export function parseGameItemRecord(
     lastUsedAt,
     ...(lastUsedBy ? { lastUsedBy } : {}),
     ...(expiresAt ? { expiresAt } : {}),
+    ...(effectType ? { effectType } : {}),
+    ...(activatedAtMs !== null ? { activatedAtMs } : {}),
+    ...(activatedRound !== null ? { activatedRound } : {}),
     updatedAtMs,
   };
 }
@@ -1065,6 +1154,7 @@ export async function useGameItemInCloud(params: {
   targetCard?: string;
   anonymousActor?: boolean;
   faceToFaceConfirmed?: boolean;
+  activatedRound?: number;
   nowMs?: number;
 }): Promise<
   | { ok: true; item: GameItemRecord; effectEvent: ItemEffectEventRecord }
@@ -1192,12 +1282,19 @@ export async function useGameItemInCloud(params: {
     }
     const nextUsed = Math.min(current.maxUses, current.usedCount + 1);
     const nextStatus: ItemStatus = nextUsed >= current.maxUses ? 'exhausted' : 'valid';
+    const isWine = inferItemEffectType(current) === 'wine_aging';
+    const clampedRound =
+      typeof params.activatedRound === 'number' && Number.isFinite(params.activatedRound)
+        ? Math.max(1, Math.min(4, Math.floor(params.activatedRound)))
+        : 1;
     const updated: GameItemRecord = {
       ...current,
       usedCount: nextUsed,
       status: nextStatus,
       lastUsedAt: nowMs,
       lastUsedBy: actorLabel,
+      ...(isWine && !current.activatedAtMs ? { activatedAtMs: nowMs } : {}),
+      ...(isWine && !current.activatedRound ? { activatedRound: clampedRound } : {}),
       updatedAtMs: nowMs,
     };
     map[normId] = updated;
@@ -1301,6 +1398,19 @@ export async function useGameItemInCloud(params: {
       ) as Record<string, unknown>;
       const nextUsed = current.usedCount + 1;
       const nextStatus: ItemStatus = nextUsed >= current.maxUses ? 'exhausted' : 'valid';
+      const isWine = inferItemEffectType(current) === 'wine_aging';
+      const clampedRound =
+        typeof params.activatedRound === 'number' && Number.isFinite(params.activatedRound)
+          ? Math.max(1, Math.min(4, Math.floor(params.activatedRound)))
+          : 1;
+      const existingActAt =
+        typeof rawObj.activatedAtMs === 'number' && Number.isFinite(rawObj.activatedAtMs) && rawObj.activatedAtMs > 0
+          ? Math.floor(rawObj.activatedAtMs)
+          : null;
+      const existingActRound =
+        typeof rawObj.activatedRound === 'number' && Number.isFinite(rawObj.activatedRound)
+          ? Math.max(1, Math.min(4, Math.floor(rawObj.activatedRound)))
+          : null;
 
       return {
         id: typeof rawObj.id === 'string' ? rawObj.id : current.id,
@@ -1317,6 +1427,17 @@ export async function useGameItemInCloud(params: {
           : {}),
         ...(typeof rawObj.expiresAt === 'number' && Number.isFinite(rawObj.expiresAt)
           ? { expiresAt: rawObj.expiresAt }
+          : {}),
+        ...(current.effectType ? { effectType: current.effectType } : {}),
+        ...(existingActAt !== null
+          ? { activatedAtMs: existingActAt }
+          : isWine
+          ? { activatedAtMs: nowMs }
+          : {}),
+        ...(existingActRound !== null
+          ? { activatedRound: existingActRound }
+          : isWine
+          ? { activatedRound: clampedRound }
           : {}),
         updatedAtMs: nowMs,
       };

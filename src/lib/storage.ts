@@ -25,6 +25,8 @@ export interface PuzzleSession<TState = unknown> {
   reloadCount: number;
   resetCount: number;
   seedNum: number | null;
+  extraDurationMs?: number;
+  zaWarudoPin?: string;
   summaryNote?: string;
   puzzleState?: TState;
 }
@@ -41,7 +43,7 @@ function keyFor(puzzleId: string) {
 }
 
 export function encodeCompactMeta(s: PuzzleSession): string {
-  return [
+  const base = [
     'pv1',
     s.status,
     s.startedAtMs ?? 0,
@@ -53,15 +55,21 @@ export function encodeCompactMeta(s: PuzzleSession): string {
     s.seedNum ?? 0,
     encodeURIComponent(s.summaryNote ?? ''),
     s.claimedAtMs ?? 0,
-  ].join('|');
+  ];
+  if ((s.extraDurationMs && s.extraDurationMs > 0) || s.zaWarudoPin) {
+    base.push(s.extraDurationMs ?? 0, encodeURIComponent(s.zaWarudoPin ?? ''));
+  }
+  return base.join('|');
 }
 
 export function decodeCompactMeta(puzzleId: string, raw: string): PuzzleSession | null {
   if (typeof raw !== 'string') return null;
   const p = raw.split('|');
-  if ((p.length !== 10 && p.length !== 11) || p[0] !== 'pv1') return null;
+  if ((p.length < 10 || p.length > 13) || p[0] !== 'pv1') return null;
   const status = p[1] as PuzzleStatus;
   if (!['ready', 'playing', 'solved', 'timeout'].includes(status)) return null;
+  const extraDurationMs = p.length >= 12 ? Number(p[11]) || 0 : 0;
+  const zaWarudoPin = p.length >= 13 && p[12] ? decodeURIComponent(p[12]) : undefined;
   return {
     puzzleId,
     status,
@@ -73,6 +81,8 @@ export function decodeCompactMeta(puzzleId: string, raw: string): PuzzleSession 
     reloadCount: Number(p[6]) || 0,
     resetCount: Number(p[7]) || 0,
     seedNum: Number(p[8]) || null,
+    ...(extraDurationMs > 0 ? { extraDurationMs } : {}),
+    ...(zaWarudoPin ? { zaWarudoPin } : {}),
     summaryNote: p[9] ? decodeURIComponent(p[9]) : undefined,
   };
 }
@@ -230,6 +240,17 @@ export function mergeStrictestCandidates<TState>(
     }
     if (c.seedNum && !chosen.seedNum) {
       chosen.seedNum = c.seedNum;
+    }
+    if ((c.extraDurationMs || 0) > (chosen.extraDurationMs || 0)) {
+      chosen.extraDurationMs = c.extraDurationMs;
+      if (c.durationMs > chosen.durationMs) {
+        chosen.durationMs = c.durationMs;
+      }
+      if (c.zaWarudoPin) {
+        chosen.zaWarudoPin = c.zaWarudoPin;
+      }
+    } else if (c.zaWarudoPin && !chosen.zaWarudoPin) {
+      chosen.zaWarudoPin = c.zaWarudoPin;
     }
     if (c.summaryNote && !chosen.summaryNote) {
       chosen.summaryNote = c.summaryNote;

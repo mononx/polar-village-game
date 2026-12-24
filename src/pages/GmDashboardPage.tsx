@@ -85,6 +85,7 @@ import { SeededAnswerPreview } from '../components/GmPinModal';
 import { ChristmasGarlandDivider } from '../components/ChristmasAtmosphere';
 import { AreaControlPanel } from '../components/gm/AreaControlPanel';
 import { TeamCoinBetPanel } from '../components/gm/TeamCoinBetPanel';
+import { ZaWarudoExtendPanel } from '../components/gm/ZaWarudoExtendPanel';
 import { DuskAuctionPanel } from '../components/gm/DuskAuctionPanel';
 import { GmSnitchPanel } from '../components/gm/GmSnitchPanel';
 import { FrontlineJailPanel } from '../components/gm/FrontlineJailPanel';
@@ -166,7 +167,7 @@ type GearTab = 'items' | 'content' | 'schedule' | 'maintenance' | 'dev';
 type GearContentSub = 'riddles' | 'workspace' | 'clues' | 'redeem';
 type ConsoleRole = 'gm' | 'staff' | 'jailer';
 type DirectPuzzleKind = 'all' | 'web' | 'physical';
-type FrontlineSectionId = 'jail' | 'coinBet' | 'itemCheck' | 'dusk' | 'answers' | null;
+type FrontlineSectionId = 'jail' | 'coinBet' | 'itemCheck' | 'dusk' | 'answers' | 'zaWarudo' | null;
 type GmModalId = 'steps' | 'omen' | 'twist' | 'puzzleQr' | 'verify' | 'settings' | 'account' | null;
 
 const VALID_MAIN_TABS: readonly MainTab[] = ['overview', 'rescue', 'broadcast'];
@@ -2519,15 +2520,63 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
                   </div>
                 )}
               </div>
+              {/* 6. 砸瓦魯多遠端加時 (+3m) */}
+              <div className="rounded-2xl pv-gold-card overflow-hidden">
+                <button
+                  type="button"
+                  aria-expanded={frontlineOpenSection === 'zaWarudo'}
+                  onClick={() => {
+                    audioFX.playTick();
+                    setFrontlineOpenSection((prev) => (prev === 'zaWarudo' ? null : 'zaWarudo'));
+                  }}
+                  className="w-full min-h-[56px] px-4 py-3 flex items-center justify-between gap-2 text-left active:bg-white/[0.04] transition-colors"
+                >
+                  <div className="min-w-0">
+                    <div className="font-serif text-[15px] font-extrabold text-gold-200 flex items-center gap-2">
+                      <span aria-hidden="true">⏱️</span>
+                      <span>6. 砸瓦魯多遠端加時 (+3m)</span>
+                    </div>
+                    <div className="text-[11px] text-[#b7cfc4] mt-0.5 truncate">
+                      玩家解題中出示 N-30，輸入編號與題目即時 +3 分鐘
+                    </div>
+                  </div>
+                  {frontlineOpenSection === 'zaWarudo' ? (
+                    <ChevronUp className="w-5 h-5 text-gold-300 shrink-0" aria-hidden="true" />
+                  ) : (
+                    <ChevronDown className="w-5 h-5 text-gold-300 shrink-0" aria-hidden="true" />
+                  )}
+                </button>
+                {frontlineOpenSection === 'zaWarudo' && (
+                  <div className="px-2.5 pb-3 pt-1 border-t border-white/10 pv-pop-in">
+                    <ZaWarudoExtendPanel
+                      grantedByLabel={activeRoleShortTag || '關主'}
+                      serverTimeOffsetMs={serverTimeOffsetMs}
+                    />
+                  </div>
+                )}
+              </div>
             </div>
           ) : (
-            /* Shared Item Quick Check & Void (GM View) */
-            <StaffItemQuickCheckCard
-              syncConfigured={syncConfigured}
-              canOperate={!syncConfigured || cloudRole === 'command' || cloudRole === 'staff' || cloudRole === 'jailer'}
-              serverTimeOffsetMs={serverTimeOffsetMs}
-              onToast={showToast}
-            />
+            <div className="space-y-3">
+              {/* Shared Item Quick Check & Void (GM View) */}
+              <StaffItemQuickCheckCard
+                syncConfigured={syncConfigured}
+                canOperate={!syncConfigured || cloudRole === 'command' || cloudRole === 'staff' || cloudRole === 'jailer'}
+                serverTimeOffsetMs={serverTimeOffsetMs}
+                onToast={showToast}
+              />
+              {/* GM Direct Za Warudo +3m Remote Extend */}
+              <div className="rounded-2xl pv-gold-card p-3 space-y-2">
+                <div className="font-serif text-base font-extrabold text-gold-200 px-1 flex items-center gap-2">
+                  <span aria-hidden="true">⏱️</span>
+                  <span>砸瓦魯多遠端加時 (+3 分鐘)</span>
+                </div>
+                <ZaWarudoExtendPanel
+                  grantedByLabel={activeRoleShortTag || 'GM'}
+                  serverTimeOffsetMs={serverTimeOffsetMs}
+                />
+              </div>
+            </div>
           )}
 
           {/* Shared Task Answer Lookup (5th dropdown card in frontline console; always expanded in GM view) */}

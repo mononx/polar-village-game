@@ -1149,6 +1149,8 @@ export const App: React.FC = () => {
                 serverTimeOffsetMs={serverTimeOffsetMs}
                 liveStatus={liveStatus}
                 liveSyncError={liveSyncError}
+                gameSchedule={gameSchedule}
+                liveStepIdx={liveClock?.stepIdx ?? null}
                 onBack={backToHomeOrGm}
                 onGoToGmLogin={() => navigate('#/gm')}
               />
