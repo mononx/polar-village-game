@@ -1059,7 +1059,7 @@ describe('Personal Plot & Clue Vault (Zero-Spoiler Crypto, Parsers & RTDB Rules)
       expect(personalPlot).not.toContain(kw);
     }
 
-    expect(cluesPage).toContain('redeemMissionClueInCloud');
+    expect(cluesPage).not.toContain('輸入任務驗證碼');
     expect(cluesPage).toContain('已知線索');
 
     expect(personalPlot).not.toContain('SNOW-101');

@@ -6,11 +6,9 @@ import type { LiveClockState } from '../lib/gameClock';
 import type { LiveConnectionStatus } from '../lib/liveSync';
 import {
   DEFAULT_PLOT_CONFIG,
-  TEST_TASK_T000_ID,
   isValidCardSerialFormat,
   normalizeCardSerial,
   readLocalCachedClues,
-  redeemMissionClueInCloud,
   resolveEffectiveGameRound,
   saveLocalCachedClues,
   savePlayerClueProfileInCloud,
@@ -18,7 +16,6 @@ import {
   subscribePlotPublicState,
   type PlayerUnlockedClue,
   type PlotConfig,
-  type PublicPlotMission,
 } from '../lib/personalPlot';
 import {
   BLACKBOX_MYSTERY_QUOTE,
@@ -44,13 +41,10 @@ import {
   ChevronDown,
   ChevronUp,
   IdCard,
-  KeyRound,
   Lock,
   ScrollText,
   Shield,
   Sparkles,
-  Unlock,
-  X,
 } from 'lucide-react';
 
 export interface CluesPageProps {
@@ -88,17 +82,9 @@ export const CluesPage: React.FC<CluesPageProps> = ({
   const [bindBusy, setBindBusy] = useState<boolean>(false);
 
   const [config, setConfig] = useState<PlotConfig>({ ...DEFAULT_PLOT_CONFIG });
-  const [missions, setMissions] = useState<PublicPlotMission[]>([]);
   const [unlockedClues, setUnlockedClues] = useState<PlayerUnlockedClue[]>(() =>
     initialIdentity ? readLocalCachedClues(initialIdentity.cardSerial) : [],
   );
-  const [selectedMissionId, setSelectedMissionId] = useState<string>('');
-  const [codeInput, setCodeInput] = useState<string>('');
-  const [redeemBusy, setRedeemBusy] = useState<boolean>(false);
-  const [redeemFeedback, setRedeemFeedback] = useState<{
-    ok: boolean;
-    message: string;
-  } | null>(null);
   const [plotSyncError, setPlotSyncError] = useState<string>('');
   const [unlockSyncError, setUnlockSyncError] = useState<string>('');
   const [expandedMissionId, setExpandedMissionId] = useState<string | null>(() =>
@@ -150,7 +136,6 @@ export const CluesPage: React.FC<CluesPageProps> = ({
   const serverTimeOffsetRef = useRef<number>(serverTimeOffsetMs);
   serverTimeOffsetRef.current = serverTimeOffsetMs;
   const serialInputRef = useRef<HTMLInputElement | null>(null);
-  const codeInputRef = useRef<HTMLInputElement | null>(null);
 
   const effectiveRound = useMemo(
     () => resolveEffectiveGameRound(liveClock, twistUnlocked, config.currentRoundOverride),
@@ -188,10 +173,7 @@ export const CluesPage: React.FC<CluesPageProps> = ({
         setPlotSyncError('');
         setConfig(cfg);
       },
-      onMissions: (list) => {
-        setPlotSyncError('');
-        setMissions(list);
-      },
+      onMissions: () => {},
       onError: setPlotSyncError,
     });
   }, []);
@@ -224,34 +206,6 @@ export const CluesPage: React.FC<CluesPageProps> = ({
       },
     });
   }, [identity]);
-
-  const visibleMissions = useMemo(
-    () => missions.filter((m) => m.active && m.id !== TEST_TASK_T000_ID && (!m.requiresTwist || twistUnlocked)),
-    [missions, twistUnlocked],
-  );
-
-  useEffect(() => {
-    if (visibleMissions.length === 0) {
-      setSelectedMissionId('');
-      return;
-    }
-    if (!visibleMissions.some((m) => m.id === selectedMissionId)) {
-      const nextPreferred =
-        visibleMissions.find((m) => !unlockedClues.some((c) => c.missionId === m.id)) ??
-        visibleMissions[0];
-      setSelectedMissionId(nextPreferred.id);
-    }
-  }, [visibleMissions, selectedMissionId, unlockedClues]);
-
-  const unlockedIdSet = useMemo(
-    () => new Set(unlockedClues.map((c) => c.missionId)),
-    [unlockedClues],
-  );
-
-  const selectedMission = useMemo(
-    () => visibleMissions.find((m) => m.id === selectedMissionId) ?? visibleMissions[0] ?? null,
-    [visibleMissions, selectedMissionId],
-  );
 
   const handleBindIdentity = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -314,70 +268,7 @@ export const CluesPage: React.FC<CluesPageProps> = ({
     setIdentity(nextIdentity);
     setDraftSerial(normSerial);
     setDraftName(cleanName);
-    setRedeemFeedback(null);
     audioFX.playTick();
-  };
-
-  const handleRedeemSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    audioFX.unlock();
-    if (!identity || !selectedMission) return;
-
-    if (!codeInput.trim()) {
-      audioFX.playError();
-      setRedeemFeedback({
-        ok: false,
-        message: '請先輸入現場取得的任務驗證碼。',
-      });
-      codeInputRef.current?.focus();
-      return;
-    }
-
-    setRedeemBusy(true);
-    setRedeemFeedback(null);
-
-    const res = await redeemMissionClueInCloud({
-      cardSerial: identity.cardSerial,
-      playerName: identity.playerName,
-      mission: selectedMission,
-      verificationCode: codeInput,
-      effectiveRound,
-      twistUnlocked,
-      config,
-      existingUnlockedClues: unlockedClues,
-      nowMs: Date.now() + serverTimeOffsetRef.current,
-    });
-
-    setRedeemBusy(false);
-
-    if (res.ok) {
-      if (res.status === 'unlocked') {
-        audioFX.playVictory();
-        setUnlockedClues((prev) => {
-          const filtered = prev.filter((c) => c.missionId !== res.clue.missionId);
-          const next = [res.clue, ...filtered].sort(
-            (a, b) => b.unlockedAtMs - a.unlockedAtMs || a.missionId.localeCompare(b.missionId),
-          );
-          saveLocalCachedClues(identity.cardSerial, next);
-          return next;
-        });
-      } else {
-        audioFX.playTick();
-      }
-      const unlockedBucket = classifyClueCategory(res.clue);
-      setExpandedCategories((prev) =>
-        prev[unlockedBucket] ? prev : { ...prev, [unlockedBucket]: true },
-      );
-      setSelectedCategory((prev) =>
-        prev === 'ALL' || prev === unlockedBucket ? prev : 'ALL',
-      );
-      setExpandedMissionId(res.clue.missionId);
-      setCodeInput('');
-      setRedeemFeedback({ ok: true, message: res.message });
-    } else {
-      audioFX.playError();
-      setRedeemFeedback({ ok: false, message: res.message });
-    }
   };
 
   const cardSurfaceClass = twistUnlocked ? 'pv-twist-card' : 'pv-gold-card';
@@ -586,164 +477,7 @@ export const CluesPage: React.FC<CluesPageProps> = ({
         )}
       </section>
 
-      {/* Section 2: Task Selection & Code Verification */}
-      <section aria-labelledby="clue-redeem-heading" className={`rounded-2xl ${cardSurfaceClass} p-4 space-y-3`}>
-        <h2
-          id="clue-redeem-heading"
-          className="font-serif text-base font-extrabold text-gold-200 flex items-center gap-1.5"
-        >
-          <KeyRound className="w-4 h-4 text-gold-300 shrink-0" aria-hidden="true" />
-          <span>輸入任務驗證碼</span>
-        </h2>
-
-        {!identity ? (
-          <div className={`rounded-xl ${wellSurfaceClass} p-4 text-center text-xs ${subTextClass} leading-relaxed`}>
-            請先完成上方「玩家身分核對」，即可選擇現場任務並輸入驗證碼領取線索卡片。
-          </div>
-        ) : visibleMissions.length === 0 ? (
-          <div className={`rounded-xl ${wellSurfaceClass} p-4 text-center text-xs ${subTextClass} leading-relaxed`}>
-            {syncConfigured
-              ? '目前尚未公佈現場個人劇情任務，請留意工作人員指示或廣播通知。'
-              : '尚未連接雲端資料庫，暫時無法讀取線上任務清單。'}
-          </div>
-        ) : (
-          <form onSubmit={(e) => void handleRedeemSubmit(e)} className="space-y-3.5">
-            <div className="space-y-1.5">
-              <label htmlFor="clue-mission-select" className="block text-xs font-extrabold text-gold-200">
-                ① 選擇現場任務
-              </label>
-              <select
-                id="clue-mission-select"
-                name="missionId"
-                value={selectedMission?.id ?? ''}
-                onChange={(e) => {
-                  audioFX.playTick();
-                  setSelectedMissionId(e.target.value);
-                  setRedeemFeedback(null);
-                }}
-                className={`w-full min-h-[48px] px-3 py-2.5 rounded-xl ${wellSurfaceClass} border border-gold-500/40 text-base sm:text-xs font-bold text-[#f5f3ea] focus:outline-none focus:border-gold-300`}
-              >
-                {visibleMissions.map((m) => {
-                  const isDone = unlockedIdSet.has(m.id);
-                  const isPendingOpen =
-                    effectiveRound < m.minRound || (m.requiresFinalOpen && !config.finalClueOpen);
-                  const suffix = isDone ? '（已解鎖 ✓）' : isPendingOpen ? '（尚未開放）' : '';
-                  return (
-                    <option key={m.id} value={m.id}>
-                      [第 {m.minRound} 回合] {m.title}
-                      {suffix}
-                    </option>
-                  );
-                })}
-              </select>
-            </div>
-
-            {selectedMission && (
-              <div className={`rounded-xl ${wellSurfaceClass} p-3 space-y-2 text-xs`}>
-                {selectedMission.subtitle && (
-                  <p className={`${subTextClass} leading-relaxed`}>{selectedMission.subtitle}</p>
-                )}
-                <div className="flex flex-wrap gap-1.5 text-[11px] font-bold">
-                  <span
-                    className={`px-2 py-0.5 rounded-md border ${
-                      effectiveRound >= selectedMission.minRound
-                        ? 'bg-emerald-950/80 border-emerald-400/50 text-emerald-200'
-                        : 'bg-amber-950/75 border-amber-400/45 text-amber-200'
-                    }`}
-                  >
-                    第 {selectedMission.minRound} 回合起開放
-                  </span>
-                  <span className="px-2 py-0.5 rounded-md bg-black/35 border border-white/15 text-[#dceae3]">
-                    {selectedMission.targetScope === 'all'
-                      ? '全體村民適用'
-                      : selectedMission.targetScope === 'cards'
-                      ? '指定身分資格核對'
-                      : '陣營專屬資格核對'}
-                  </span>
-                  {selectedMission.requiresFinalOpen && (
-                    <span
-                      className={`px-2 py-0.5 rounded-md border ${
-                        config.finalClueOpen
-                          ? 'bg-emerald-950/80 border-emerald-400/50 text-emerald-200'
-                          : 'bg-crimson-900/75 border-rose-400/45 text-rose-200'
-                      }`}
-                    >
-                      {config.finalClueOpen ? '🔓 最終兌換已開放' : '🔒 待工作人員開放'}
-                    </span>
-                  )}
-                  {unlockedIdSet.has(selectedMission.id) && (
-                    <span className="px-2 py-0.5 rounded-md bg-gold-400/20 border border-gold-300/60 text-gold-200">
-                      ✅ 你已收藏此線索
-                    </span>
-                  )}
-                </div>
-              </div>
-            )}
-
-            <div className="space-y-1.5">
-              <label htmlFor="clue-code-input" className="block text-xs font-extrabold text-gold-200">
-                ② 輸入任務驗證碼
-              </label>
-              <div className="flex items-center gap-1.5">
-                <input
-                  ref={codeInputRef}
-                  id="clue-code-input"
-                  name="verificationCode"
-                  type="text"
-                  autoCorrect="off"
-                  autoCapitalize="characters"
-                  spellCheck={false}
-                  enterKeyHint="done"
-                  value={codeInput}
-                  onChange={(e) => {
-                    setCodeInput(e.target.value);
-                    if (redeemFeedback) setRedeemFeedback(null);
-                  }}
-                  placeholder="輸入現場取得之驗證碼（不分大小寫）"
-                  className={`flex-1 min-w-0 min-h-[48px] px-3.5 py-2.5 rounded-xl ${wellSurfaceClass} border border-gold-500/40 font-mono text-base sm:text-sm font-bold text-[#f5f3ea] placeholder:font-sans placeholder:font-normal placeholder:text-[#7c9b8d] focus:outline-none focus:border-gold-300`}
-                />
-                {codeInput.length > 0 && (
-                  <button
-                    type="button"
-                    aria-label="清除驗證碼"
-                    onClick={() => {
-                      audioFX.playTick();
-                      setCodeInput('');
-                    }}
-                    className="w-12 h-12 shrink-0 rounded-xl pv-btn-ghost flex items-center justify-center text-[#dceae3]"
-                  >
-                    <X className="w-4 h-4" aria-hidden="true" />
-                  </button>
-                )}
-              </div>
-            </div>
-
-            {redeemFeedback && (
-              <div
-                role={redeemFeedback.ok ? 'status' : 'alert'}
-                className={`rounded-xl px-3.5 py-2.5 text-xs font-bold leading-relaxed border pv-pop-in ${
-                  redeemFeedback.ok
-                    ? 'bg-emerald-950/85 border-emerald-400/60 text-emerald-100'
-                    : 'bg-crimson-900/80 border-rose-400/55 text-rose-100'
-                }`}
-              >
-                {redeemFeedback.message}
-              </div>
-            )}
-
-            <button
-              type="submit"
-              disabled={redeemBusy}
-              className="w-full min-h-[50px] px-4 py-3 rounded-xl pv-btn-brass text-sm font-extrabold flex items-center justify-center gap-2 disabled:opacity-55"
-            >
-              <Unlock className="w-4 h-4 shrink-0" aria-hidden="true" />
-              <span>{redeemBusy ? '核對驗證碼與資格中…' : '提交驗證碼解鎖線索'}</span>
-            </button>
-          </form>
-        )}
-      </section>
-
-      {/* Section 3: Known Clues Vault (7-Category Partitioned View, Zero-Spoiler) */}
+      {/* Section 2: Known Clues Vault (7-Category Partitioned View, Zero-Spoiler) */}
       <section aria-labelledby="clue-vault-heading" className={`rounded-2xl ${cardSurfaceClass} p-4 space-y-3`}>
         <div className="flex items-center justify-between gap-2">
           <h2

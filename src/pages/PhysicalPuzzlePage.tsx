@@ -130,9 +130,6 @@ const PhysicalPuzzleBody: React.FC<{
               <span className="px-2 py-0.5 rounded-md pv-well border border-gold-400/50 font-mono text-xs font-extrabold text-gold-300 whitespace-nowrap">
                 {def.code}
               </span>
-              <span className="px-2 py-0.5 rounded-md bg-pine-900/90 border border-gold-500/25 font-mono text-[11px] font-bold text-[#c9ddd4] whitespace-nowrap">
-                {def.lookupCode}
-              </span>
               <span className="px-2 py-0.5 rounded-md bg-gold-500/15 border border-gold-500/30 text-[11px] font-semibold text-gold-200 whitespace-nowrap">
                 {def.category}
               </span>

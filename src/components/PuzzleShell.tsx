@@ -1532,12 +1532,7 @@ export function PuzzleShell<TState>({
                   <div className="rounded-xl pv-well p-3 space-y-2">
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-[#9cb8ab]">任務編號：</span>
-                      <strong className="font-mono text-gold-200">
-                        {meta.code}
-                        {meta.lookupCode && meta.lookupCode !== meta.code
-                          ? `（${meta.lookupCode}）`
-                          : ''}
-                      </strong>
+                      <strong className="font-mono text-gold-200">{meta.code}</strong>
                     </div>
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-[#9cb8ab] shrink-0">獲得線索：</span>
