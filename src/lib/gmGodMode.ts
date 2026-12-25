@@ -40,9 +40,12 @@ import {
   type SecretRiddleClaimRecord,
 } from './secretRiddles';
 import {
+  JAIL_BASE_MINUTES,
   SNITCH_SYSTEM_ROOT,
+  isJailRecordActive,
   parseSnitchExposure,
   readLocalSnitchStore,
+  resolveCurrentPhaseIsDaytimeInCloud,
   sanitizeSnitchFaction,
   writeLocalSnitchStore,
   type SnitchExposureRecord,
@@ -483,6 +486,7 @@ export async function gmSetPlayerExposureAndJailInCloud(params: {
   exposedCount: number;
   isJailed: boolean;
   clearExposedBy?: boolean;
+  isDaytime?: boolean;
   nowMs?: number;
 }): Promise<{ ok: true; record: SnitchExposureRecord } | { ok: false; error: string }> {
   const serial = normalizeCardSerial(params.cardSerial);
@@ -493,9 +497,13 @@ export async function gmSetPlayerExposureAndJailInCloud(params: {
   const ts = Math.max(1, Math.floor(Number.isFinite(params.nowMs) ? (params.nowMs as number) : Date.now()));
   const clampedCount = Math.min(40, Math.max(0, Math.floor(Number.isFinite(params.exposedCount) ? params.exposedCount : 0)));
   const targetJailed = Boolean(params.isJailed);
+  const isDaytime = targetJailed
+    ? await resolveCurrentPhaseIsDaytimeInCloud(ts, params.isDaytime)
+    : false;
+  const manualEndMs = isDaytime ? ts + JAIL_BASE_MINUTES * 60 * 1000 : undefined;
 
   const buildNext = (cur: SnitchExposureRecord | null): SnitchExposureRecord => {
-    const wasJailed = Boolean(cur?.isJailed);
+    const wasJailed = Boolean(cur && isJailRecordActive(cur, ts));
     const nextJailCount =
       targetJailed && !wasJailed
         ? Math.min(40, (cur?.jailCount ?? 0) + 1)
@@ -510,13 +518,47 @@ export async function gmSetPlayerExposureAndJailInCloud(params: {
       isExposedPunished: targetJailed,
       exposedBy,
       ...(targetJailed
-        ? {
-            jailedAtMs: !wasJailed ? ts : cur?.jailedAtMs ?? ts,
-            jailedBy: !wasJailed ? GOD_MODE_ACTOR_LABEL : cur?.jailedBy ?? GOD_MODE_ACTOR_LABEL,
-          }
+        ? !wasJailed
+          ? {
+              jailedAtMs: ts,
+              jailedBy: GOD_MODE_ACTOR_LABEL,
+              ...(isDaytime ? { jailTimerStartedAtMs: ts } : {}),
+              ...(manualEndMs !== undefined ? { jailManualEndAtMs: manualEndMs } : {}),
+              jailPenaltyMinutes: 0,
+              ...(cur?.releasedAtMs !== undefined ? { releasedAtMs: cur.releasedAtMs } : {}),
+              ...(cur?.releasedBy ? { releasedBy: cur.releasedBy } : {}),
+            }
+          : {
+              jailedAtMs: cur?.jailedAtMs ?? ts,
+              jailedBy: cur?.jailedBy ?? GOD_MODE_ACTOR_LABEL,
+              ...(cur?.jailTimerStartedAtMs !== undefined
+                ? { jailTimerStartedAtMs: cur.jailTimerStartedAtMs }
+                : {}),
+              ...(cur?.jailEndAtMs !== undefined ? { jailEndAtMs: cur.jailEndAtMs } : {}),
+              ...(cur?.jailManualEndAtMs !== undefined
+                ? { jailManualEndAtMs: cur.jailManualEndAtMs }
+                : {}),
+              ...(cur?.bailPaidCoins !== undefined ? { bailPaidCoins: cur.bailPaidCoins } : {}),
+              ...(cur?.jailPenaltyMinutes !== undefined
+                ? { jailPenaltyMinutes: cur.jailPenaltyMinutes }
+                : {}),
+              ...(cur?.releasedAtMs !== undefined ? { releasedAtMs: cur.releasedAtMs } : {}),
+              ...(cur?.releasedBy ? { releasedBy: cur.releasedBy } : {}),
+            }
         : {
             ...(cur?.jailedAtMs ? { jailedAtMs: cur.jailedAtMs } : {}),
             ...(cur?.jailedBy ? { jailedBy: cur.jailedBy } : {}),
+            ...(cur?.jailTimerStartedAtMs !== undefined
+              ? { jailTimerStartedAtMs: cur.jailTimerStartedAtMs }
+              : {}),
+            ...(cur?.jailEndAtMs !== undefined ? { jailEndAtMs: cur.jailEndAtMs } : {}),
+            ...(cur?.jailManualEndAtMs !== undefined
+              ? { jailManualEndAtMs: cur.jailManualEndAtMs }
+              : {}),
+            ...(cur?.bailPaidCoins !== undefined ? { bailPaidCoins: cur.bailPaidCoins } : {}),
+            ...(cur?.jailPenaltyMinutes !== undefined
+              ? { jailPenaltyMinutes: cur.jailPenaltyMinutes }
+              : {}),
             releasedAtMs: ts,
             releasedBy: GOD_MODE_ACTOR_LABEL,
           }),
