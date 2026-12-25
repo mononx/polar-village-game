@@ -4849,6 +4849,125 @@ describe('N-30 砸瓦魯多 & N-31 葡萄酒 mechanics', () => {
   });
 });
 
+describe('Mandatory Twist Reveal Scroll-to-Bottom Modal & Copy Contracts', () => {
+  it('computes scroll progress accurately with 28px bottom threshold and auto-unlocks short viewports', async () => {
+    const { computeTwistScrollProgress } = await import('../data/twistRevealCopy');
+
+    expect(computeTwistScrollProgress({ scrollTop: 0, clientHeight: 500, scrollHeight: 1500 })).toEqual({
+      pct: 0,
+      reachedBottom: false,
+    });
+    expect(computeTwistScrollProgress({ scrollTop: 500, clientHeight: 500, scrollHeight: 1500 })).toEqual({
+      pct: 50,
+      reachedBottom: false,
+    });
+    expect(computeTwistScrollProgress({ scrollTop: 970, clientHeight: 500, scrollHeight: 1500 })).toEqual({
+      pct: 97,
+      reachedBottom: false,
+    });
+    expect(computeTwistScrollProgress({ scrollTop: 972, clientHeight: 500, scrollHeight: 1500 })).toEqual({
+      pct: 100,
+      reachedBottom: true,
+    });
+    expect(computeTwistScrollProgress({ scrollTop: 0, clientHeight: 900, scrollHeight: 924 })).toEqual({
+      pct: 100,
+      reachedBottom: true,
+    });
+  });
+
+  it('persists twist acknowledgment, re-triggers on newer cloud timestamp, and clears on full reset', async () => {
+    const store = new Map<string, string>();
+    vi.stubGlobal('localStorage', {
+      get length() {
+        return store.size;
+      },
+      key: (idx: number) => Array.from(store.keys())[idx] ?? null,
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        store.set(k, String(v));
+      },
+      removeItem: (k: string) => {
+        store.delete(k);
+      },
+      clear: () => store.clear(),
+    });
+    try {
+      const {
+        TWIST_ACK_STORAGE_KEY,
+        clearTwistAcknowledged,
+        hasAcknowledgedTwist,
+        markTwistAcknowledged,
+      } = await import('../data/twistRevealCopy');
+      const { clearAllLocalPlayerCaches } = await import('../lib/playerIdentity');
+
+      expect(hasAcknowledgedTwist(1000)).toBe(false);
+
+      // Offline ack (ts = 0) stays valid even after cloud timestamp arrives
+      markTwistAcknowledged(0);
+      expect(hasAcknowledgedTwist(0)).toBe(true);
+      expect(hasAcknowledgedTwist(5000)).toBe(true);
+
+      // Ack with cloud timestamp persists for same timestamp and re-triggers on newer timestamp
+      markTwistAcknowledged(1000);
+      expect(hasAcknowledgedTwist(1000)).toBe(true);
+      expect(hasAcknowledgedTwist(999)).toBe(true);
+      expect(hasAcknowledgedTwist(2000)).toBe(false);
+
+      // Explicit clear removes key
+      clearTwistAcknowledged();
+      expect(store.has(TWIST_ACK_STORAGE_KEY)).toBe(false);
+      expect(hasAcknowledgedTwist(1000)).toBe(false);
+
+      // Full local cache reset clears twist ack along with clue caches
+      markTwistAcknowledged(1000);
+      store.set('polar_player_clues_cache_v1_01', '[]');
+      clearAllLocalPlayerCaches();
+      expect(store.has(TWIST_ACK_STORAGE_KEY)).toBe(false);
+      expect(store.has('polar_player_clues_cache_v1_01')).toBe(false);
+      expect(hasAcknowledgedTwist(1000)).toBe(false);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('preserves verbatim twist reveal copy and enforces modal/route/anti-spoiler static contracts', () => {
+    const readSrc = (rel: string) => fs.readFileSync(path.resolve(__dirname, '..', rel), 'utf8');
+
+    const copySrc = readSrc('data/twistRevealCopy.ts');
+    for (const snippet of [
+      '極地惡童',
+      '馴鹿護衛隊',
+      '這兩晚，其實是你們親手幫惡魔，鬆開了牠身上的鎖鏈。',
+      '紅隊・壞小孩（28人）',
+      '藍隊・乖孩子（14人）',
+      '結界佔點',
+      '雪橇逃脫',
+      '撕開身份卡上面的貼紙',
+    ]) {
+      expect(copySrc, `Missing verbatim twist copy snippet: ${snippet}`).toContain(snippet);
+    }
+
+    const modalSrc = readSrc('components/TwistRevealModal.tsx');
+    expect(modalSrc).toContain('createPortal');
+    expect(modalSrc).toContain('z-[80]');
+    expect(modalSrc).toContain('IntersectionObserver');
+    expect(modalSrc).toContain('computeTwistScrollProgress');
+    expect(modalSrc).toContain('aria-disabled="true"');
+    expect(modalSrc).not.toContain('Escape');
+    expect(modalSrc).not.toContain('關閉視窗');
+
+    const appSrc = readSrc('App.tsx');
+    expect(appSrc).toContain('TwistRevealModal');
+    expect(appSrc).toContain('showMandatoryTwistModal');
+    expect(appSrc).toContain('isInPuzzleScreen');
+    expect(appSrc).toContain('isStaffPortalRoute');
+
+    const homeSrc = readSrc('pages/HomePage.tsx');
+    expect(homeSrc).toContain('<TwistRevealContent');
+    expect(homeSrc).not.toContain('反轉');
+  });
+});
+
 
 
 

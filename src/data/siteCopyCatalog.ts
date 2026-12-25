@@ -153,7 +153,7 @@ const STATIC_CATALOG_ITEMS: SiteCopyCatalogItem[] = [
     section: '遊戲背景（下半場真相）',
     label: '30 秒速覽 ①',
     defaultValue:
-      '記憶迷霧散去！這裡實為聖誕老人設立的「極地感化村」——立即刮開身份卡，確認自己屬於紅隊「壞小孩」或藍隊「乖孩子」。',
+      '忘憂魔法碎裂，記憶回來了！你們其實是「極地惡童」——請撕開身份卡貼紙，確認自己屬於紅隊「壞小孩」（28人）或藍隊「乖孩子」（14人）。',
     postTwist: true,
     multiline: true,
   },
@@ -163,7 +163,7 @@ const STATIC_CATALOG_ITEMS: SiteCopyCatalogItem[] = [
     section: '遊戲背景（下半場真相）',
     label: '30 秒速覽 ②',
     defaultValue:
-      '5 處據點翻轉為「封印魔法陣」（0 分中立起步，範圍 −10 至 +10），採組隊申報＋「混藍全劫」投幣拔河（單次上限 3 格）；戰況每 10 分鐘自動於網頁更新。',
+      '五間煙囪屋實為五座「封印陣」，兩晚以來的拍賣其實是惡魔手下哄騙你們幫忙鬆開惡魔鎖鏈。下半場五個據點同步成為「結界」，雙方展開「結界佔點」爭奪戰。',
     postTwist: true,
     multiline: true,
   },
@@ -173,7 +173,7 @@ const STATIC_CATALOG_ITEMS: SiteCopyCatalogItem[] = [
     section: '遊戲背景（下半場真相）',
     label: '30 秒速覽 ③',
     defaultValue:
-      '每推動 1 格即獲 2 張金色榮譽貼紙（每張 +1 分）；第 4 回合不設黃昏與夜間，終局佔領 3 個或以上據點一方奪得團隊勝利——而暗藏山村各處的秘密線索，或許還指向意想不到的逆轉與退路……',
+      '組隊投幣效率更高，但藍隊可暗中混入反制，令該次投幣效果反轉推進藍隊結界。紅隊除搶點外，還必須搭上極地雪橇逃離山村作為保底條件。',
     postTwist: true,
     multiline: true,
   },
@@ -182,7 +182,7 @@ const STATIC_CATALOG_ITEMS: SiteCopyCatalogItem[] = [
     category: 'home',
     section: '遊戲背景（下半場真相）',
     label: '真相第一章標題',
-    defaultValue: '🎄 真相揭曉・極地感化村與現實污染',
+    defaultValue: '記憶碎裂・你們到底是誰',
     postTwist: true,
   },
   {
@@ -191,7 +191,7 @@ const STATIC_CATALOG_ITEMS: SiteCopyCatalogItem[] = [
     section: '遊戲背景（下半場真相）',
     label: '真相第一章內文',
     defaultValue:
-      '記憶迷霧徹底散去！「極地山村」從來不是「血腥老翁」的牢籠，而是慈悲的聖誕老人親手設立的「極地感化村」，專門收容史上最頑劣的「壞小孩」（聖誕惡魔爪牙）。上個聖誕，聖誕老人擊敗突襲村落的聖誕惡魔「坎卜斯」並將其封印於大冰湖底，卻因此重傷力衰。',
+      '兩輪黃昏拍賣結束，埋在雪地底下的古老封印又鬆動了一大截，打碎了籠罩在你們頭上最後一絲忘憂魔法。你們從來不是無辜受困的旅人，而是臭名昭著的「極地惡童」，被村長聖誕老人施加忘憂魔法送來山村接受管教、學習改過自新。',
     postTwist: true,
     multiline: true,
   },
@@ -200,7 +200,7 @@ const STATIC_CATALOG_ITEMS: SiteCopyCatalogItem[] = [
     category: 'home',
     section: '遊戲背景（下半場真相）',
     label: '真相第二章標題',
-    defaultValue: '🦌 封印鬆動・神聖馴鹿巡邏隊',
+    defaultValue: '馴鹿護衛隊的真相與煙囪屋騙局',
     postTwist: true,
   },
   {
@@ -209,7 +209,7 @@ const STATIC_CATALOG_ITEMS: SiteCopyCatalogItem[] = [
     section: '遊戲背景（下半場真相）',
     label: '真相第二章內文',
     defaultValue:
-      '今年惡魔勢力暗中偷襲令湖底封印鬆動，湧出的魔力造成「現實污染」，使溫馨山村在眾人眼中扭曲成血腥孤村——聖誕老人被誤認為「血腥老翁」，忠心守護山村的「神聖馴鹿巡邏隊」則被誤認為「溫迪哥部隊」。忘憂魔法與現實污染對撞的迷霧如今散去，眾人終於記起真正本心，正式分裂為兩大陣營：',
+      '惡魔特務先處理掉護衛隊長並擊傷村長。「溫迪哥部隊」其實原本是守護山村的「馴鹿護衛隊」；群龍無首的他們只記得天黑巡邏戒嚴，也不敢踏進封印遺跡。那五間煙囪屋從來不是安全屋，而是五座「封印陣」，五名屋主全都是惡魔手下——這兩晚，其實是你們親手幫惡魔，鬆開了牠身上的鎖鏈。',
     postTwist: true,
     multiline: true,
   },
@@ -218,7 +218,7 @@ const STATIC_CATALOG_ITEMS: SiteCopyCatalogItem[] = [
     category: 'home',
     section: '遊戲背景（下半場陣營）',
     label: '紅隊名稱',
-    defaultValue: '🔴 紅隊「壞小孩」',
+    defaultValue: '🔴 紅隊・壞小孩（28人）',
     postTwist: true,
   },
   {
@@ -226,7 +226,7 @@ const STATIC_CATALOG_ITEMS: SiteCopyCatalogItem[] = [
     category: 'home',
     section: '遊戲背景（下半場陣營）',
     label: '紅隊人數標籤',
-    defaultValue: '陣營人數保密',
+    defaultValue: '28 人',
     postTwist: true,
   },
   {
@@ -235,7 +235,7 @@ const STATIC_CATALOG_ITEMS: SiteCopyCatalogItem[] = [
     section: '遊戲背景（下半場陣營）',
     label: '紅隊目標說明',
     defaultValue:
-      '本性難移！協力拉低據點封印結界（−），終局佔領 3 個或以上據點（< 0）衝破感化村枷鎖；同時留意散落各處的隱秘線索，為自己謀求脫身之計！',
+      '本性難移、決定繼續作惡的一派，目標是打破村莊的封印；除了搶點之外，還必須搭上極地雪橇逃離山村（保底條件，未逃走完場結算會被扣分）。',
     postTwist: true,
     multiline: true,
   },
@@ -244,7 +244,7 @@ const STATIC_CATALOG_ITEMS: SiteCopyCatalogItem[] = [
     category: 'home',
     section: '遊戲背景（下半場陣營）',
     label: '藍隊名稱',
-    defaultValue: '🔵 藍隊「乖孩子」',
+    defaultValue: '🔵 藍隊・乖孩子（14人）',
     postTwist: true,
   },
   {
@@ -252,7 +252,7 @@ const STATIC_CATALOG_ITEMS: SiteCopyCatalogItem[] = [
     category: 'home',
     section: '遊戲背景（下半場陣營）',
     label: '藍隊人數標籤',
-    defaultValue: '陣營人數保密',
+    defaultValue: '14 人',
     postTwist: true,
   },
   {
@@ -261,7 +261,7 @@ const STATIC_CATALOG_ITEMS: SiteCopyCatalogItem[] = [
     section: '遊戲背景（下半場陣營）',
     label: '藍隊目標說明',
     defaultValue:
-      '真心悔改覺醒！善用單人投幣與「混藍全劫」機制加固封印（＋），終局守住 3 個或以上據點（> 0）即奪得團隊與個人勝利！',
+      '在山村接受管教後真心醒悟的一派，決定站出來幫村長守住封印。雖然人少，卻能混進大隊伍裡暗中反制，令該次投幣效果反轉幫藍隊推進結界。',
     postTwist: true,
     multiline: true,
   },
@@ -271,7 +271,7 @@ const STATIC_CATALOG_ITEMS: SiteCopyCatalogItem[] = [
     section: '遊戲背景（下半場真相）',
     label: '下半場新規速覽',
     defaultValue:
-      '5 處據點翻轉為「封印魔法陣」（0 分中立起步，範圍 −10 至 +10），採組隊申報＋「混藍全劫」投幣拔河（3–5 人每 2 幣推 1 格、1–2 人每 3 幣推 1 格、藍隊單人每 2 幣推 1 格；只要隊伍含藍隊即全轉為藍方 +1 格，單次上限 3 格）。每推動 1 格獲發 2 張金色榮譽貼紙（每張 +1 分），戰況每 10 分鐘整點於網頁刷新；第 4 回合不設黃昏與夜間，展開終局總決戰！',
+      '1. 陣營分化（保密，仍有指認機制）：紅隊・壞小孩（28人）vs 藍隊・乖孩子（14人）。2. 團隊勝利條件與「結界佔點」：五個據點同步成為結界，遊戲結束佔領較多的一方贏得團隊勝利。3. 組隊與滲透：組隊效率更高，但只要隊伍混入藍隊成員，該次投幣效果就會反轉幫藍隊推進結界。4. 紅隊必修任務：雪橇逃脫是保底條件，就算團隊勝利，個人未搭雪橇逃走仍會被扣分。',
     postTwist: true,
     multiline: true,
   },

@@ -13,6 +13,7 @@ import { formatMMSS } from '../lib/storage';
 import type { LiveConnectionStatus } from '../lib/liveSync';
 import { useSiteCopy } from '../context/SiteCopyContext';
 import { EditableText } from '../components/EditableText';
+import { TwistRevealContent } from '../components/TwistRevealContent';
 import {
   resolveAsymmetricControlTable,
   resolveCheckpoints,
@@ -52,12 +53,7 @@ type StoryAccordionId =
   | 'pre_ch1'
   | 'pre_ch2'
   | 'pre_ch3'
-  | 'pre_ch4'
-  | 'post_summary'
-  | 'post_ch1'
-  | 'post_ch2'
-  | 'post_factions'
-  | 'post_rules';
+  | 'pre_ch4';
 
 const PREVIEW_STORAGE_KEY = 'polar_player_preview_v1';
 
@@ -216,7 +212,6 @@ export const HomePage: React.FC<HomePageProps> = ({
   onBackToGm,
 }) => {
   const titleTapsRef = useRef<number[]>([]);
-  const didAutoOpenStoryRef = useRef<boolean>(false);
   const modalPanelRef = useRef<HTMLDivElement | null>(null);
   const modalBodyRef = useRef<HTMLDivElement | null>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
@@ -307,13 +302,6 @@ export const HomePage: React.FC<HomePageProps> = ({
       } else {
         setFollowLivePhase(true);
       }
-      if (!didAutoOpenStoryRef.current) {
-        didAutoOpenStoryRef.current = true;
-        setOpenStorySection(null);
-        setActiveModal('story');
-      }
-    } else if (!justAwakened) {
-      didAutoOpenStoryRef.current = false;
     }
   }, [justAwakened, twistUnlocked, syncedLiveStep]);
 
@@ -506,7 +494,7 @@ export const HomePage: React.FC<HomePageProps> = ({
             onClick={() => openModal('story')}
             className="min-h-[44px] py-1.5 text-left text-xs font-extrabold text-gold-200 leading-snug flex-1"
           >
-            ⚡ 忘憂魔法失效！立即刮開銀卡確認陣營（點擊查看真相）
+            ⚡ 忘憂魔法失效！請撕開身份卡貼紙確認陣營（點擊重溫真相）
           </button>
           {onDismissAwakenBanner && (
             <button
@@ -1095,147 +1083,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                 )}
 
                 {activeModal === 'story' && twistUnlocked && (
-                  <div className="space-y-2.5">
-                    <p className="text-[11px] text-[#d3c1cf] px-1">
-                      點選以下項目展開閱讀
-                    </p>
-
-                    <StoryAccordionItem
-                      isOpen={openStorySection === 'post_summary'}
-                      onToggle={() => toggleStorySection('post_summary')}
-                      title="⚡ 30 秒速覽"
-                      badge="3 步重點"
-                      badgeClassName="bg-gold-400/15 border border-gold-400/35 text-gold-200"
-                      containerClassName={
-                        openStorySection === 'post_summary'
-                          ? 'bg-gold-500/15 border border-gold-400/50'
-                          : 'bg-gold-500/10 border border-gold-400/35'
-                      }
-                      bodyBorderClassName="border-gold-400/20"
-                    >
-                      <ol className="space-y-2 text-[13px] text-[#f7eef5] leading-relaxed">
-                        {[
-                          '記憶迷霧散去！這裡實為聖誕老人設立的「極地感化村」——立即刮開身份卡，確認自己屬於紅隊「壞小孩」或藍隊「乖孩子」。',
-                          '5 處據點翻轉為「封印魔法陣」（0 分中立起步，範圍 −10 至 +10），採組隊申報＋「混藍全劫」投幣拔河（單次上限 3 格）；戰況每 10 分鐘自動於網頁更新。',
-                          '每推動 1 格即獲 2 張金色榮譽貼紙（每張 +1 分）；第 4 回合不設黃昏與夜間，終局佔領 3 個或以上據點一方奪得團隊勝利——而暗藏山村各處的秘密線索，或許還指向意想不到的逆轉與退路……',
-                        ].map((summary, idx) => (
-                          <li key={idx} className="flex items-start gap-2.5">
-                            <span className="w-5 h-5 rounded-full bg-gold-400/20 border border-gold-400/55 text-gold-200 font-mono text-[11px] font-extrabold flex items-center justify-center shrink-0 mt-0.5 tabular-nums">
-                              {idx + 1}
-                            </span>
-                            <span>
-                              <EditableText copyKey={`home__story_post_summary_${idx + 1}`} fallback={summary} />
-                            </span>
-                          </li>
-                        ))}
-                      </ol>
-                    </StoryAccordionItem>
-
-                    <div className="flex items-center gap-2 pt-0.5 px-1">
-                      <span className="text-[11px] font-mono font-bold tracking-[0.14em] text-gold-300/85 uppercase">
-                        完整真相揭曉
-                      </span>
-                      <span className="flex-1 pv-gold-divider" aria-hidden="true" />
-                    </div>
-
-                    <StoryAccordionItem
-                      isOpen={openStorySection === 'post_ch1'}
-                      onToggle={() => toggleStorySection('post_ch1')}
-                      title={<EditableText copyKey="home__story_post_ch1_title" fallback="🎄 真相揭曉・極地感化村與現實污染" />}
-                      titleClassName="text-gold-300"
-                      containerClassName={`${openStorySection === 'post_ch1' ? cardClass : wellClass} border-l-2 border-l-gold-400`}
-                    >
-                      <p className="text-[13.5px] leading-[1.75] text-[#f5edf3]">
-                        <EditableText
-                          copyKey="home__story_post_ch1_body"
-                          fallback="記憶迷霧徹底散去！「極地山村」從來不是「血腥老翁」的牢籠，而是慈悲的聖誕老人親手設立的「極地感化村」，專門收容史上最頑劣的「壞小孩」（聖誕惡魔爪牙）。上個聖誕，聖誕老人擊敗突襲村落的聖誕惡魔「坎卜斯」並將其封印於大冰湖底，卻因此重傷力衰。"
-                        />
-                      </p>
-                    </StoryAccordionItem>
-
-                    <StoryAccordionItem
-                      isOpen={openStorySection === 'post_ch2'}
-                      onToggle={() => toggleStorySection('post_ch2')}
-                      title={<EditableText copyKey="home__story_post_ch2_title" fallback="🦌 封印鬆動・神聖馴鹿巡邏隊" />}
-                      titleClassName="text-rose-300"
-                      chevronClassName="text-rose-300"
-                      containerClassName={`${openStorySection === 'post_ch2' ? cardClass : wellClass} border-l-2 border-l-rose-400`}
-                    >
-                      <p className="text-[13.5px] leading-[1.75] text-[#f5edf3]">
-                        <EditableText
-                          copyKey="home__story_post_ch2_body"
-                          fallback="今年惡魔勢力暗中偷襲令湖底封印鬆動，湧出的魔力造成「現實污染」，使溫馨山村在眾人眼中扭曲成血腥孤村——聖誕老人被誤認為「血腥老翁」，忠心守護山村的「神聖馴鹿巡邏隊」則被誤認為「溫迪哥部隊」。忘憂魔法與現實污染對撞的迷霧如今散去，眾人終於記起真正本心，正式分裂為兩大陣營："
-                        />
-                      </p>
-                    </StoryAccordionItem>
-
-                    <StoryAccordionItem
-                      isOpen={openStorySection === 'post_factions'}
-                      onToggle={() => toggleStorySection('post_factions')}
-                      title="⚔️ 兩大陣營對決（紅隊 vs 藍隊）"
-                      titleClassName="text-gold-200"
-                      badge="兩大陣營"
-                      badgeClassName="bg-white/[0.06] border border-white/10 text-[#e6d8e2]"
-                      containerClassName={`${openStorySection === 'post_factions' ? cardClass : wellClass} border-l-2 border-l-sky-400`}
-                    >
-                      <div className="grid grid-cols-2 gap-2.5">
-                        <div className="rounded-2xl bg-crimson-900/80 border border-rose-400/55 p-3.5 space-y-1.5">
-                          <div className="font-serif text-[13px] font-extrabold text-rose-200">
-                            <EditableText copyKey="home__faction_red_title" fallback="🔴 紅隊「壞小孩」" />
-                          </div>
-                          <div className="inline-block px-2 py-0.5 rounded-full bg-black/30 border border-rose-400/35 text-[11px] font-mono font-bold text-gold-200 tabular-nums">
-                            <EditableText copyKey="home__faction_red_count" fallback="陣營人數保密" />
-                          </div>
-                          <p className="text-xs text-rose-100/95 leading-relaxed">
-                            <EditableText
-                              copyKey="home__faction_red_body"
-                              fallback="本性難移！協力拉低據點封印結界（−），終局佔領 3 個或以上據點（< 0）衝破感化村枷鎖；同時留意散落各處的隱秘線索，為自己謀求脫身之計！"
-                            />
-                          </p>
-                        </div>
-                        <div className="rounded-2xl bg-navy-900/85 border border-sky-400/55 p-3.5 space-y-1.5">
-                          <div className="font-serif text-[13px] font-extrabold text-sky-200">
-                            <EditableText copyKey="home__faction_blue_title" fallback="🔵 藍隊「乖孩子」" />
-                          </div>
-                          <div className="inline-block px-2 py-0.5 rounded-full bg-black/30 border border-sky-400/35 text-[11px] font-mono font-bold text-gold-200 tabular-nums">
-                            <EditableText copyKey="home__faction_blue_count" fallback="陣營人數保密" />
-                          </div>
-                          <p className="text-xs text-sky-100/95 leading-relaxed">
-                            <EditableText
-                              copyKey="home__faction_blue_body"
-                              fallback="真心悔改覺醒！善用單人投幣與「混藍全劫」機制加固封印（＋），終局守住 3 個或以上據點（> 0）即奪得團隊與個人勝利！"
-                            />
-                          </p>
-                        </div>
-                      </div>
-                    </StoryAccordionItem>
-
-                    <StoryAccordionItem
-                      isOpen={openStorySection === 'post_rules'}
-                      onToggle={() => toggleStorySection('post_rules')}
-                      title="⚖️ 下半場新規速覽"
-                      titleClassName="text-gold-300"
-                      badge="投幣拔河"
-                      badgeClassName="bg-white/[0.06] border border-white/10 text-[#e6d8e2]"
-                      containerClassName={`${openStorySection === 'post_rules' ? cardClass : wellClass} border-l-2 border-l-gold-400`}
-                    >
-                      <div className="space-y-2.5">
-                        <p className="text-[13px] text-[#eadde7] leading-relaxed">
-                          <EditableText
-                            copyKey="home__story_post_rules_body"
-                            fallback="5 處據點翻轉為「封印魔法陣」（0 分中立起步，範圍 −10 至 +10），採組隊申報＋「混藍全劫」投幣拔河（3–5 人每 2 幣推 1 格、1–2 人每 3 幣推 1 格、藍隊單人每 2 幣推 1 格；只要隊伍含藍隊即全轉為藍方 +1 格，單次上限 3 格）。每推動 1 格獲發 2 張金色榮譽貼紙（每張 +1 分），戰況每 10 分鐘整點於網頁刷新；第 4 回合不設黃昏與夜間，展開終局總決戰！"
-                          />
-                        </p>
-                        <button
-                          type="button"
-                          onClick={() => openModal('rules')}
-                          className="w-full min-h-[44px] py-2.5 px-3 rounded-xl pv-btn-ghost font-extrabold text-xs flex items-center justify-center gap-1.5"
-                        >
-                          🎒 查看據點投幣效率表與下半場規則
-                        </button>
-                      </div>
-                    </StoryAccordionItem>
-                  </div>
+                  <TwistRevealContent onOpenRules={() => openModal('rules')} />
                 )}
 
                 {/* MODAL 3: 山村輿圖 (Full CUHK 5 Checkpoints + Special Locations + Shortcuts/Bus Ban) */}

@@ -5,6 +5,12 @@ import { ChristmasSnowOverlay } from './components/ChristmasAtmosphere';
 import { GlobalScheduleTimerBar } from './components/GlobalScheduleTimerBar';
 import { ItemEffectInboxModal } from './components/ItemEffectInboxModal';
 import { JailLockoutModal } from './components/JailLockoutModal';
+import { TwistRevealModal } from './components/TwistRevealModal';
+import {
+  clearTwistAcknowledged,
+  hasAcknowledgedTwist,
+  markTwistAcknowledged,
+} from './data/twistRevealCopy';
 import { HomePage } from './pages/HomePage';
 import { verifyTwistCode } from './lib/prng';
 import { audioFX } from './lib/audio';
@@ -419,6 +425,8 @@ export const App: React.FC = () => {
       return false;
     }
   });
+  const [twistAcked, setTwistAcked] = useState<boolean>(() => hasAcknowledgedTwist(0));
+  const [puzzleBannerDismissed, setPuzzleBannerDismissed] = useState<boolean>(false);
 
   const [liveStatus, setLiveStatus] = useState<LiveConnectionStatus>(() =>
     isLiveSyncConfigured() ? 'connecting' : 'unconfigured',
@@ -458,6 +466,21 @@ export const App: React.FC = () => {
   const isGmModeRef = useRef<boolean>(isGmMode);
   isGmModeRef.current = isGmMode;
 
+  useEffect(() => {
+    if (twistUnlocked) {
+      setTwistAcked(hasAcknowledgedTwist(cloudTwistUpdatedAtMs));
+    } else {
+      setTwistAcked(false);
+      setPuzzleBannerDismissed(false);
+    }
+  }, [twistUnlocked, cloudTwistUpdatedAtMs]);
+
+  useEffect(() => {
+    if (route.view !== 'puzzle' && route.view !== 'physical') {
+      setPuzzleBannerDismissed(false);
+    }
+  }, [route.view]);
+
   const unlockTwist = useCallback(() => {
     setTwistUnlocked(true);
     try {
@@ -470,6 +493,9 @@ export const App: React.FC = () => {
   const relockTwist = useCallback(() => {
     setTwistUnlocked(false);
     setJustAwakened(false);
+    clearTwistAcknowledged();
+    setTwistAcked(false);
+    setPuzzleBannerDismissed(false);
     try {
       localStorage.removeItem(TWIST_STORAGE_KEY);
       localStorage.removeItem(MANUAL_AWAKEN_AT_KEY);
@@ -477,6 +503,13 @@ export const App: React.FC = () => {
       // ignore
     }
   }, []);
+
+  const handleConfirmTwistReveal = useCallback(() => {
+    markTwistAcknowledged(cloudTwistUpdatedAtMs);
+    setTwistAcked(true);
+    setJustAwakened(false);
+    setPuzzleBannerDismissed(false);
+  }, [cloudTwistUpdatedAtMs]);
 
   const handleClockChange = useCallback((next: LiveClockState) => {
     setLiveClock(next);
@@ -735,6 +768,9 @@ export const App: React.FC = () => {
             }
             if (cloudState.resetEpochMs > lastSeenEpoch) {
               clearAllLocalPlayerCaches();
+              clearTwistAcknowledged();
+              setTwistAcked(false);
+              setPuzzleBannerDismissed(false);
               PUZZLE_REGISTRY.forEach((p) => clearPuzzleSession(p.slug));
               PHYSICAL_PUZZLES.forEach((p) => clearPuzzleSession(p.slug));
               try {
@@ -826,12 +862,17 @@ export const App: React.FC = () => {
       : route.view;
 
   const isInPuzzleScreen = route.view === 'puzzle' || route.view === 'physical';
+  const isStaffPortalRoute =
+    route.view === 'gm' || route.view === 'jailer' || route.view === 'editor';
+  const showMandatoryTwistModal =
+    twistUnlocked && !twistAcked && !isGmMode && !isStaffPortalRoute && !isInPuzzleScreen;
   const showFloatingAwakenBanner =
-    justAwakened &&
+    !showMandatoryTwistModal &&
     twistUnlocked &&
     route.view !== 'home' &&
-    route.view !== 'gm' &&
-    route.view !== 'jailer';
+    !isStaffPortalRoute &&
+    !isGmMode &&
+    (justAwakened || (isInPuzzleScreen && !twistAcked && !puzzleBannerDismissed));
 
   const unreadAnnouncementsCount =
     route.view === 'announcements'
@@ -854,7 +895,10 @@ export const App: React.FC = () => {
       </button>
       <button
         type="button"
-        onClick={() => setJustAwakened(false)}
+        onClick={() => {
+          setJustAwakened(false);
+          setPuzzleBannerDismissed(true);
+        }}
         aria-label="關閉提示"
         className="w-11 h-11 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 flex items-center justify-center text-sm font-bold text-gold-200 shrink-0 active:scale-95"
       >
@@ -1339,6 +1383,9 @@ export const App: React.FC = () => {
   return (
     <SiteCopyProvider>
       {appBody}
+      {showMandatoryTwistModal && (
+        <TwistRevealModal open onConfirm={handleConfirmTwistReveal} />
+      )}
       <SiteCopyFloatingBar />
       <SiteCopyQuickEditModal />
       <SiteCopyStudioModal onNavigate={navigate} />

@@ -1130,7 +1130,7 @@ describe('Progressive Disclosure UX Contracts (Participant & Staff)', () => {
     expect(home).toContain('const [openStorySection, setOpenStorySection] = useState<StoryAccordionId | null>(null)');
     expect(home).toContain('const toggleStorySection');
     expect(home).toContain('setOpenStorySection(null)');
-    expect(home).toContain('⚔️ 兩大陣營對決（紅隊 vs 藍隊）');
+    expect(home).toContain('<TwistRevealContent');
 
     // Rules modal: always-visible 3x2 stat grid + phase-aware single-open accordion
     expect(home).toContain('RULES_STAT_TILES');

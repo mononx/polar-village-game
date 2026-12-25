@@ -1,4 +1,5 @@
 import { isValidOfficialCardSerial } from '../data/cards';
+import { TWIST_ACK_STORAGE_KEY } from '../data/twistRevealCopy';
 import { isLiveSyncConfigured } from './firebaseConfig';
 import {
   ensureStaffAuthReady,
@@ -152,6 +153,7 @@ export function clearAllLocalPlayerCaches(): void {
     for (const k of keysToRemove) {
       localStorage.removeItem(k);
     }
+    localStorage.removeItem(TWIST_ACK_STORAGE_KEY);
   } catch {
     // ignore storage errors
   }
