@@ -14,6 +14,7 @@ import {
   TESTING_GAME_ITEMS,
   isValidItemId,
   normalizeItemId,
+  normalizePublicLookupCode,
   parseAllGameItems,
   parseGameItemRecord,
   parseItemEffectEventsList,
@@ -485,6 +486,7 @@ export async function resetAllItemUsageInCloud(
     const patch: Record<string, unknown> = {
       usageLogs: null,
       effectEvents: null,
+      playerInbox: null,
     };
     let resetCount = 0;
 
@@ -894,9 +896,9 @@ export async function lookupItemByPublicCodeForStaff(
   rawCode: string,
   nowMs = Date.now(),
 ): Promise<{ ok: true; item: GameItemRecord | null } | { ok: false; error: string }> {
-  const norm = normalizeItemId(rawCode);
+  const norm = normalizePublicLookupCode(rawCode);
   if (!isValidItemId(norm)) {
-    return { ok: false, error: '請輸入有效卡面公開碼（3–32 位英文字母、數字或橫線，例如 PUB-XXXX）' };
+    return { ok: false, error: '請輸入有效卡面公開碼' };
   }
   const ts = Math.max(1, Math.floor(Number.isFinite(nowMs) ? nowMs : Date.now()));
 

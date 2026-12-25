@@ -87,6 +87,7 @@ export const FrontlineJailPanel: React.FC<FrontlineJailPanelProps> = ({
 
   const serverTimeOffsetRef = useRef(serverTimeOffsetMs);
   serverTimeOffsetRef.current = serverTimeOffsetMs;
+  const autoReleasedKeysRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
     const tick = () => setServerNowMs(Date.now() + serverTimeOffsetRef.current);
@@ -114,6 +115,24 @@ export const FrontlineJailPanel: React.FC<FrontlineJailPanelProps> = ({
       onError: setSyncError,
     });
   }, [canRead]);
+
+  // Auto-release jailed players in RTDB once their countdown expires (when Jailer is viewing #/gm)
+  useEffect(() => {
+    if (!canRelease) return;
+    for (const rec of Object.values(exposures)) {
+      if (!rec.isJailed) continue;
+      const endMs = getJailEndAtMs(rec);
+      if (endMs === undefined || serverNowMs < endMs) continue;
+      const key = `${rec.cardSerial}:${endMs}`;
+      if (autoReleasedKeysRef.current.has(key)) continue;
+      autoReleasedKeysRef.current.add(key);
+      void releaseJailedPlayerInCloud(rec.cardSerial, '倒數屆滿自動放監', serverNowMs).then((res) => {
+        if (!res.ok) {
+          autoReleasedKeysRef.current.delete(key);
+        }
+      });
+    }
+  }, [canRelease, exposures, serverNowMs]);
 
   useEffect(() => {
     if (!confirmForceJailCard) return;

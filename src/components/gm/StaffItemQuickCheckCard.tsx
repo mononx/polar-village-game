@@ -55,7 +55,7 @@ export const StaffItemQuickCheckCard: React.FC<StaffItemQuickCheckCardProps> = (
     setConfirmVoid(false);
     const norm = normalizeItemId(codeInput);
     if (!norm) {
-      setErrorMsg('請輸入卡面公開驗證碼（例如 PUB-XXXX）');
+      setErrorMsg('請輸入卡面公開碼');
       return;
     }
     setBusy(true);
@@ -131,7 +131,7 @@ export const StaffItemQuickCheckCard: React.FC<StaffItemQuickCheckCardProps> = (
               setCodeInput(normalizeItemId(e.target.value));
               if (errorMsg) setErrorMsg('');
             }}
-            placeholder="輸入卡面 PUB-XXXX"
+            placeholder="輸入卡面公開碼"
             className="w-full min-h-[46px] px-3 py-2 rounded-xl pv-well border border-gold-500/40 font-mono text-xs font-bold text-white uppercase tracking-wider placeholder:normal-case placeholder:font-sans placeholder:tracking-normal placeholder:text-[#78978a] focus:outline-none focus:border-gold-300"
           />
         </div>

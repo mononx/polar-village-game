@@ -320,16 +320,24 @@ export const CluesPage: React.FC<CluesPageProps> = ({
         return;
       }
       audioFX.playVictory();
-      setUnlockedClues((prev) =>
-        prev.some((c) => c.missionId === res.clue.missionId) ? prev : [res.clue, ...prev],
-      );
-      const bucket = classifyClueCategory(res.clue);
-      setExpandedCategories((prev) => ({ ...prev, [bucket]: true }));
-      setExpandedMissionId(res.clue.missionId);
-      setPassClaimNotice({
-        ok: true,
-        text: `✅ 已通關《${res.puzzleTitle}》並將解謎後線索收入你的線索冊！`,
-      });
+      if (res.clue) {
+        const savedClue = res.clue;
+        setUnlockedClues((prev) =>
+          prev.some((c) => c.missionId === savedClue.missionId) ? prev : [savedClue, ...prev],
+        );
+        const bucket = classifyClueCategory(savedClue);
+        setExpandedCategories((prev) => ({ ...prev, [bucket]: true }));
+        setExpandedMissionId(savedClue.missionId);
+        setPassClaimNotice({
+          ok: true,
+          text: `✅ 已通關《${res.puzzleTitle}》並將解謎後線索收入你的線索冊！`,
+        });
+      } else {
+        setPassClaimNotice({
+          ok: true,
+          text: `✅ 已將《${res.puzzleTitle}》標記為通關狀態！（本題無額外線索卡片）`,
+        });
+      }
     });
 
     return () => {

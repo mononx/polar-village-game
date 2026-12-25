@@ -143,7 +143,7 @@ const RULES_STAT_TILES = [
   { icon: '🍪', title: '初始 2 幣', sub: '個人自由流通' },
   { icon: '🃏', title: '道具無限', sub: '網頁序號核銷' },
   { icon: '🎁', title: '四級稀有度', sub: '商店公開 5 件' },
-  { icon: '🪨', title: '煤炭 −5分', sub: '依卡面紅字執行' },
+  { icon: '🔥', title: '煤炭 −5分', sub: '依卡面紅字執行' },
   { icon: '🏠', title: '5屋×3床位', sub: '全場 15 床位' },
   { icon: '🚌', title: '嚴禁校巴', sub: '全程徒步禁躲廁' },
 ];

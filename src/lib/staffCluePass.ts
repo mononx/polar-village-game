@@ -48,7 +48,7 @@ export interface ClaimStaffCluePassResult {
   puzzleSlug: string;
   puzzleTitle: string;
   alreadyHadClue: boolean;
-  clue: PlayerUnlockedClue;
+  clue: PlayerUnlockedClue | null;
 }
 
 export interface ClaimStaffCluePassError {
@@ -173,7 +173,7 @@ export function resolvePuzzleClueInfoBySlug(
       durationSec: resolved.durationSec,
       round: stageToRoundNumber(resolved.stage, resolved.slug),
       clueTitle: `${resolved.code}《${resolved.title}》解謎線索`,
-      clueBody: resolved.postSolveClue?.trim() || `已完成任務 ${resolved.code}《${resolved.title}》並由關主確認通關入庫。`,
+      clueBody: resolved.postSolveClue?.trim() || '',
     };
   }
   const physRaw = PHYSICAL_PUZZLES.find((p) => p.slug.toLowerCase() === cleanSlug);
@@ -187,7 +187,7 @@ export function resolvePuzzleClueInfoBySlug(
       durationSec: resolved.durationSec,
       round: stageToRoundNumber(resolved.stage, resolved.slug),
       clueTitle: `${resolved.code}《${resolved.title}》解謎線索`,
-      clueBody: resolved.postSolveClue?.trim() || `已完成任務 ${resolved.code}《${resolved.title}》並由關主確認通關入庫。`,
+      clueBody: resolved.postSolveClue?.trim() || '',
     };
   }
   return null;
@@ -350,21 +350,26 @@ export async function claimStaffCluePassInCloud(params: {
 
     const info = resolvePuzzleClueInfoBySlug(pass.puzzleSlug, params.siteCopyPublicState);
     const missionId = pass.puzzleSlug.toLowerCase();
-    const vaultKey = computeClueVaultKey(missionId, missionId.toUpperCase(), 'ALL');
-    const newClue: PlayerUnlockedClue = {
-      missionId,
-      missionTitle: info ? `${info.code} ${info.title}` : `${pass.puzzleCode} ${pass.puzzleTitle}`,
-      clueTitle: info ? info.clueTitle : `${pass.puzzleCode}《${pass.puzzleTitle}》解謎線索`,
-      clueBody: info ? info.clueBody : `已由關主核可通關入庫。`,
-      clueTag: info?.category || '任務線索',
-      unlockedAtMs: now,
-      unlockedRound: info?.round ?? 1,
-      vaultKey,
-    };
-    const existingLocal = readLocalCachedClues(serial);
-    const alreadyHadClue = existingLocal.some((c) => c.missionId === missionId);
-    if (!alreadyHadClue) {
-      saveLocalCachedClues(serial, [newClue, ...existingLocal]);
+    const hasClue = Boolean(info?.clueBody?.trim());
+    let alreadyHadClue = false;
+    let newClue: PlayerUnlockedClue | null = null;
+    if (hasClue && info) {
+      const vaultKey = computeClueVaultKey(missionId, missionId.toUpperCase(), 'ALL');
+      newClue = {
+        missionId,
+        missionTitle: `${info.code} ${info.title}`,
+        clueTitle: info.clueTitle,
+        clueBody: info.clueBody,
+        clueTag: info.category || '任務線索',
+        unlockedAtMs: now,
+        unlockedRound: info.round ?? 1,
+        vaultKey,
+      };
+      const existingLocal = readLocalCachedClues(serial);
+      alreadyHadClue = existingLocal.some((c) => c.missionId === missionId);
+      if (!alreadyHadClue) {
+        saveLocalCachedClues(serial, [newClue, ...existingLocal]);
+      }
     }
     forceMarkPuzzleSolvedAndClaimed(pass.puzzleSlug, info?.durationSec ?? 300, now);
     return {
@@ -410,31 +415,37 @@ export async function claimStaffCluePassInCloud(params: {
 
     const info = resolvePuzzleClueInfoBySlug(pass.puzzleSlug, params.siteCopyPublicState);
     const missionId = pass.puzzleSlug.toLowerCase();
-    const vaultKey = computeClueVaultKey(missionId, missionId.toUpperCase(), 'ALL');
-    const newClue: PlayerUnlockedClue = {
-      missionId,
-      missionTitle: (info ? `${info.code} ${info.title}` : `${pass.puzzleCode} ${pass.puzzleTitle}`).slice(0, 80),
-      clueTitle: (info ? info.clueTitle : `${pass.puzzleCode}《${pass.puzzleTitle}》解謎線索`).slice(0, 80),
-      clueBody: (info ? info.clueBody : '已由關主核可通關入庫。').slice(0, 2000),
-      clueTag: (info?.category || '任務線索').slice(0, 24),
-      unlockedAtMs: now,
-      unlockedRound: info?.round ?? 1,
-      vaultKey,
-    };
+    const hasClue = Boolean(info?.clueBody?.trim());
+    let alreadyHadClue = false;
+    let newClue: PlayerUnlockedClue | null = null;
 
-    const clueRef = ref(db, `personalPlot/unlocks/${serial}/clues/${missionId}`);
-    const existingClueSnap = await get(clueRef);
-    const alreadyHadClue = existingClueSnap.exists();
-    if (!alreadyHadClue) {
-      await set(clueRef, {
-        ...newClue,
-        passCode: code,
-      });
-    }
+    if (hasClue && info) {
+      const vaultKey = computeClueVaultKey(missionId, missionId.toUpperCase(), 'ALL');
+      newClue = {
+        missionId,
+        missionTitle: `${info.code} ${info.title}`.slice(0, 80),
+        clueTitle: info.clueTitle.slice(0, 80),
+        clueBody: info.clueBody.slice(0, 2000),
+        clueTag: (info.category || '任務線索').slice(0, 24),
+        unlockedAtMs: now,
+        unlockedRound: info.round ?? 1,
+        vaultKey,
+      };
 
-    const existingLocal = readLocalCachedClues(serial);
-    if (!existingLocal.some((c) => c.missionId === missionId)) {
-      saveLocalCachedClues(serial, [newClue, ...existingLocal]);
+      const clueRef = ref(db, `personalPlot/unlocks/${serial}/clues/${missionId}`);
+      const existingClueSnap = await get(clueRef);
+      alreadyHadClue = existingClueSnap.exists();
+      if (!alreadyHadClue) {
+        await set(clueRef, {
+          ...newClue,
+          passCode: code,
+        });
+      }
+
+      const existingLocal = readLocalCachedClues(serial);
+      if (!existingLocal.some((c) => c.missionId === missionId)) {
+        saveLocalCachedClues(serial, [newClue, ...existingLocal]);
+      }
     }
     forceMarkPuzzleSolvedAndClaimed(pass.puzzleSlug, info?.durationSec ?? 300, now);
 
