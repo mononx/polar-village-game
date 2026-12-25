@@ -141,12 +141,66 @@ export type CloudAuthResult =
 
 let pendingAuthPromise: Promise<CloudAuthResult> | null = null;
 const syncedOwnerUidByCard = new Map<string, string>();
+const syncedRosterNameByCard = new Map<string, string>();
 const pendingOwnerSyncByCard = new Map<string, Promise<void>>();
+
+const SNITCH_ROSTER_PATH = 'snitchSystem/roster';
+const LOCAL_SNITCH_KEY = 'polar_snitch_local_v1';
+const LOCAL_SNITCH_EVT = 'polar-local-snitch-change';
+
+function syncLocalSnitchRosterName(cardSerial: string, playerName: string | null): void {
+  try {
+    const raw = localStorage.getItem(LOCAL_SNITCH_KEY);
+    const parsed = raw ? (JSON.parse(raw) as Record<string, unknown>) : {};
+    const store = parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+    const rawRoster = store.rosterNames;
+    const rosterNames: Record<string, string> =
+      rawRoster && typeof rawRoster === 'object' && !Array.isArray(rawRoster)
+        ? { ...(rawRoster as Record<string, string>) }
+        : {};
+    if (playerName && playerName.trim()) {
+      rosterNames[cardSerial] = playerName.trim().slice(0, 32);
+    } else {
+      delete rosterNames[cardSerial];
+    }
+    store.rosterNames = rosterNames;
+    localStorage.setItem(LOCAL_SNITCH_KEY, JSON.stringify(store));
+  } catch {
+    // ignore storage errors
+  }
+  if (typeof window !== 'undefined') {
+    try {
+      window.dispatchEvent(new Event(LOCAL_SNITCH_EVT));
+    } catch {
+      // ignore
+    }
+  }
+}
+
+async function syncCloudSnitchRosterName(cardSerial: string, playerName: string): Promise<void> {
+  const cleanName = playerName.trim().slice(0, 32);
+  if (!cleanName) return;
+  if (syncedRosterNameByCard.get(cardSerial) === cleanName) return;
+  try {
+    const [db, { ref, set }] = await Promise.all([
+      getFirebaseDatabaseLazy(),
+      import('firebase/database'),
+    ]);
+    await set(ref(db, `${SNITCH_ROSTER_PATH}/${cardSerial}`), {
+      cardSerial,
+      playerName: cleanName,
+    });
+    syncedRosterNameByCard.set(cardSerial, cleanName);
+  } catch {
+    // Non-fatal: GM/staff auto-backfill syncs roster if rules are not yet published
+  }
+}
 
 export const LAST_RESET_EPOCH_KEY = 'polar_last_reset_epoch_ms_v1';
 
 export function resetSyncedPlayerOwnerCache(): void {
   syncedOwnerUidByCard.clear();
+  syncedRosterNameByCard.clear();
   pendingOwnerSyncByCard.clear();
 }
 
@@ -300,6 +354,7 @@ export async function ensureSavedPlayerOwnerSynced(
           val && typeof val.playerName === 'string' ? val.playerName.trim() : '';
         if (ownerUid === uid) {
           syncedOwnerUidByCard.set(serial, uid);
+          void syncCloudSnitchRosterName(serial, existingName || savedName);
           return;
         }
         if (existingName && existingName !== savedName) {
@@ -437,6 +492,7 @@ export async function bindPlayerCardInCloud(params: {
         updatedAtMs: nowMs,
       };
       writeLocalPlayersStore(store);
+      syncLocalSnitchRosterName(normSerial, cleanName);
       return { ok: true, uid: 'local', playerId, reentered: false };
     }
     if (existing.playerName.trim() !== cleanName) {
@@ -446,12 +502,14 @@ export async function bindPlayerCardInCloud(params: {
         error: NAME_MISMATCH_ERROR_MSG,
       };
     }
+    const finalName = existing.playerName.trim();
     store[playerId] = {
       ...existing,
-      playerName: existing.playerName.trim(),
+      playerName: finalName,
       updatedAtMs: nowMs,
     };
     writeLocalPlayersStore(store);
+    syncLocalSnitchRosterName(normSerial, finalName);
     return { ok: true, uid: existing.ownerUid || 'local', playerId, reentered: true };
   }
 
@@ -527,6 +585,13 @@ export async function bindPlayerCardInCloud(params: {
       };
     }
 
+    const committedVal = tx.snapshot.val() as { playerName?: unknown } | null;
+    const finalName =
+      committedVal && typeof committedVal.playerName === 'string' && committedVal.playerName.trim()
+        ? committedVal.playerName.trim().slice(0, 32)
+        : cleanName;
+    await syncCloudSnitchRosterName(normSerial, finalName);
+
     return { ok: true, uid: authRes.uid, playerId, reentered: existedInTx };
   } catch (err) {
     if (isFirebasePermissionDeniedError(err)) {
@@ -569,10 +634,12 @@ export async function resetPlayerCardBindingInCloud(
   }
   const playerId = toPlayerProfileKey(normSerial);
 
+  syncedRosterNameByCard.delete(normSerial);
   if (!isLiveSyncConfigured()) {
     const store = readLocalPlayersStore();
     delete store[playerId];
     writeLocalPlayersStore(store);
+    syncLocalSnitchRosterName(normSerial, null);
     return { ok: true };
   }
   try {
@@ -586,6 +653,7 @@ export async function resetPlayerCardBindingInCloud(
     ]);
     const padded = normSerial.padStart(2, '0');
     const legacyRemovals: Array<Promise<unknown>> = [
+      remove(ref(db, `${SNITCH_ROSTER_PATH}/${normSerial}`)).catch(() => {}),
       remove(ref(db, `${PLAYERS_ROOT}/${normSerial}`)).catch(() => {}),
       remove(ref(db, `${PLAYERS_ROOT}/PV-${padded}`)).catch(() => {}),
       remove(ref(db, `${PLAYER_BINDINGS_ROOT}/${normSerial}`)).catch(() => {}),

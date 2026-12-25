@@ -233,7 +233,7 @@ export const JailLockoutModal: React.FC<JailLockoutModalProps> = ({
 
         <div className="space-y-2 pt-1">
           <div className="text-[11px] font-bold text-rose-200/90">
-            坐監期間仍可使用終端破譯與查閱以下資訊：
+            坐監期間仍可使用終端破譯、掃描「獄 1–3」監獄字謎 QR 及查閱以下資訊：
           </div>
           <div className="grid grid-cols-2 gap-2">
             <button

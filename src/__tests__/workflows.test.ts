@@ -177,12 +177,14 @@ import { isValidOfficialCardSerial, verifyCardAuthenticity } from '../data/cards
 import {
   buildRandomizedFactionMap,
   randomizeAndSyncFactionsToCloud,
+  syncBoundNamesToSnitchRosterInCloud,
   updatePlayerCountPreservingFactionsInCloud,
 } from '../lib/snitchSystemGm';
 import {
   NAME_MISMATCH_ERROR_MSG,
   bindPlayerCardInCloud,
   normalizeCardSerial,
+  resetPlayerCardBindingInCloud,
 } from '../lib/playerIdentity';
 import { parseTabularText, serializeCsv } from '../lib/csvCodec';
 import {
@@ -5581,6 +5583,110 @@ describe('P0 / P1 / Batch 3 deep-audit regression fixes', () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+
+  it('syncs bound player names into snitchSystem roster, cleans legacy PV-XX placeholders, and removes on unbind', async () => {
+    const store = new Map<string, string>();
+    vi.stubGlobal('localStorage', {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        store.set(k, v);
+      },
+      removeItem: (k: string) => {
+        store.delete(k);
+      },
+      clear: () => store.clear(),
+      key: (i: number) => Array.from(store.keys())[i] ?? null,
+      get length() {
+        return store.size;
+      },
+    });
+    vi.stubGlobal('window', {
+      dispatchEvent: () => true,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    });
+
+    try {
+      const bound = await bindPlayerCardInCloud({
+        cardSerial: '7',
+        playerName: '林小明',
+        nowMs: Date.now(),
+      });
+      expect(bound.ok).toBe(true);
+      expect(readLocalSnitchStore().rosterNames['7']).toBe('林小明');
+
+      const backfilled = await syncBoundNamesToSnitchRosterInCloud({
+        '8': '陳大文',
+        'PV-09': '不應寫入別名',
+        '9': '   ',
+      });
+      expect(backfilled.ok).toBe(true);
+      if (backfilled.ok) {
+        expect(backfilled.count).toBe(1);
+      }
+      expect(readLocalSnitchStore().rosterNames['8']).toBe('陳大文');
+      expect(readLocalSnitchStore().rosterNames['PV-09']).toBeUndefined();
+
+      const parsedRoster = parseSnitchRoster(
+        {
+          '2': { cardSerial: '2', playerName: '村民 PV-02' },
+          '7': { cardSerial: '7', playerName: '林小明' },
+          '8': { cardSerial: '8', playerName: '陳大文' },
+        },
+        30,
+      );
+      expect(parsedRoster.find((r) => r.cardSerial === '2')?.playerName).toBe('村民 2');
+      expect(parsedRoster.find((r) => r.cardSerial === '7')?.playerName).toBe('林小明');
+      expect(parsedRoster.find((r) => r.cardSerial === '8')?.playerName).toBe('陳大文');
+
+      const unbound = await resetPlayerCardBindingInCloud('7');
+      expect(unbound.ok).toBe(true);
+      expect(readLocalSnitchStore().rosterNames['7']).toBeUndefined();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('hardens snitchSystem roster self-sync rules and exempts jail-01..03 for jailed players', () => {
+    const md = fs.readFileSync(path.resolve(__dirname, '../..', 'FIREBASE_SETUP.md'), 'utf8');
+    const jsonMatch = md.match(/```json\s*([\s\S]*?)```/);
+    expect(jsonMatch).not.toBeNull();
+    const parsed = JSON.parse(jsonMatch![1]) as {
+      rules: {
+        prizeRedemptions: {
+          $recordKey: { '.write': string };
+        };
+        snitchSystem: {
+          roster: {
+            $cardSerial: { '.write': string; '.validate': string };
+          };
+        };
+      };
+    };
+
+    const rosterEntryRule = parsed.rules.snitchSystem.roster.$cardSerial;
+    expect(rosterEntryRule['.write']).toContain("players/player_' + $cardSerial + '/ownerUid");
+    expect(rosterEntryRule['.write']).toContain("players/player_' + $cardSerial + '/playerName");
+    expect(rosterEntryRule['.write'].length).toBeLessThanOrEqual(950);
+    expect(rosterEntryRule['.validate']).toContain("auth.token.email == 'gm@polar-village.hk'");
+    expect(rosterEntryRule['.validate'].length).toBeLessThanOrEqual(950);
+
+    const prizeWriteRule = parsed.rules.prizeRedemptions.$recordKey['.write'];
+    expect(prizeWriteRule).toContain('jail-0[1-3]');
+    expect(prizeWriteRule.length).toBeLessThanOrEqual(950);
+
+    const appSrc = fs.readFileSync(path.resolve(__dirname, '..', 'App.tsx'), 'utf8');
+    expect(appSrc).toContain('isOnJailEscapePuzzle');
+    expect(appSrc).toContain('jail-0[1-3]');
+
+    const hubSrc = fs.readFileSync(path.resolve(__dirname, '..', 'pages/PuzzlesHubPage.tsx'), 'utf8');
+    expect(hubSrc).toContain('jail-0[1-3]');
+    expect(hubSrc).toContain('僅可掃描或輸入「獄 1–3」監獄字謎');
+
+    const prizeSrc = fs.readFileSync(path.resolve(__dirname, '..', 'lib/prizeRedemption.ts'), 'utf8');
+    expect(prizeSrc).toContain('isJailEscapeSlug');
+    expect(prizeSrc).toContain('jail-0[1-3]');
   });
 });
 

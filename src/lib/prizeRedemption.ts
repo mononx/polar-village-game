@@ -320,7 +320,8 @@ export async function ensurePrizeRedemptionRecordInCloud(
       error: bindRes.error,
     };
   }
-  if (await checkPlayerJailedInCloud(normSerial)) {
+  const isJailEscapeSlug = /^jail-0[1-3]$/i.test(safeSlug);
+  if (!isJailEscapeSlug && (await checkPlayerJailedInCloud(normSerial, nowMs))) {
     return {
       ok: false,
       reason: 'network',

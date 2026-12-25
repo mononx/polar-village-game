@@ -35,12 +35,21 @@ export const PuzzlesHubPage: React.FC<PuzzlesHubPageProps> = ({
   const wellClass = twistUnlocked ? 'pv-twist-well' : 'pv-well';
 
   const resolveAndOpenCode = (raw: string, fromScanner: boolean) => {
+    const trimmed = raw.trim();
     if (isPlayerJailed && !isGmMode) {
+      const jailedMatch = trimmed ? findPuzzleRouteByCode(trimmed, publicState.puzzles) : null;
+      const jailedSlug = jailedMatch ? jailedMatch.route.replace(/^#\/(?:p|q)\//i, '') : '';
+      if (jailedMatch && /^jail-0[1-3]$/i.test(jailedSlug)) {
+        setScannerOpen(false);
+        setErrorMsg(null);
+        audioFX.playTick();
+        onNavigate(jailedMatch.route);
+        return;
+      }
       setScannerOpen(false);
-      setErrorMsg('🚨 你目前正在坐監封鎖期間，禁止進行任何任務。');
+      setErrorMsg('🚨 你目前正在坐監封鎖期間，僅可掃描或輸入「獄 1–3」監獄字謎。');
       return;
     }
-    const trimmed = raw.trim();
     if (!trimmed) {
       setErrorMsg('請先輸入任務識別碼或題目編號。');
       audioFX.playTick();

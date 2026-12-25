@@ -1266,7 +1266,7 @@ export async function useGameItemInCloud(params: {
           error: '請先輸入您的玩家數字編號，才可使用道具。',
         };
       }
-      if (isPlayerJailedInLocalStore(normActorCard)) {
+      if (isPlayerJailedInLocalStore(normActorCard, nowMs)) {
         return {
           ok: false,
           reason: 'network',

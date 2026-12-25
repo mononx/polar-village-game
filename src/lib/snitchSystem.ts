@@ -395,7 +395,7 @@ export function parseSnitchRoster(raw: unknown, playerCount?: number): SnitchRos
       const obj = v as Record<string, unknown>;
       if (typeof obj.playerName === 'string') name = obj.playerName.trim().slice(0, 32);
     }
-    if (name) {
+    if (name && !/^村民\s+PV-0*\d+$/i.test(name)) {
       map.set(serial, name);
     }
   }

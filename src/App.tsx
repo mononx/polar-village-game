@@ -923,17 +923,23 @@ export const App: React.FC = () => {
       />
     ) : null;
 
+  const isOnJailEscapePuzzle =
+    route.view === 'physical' && /^jail-0[1-3]$/i.test(route.slug);
+
   const isOnBlockedInteractiveRoute =
     route.view === 'puzzles' ||
     route.view === 'puzzle' ||
-    route.view === 'physical' ||
+    (route.view === 'physical' && !isOnJailEscapePuzzle) ||
     route.view === 'items' ||
     route.view === 'snitch' ||
     route.view === 'robin' ||
     route.view === 'verify';
 
   const jailLockoutModal =
-    isPlayerJailed && playerExposure && (isOnBlockedInteractiveRoute || jailAlertPending) ? (
+    isPlayerJailed &&
+    playerExposure &&
+    !isOnJailEscapePuzzle &&
+    (isOnBlockedInteractiveRoute || jailAlertPending) ? (
       <JailLockoutModal
         cardSerial={playerCardSerial}
         exposedCount={playerExposure.exposedCount}

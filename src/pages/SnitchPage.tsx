@@ -564,11 +564,16 @@ export const SnitchPage: React.FC<SnitchPageProps> = ({
                         onChange={(e) => handleRowChange(idx, { targetCard: e.target.value })}
                         className={`w-full min-h-[46px] px-3 py-2 rounded-xl ${wellClass} border border-gold-500/40 text-xs font-bold text-white`}
                       >
-                        <option value="">請選擇參加者編號與姓名…</option>
+                        <option value="" className="bg-[#0a1b14] text-white">請選擇參加者編號與姓名…</option>
                         {selectableTargets.map((entry) => {
                           const disabled = usedByOthers.has(entry.cardSerial);
                           return (
-                            <option key={entry.cardSerial} value={entry.cardSerial} disabled={disabled}>
+                            <option
+                              key={entry.cardSerial}
+                              value={entry.cardSerial}
+                              disabled={disabled}
+                              className="bg-[#0a1b14] text-white"
+                            >
                               {entry.cardSerial} 號・{entry.playerName}
                               {disabled ? '（已於其他組選取）' : ''}
                             </option>

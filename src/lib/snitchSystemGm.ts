@@ -4,6 +4,7 @@ import {
   ensureAnyManagementAuthReady,
   ensureCommandAuthReady,
   ensureJailerOrCommandAuthReady,
+  ensureStaffAuthReady,
   formatLiveSyncErrorZh,
   getFirebaseDatabaseLazy,
   runTransactionWithLiveSeed,
@@ -182,6 +183,7 @@ export function subscribeGmSnitchOverview(callbacks: {
   onAttempts?: (attempts: SnitchAttemptRecord[]) => void;
   onExposures?: (exposures: Record<string, SnitchExposureRecord>) => void;
   onPlayerNames?: (names: Record<string, string>) => void;
+  onRoster?: (roster: SnitchRosterEntry[]) => void;
   onError?: (err: string) => void;
   /** Set false for frontline staff (`staff@polar-village.hk`) so GM-only `gmFactions` is never read. */
   includeFactions?: boolean;
@@ -218,6 +220,7 @@ export function subscribeGmSnitchOverview(callbacks: {
 
       callbacks.onExposures?.(store.exposures ?? {});
       callbacks.onPlayerNames?.(playerNames);
+      callbacks.onRoster?.(parseSnitchRoster(store.rosterNames, store.config.playerCount));
     };
     emitLocal();
     if (typeof window === 'undefined') return () => {};
@@ -321,6 +324,16 @@ export function subscribeGmSnitchOverview(callbacks: {
               path: 'players',
               onSnapshot: (snap: import('firebase/database').DataSnapshot) => {
                 callbacks.onPlayerNames?.(parsePlayerNamesMap(snap.val()));
+              },
+            },
+          ]
+        : []),
+      ...(callbacks.onRoster
+        ? [
+            {
+              path: `${SNITCH_SYSTEM_ROOT}/roster`,
+              onSnapshot: (snap: import('firebase/database').DataSnapshot) => {
+                callbacks.onRoster?.(parseSnitchRoster(snap.val()));
               },
             },
           ]
@@ -1352,6 +1365,50 @@ export async function clearAllSnitchSubmissionsInCloud(): Promise<
     Object.assign(patch, buildResetGmFactionsPatch(gmFactionsSnap.val(), Date.now()));
     await update(ref(db, SNITCH_SYSTEM_ROOT), patch);
     return { ok: true };
+  } catch (err) {
+    return { ok: false, error: formatLiveSyncErrorZh(err) };
+  }
+}
+
+export async function syncBoundNamesToSnitchRosterInCloud(
+  namesByCard: Record<string, string>,
+): Promise<{ ok: true; count: number } | { ok: false; error: string }> {
+  const entries: Array<{ cardSerial: string; playerName: string }> = [];
+  for (const [rawSerial, rawName] of Object.entries(namesByCard)) {
+    if (!isCanonicalCardSerialKey(rawSerial)) continue;
+    const cardSerial = normalizeCardSerial(rawSerial);
+    const playerName = typeof rawName === 'string' ? rawName.trim().slice(0, 32) : '';
+    if (!isValidCardSerialFormat(cardSerial) || !playerName) continue;
+    entries.push({ cardSerial, playerName });
+  }
+  if (entries.length === 0) {
+    return { ok: true, count: 0 };
+  }
+
+  if (!isLiveSyncConfigured()) {
+    const store = readLocalSnitchStore();
+    for (const entry of entries) {
+      store.rosterNames[entry.cardSerial] = entry.playerName;
+    }
+    writeLocalSnitchStore(store);
+    return { ok: true, count: entries.length };
+  }
+
+  try {
+    const staffAuth = await ensureStaffAuthReady();
+    if (!staffAuth.ok) {
+      return { ok: false, error: '請先登入總控或關主雲端帳號後再同步名單' };
+    }
+    const [db, { ref, update }] = await Promise.all([
+      getFirebaseDatabaseLazy(),
+      import('firebase/database'),
+    ]);
+    const patch: Record<string, { cardSerial: string; playerName: string }> = {};
+    for (const entry of entries) {
+      patch[entry.cardSerial] = entry;
+    }
+    await update(ref(db, `${SNITCH_SYSTEM_ROOT}/roster`), patch);
+    return { ok: true, count: entries.length };
   } catch (err) {
     return { ok: false, error: formatLiveSyncErrorZh(err) };
   }

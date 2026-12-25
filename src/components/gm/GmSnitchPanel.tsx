@@ -42,6 +42,7 @@ import {
   type SnitchAttemptRecord,
   type SnitchConfig,
   type SnitchExposureRecord,
+  type SnitchRosterEntry,
   type SnitchSubmissionRecord,
 } from '../../lib/snitchSystem';
 import {
@@ -53,6 +54,7 @@ import {
   savePlayerFactionInCloud,
   startAllPendingJailTimersInCloud,
   subscribeGmSnitchOverview,
+  syncBoundNamesToSnitchRosterInCloud,
   updateJailBailOrExtendInCloud,
   updatePlayerCountPreservingFactionsInCloud,
   updateSnitchRequiredCountInCloud,
@@ -126,6 +128,8 @@ export const GmSnitchPanel: React.FC<GmSnitchPanelProps> = ({
   const [attempts, setAttempts] = useState<SnitchAttemptRecord[]>([]);
   const [exposures, setExposures] = useState<Record<string, SnitchExposureRecord>>({});
   const [playerNames, setPlayerNames] = useState<Record<string, string>>({});
+  const [roster, setRoster] = useState<SnitchRosterEntry[]>([]);
+  const [rosterLoaded, setRosterLoaded] = useState<boolean>(false);
   const [localRobinCardSerial, setLocalRobinCardSerial] = useState<string | null>(null);
   const robinCardSerial =
     robinCardSerialProp !== undefined ? robinCardSerialProp : localRobinCardSerial;
@@ -151,6 +155,7 @@ export const GmSnitchPanel: React.FC<GmSnitchPanelProps> = ({
   serverTimeOffsetRef.current = serverTimeOffsetMs;
   const autoHealedConfigRef = useRef<boolean>(false);
   const autoReleasedKeysRef = useRef<Set<string>>(new Set());
+  const syncedRosterNamesRef = useRef<Map<string, string>>(new Map());
 
   const activePlayerCount = snitchConfig.playerCount;
 
@@ -172,6 +177,9 @@ export const GmSnitchPanel: React.FC<GmSnitchPanelProps> = ({
       setAttempts([]);
       setExposures({});
       setPlayerNames({});
+      setRoster([]);
+      setRosterLoaded(false);
+      syncedRosterNamesRef.current.clear();
       return;
     }
     return subscribeGmSnitchOverview({
@@ -200,9 +208,45 @@ export const GmSnitchPanel: React.FC<GmSnitchPanelProps> = ({
       onAttempts: isCommand ? (list) => setAttempts(list) : undefined,
       onExposures: (exp) => setExposures(exp),
       onPlayerNames: (names) => setPlayerNames(names),
+      onRoster: (entries) => {
+        setRoster(entries);
+        setRosterLoaded(true);
+      },
       onError: (err) => setSyncError(err),
     });
   }, [syncConfigured, isCommand, canViewOverview]);
+
+  // Auto-backfill bound player names into public `snitchSystem/roster` so `#/snitch` shows real names even before player-side rule publish
+  useEffect(() => {
+    for (const k of Array.from(syncedRosterNamesRef.current.keys())) {
+      if (!playerNames[k]?.trim()) {
+        syncedRosterNamesRef.current.delete(k);
+      }
+    }
+    if (!canViewOverview || !rosterLoaded) return;
+    const rosterNameBySerial = new Map(roster.map((r) => [r.cardSerial, r.playerName]));
+    const diff: Record<string, string> = {};
+    for (const [serial, rawName] of Object.entries(playerNames)) {
+      const boundName = rawName.trim().slice(0, 32);
+      if (!boundName) continue;
+      if (rosterNameBySerial.get(serial) === boundName) {
+        syncedRosterNamesRef.current.set(serial, boundName);
+        continue;
+      }
+      if (syncedRosterNamesRef.current.get(serial) === boundName) continue;
+      diff[serial] = boundName;
+      syncedRosterNamesRef.current.set(serial, boundName);
+    }
+    if (Object.keys(diff).length > 0) {
+      void syncBoundNamesToSnitchRosterInCloud(diff).then((res) => {
+        if (!res.ok) {
+          for (const k of Object.keys(diff)) {
+            syncedRosterNamesRef.current.delete(k);
+          }
+        }
+      });
+    }
+  }, [canViewOverview, rosterLoaded, playerNames, roster]);
 
   useEffect(() => {
     if (!isCommand || robinCardSerialProp !== undefined) {
