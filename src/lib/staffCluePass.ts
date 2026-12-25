@@ -125,7 +125,7 @@ export function parseStaffCluePass(code: string, raw: unknown): StaffCluePassRec
       : DEFAULT_PASS_MAX_CLAIMS;
   const revoked = obj.revoked === true;
   const claimedBy: Record<string, string> = {};
-  if (obj.claimedBy && typeof obj.claimedBy === 'object' && !Array.isArray(obj.claimedBy)) {
+  if (obj.claimedBy && typeof obj.claimedBy === 'object') {
     for (const [k, v] of Object.entries(obj.claimedBy as Record<string, unknown>)) {
       if (isValidCardSerialFormat(k) && typeof v === 'string' && v.trim()) {
         claimedBy[k] = v.trim();

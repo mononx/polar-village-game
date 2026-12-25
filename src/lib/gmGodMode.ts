@@ -43,6 +43,7 @@ import {
   SNITCH_SYSTEM_ROOT,
   parseSnitchExposure,
   readLocalSnitchStore,
+  sanitizeSnitchFaction,
   writeLocalSnitchStore,
   type SnitchExposureRecord,
 } from './snitchSystem';
@@ -599,18 +600,38 @@ export async function gmForceUnbindPlayerInCloud(
   const res = await resetPlayerCardBindingInCloud(serial);
   if (!res.ok) return res;
 
-  if (isLiveSyncConfigured()) {
+  if (!isLiveSyncConfigured()) {
+    const store = readLocalSnitchStore();
+    if (store.rosterNames[serial]) {
+      delete store.rosterNames[serial];
+      writeLocalSnitchStore(store);
+    }
+  } else {
     try {
       const auth = await ensureCommandAuthReady();
       if (auth.ok) {
-        const [db, { ref, remove }] = await Promise.all([
+        const [db, { get, ref, remove, update }] = await Promise.all([
           getFirebaseDatabaseLazy(),
           import('firebase/database'),
         ]);
-        await remove(ref(db, `${PERSONAL_PLOT_ROOT}/unlocks/${serial}/profile`)).catch(() => {});
+        await Promise.all([
+          remove(ref(db, `${PERSONAL_PLOT_ROOT}/unlocks/${serial}/profile`)).catch(() => {}),
+          remove(ref(db, `${SNITCH_SYSTEM_ROOT}/roster/${serial}`)).catch(() => {}),
+        ]);
+        const facSnap = await get(ref(db, `${SNITCH_SYSTEM_ROOT}/gmFactions/${serial}`)).catch(() => null);
+        if (facSnap && facSnap.exists()) {
+          const val = facSnap.val() as Record<string, unknown> | null;
+          const faction = sanitizeSnitchFaction(val?.faction);
+          if (faction) {
+            await update(ref(db, `${SNITCH_SYSTEM_ROOT}/gmFactions/${serial}`), {
+              playerName: `村民 ${serial}`,
+              updatedAtMs: Date.now(),
+            }).catch(() => {});
+          }
+        }
       }
     } catch {
-      // Non-fatal cleanup of legacy profile timestamp node
+      // Non-fatal cleanup of legacy profile/roster/gmFactions cached name nodes
     }
   }
 

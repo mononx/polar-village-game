@@ -6,6 +6,7 @@ import { isValidOfficialCardSerial } from '../data/cards';
 import { isLiveSyncConfigured } from '../lib/firebaseConfig';
 import { readLocalCachedClues, unlockTaskAutoClueInCloud } from '../lib/personalPlot';
 import {
+  PLAYER_IDENTITY_EVENT,
   bindPlayerCardInCloud,
   isValidCardSerialFormat,
   loadPlayerIdentity,
@@ -171,6 +172,21 @@ export function PuzzleShell<TState>({
     () => initialIdentity?.playerName ?? '',
   );
   const [bindBusy, setBindBusy] = useState(false);
+
+  useEffect(() => {
+    const syncIdentity = () => {
+      const latest = loadPlayerIdentity();
+      setPlayerIdentity(latest);
+      setDraftSerial(latest?.cardSerial ?? '');
+      setDraftName(latest?.playerName ?? '');
+    };
+    window.addEventListener(PLAYER_IDENTITY_EVENT, syncIdentity);
+    window.addEventListener('storage', syncIdentity);
+    return () => {
+      window.removeEventListener(PLAYER_IDENTITY_EVENT, syncIdentity);
+      window.removeEventListener('storage', syncIdentity);
+    };
+  }, []);
   const [bindError, setBindError] = useState('');
   const [directCompleteBusy, setDirectCompleteBusy] = useState(false);
   const [directCompleteError, setDirectCompleteError] = useState('');

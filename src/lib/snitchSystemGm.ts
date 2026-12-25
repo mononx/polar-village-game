@@ -1085,6 +1085,29 @@ export async function resetPlayerSnitchInCloud(
   }
 }
 
+export function buildResetGmFactionsPatch(
+  rawFactions: unknown,
+  nowMs = Date.now(),
+): Record<string, unknown> {
+  const patch: Record<string, unknown> = {};
+  if (!rawFactions || typeof rawFactions !== 'object') return patch;
+  const ts = Math.max(1, Math.floor(Number.isFinite(nowMs) ? nowMs : Date.now()));
+  for (const [k, v] of Object.entries(rawFactions as Record<string, unknown>)) {
+    if (!isCanonicalCardSerialKey(k) || !v || typeof v !== 'object' || Array.isArray(v)) continue;
+    const serial = normalizeCardSerial(k);
+    const faction = sanitizeSnitchFaction((v as Record<string, unknown>).faction);
+    if (isValidCardSerialFormat(serial) && faction) {
+      patch[`gmFactions/${serial}`] = {
+        cardSerial: serial,
+        playerName: `村民 ${serial}`,
+        faction,
+        updatedAtMs: ts,
+      };
+    }
+  }
+  return patch;
+}
+
 export async function clearAllSnitchSubmissionsInCloud(): Promise<
   { ok: true } | { ok: false; error: string }
 > {
@@ -1114,23 +1137,7 @@ export async function clearAllSnitchSubmissionsInCloud(): Promise<
       roster: null,
     };
     const gmFactionsSnap = await get(ref(db, `${SNITCH_SYSTEM_ROOT}/gmFactions`));
-    const rawFactions = gmFactionsSnap.val();
-    const ts = Date.now();
-    if (rawFactions && typeof rawFactions === 'object' && !Array.isArray(rawFactions)) {
-      for (const [k, v] of Object.entries(rawFactions as Record<string, unknown>)) {
-        if (!isCanonicalCardSerialKey(k) || !v || typeof v !== 'object' || Array.isArray(v)) continue;
-        const serial = normalizeCardSerial(k);
-        const faction = sanitizeSnitchFaction((v as Record<string, unknown>).faction);
-        if (isValidCardSerialFormat(serial) && faction) {
-          patch[`gmFactions/${serial}`] = {
-            cardSerial: serial,
-            playerName: `村民 ${serial}`,
-            faction,
-            updatedAtMs: ts,
-          };
-        }
-      }
-    }
+    Object.assign(patch, buildResetGmFactionsPatch(gmFactionsSnap.val(), Date.now()));
     await update(ref(db, SNITCH_SYSTEM_ROOT), patch);
     return { ok: true };
   } catch (err) {

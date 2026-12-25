@@ -1471,8 +1471,9 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
 
   const buildVaultExistingNames = (): Record<string, string> => {
     const existingNames: Record<string, string> = {};
-    for (const f of vaultFactions) {
-      existingNames[f.cardSerial] = f.playerName;
+    for (const [serial, name] of Object.entries(basePlayerNames)) {
+      const clean = name.trim();
+      if (clean) existingNames[serial] = clean;
     }
     return existingNames;
   };
@@ -1545,9 +1546,10 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
   const handleToggleVaultFaction = async (entry: GmFactionEntry) => {
     if (!isGmView || maintenanceBusy) return;
     setMaintenanceBusy(true);
+    const cleanName = basePlayerNames[entry.cardSerial]?.trim() || `村民 ${entry.cardSerial}`;
     const res = await savePlayerFactionInCloud(
       entry.cardSerial,
-      entry.playerName,
+      cleanName,
       entry.faction === 'red' ? 'blue' : 'red',
       Date.now() + serverTimeOffsetRef.current,
     );
@@ -1573,38 +1575,48 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
     const now = Date.now() + serverTimeOffsetRef.current;
     const freshClock: LiveClockState = createInitialClockState();
 
-    const tasks: Promise<unknown>[] = [
-      clearAllPlayerBindingsInCloud(),
-      clearAllSnitchSubmissionsInCloud(),
-      resetCloudAreaControl({ updatedAtMs: now, updatedBy: '總控' }),
-      resetBaseSystemInCloud(),
-      clearAllCoalGrantsInCloud(),
-      clearAllPuzzleExtensionsInCloud(),
-      clearAllStaffCluePassesInCloud(),
-      resetAllItemUsageInCloud(now),
-      clearAllDuskAuctionsInCloud(),
-      clearAllAnnouncementsInCloud(),
-      clearAllPlotUnlocksInCloud(),
-      clearAllPrizeRedemptionsInCloud(),
-      clearAllRiddleClaimsInCloud(),
-      clearAllGameLedgerInCloud(),
-      clearAllPlayerScoresInCloud(),
-      clearAllSecretScriptClaimsInCloud(),
-    ];
+    const failedDetails: string[] = [];
+
+    // Step A: Broadcast resetEpochMs first so online player devices wipe local caches before cloud deletions run
     if (syncConfigured) {
-      tasks.push(
-        publishCloudLiveState({
+      try {
+        const liveRes = await publishCloudLiveState({
           twistUnlocked: false,
           twistUpdatedAtMs: now,
           clock: freshClock,
           updatedAtMs: now,
           updatedBy: '總控',
           resetEpochMs: now,
-        }),
-      );
+        });
+        if (!liveRes.ok) {
+          failedDetails.push(`全域狀態廣播：${liveRes.error}`);
+        }
+      } catch (err) {
+        failedDetails.push(`全域狀態廣播：${err instanceof Error ? err.message : String(err)}`);
+      }
     }
 
-    const results = await Promise.allSettled(tasks);
+    // Step B: Run all 16 cloud cleanup tasks with labeled diagnostics
+    const labeledTasks: Array<[string, Promise<unknown>]> = [
+      ['玩家綁定', clearAllPlayerBindingsInCloud()],
+      ['陣營指認與名單', clearAllSnitchSubmissionsInCloud()],
+      ['據點結界控制', resetCloudAreaControl({ updatedAtMs: now, updatedBy: '總控' })],
+      ['據點投幣冷卻與紀錄', resetBaseSystemInCloud()],
+      ['煤炭卡發放紀錄', clearAllCoalGrantsInCloud()],
+      ['砸瓦魯多加時', clearAllPuzzleExtensionsInCloud()],
+      ['通關入庫碼', clearAllStaffCluePassesInCloud()],
+      ['道具使用次數', resetAllItemUsageInCloud(now)],
+      ['煙囪屋拍賣', clearAllDuskAuctionsInCloud()],
+      ['公告欄', clearAllAnnouncementsInCloud()],
+      ['個人線索解鎖', clearAllPlotUnlocksInCloud()],
+      ['兌獎紀錄', clearAllPrizeRedemptionsInCloud()],
+      ['終端暗號領取', clearAllRiddleClaimsInCloud()],
+      ['現場事件總帳', clearAllGameLedgerInCloud()],
+      ['玩家計分', clearAllPlayerScoresInCloud()],
+      ['幕後劇本領取', clearAllSecretScriptClaimsInCloud()],
+    ];
+
+    const results = await Promise.allSettled(labeledTasks.map(([, p]) => p));
     onRelockTwist();
     clockRef.current = freshClock;
     onChangeClock(freshClock);
@@ -1619,19 +1631,32 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
     PUZZLE_REGISTRY.forEach((p) => clearPuzzleSession(p.slug));
     PHYSICAL_PUZZLES.forEach((p) => clearPuzzleSession(p.slug));
     setRestoreRevision((n) => n + 1);
-    const failed = results.filter(
-      (r) =>
-        r.status === 'rejected' ||
-        (r.status === 'fulfilled' &&
-          r.value &&
-          typeof r.value === 'object' &&
-          'ok' in r.value &&
-          !(r.value as { ok?: boolean }).ok),
-    );
+
+    results.forEach((r, idx) => {
+      const label = labeledTasks[idx][0];
+      if (r.status === 'rejected') {
+        const msg = r.reason instanceof Error ? r.reason.message : String(r.reason);
+        failedDetails.push(`${label}：${msg}`);
+      } else if (
+        r.value &&
+        typeof r.value === 'object' &&
+        'ok' in r.value &&
+        !(r.value as { ok?: boolean }).ok
+      ) {
+        const errText =
+          'error' in r.value && typeof (r.value as { error?: unknown }).error === 'string'
+            ? (r.value as { error: string }).error
+            : '未知錯誤';
+        failedDetails.push(`${label}：${errText}`);
+      }
+    });
+
     setMaintenanceBusy(false);
-    if (failed.length > 0) {
+    if (failedDetails.length > 0) {
       audioFX.playError();
-      setMaintenanceNotice(`⚠️ 已執行重設，但有 ${failed.length} 項雲端清理未完成，請確認總控登入與安全規則。`);
+      setMaintenanceNotice(
+        `⚠️ 已執行重設，但以下 ${failedDetails.length} 項雲端清理未完成：${failedDetails.join('；')}。請確認總控登入與安全規則。`,
+      );
     } else {
       audioFX.playVictory();
       setMaintenanceNotice(

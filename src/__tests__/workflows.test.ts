@@ -231,6 +231,7 @@ import {
   writeLocalSnitchStore,
 } from '../lib/snitchSystem';
 import {
+  buildResetGmFactionsPatch,
   clearAllSnitchSubmissionsInCloud,
   forceJailPlayerInCloud,
   parseAllSnitchAttempts,
@@ -238,6 +239,7 @@ import {
   releaseJailedPlayerInCloud,
   updateJailBailOrExtendInCloud,
 } from '../lib/snitchSystemGm';
+import { parseStaffCluePass } from '../lib/staffCluePass';
 import {
   clearGmSession,
   isGmSessionUnlocked,
@@ -2903,6 +2905,62 @@ describe('Workflow 13: Face-to-Face Item Confirmation, Urgent Timer Visuals, Num
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+
+  it('handles Firebase RTDB Array and Object shapes for gmFactions reset and staffCluePass claimedBy, and seals zombie player rebind paths', () => {
+    // 1. Firebase RTDB returns numeric keys 1..N as a JS Array with index 0 undefined/null
+    const arrayFactions = [
+      undefined,
+      { cardSerial: '1', playerName: '舊1號', faction: 'red', updatedAtMs: 100 },
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      { cardSerial: '8', playerName: '舊8號', faction: 'blue', updatedAtMs: 200 },
+    ];
+    expect(buildResetGmFactionsPatch(arrayFactions, 999)).toEqual({
+      'gmFactions/1': { cardSerial: '1', playerName: '村民 1', faction: 'red', updatedAtMs: 999 },
+      'gmFactions/8': { cardSerial: '8', playerName: '村民 8', faction: 'blue', updatedAtMs: 999 },
+    });
+
+    // Plain object shape
+    const objectFactions = {
+      '8': { cardSerial: '8', playerName: '測試8號', faction: 'red', updatedAtMs: 300 },
+      'PV-08': { cardSerial: '8', playerName: '舊鍵略過', faction: 'blue', updatedAtMs: 300 },
+    };
+    expect(buildResetGmFactionsPatch(objectFactions, 1234)).toEqual({
+      'gmFactions/8': { cardSerial: '8', playerName: '村民 8', faction: 'red', updatedAtMs: 1234 },
+    });
+
+    // 2. staffCluePass.claimedBy parsed properly when Firebase RTDB returns Array
+    const passFromArray = parseStaffCluePass('123456', {
+      puzzleSlug: 'tao-r1-1',
+      puzzleCode: '逃1-1',
+      puzzleTitle: '測試題',
+      createdBy: '關主',
+      createdAtMs: 1000,
+      expiresAtMs: 999999,
+      maxClaims: 10,
+      claimedBy: [undefined, 'uid_1', undefined, 'uid_3'],
+    });
+    expect(passFromArray?.claimedBy).toEqual({ '1': 'uid_1', '3': 'uid_3' });
+
+    // 3. playerIdentity.ts guards against snap === null resurrection
+    const identitySrc = fs.readFileSync(path.resolve(__dirname, '../lib/playerIdentity.ts'), 'utf8');
+    expect(identitySrc).toContain('if (!snap) return;');
+
+    // 4. SnitchPage and PuzzleShell both listen to PLAYER_IDENTITY_EVENT
+    const snitchPageSrc = fs.readFileSync(path.resolve(__dirname, '../pages/SnitchPage.tsx'), 'utf8');
+    const puzzleShellSrc = fs.readFileSync(path.resolve(__dirname, '../components/PuzzleShell.tsx'), 'utf8');
+    expect(snitchPageSrc).toContain('PLAYER_IDENTITY_EVENT');
+    expect(puzzleShellSrc).toContain('PLAYER_IDENTITY_EVENT');
+
+    // 5. GmSnitchPanel exposes single-player unbind
+    const gmSnitchSrc = fs.readFileSync(path.resolve(__dirname, '../components/gm/GmSnitchPanel.tsx'), 'utf8');
+    expect(gmSnitchSrc).toContain('gmForceUnbindPlayerInCloud');
+    expect(gmSnitchSrc).toContain('解除綁定');
   });
 });
 

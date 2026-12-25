@@ -265,7 +265,8 @@ export async function ensureSavedPlayerOwnerSynced(
       const snap = await get(ref(db, `${PLAYERS_ROOT}/${toPlayerProfileKey(serial)}`)).catch(
         () => null,
       );
-      if (snap && !snap.exists()) {
+      if (!snap) return;
+      if (!snap.exists()) {
         // Cloud binding was deleted by GM reset or manual unbind — clear stale local identity instead of resurrecting it
         syncedOwnerUidByCard.delete(serial);
         clearPlayerIdentity();

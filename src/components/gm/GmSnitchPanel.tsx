@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { audioFX } from '../../lib/audio';
 import { isLiveSyncConfigured } from '../../lib/firebaseConfig';
+import { gmForceUnbindPlayerInCloud } from '../../lib/gmGodMode';
 import type { LiveConnectionStatus, StaffCloudRole } from '../../lib/liveSync';
 import type { PlayerPlotRecord } from '../../lib/personalPlot';
 import {
@@ -118,6 +119,7 @@ export const GmSnitchPanel: React.FC<GmSnitchPanelProps> = ({
   const [confirmClearAll, setConfirmClearAll] = useState<boolean>(false);
   const [confirmForceJailCard, setConfirmForceJailCard] = useState<string | null>(null);
   const [confirmReleaseCard, setConfirmReleaseCard] = useState<string | null>(null);
+  const [confirmUnbindCard, setConfirmUnbindCard] = useState<string | null>(null);
   const [serverNowMs, setServerNowMs] = useState<number>(() => Date.now() + serverTimeOffsetMs);
   const [feedback, setFeedback] = useState<{ ok: boolean; message: string } | null>(null);
 
@@ -219,6 +221,12 @@ export const GmSnitchPanel: React.FC<GmSnitchPanelProps> = ({
     return () => window.clearTimeout(id);
   }, [confirmReleaseCard]);
 
+  useEffect(() => {
+    if (!confirmUnbindCard) return;
+    const id = window.setTimeout(() => setConfirmUnbindCard(null), 4000);
+    return () => window.clearTimeout(id);
+  }, [confirmUnbindCard]);
+
   const factionMap = useMemo(() => {
     const m = new Map<string, GmFactionEntry>();
     for (const f of factions) {
@@ -269,9 +277,15 @@ export const GmSnitchPanel: React.FC<GmSnitchPanelProps> = ({
         const exp = exposures[cardSerial] ?? null;
         const sub = submissionMap.get(cardSerial) ?? null;
         const fac = factionMap.get(cardSerial)?.faction ?? null;
+        const hasLivePlayerName = Boolean(playerNames[cardSerial]?.trim());
+        const hasPlotProfileName = Boolean(plotNameMap.get(cardSerial));
+        const isBound = hasLivePlayerName || hasPlotProfileName;
         return {
           cardSerial,
           playerName: resolveName(cardSerial),
+          hasLivePlayerName,
+          hasPlotProfileName,
+          isBound,
           faction: fac,
           exposure: exp,
           exposedCount: exp?.exposedCount ?? 0,
@@ -400,6 +414,31 @@ export const GmSnitchPanel: React.FC<GmSnitchPanelProps> = ({
         : `已調整 ${formatPlayerLabel(cardSerial)} 刑期 ${action.deltaMinutes > 0 ? `+${action.deltaMinutes}` : action.deltaMinutes} 分鐘`;
     setFeedback({ ok: true, message: label });
     onToast?.(label);
+  };
+
+  const handleUnbindPlayer = async (cardSerial: string) => {
+    if (!isCommand || busyKey) return;
+    if (confirmUnbindCard !== cardSerial) {
+      audioFX.playWarningTick();
+      setConfirmUnbindCard(cardSerial);
+      return;
+    }
+    setConfirmUnbindCard(null);
+    setBusyKey(`unbind:${cardSerial}`);
+    setFeedback(null);
+    const res = await gmForceUnbindPlayerInCloud(cardSerial);
+    setBusyKey(null);
+    if (!res.ok) {
+      audioFX.playError();
+      setFeedback({ ok: false, message: res.error });
+      return;
+    }
+    audioFX.playTick();
+    setFeedback({
+      ok: true,
+      message: `已解除 ${formatPlayerLabel(cardSerial)} 名字綁定，並清理相關名單快取。`,
+    });
+    onToast?.(`已解除 ${formatPlayerLabel(cardSerial)} 名字綁定`);
   };
 
   const buildExistingNamesMap = (): Record<string, string> => {
@@ -823,10 +862,12 @@ export const GmSnitchPanel: React.FC<GmSnitchPanelProps> = ({
                 : 'bg-black/25 border-white/10 text-[#89a599]';
               const isConfirmingJail = confirmForceJailCard === row.cardSerial;
               const isConfirmingRelease = confirmReleaseCard === row.cardSerial;
+              const isConfirmingUnbind = confirmUnbindCard === row.cardSerial;
               const isRowBusy =
                 busyKey === `jail:${row.cardSerial}` ||
                 busyKey === `release:${row.cardSerial}` ||
-                busyKey === `time:${row.cardSerial}`;
+                busyKey === `time:${row.cardSerial}` ||
+                busyKey === `unbind:${row.cardSerial}`;
               const remMs = row.jailEndAtMs !== undefined ? Math.max(0, row.jailEndAtMs - serverNowMs) : 0;
               const isTimeUp = row.jailEndAtMs !== undefined && remMs <= 0;
               const missingBail =
@@ -850,9 +891,18 @@ export const GmSnitchPanel: React.FC<GmSnitchPanelProps> = ({
                         <span className="font-mono font-extrabold text-gold-200">
                           {formatPlayerLabel(row.cardSerial)}
                         </span>
-                        <span className="font-bold text-white truncate max-w-[120px]">
+                        <span
+                          className={`font-bold truncate max-w-[120px] ${
+                            row.isBound ? 'text-white' : 'text-[#9ebbb0]'
+                          }`}
+                        >
                           {row.playerName}
                         </span>
+                        {row.isBound && (
+                          <span className="px-1.5 py-0.5 rounded bg-emerald-950/90 border border-emerald-400/45 text-[9.5px] font-bold text-emerald-200">
+                            已綁定
+                          </span>
+                        )}
                         {isCommand ? (
                           <button
                             type="button"
@@ -910,6 +960,24 @@ export const GmSnitchPanel: React.FC<GmSnitchPanelProps> = ({
                             曾釋放 {formatClockHMS(row.releasedAtMs).slice(0, 5)}
                           </span>
                         ) : null}
+                        {isCommand && row.isBound && (
+                          <button
+                            type="button"
+                            disabled={isRowBusy}
+                            onClick={() => void handleUnbindPlayer(row.cardSerial)}
+                            className={`px-2 py-0.5 rounded border text-[9.5px] font-extrabold whitespace-nowrap transition-colors active:scale-95 disabled:opacity-50 ${
+                              isConfirmingUnbind
+                                ? 'bg-amber-400 border-amber-200 text-pine-950'
+                                : 'pv-well border-rose-400/45 text-rose-200 hover:bg-rose-950/60'
+                            }`}
+                          >
+                            {busyKey === `unbind:${row.cardSerial}`
+                              ? '解綁中…'
+                              : isConfirmingUnbind
+                              ? '再點確認解綁'
+                              : '解除綁定'}
+                          </button>
+                        )}
                       </div>
                     </div>
 

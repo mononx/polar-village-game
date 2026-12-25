@@ -19,6 +19,7 @@ import {
   type StaffCloudRole,
 } from '../lib/liveSync';
 import {
+  PLAYER_IDENTITY_EVENT,
   bindPlayerCardInCloud,
   isValidCardSerialFormat,
   loadPlayerIdentity,
@@ -106,6 +107,21 @@ export const SnitchPage: React.FC<SnitchPageProps> = ({
 
   const serverTimeOffsetRef = useRef(serverTimeOffsetMs);
   serverTimeOffsetRef.current = serverTimeOffsetMs;
+
+  useEffect(() => {
+    const syncIdentity = () => {
+      const latest = loadPlayerIdentity();
+      setIdentity(latest);
+      setDraftSerial(latest?.cardSerial ?? '');
+      setDraftName(latest?.playerName ?? '');
+    };
+    window.addEventListener(PLAYER_IDENTITY_EVENT, syncIdentity);
+    window.addEventListener('storage', syncIdentity);
+    return () => {
+      window.removeEventListener(PLAYER_IDENTITY_EVENT, syncIdentity);
+      window.removeEventListener('storage', syncIdentity);
+    };
+  }, []);
 
   useEffect(() => {
     if (!isGmMode || !syncConfigured) {
