@@ -21,6 +21,7 @@ import { verifyGmPin } from '../lib/prng';
 import { buildTwistUnlockUrl } from '../lib/staffSecrets';
 import {
   computeRemainingSec,
+  createInitialClockState,
   getStepDurationSec,
   loadLiveClock,
   type LiveClockState,
@@ -28,6 +29,7 @@ import {
 import { getFirebaseConfig, isLiveSyncConfigured } from '../lib/firebaseConfig';
 import {
   canStaffControlLiveSync,
+  clearAllDuskAuctionsInCloud,
   clearAllPlayerScoresInCloud,
   getStaffCloudRole,
   isStaffSignOutInProgress,
@@ -53,6 +55,11 @@ import { clearAllRiddleClaimsInCloud } from '../lib/secretRiddles';
 import { clearAllGameLedgerInCloud } from '../lib/gmEventLedger';
 import { clearAllSecretScriptClaimsInCloud } from '../lib/secretScriptsGm';
 import { resetCloudAreaControl } from '../lib/areaControlSync';
+import { clearAllAnnouncementsInCloud } from '../lib/announcements';
+import { clearAllPlayerBindingsInCloud } from '../lib/playerIdentity';
+import { resetAllItemUsageInCloud } from '../lib/itemSystemGm';
+import { clearAllCoalGrantsInCloud } from '../lib/coalCardSystem';
+import { clearAllPuzzleExtensionsInCloud } from '../lib/puzzleExtensions';
 import {
   DEFAULT_BASE_SYSTEM_CONFIG,
   createEmptyCooldownsByBase,
@@ -1558,22 +1565,59 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
     setConfirmResetAllGame(false);
     setMaintenanceBusy(true);
     setMaintenanceNotice('');
-    const results = await Promise.allSettled([
+    const now = Date.now() + serverTimeOffsetRef.current;
+    const freshClock: LiveClockState = createInitialClockState();
+
+    const tasks: Promise<unknown>[] = [
+      clearAllPlayerBindingsInCloud(),
       clearAllSnitchSubmissionsInCloud(),
-      resetCloudAreaControl({ updatedAtMs: Date.now() + serverTimeOffsetRef.current, updatedBy: '總控' }),
+      resetCloudAreaControl({ updatedAtMs: now, updatedBy: '總控' }),
       resetBaseSystemInCloud(),
+      clearAllCoalGrantsInCloud(),
+      clearAllPuzzleExtensionsInCloud(),
+      resetAllItemUsageInCloud(now),
+      clearAllDuskAuctionsInCloud(),
+      clearAllAnnouncementsInCloud(),
       clearAllPlotUnlocksInCloud(),
       clearAllPrizeRedemptionsInCloud(),
       clearAllRiddleClaimsInCloud(),
       clearAllGameLedgerInCloud(),
       clearAllPlayerScoresInCloud(),
       clearAllSecretScriptClaimsInCloud(),
-    ]);
+    ];
+    if (syncConfigured) {
+      tasks.push(
+        publishCloudLiveState({
+          twistUnlocked: false,
+          twistUpdatedAtMs: now,
+          clock: freshClock,
+          updatedAtMs: now,
+          updatedBy: '總控',
+        }),
+      );
+    }
+
+    const results = await Promise.allSettled(tasks);
+    onRelockTwist();
+    clockRef.current = freshClock;
+    onChangeClock(freshClock);
+    try {
+      localStorage.removeItem('polar_gm_dusk_auctions_v2');
+      localStorage.removeItem('polar_gm_dusk_active_night_v1');
+    } catch {
+      // ignore
+    }
     PUZZLE_REGISTRY.forEach((p) => clearPuzzleSession(p.slug));
     PHYSICAL_PUZZLES.forEach((p) => clearPuzzleSession(p.slug));
     setRestoreRevision((n) => n + 1);
     const failed = results.filter(
-      (r) => r.status === 'rejected' || (r.status === 'fulfilled' && r.value && 'ok' in r.value && !r.value.ok),
+      (r) =>
+        r.status === 'rejected' ||
+        (r.status === 'fulfilled' &&
+          r.value &&
+          typeof r.value === 'object' &&
+          'ok' in r.value &&
+          !(r.value as { ok?: boolean }).ok),
     );
     setMaintenanceBusy(false);
     if (failed.length > 0) {
@@ -1581,8 +1625,10 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
       setMaintenanceNotice(`⚠️ 已執行重設，但有 ${failed.length} 項雲端清理未完成，請確認總控登入與安全規則。`);
     } else {
       audioFX.playVictory();
-      setMaintenanceNotice('✅ 已完成全場遊戲資料重設（陣營指認／坐監、據點、線索解鎖、兌獎、暗號領取與本機測試紀錄均已清空）。');
-      showToast('已完成全場遊戲資料重設');
+      setMaintenanceNotice(
+        '✅ 已完成開局前全場重設！玩家綁定、煤炭卡、砸瓦魯多加時、陣營指認／坐監、據點與投幣冷卻、拍賣、公告、兌獎、線索解鎖、暗號領取與道具使用次數均已清空／歸零，並已恢復為 R1 未反轉狀態（完整保留 296 張道具卡、陣營底牌、題庫與 /workspace 檔案）。',
+      );
+      showToast('已完成開局前全場遊戲資料重設');
     }
   };
 
@@ -3629,7 +3675,8 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
                   <span>高風險：全場遊戲資料重設</span>
                 </div>
                 <p className="text-[11px] text-[#c5dcd2] leading-relaxed">
-                  一鍵清空彩排／測試期間產生的陣營指認、坐監、據點、線索解鎖、兌獎、暗號領取紀錄及本機作答紀錄。
+                  <strong>清空項目：</strong>玩家編號綁定、煤炭卡、砸瓦魯多加時、陣營指認／坐監、據點與投幣冷卻、拍賣、公告欄、線索解鎖、兌獎、暗號領取、道具使用紀錄與次數歸零，並恢復為 R1 未反轉狀態。<br />
+                  <span className="text-emerald-200"><strong>完整保留：</strong>已匯入的道具卡庫、陣營底牌、題庫／暗號庫／幕後劇本庫、/workspace 檔案與文案設定。</span>
                 </p>
                 <button
                   type="button"

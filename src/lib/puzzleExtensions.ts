@@ -186,3 +186,30 @@ export function subscribePuzzleExtension(
     unsub();
   };
 }
+
+/**
+ * Clears all Za Warudo remote puzzle extension records (GM full-game reset before launch).
+ */
+export async function clearAllPuzzleExtensionsInCloud(): Promise<{ ok: true } | { ok: false; error: string }> {
+  if (!isLiveSyncConfigured()) {
+    writeLocalExtensions({});
+    return { ok: true };
+  }
+  try {
+    const auth = await getFirebaseAuthLazy();
+    if (typeof auth.authStateReady === 'function') {
+      await auth.authStateReady();
+    }
+    if (!auth.currentUser || auth.currentUser.isAnonymous) {
+      return { ok: false, error: '請先登入總控雲端帳號後再清空砸瓦魯多加時紀錄。' };
+    }
+    const [db, { ref, remove }] = await Promise.all([
+      getFirebaseDatabaseLazy(),
+      import('firebase/database'),
+    ]);
+    await remove(ref(db, PUZZLE_EXTENSIONS_ROOT));
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: formatLiveSyncErrorZh(err) };
+  }
+}

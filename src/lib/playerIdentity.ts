@@ -540,6 +540,35 @@ export async function resetPlayerCardBindingInCloud(
   }
 }
 
+/**
+ * Clears all player number/name bindings (`players` and `playerBindings`) for pre-launch reset.
+ */
+export async function clearAllPlayerBindingsInCloud(): Promise<
+  { ok: true } | { ok: false; error: string }
+> {
+  if (!isLiveSyncConfigured()) {
+    writeLocalPlayersStore({});
+    return { ok: true };
+  }
+  try {
+    const staffAuth = await ensureStaffAuthReady();
+    if (!staffAuth.ok) {
+      return { ok: false, error: '請先登入總控雲端帳號後再清空玩家綁定紀錄' };
+    }
+    const [db, { ref, remove }] = await Promise.all([
+      getFirebaseDatabaseLazy(),
+      import('firebase/database'),
+    ]);
+    await Promise.all([
+      remove(ref(db, PLAYERS_ROOT)),
+      remove(ref(db, PLAYER_BINDINGS_ROOT)).catch(() => {}),
+    ]);
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: formatLiveSyncErrorZh(err) };
+  }
+}
+
 export async function renderQrDataUrl(text: string, width = 220): Promise<string> {
   // @ts-expect-error qrcode has no bundled declaration file
   const mod = (await import('qrcode')) as unknown as {

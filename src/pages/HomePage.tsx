@@ -855,7 +855,7 @@ export const HomePage: React.FC<HomePageProps> = ({
           {openCoreDrawer === 'rewards' && nowGuide.showRewardTable && (
             <div className="rounded-xl bg-gold-500/10 border border-gold-400/40 p-3 space-y-2 pv-pop-in">
               <div className="text-[11px] font-extrabold text-gold-200">
-                🍪 5 處據點劃一解題獎勵（依答題人數）
+                🍪 5 處據點劃一解題獎勵（薑餅幣依答題人數平均分配）
               </div>
               <div className="grid grid-cols-5 gap-1 text-center font-mono text-[10.5px]">
                 {[

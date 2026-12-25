@@ -440,6 +440,89 @@ export async function resetGameItemUsesInCloud(
   }
 }
 
+/**
+ * Resets all item usage counts/statuses and clears usageLogs + effectEvents
+ * while preserving every imported item card and public/secret PIN mapping.
+ */
+export async function resetAllItemUsageInCloud(
+  nowMs = Date.now(),
+): Promise<{ ok: true; resetCount: number } | { ok: false; error: string }> {
+  const ts = Math.max(1, Math.floor(nowMs));
+
+  if (!isLiveSyncConfigured()) {
+    const map = readLocalFallbackItemsMap(ts);
+    let resetCount = 0;
+    for (const [id, cur] of Object.entries(map)) {
+      const nextItem: GameItemRecord = {
+        ...cur,
+        status: 'valid',
+        usedCount: 0,
+        lastUsedAt: null,
+        lastUsedBy: undefined,
+        updatedAtMs: ts,
+      };
+      if (cur.expiresAt && cur.expiresAt <= ts) {
+        delete nextItem.expiresAt;
+      }
+      map[id] = nextItem;
+      resetCount += 1;
+    }
+    writeLocalFallbackItemsMap(map);
+    return { ok: true, resetCount };
+  }
+
+  try {
+    const staffAuth = await ensureCommandAuthReady();
+    if (!staffAuth.ok) {
+      return { ok: false, error: '請先登入總控雲端帳號後再歸零道具使用狀態' };
+    }
+    const [db, { get, ref, update }] = await Promise.all([
+      getFirebaseDatabaseLazy(),
+      import('firebase/database'),
+    ]);
+    const snap = await get(ref(db, `${ITEM_SYSTEM_ROOT}/secretItems`));
+    const rawMap = snap.val();
+    const patch: Record<string, unknown> = {
+      usageLogs: null,
+      effectEvents: null,
+    };
+    let resetCount = 0;
+
+    if (rawMap && typeof rawMap === 'object' && !Array.isArray(rawMap)) {
+      for (const [id, raw] of Object.entries(rawMap as Record<string, unknown>)) {
+        const cur = parseGameItemRecord(id, raw, ts);
+        if (!cur) continue;
+        const pubCode = cur.publicCode || id;
+        const clearExpiredAt = Boolean(cur.expiresAt && cur.expiresAt <= ts);
+        patch[`secretItems/${id}/status`] = 'valid';
+        patch[`secretItems/${id}/usedCount`] = 0;
+        patch[`secretItems/${id}/lastUsedAt`] = null;
+        patch[`secretItems/${id}/lastUsedBy`] = null;
+        patch[`secretItems/${id}/lastActorCard`] = null;
+        patch[`secretItems/${id}/holderCardSerial`] = null;
+        patch[`secretItems/${id}/holderName`] = null;
+        patch[`secretItems/${id}/activatedAtMs`] = null;
+        patch[`secretItems/${id}/activatedRound`] = null;
+        patch[`secretItems/${id}/updatedAtMs`] = ts;
+        if (clearExpiredAt) {
+          patch[`secretItems/${id}/expiresAt`] = null;
+        }
+        patch[`publicStatus/${pubCode}`] = {
+          status: 'valid',
+          ...(!clearExpiredAt && cur.expiresAt ? { expiresAt: cur.expiresAt } : {}),
+          updatedAtMs: ts,
+        };
+        resetCount += 1;
+      }
+    }
+
+    await update(ref(db, ITEM_SYSTEM_ROOT), patch);
+    return { ok: true, resetCount };
+  } catch (err) {
+    return { ok: false, error: formatLiveSyncErrorZh(err) };
+  }
+}
+
 export async function deleteGameItemInCloud(
   itemId: string,
   publicCode?: string,

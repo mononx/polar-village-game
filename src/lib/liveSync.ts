@@ -1473,6 +1473,28 @@ export async function resetCloudDuskNight(params: {
   }
 }
 
+export async function clearAllDuskAuctionsInCloud(): Promise<
+  { ok: true } | { ok: false; error: string }
+> {
+  if (!isLiveSyncConfigured()) {
+    return { ok: true };
+  }
+  try {
+    const staffAuth = await ensureCommandAuthReady();
+    if (!staffAuth.ok) {
+      return { ok: false, error: '請先登入總控雲端帳號後再清空煙囪屋拍賣紀錄' };
+    }
+    const [db, { ref, remove }] = await Promise.all([
+      getFirebaseDatabaseLazy(),
+      import('firebase/database'),
+    ]);
+    await remove(ref(db, DUSK_AUCTIONS_PATH));
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: formatLiveSyncErrorZh(err) };
+  }
+}
+
 export type OfficialWinnerMode = 'auto' | 'red' | 'blue';
 
 export interface CloudPlayerScore {

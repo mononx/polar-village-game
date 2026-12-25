@@ -386,3 +386,26 @@ export async function deleteAnnouncementInCloud(
     return { ok: false, error: formatLiveSyncErrorZh(err) };
   }
 }
+
+export async function clearAllAnnouncementsInCloud(): Promise<
+  { ok: true } | { ok: false; error: string }
+> {
+  if (!isLiveSyncConfigured()) {
+    writeLocalFallbackAnnouncements([]);
+    return { ok: true };
+  }
+  try {
+    const staffAuth = await ensureStaffAuthReady();
+    if (!staffAuth.ok) {
+      return { ok: false, error: '請先登入總控雲端帳號後再清空公告欄' };
+    }
+    const [db, { ref, remove }] = await Promise.all([
+      getFirebaseDatabaseLazy(),
+      import('firebase/database'),
+    ]);
+    await remove(ref(db, ANNOUNCEMENTS_ROOT));
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: formatLiveSyncErrorZh(err) };
+  }
+}

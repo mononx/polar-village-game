@@ -365,3 +365,30 @@ export function subscribeCoalGrants(
     unsub();
   };
 }
+
+/**
+ * Clears all coal grant/destroy audit records (GM full-game reset before launch).
+ */
+export async function clearAllCoalGrantsInCloud(): Promise<{ ok: true } | { ok: false; error: string }> {
+  if (!isLiveSyncConfigured()) {
+    writeLocalCoalGrants({});
+    return { ok: true };
+  }
+  try {
+    const auth = await getFirebaseAuthLazy();
+    if (typeof auth.authStateReady === 'function') {
+      await auth.authStateReady();
+    }
+    if (!auth.currentUser || auth.currentUser.isAnonymous) {
+      return { ok: false, error: '請先登入總控雲端帳號後再清空煤炭卡紀錄。' };
+    }
+    const [db, { ref, remove }] = await Promise.all([
+      getFirebaseDatabaseLazy(),
+      import('firebase/database'),
+    ]);
+    await remove(ref(db, COAL_GRANTS_ROOT));
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: formatLiveSyncErrorZh(err) };
+  }
+}
