@@ -79,6 +79,8 @@ export interface GmSnitchPanelProps {
   roleShortTag?: string;
   serverTimeOffsetMs?: number;
   playerPlotRecords?: PlayerPlotRecord[];
+  /** Optional live Red Robin card serial synced by parent GM dashboard. */
+  robinCardSerial?: string | null;
   /** Hide faction vault sync & clear-all maintenance drawer (used in GM Tab 1 overview). */
   hideMaintenanceSection?: boolean;
   onOpenCloudLogin?: () => void;
@@ -105,6 +107,7 @@ export const GmSnitchPanel: React.FC<GmSnitchPanelProps> = ({
   roleShortTag = '總控',
   serverTimeOffsetMs = 0,
   playerPlotRecords = [],
+  robinCardSerial: robinCardSerialProp,
   hideMaintenanceSection = true,
   onOpenCloudLogin,
   onToast,
@@ -123,7 +126,9 @@ export const GmSnitchPanel: React.FC<GmSnitchPanelProps> = ({
   const [attempts, setAttempts] = useState<SnitchAttemptRecord[]>([]);
   const [exposures, setExposures] = useState<Record<string, SnitchExposureRecord>>({});
   const [playerNames, setPlayerNames] = useState<Record<string, string>>({});
-  const [robinCardSerial, setRobinCardSerial] = useState<string | null>(null);
+  const [localRobinCardSerial, setLocalRobinCardSerial] = useState<string | null>(null);
+  const robinCardSerial =
+    robinCardSerialProp !== undefined ? robinCardSerialProp : localRobinCardSerial;
   const [syncError, setSyncError] = useState<string>('');
 
   const [tableFilter, setTableFilter] = useState<TableFilter>('all');
@@ -200,14 +205,14 @@ export const GmSnitchPanel: React.FC<GmSnitchPanelProps> = ({
   }, [syncConfigured, isCommand, canViewOverview]);
 
   useEffect(() => {
-    if (!isCommand) {
-      setRobinCardSerial(null);
+    if (!isCommand || robinCardSerialProp !== undefined) {
+      setLocalRobinCardSerial(null);
       return;
     }
     return subscribeGmRobinCard({
-      onCard: (card) => setRobinCardSerial(card),
+      onCard: (card) => setLocalRobinCardSerial(card),
     });
-  }, [isCommand]);
+  }, [isCommand, robinCardSerialProp]);
 
   // Auto-release jailed players in RTDB once their countdown expires (when Command GM is online)
   useEffect(() => {
@@ -1031,6 +1036,11 @@ export const GmSnitchPanel: React.FC<GmSnitchPanelProps> = ({
                         {row.isBound && (
                           <span className="px-1.5 py-0.5 rounded bg-emerald-950/90 border border-emerald-400/45 text-[9.5px] font-bold text-emerald-200">
                             已綁定
+                          </span>
+                        )}
+                        {isCommand && row.cardSerial === robinCardSerial && (
+                          <span className="px-1.5 py-0.5 rounded bg-rose-950/90 border border-rose-400/60 text-[9.5px] font-extrabold text-rose-200">
+                            🐦 羅賓
                           </span>
                         )}
                         {isCommand && (

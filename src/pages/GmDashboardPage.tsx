@@ -100,7 +100,7 @@ import { AreaControlPanel } from '../components/gm/AreaControlPanel';
 import { TeamCoinBetPanel } from '../components/gm/TeamCoinBetPanel';
 import { ZaWarudoExtendPanel } from '../components/gm/ZaWarudoExtendPanel';
 import { DuskAuctionPanel } from '../components/gm/DuskAuctionPanel';
-import { GmSnitchPanel } from '../components/gm/GmSnitchPanel';
+import { GmSnitchPanel, cycleNextGmFaction } from '../components/gm/GmSnitchPanel';
 import { FrontlineJailPanel } from '../components/gm/FrontlineJailPanel';
 import { StaffItemQuickCheckCard } from '../components/gm/StaffItemQuickCheckCard';
 import { GmBroadcastPanel } from '../components/gm/GmBroadcastPanel';
@@ -849,15 +849,9 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
     });
   }, [unlocked, isGmView, activeModal, gearTab, syncConfigured, isCloudCommand]);
 
-  // Subscribe confidential Red Robin assignment ONLY when GM Gear Maintenance tab is open
+  // Subscribe confidential Red Robin assignment across Command GM console (shared with GmSnitchPanel & Maintenance)
   useEffect(() => {
-    if (
-      !unlocked ||
-      !isGmView ||
-      activeModal !== 'settings' ||
-      gearTab !== 'maintenance' ||
-      (syncConfigured && !isCloudCommand)
-    ) {
+    if (!unlocked || !isGmView || (syncConfigured && !isCloudCommand)) {
       setRobinCardSerial(null);
       return;
     }
@@ -867,7 +861,7 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
         if (!isStaffSignOutInProgress()) setMaintenanceNotice(`⚠️ ${err}`);
       },
     });
-  }, [unlocked, isGmView, activeModal, gearTab, syncConfigured, isCloudCommand]);
+  }, [unlocked, isGmView, syncConfigured, isCloudCommand]);
 
   // Subscribe baseSystem config, cooldowns, jailStatus, and playerNames for staff & GM
   useEffect(() => {
@@ -1557,12 +1551,20 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
   const handleCopyVaultFactionRoster = async () => {
     const blues = vaultFactions.filter((f) => f.faction === 'blue').map((f) => f.cardSerial);
     const reds = vaultFactions.filter((f) => f.faction === 'red').map((f) => f.cardSerial);
+    const neutrals = vaultFactions.filter((f) => f.faction === 'neutral').map((f) => f.cardSerial);
     const text =
-      `《聖誕極地山村》陣營對照名單（共 ${activePlayerCount} 人｜藍 ${blues.length}：紅 ${reds.length}）\n` +
+      `《聖誕極地山村》陣營對照名單（共 ${activePlayerCount} 人｜藍 ${blues.length}：紅 ${reds.length}${neutrals.length > 0 ? `：中立 ${neutrals.length}` : ''}）\n` +
       `🔵 藍隊 (${blues.length})：${blues.join(', ') || '無'}\n` +
-      `🔴 紅隊 (${reds.length})：${reds.join(', ') || '無'}\n\n` +
+      `🔴 紅隊 (${reds.length})：${reds.join(', ') || '無'}\n` +
+      (neutrals.length > 0 ? `⚪ 中立免指認 (${neutrals.length})：${neutrals.join(', ')}\n` : '') +
+      `\n` +
       vaultFactions
-        .map((f) => `${f.cardSerial}號 ${f.playerName}：${f.faction === 'blue' ? '🔵藍' : '🔴紅'}`)
+        .map(
+          (f) =>
+            `${f.cardSerial}號 ${f.playerName}：${
+              f.faction === 'blue' ? '🔵藍' : f.faction === 'red' ? '🔴紅' : '⚪中立'
+            }`,
+        )
         .join('\n');
     await copyText(text, '已複製陣營對照名單！');
   };
@@ -1571,10 +1573,11 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
     if (!isGmView || maintenanceBusy) return;
     setMaintenanceBusy(true);
     const cleanName = basePlayerNames[entry.cardSerial]?.trim() || `村民 ${entry.cardSerial}`;
+    const nextFaction = cycleNextGmFaction(entry.faction, entry.cardSerial === robinCardSerial);
     const res = await savePlayerFactionInCloud(
       entry.cardSerial,
       cleanName,
-      entry.faction === 'red' ? 'blue' : 'red',
+      nextFaction,
       Date.now() + serverTimeOffsetRef.current,
     );
     setMaintenanceBusy(false);
@@ -2483,6 +2486,7 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
             roleShortTag="總控"
             serverTimeOffsetMs={serverTimeOffsetMs}
             playerPlotRecords={playerPlotRecords}
+            robinCardSerial={robinCardSerial}
             hideMaintenanceSection
             onOpenCloudLogin={() => openGearModal('maintenance')}
             onNavigate={onNavigate}
@@ -3807,14 +3811,17 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
                         className={`rounded-xl px-2 py-1.5 border flex items-center justify-between text-[11px] ${
                           f.faction === 'red'
                             ? 'bg-crimson-950/60 border-rose-400/40 text-rose-100'
-                            : 'bg-sky-950/60 border-sky-400/40 text-sky-100'
+                            : f.faction === 'blue'
+                            ? 'bg-sky-950/60 border-sky-400/40 text-sky-100'
+                            : 'bg-zinc-900/75 border-zinc-400/50 text-zinc-100'
                         }`}
                       >
                         <span className="truncate font-bold">
                           {f.cardSerial} {f.playerName}
+                          {f.cardSerial === robinCardSerial ? ' 🐦' : ''}
                         </span>
                         <span className="shrink-0 font-extrabold">
-                          {f.faction === 'red' ? '紅' : '藍'}
+                          {f.faction === 'red' ? '紅' : f.faction === 'blue' ? '藍' : '中立'}
                         </span>
                       </button>
                     ))}
