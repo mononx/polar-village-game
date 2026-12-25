@@ -12,7 +12,6 @@ import { audioFX } from '../../lib/audio';
 import { isLiveSyncConfigured } from '../../lib/firebaseConfig';
 import type { LiveConnectionStatus, StaffCloudRole } from '../../lib/liveSync';
 import { OFFICIAL_PLAYER_COUNT, formatPlayerLabel } from '../../lib/playerConfig';
-import { isValidCardSerialFormat, normalizeCardSerial } from '../../lib/playerIdentity';
 import {
   JAIL_BAIL_REQUIRED_COINS,
   JAIL_BASE_MINUTES,
@@ -79,9 +78,7 @@ export const FrontlineJailPanel: React.FC<FrontlineJailPanelProps> = ({
   const [activePlayerCount, setActivePlayerCount] = useState<number>(OFFICIAL_PLAYER_COUNT);
   const [syncError, setSyncError] = useState('');
 
-  const [queryInput, setQueryInput] = useState('');
   const [lookupSerial, setLookupSerial] = useState<string | null>(null);
-  const [lookupError, setLookupError] = useState('');
   const [confirmForceJailCard, setConfirmForceJailCard] = useState<string | null>(null);
   const [confirmReleaseCard, setConfirmReleaseCard] = useState<string | null>(null);
   const [busyCard, setBusyCard] = useState<string | null>(null);
@@ -149,22 +146,6 @@ export const FrontlineJailPanel: React.FC<FrontlineJailPanelProps> = ({
         ),
     [exposures, serverNowMs],
   );
-
-  const handleLookupSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    audioFX.playTick();
-    setFeedback(null);
-    const norm = normalizeCardSerial(queryInput);
-    if (!isValidCardSerialFormat(norm)) {
-      setLookupSerial(null);
-      setLookupError(`請輸入有效玩家數字編號（1 至 ${activePlayerCount}）`);
-      return;
-    }
-    setLookupError('');
-    setLookupSerial(norm);
-    setConfirmForceJailCard(null);
-    setConfirmReleaseCard(null);
-  };
 
   const handleForceJail = async (cardSerial: string) => {
     if (!canForceJail || busyCard) return;
@@ -383,75 +364,38 @@ export const FrontlineJailPanel: React.FC<FrontlineJailPanelProps> = ({
           </span>
         </div>
 
-        <div className="space-y-2">
-          <label className="block space-y-1">
-            <span className="block text-[11px] font-bold text-gold-200">
-              直接選擇玩家（共 {activePlayerCount} 人）
-            </span>
-            <select
-              aria-label="選擇玩家（查詢與強制坐監）"
-              disabled={!canRead}
-              value={lookupSerial ?? ''}
-              onChange={(e) => {
-                const serial = e.target.value;
-                audioFX.playTick();
-                setFeedback(null);
-                setLookupError('');
-                setConfirmForceJailCard(null);
-                setConfirmReleaseCard(null);
-                if (!serial) {
-                  setLookupSerial(null);
-                  setQueryInput('');
-                  return;
-                }
-                setLookupSerial(serial);
-                setQueryInput(serial);
-              }}
-              className="w-full min-h-[46px] px-3 py-2 rounded-xl bg-[#071811] border border-gold-500/45 font-mono text-xs font-bold text-white focus:outline-none focus:border-gold-300 disabled:opacity-45"
-            >
-              <option value="">— 請選擇玩家編號與名字 —</option>
-              {Array.from({ length: activePlayerCount }, (_, idx) => {
-                const serial = String(idx + 1);
-                const rec = exposures[serial];
-                const jailed = isJailRecordActive(rec, serverNowMs);
-                const name = resolvePlayerName(serial);
-                return (
-                  <option key={serial} value={serial}>
-                    {formatPlayerLabel(serial)}・{name}（{jailed ? '🔒 坐監中' : `自由・指證 ${rec?.exposedCount ?? 0}/${JAIL_THRESHOLD}`}）
-                  </option>
-                );
-              })}
-            </select>
-          </label>
-
-          <form onSubmit={handleLookupSubmit} className="flex gap-2">
-            <input
-              type="text"
-              inputMode="numeric"
-              aria-label="查詢玩家數字編號"
-              value={queryInput}
-              onChange={(e) => {
-                setQueryInput(e.target.value);
-                if (lookupError) setLookupError('');
-              }}
-              placeholder={`或快速輸入編號（1–${activePlayerCount}）`}
-              className="flex-1 min-w-0 min-h-[42px] px-3 py-2 rounded-xl pv-well border border-white/15 font-mono text-xs font-bold text-white placeholder:font-sans placeholder:text-xs placeholder:text-[#78978a] focus:outline-none focus:border-gold-300"
-            />
-            <button
-              type="submit"
-              disabled={!canRead}
-              className="min-h-[42px] px-4 py-2 rounded-xl pv-btn-brass font-extrabold text-xs shrink-0 disabled:opacity-45"
-            >
-              查詢
-            </button>
-          </form>
-        </div>
-
-        {lookupError && (
-          <div role="alert" className="text-rose-200 font-bold text-[11px]">
-            {lookupError}
-          </div>
-        )}
+        <label className="block space-y-1">
+          <span className="block text-[11px] font-bold text-gold-200">
+            選擇玩家（共 {activePlayerCount} 人）
+          </span>
+          <select
+            aria-label="選擇玩家（查詢與強制坐監）"
+            disabled={!canRead}
+            value={lookupSerial ?? ''}
+            onChange={(e) => {
+              const serial = e.target.value;
+              audioFX.playTick();
+              setFeedback(null);
+              setConfirmForceJailCard(null);
+              setConfirmReleaseCard(null);
+              setLookupSerial(serial || null);
+            }}
+            className="w-full min-h-[46px] px-3 py-2 rounded-xl bg-[#071811] border border-gold-500/45 font-mono text-xs font-bold text-white focus:outline-none focus:border-gold-300 disabled:opacity-45"
+          >
+            <option value="">— 請選擇玩家編號與名字 —</option>
+            {Array.from({ length: activePlayerCount }, (_, idx) => {
+              const serial = String(idx + 1);
+              const rec = exposures[serial];
+              const jailed = isJailRecordActive(rec, serverNowMs);
+              const name = resolvePlayerName(serial);
+              return (
+                <option key={serial} value={serial}>
+                  {formatPlayerLabel(serial)}・{name}（{jailed ? '🔒 坐監中' : `自由・指證 ${rec?.exposedCount ?? 0}/${JAIL_THRESHOLD}`}）
+                </option>
+              );
+            })}
+          </select>
+        </label>
 
         {lookupSerial && (
           <div

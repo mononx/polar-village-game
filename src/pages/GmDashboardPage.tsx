@@ -120,6 +120,7 @@ import {
   Coins,
   Copy,
   ExternalLink,
+  Flame,
   KeyRound,
   Lock,
   LogOut,
@@ -2955,7 +2956,7 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
                 >
                   <div className="min-w-0">
                     <div className="font-serif text-[15px] font-extrabold text-gold-200 flex items-center gap-2">
-                      <span aria-hidden="true">🪨</span>
+                      <Flame className="w-4 h-4 text-rose-300 shrink-0" aria-hidden="true" />
                       <span>9. 煤炭卡發放與紀錄</span>
                     </div>
                     <div className="text-[11px] text-[#b7cfc4] mt-0.5 truncate">
@@ -3030,7 +3031,7 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
                 >
                   <div className="min-w-0">
                     <div className="font-serif text-[15px] font-extrabold text-gold-200 flex items-center gap-2">
-                      <span aria-hidden="true">🪨</span>
+                      <Flame className="w-4 h-4 text-rose-300 shrink-0" aria-hidden="true" />
                       <span>煤炭卡發放與紀錄</span>
                     </div>
                     <div className="text-[11px] text-[#b7cfc4] mt-0.5 truncate">
