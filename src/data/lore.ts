@@ -54,7 +54,7 @@ export const OMEN_CARDS = [
 
 export const ASYMMETRIC_CONTROL_TABLE = [
   { role: '藍隊：獨狼操作', cost: '3 枚薑餅幣', effect: '+2 格（獨狼加成）', note: '單次上限 2 格；須轉據點或隔 10 分鐘再投' },
-  { role: '藍隊：多人聯手', cost: '每 2 枚薑餅幣', effect: '+1 格', note: '鼓勵少數派藍隊分散游擊' },
+  { role: '藍隊：多人聯手', cost: '每 2 枚薑餅幣', effect: '+1 格', note: '鼓勵藍隊分散游擊' },
   { role: '紅鼻子隊長', cost: '2 枚薑餅幣', effect: '+3 格（破上限）', note: '須私下向關主出示發光紅鼻信物' },
   { role: '紅隊：單人操作', cost: '2 幣 或 棄 1 煤炭卡', effect: '-1 格', note: '投幣每幣 1 貼紙；投煤炭無貼紙' },
   { role: '紅隊：多人聯手', cost: '3 枚薑餅幣', effect: '-2 格（聯手加成）', note: '1 分鐘內 ≥2 人合投，按實付領 3 貼紙' },

@@ -1115,7 +1115,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                     >
                       <ol className="space-y-2 text-[13px] text-[#f7eef5] leading-relaxed">
                         {[
-                          '記憶迷霧散去！這裡實為聖誕老人設立的「極地感化村」——立即刮開身份卡，確認自己屬於紅隊「壞小孩」或藍隊「乖孩子」（紅藍比例約 2:1）。',
+                          '記憶迷霧散去！這裡實為聖誕老人設立的「極地感化村」——立即刮開身份卡，確認自己屬於紅隊「壞小孩」或藍隊「乖孩子」。',
                           '5 處據點翻轉為「封印魔法陣」（0 分中立起步，範圍 −10 至 +10），採組隊申報＋「混藍全劫」投幣拔河（單次上限 3 格）；戰況每 10 分鐘自動於網頁更新。',
                           '每推動 1 格即獲 2 張金色榮譽貼紙（每張 +1 分）；第 4 回合不設黃昏與夜間，終局佔領 3 個或以上據點一方奪得團隊勝利——而暗藏山村各處的秘密線索，或許還指向意想不到的逆轉與退路……',
                         ].map((summary, idx) => (
@@ -1174,7 +1174,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                       onToggle={() => toggleStorySection('post_factions')}
                       title="⚔️ 兩大陣營對決（紅隊 vs 藍隊）"
                       titleClassName="text-gold-200"
-                      badge="紅藍 2:1"
+                      badge="兩大陣營"
                       badgeClassName="bg-white/[0.06] border border-white/10 text-[#e6d8e2]"
                       containerClassName={`${openStorySection === 'post_factions' ? cardClass : wellClass} border-l-2 border-l-sky-400`}
                     >
@@ -1184,7 +1184,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                             <EditableText copyKey="home__faction_red_title" fallback="🔴 紅隊「壞小孩」" />
                           </div>
                           <div className="inline-block px-2 py-0.5 rounded-full bg-black/30 border border-rose-400/35 text-[11px] font-mono font-bold text-gold-200 tabular-nums">
-                            <EditableText copyKey="home__faction_red_count" fallback="多數陣營（比例 2:1）" />
+                            <EditableText copyKey="home__faction_red_count" fallback="陣營人數保密" />
                           </div>
                           <p className="text-xs text-rose-100/95 leading-relaxed">
                             <EditableText
@@ -1198,7 +1198,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                             <EditableText copyKey="home__faction_blue_title" fallback="🔵 藍隊「乖孩子」" />
                           </div>
                           <div className="inline-block px-2 py-0.5 rounded-full bg-black/30 border border-sky-400/35 text-[11px] font-mono font-bold text-gold-200 tabular-nums">
-                            <EditableText copyKey="home__faction_blue_count" fallback="少數陣營（比例 1:2）" />
+                            <EditableText copyKey="home__faction_blue_count" fallback="陣營人數保密" />
                           </div>
                           <p className="text-xs text-sky-100/95 leading-relaxed">
                             <EditableText

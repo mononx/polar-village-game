@@ -153,7 +153,7 @@ const STATIC_CATALOG_ITEMS: SiteCopyCatalogItem[] = [
     section: '遊戲背景（下半場真相）',
     label: '30 秒速覽 ①',
     defaultValue:
-      '記憶迷霧散去！這裡實為聖誕老人設立的「極地感化村」——立即刮開身份卡，確認自己屬於紅隊「壞小孩」或藍隊「乖孩子」（紅藍比例約 2:1）。',
+      '記憶迷霧散去！這裡實為聖誕老人設立的「極地感化村」——立即刮開身份卡，確認自己屬於紅隊「壞小孩」或藍隊「乖孩子」。',
     postTwist: true,
     multiline: true,
   },
@@ -226,7 +226,7 @@ const STATIC_CATALOG_ITEMS: SiteCopyCatalogItem[] = [
     category: 'home',
     section: '遊戲背景（下半場陣營）',
     label: '紅隊人數標籤',
-    defaultValue: '多數陣營（比例 2:1）',
+    defaultValue: '陣營人數保密',
     postTwist: true,
   },
   {
@@ -252,7 +252,7 @@ const STATIC_CATALOG_ITEMS: SiteCopyCatalogItem[] = [
     category: 'home',
     section: '遊戲背景（下半場陣營）',
     label: '藍隊人數標籤',
-    defaultValue: '少數陣營（比例 1:2）',
+    defaultValue: '陣營人數保密',
     postTwist: true,
   },
   {
