@@ -42,8 +42,9 @@ import {
   parseSnitchSubmission,
   readLocalSnitchStore,
   resolveCurrentPhaseIsDaytimeInCloud,
-  sanitizeSnitchFaction,
+  sanitizeGmStoredFaction,
   writeLocalSnitchStore,
+  type GmStoredFaction,
   type SnitchAttemptRecord,
   type SnitchConfig,
   type SnitchExposureRecord,
@@ -55,7 +56,7 @@ import {
 export interface GmFactionEntry {
   cardSerial: string;
   playerName: string;
-  faction: SnitchFaction;
+  faction: GmStoredFaction;
   updatedAtMs: number;
 }
 
@@ -259,7 +260,7 @@ export function subscribeGmSnitchOverview(callbacks: {
                     const serial = normalizeCardSerial(k);
                     if (!isValidCardSerialFormat(serial) || typeof v !== 'object' || Array.isArray(v)) continue;
                     const obj = v as Record<string, unknown>;
-                    const faction = sanitizeSnitchFaction(obj.faction);
+                    const faction = sanitizeGmStoredFaction(obj.faction);
                     if (!faction) continue;
                     const playerName =
                       typeof obj.playerName === 'string' && obj.playerName.trim()
@@ -962,7 +963,7 @@ export async function randomizeAndSyncFactionsToCloud(params?: {
 
   if (!isLiveSyncConfigured()) {
     const store = readLocalSnitchStore();
-    const nextFactions: Record<string, SnitchFaction> = {};
+    const nextFactions: Record<string, GmStoredFaction> = {};
     for (const e of entries) {
       nextFactions[e.cardSerial] = e.faction;
       store.rosterNames[e.cardSerial] = e.playerName;
@@ -1049,10 +1050,10 @@ export async function updatePlayerCountPreservingFactionsInCloud(params: {
   const existingNames = params.existingNames ?? {};
 
   const computeMerged = (
-    currentMap: Record<string, SnitchFaction>,
+    currentMap: Record<string, GmStoredFaction>,
     currentNames: Record<string, string>,
   ) => {
-    const kept: Record<string, SnitchFaction> = {};
+    const kept: Record<string, GmStoredFaction> = {};
     let keptBlue = 0;
     let keptRed = 0;
     let removedCount = 0;
@@ -1062,7 +1063,7 @@ export async function updatePlayerCountPreservingFactionsInCloud(params: {
       if (Number.isInteger(num) && num >= 1 && num <= totalPlayers) {
         kept[serial] = fac;
         if (fac === 'blue') keptBlue += 1;
-        else keptRed += 1;
+        else if (fac === 'red') keptRed += 1;
       } else {
         removedCount += 1;
       }
@@ -1106,7 +1107,7 @@ export async function updatePlayerCountPreservingFactionsInCloud(params: {
     let finalRed = keptRed;
     for (const e of addedEntries) {
       if (e.faction === 'blue') finalBlue += 1;
-      else finalRed += 1;
+      else if (e.faction === 'red') finalRed += 1;
     }
     return { kept, addedEntries, removedCount, finalBlue, finalRed };
   };
@@ -1118,7 +1119,7 @@ export async function updatePlayerCountPreservingFactionsInCloud(params: {
       store.factions,
       mergedNames,
     );
-    const nextFactions: Record<string, SnitchFaction> = { ...kept };
+    const nextFactions: Record<string, GmStoredFaction> = { ...kept };
     for (const e of addedEntries) {
       nextFactions[e.cardSerial] = e.faction;
       store.rosterNames[e.cardSerial] = e.playerName;
@@ -1154,7 +1155,7 @@ export async function updatePlayerCountPreservingFactionsInCloud(params: {
       import('firebase/database'),
     ]);
 
-    const currentMap: Record<string, SnitchFaction> = {};
+    const currentMap: Record<string, GmStoredFaction> = {};
     const mergedNames: Record<string, string> = { ...existingNames };
     for (const e of params.existingFactions ?? []) {
       currentMap[e.cardSerial] = e.faction;
@@ -1220,7 +1221,7 @@ export async function syncOfficialFactionsToCloud(
 export async function savePlayerFactionInCloud(
   cardSerial: string,
   playerName: string,
-  faction: SnitchFaction,
+  faction: GmStoredFaction,
   nowMs = Date.now(),
 ): Promise<{ ok: true } | { ok: false; error: string }> {
   const serial = normalizeCardSerial(cardSerial);
@@ -1306,7 +1307,7 @@ export function buildResetGmFactionsPatch(
   for (const [k, v] of Object.entries(rawFactions as Record<string, unknown>)) {
     if (!isCanonicalCardSerialKey(k) || !v || typeof v !== 'object' || Array.isArray(v)) continue;
     const serial = normalizeCardSerial(k);
-    const faction = sanitizeSnitchFaction((v as Record<string, unknown>).faction);
+    const faction = sanitizeGmStoredFaction((v as Record<string, unknown>).faction);
     if (isValidCardSerialFormat(serial) && faction) {
       patch[`gmFactions/${serial}`] = {
         cardSerial: serial,

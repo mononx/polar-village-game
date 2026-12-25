@@ -46,7 +46,7 @@ import {
   parseSnitchExposure,
   readLocalSnitchStore,
   resolveCurrentPhaseIsDaytimeInCloud,
-  sanitizeSnitchFaction,
+  sanitizeGmStoredFaction,
   writeLocalSnitchStore,
   type SnitchExposureRecord,
 } from './snitchSystem';
@@ -663,7 +663,7 @@ export async function gmForceUnbindPlayerInCloud(
         const facSnap = await get(ref(db, `${SNITCH_SYSTEM_ROOT}/gmFactions/${serial}`)).catch(() => null);
         if (facSnap && facSnap.exists()) {
           const val = facSnap.val() as Record<string, unknown> | null;
-          const faction = sanitizeSnitchFaction(val?.faction);
+          const faction = sanitizeGmStoredFaction(val?.faction);
           if (faction) {
             await update(ref(db, `${SNITCH_SYSTEM_ROOT}/gmFactions/${serial}`), {
               playerName: `村民 ${serial}`,

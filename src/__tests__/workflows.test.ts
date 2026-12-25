@@ -4714,6 +4714,138 @@ describe('N-30 砸瓦魯多 & N-31 葡萄酒 mechanics', () => {
     expect(teamPanelSrc).toContain('搜尋或輸入玩家姓名');
     expect(teamPanelSrc).not.toContain('參與玩家編號');
   });
+
+  it('supports neutral (non-red/non-blue) faction for snitch immunity without breaking coin-bet or reset', async () => {
+    const {
+      sanitizeGmStoredFaction,
+      readLocalSnitchStore,
+      writeLocalSnitchStore,
+      submitSnitchAttemptInCloud,
+      DEFAULT_SNITCH_CONFIG,
+    } = await import('../lib/snitchSystem');
+    const { buildResetGmFactionsPatch, savePlayerFactionInCloud } = await import('../lib/snitchSystemGm');
+    const { parseGmFactionsNode, resolveMemberEffectiveFaction } = await import('../lib/baseSystem');
+
+    expect(sanitizeGmStoredFaction('red')).toBe('red');
+    expect(sanitizeGmStoredFaction('blue')).toBe('blue');
+    expect(sanitizeGmStoredFaction('neutral')).toBe('neutral');
+    expect(sanitizeGmStoredFaction('green')).toBeNull();
+
+    // Reset patch preserves neutral
+    const patch = buildResetGmFactionsPatch(
+      {
+        '1': { cardSerial: '1', playerName: 'Alice', faction: 'neutral', updatedAtMs: 100 },
+        '2': { cardSerial: '2', playerName: 'Bob', faction: 'blue', updatedAtMs: 100 },
+      },
+      999,
+    );
+    expect(patch['gmFactions/1']).toEqual({
+      cardSerial: '1',
+      playerName: '村民 1',
+      faction: 'neutral',
+      updatedAtMs: 999,
+    });
+
+    // Coin-bet parser maps neutral to non-blue ('red') so officialFallback blue cannot override it
+    const parsedForCoinBet = parseGmFactionsNode({
+      '1': { faction: 'neutral' },
+      '2': { faction: 'blue' },
+    });
+    const resolvedNeutral = resolveMemberEffectiveFaction({
+      cardSerial: '1',
+      gmFactionsMap: parsedForCoinBet,
+      overridesMap: {},
+      officialFallback: { '1': 'blue' },
+    });
+    expect(resolvedNeutral.effectiveFaction).toBe('red');
+
+    // Offline snitch immunity: guessing both 'red' and 'blue' against neutral player #1 yields 0 exposure
+    const mem = new Map<string, string>();
+    vi.stubGlobal('localStorage', {
+      getItem: (k: string) => mem.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        mem.set(k, v);
+      },
+      removeItem: (k: string) => {
+        mem.delete(k);
+      },
+      clear: () => mem.clear(),
+    });
+    try {
+      writeLocalSnitchStore({
+        config: { ...DEFAULT_SNITCH_CONFIG, playerCount: 30 },
+        rosterNames: {},
+        factions: { '2': 'red', '3': 'blue', '4': 'red' },
+        attempts: {},
+        submissions: {},
+        exposures: {},
+      });
+      expect(await savePlayerFactionInCloud('1', '羅賓', 'neutral', 1000)).toEqual({ ok: true });
+
+      const r1 = await submitSnitchAttemptInCloud({
+        cardSerial: '5',
+        playerName: '測試員5',
+        requiredCount: 3,
+        picks: [
+          { targetCard: '1', guessedFaction: 'red' },
+          { targetCard: '2', guessedFaction: 'red' },
+          { targetCard: '3', guessedFaction: 'blue' },
+        ],
+        nowMs: 2000,
+        isDaytime: true,
+      });
+      expect(r1.ok).toBe(true);
+
+      const r2 = await submitSnitchAttemptInCloud({
+        cardSerial: '6',
+        playerName: '測試員6',
+        requiredCount: 3,
+        picks: [
+          { targetCard: '1', guessedFaction: 'blue' },
+          { targetCard: '2', guessedFaction: 'red' },
+          { targetCard: '3', guessedFaction: 'blue' },
+        ],
+        nowMs: 3000,
+        isDaytime: true,
+      });
+      expect(r2.ok).toBe(true);
+
+      const afterStore = readLocalSnitchStore();
+      expect(afterStore.exposures['1']).toBeUndefined();
+      expect(afterStore.exposures['2']?.exposedCount).toBe(2);
+      expect(afterStore.exposures['3']?.exposedCount).toBe(2);
+
+      // Only Red Robin can cycle into neutral; normal players strictly toggle red <-> blue
+      const { cycleNextGmFaction } = await import('../components/gm/GmSnitchPanel');
+      expect(cycleNextGmFaction('red', false)).toBe('blue');
+      expect(cycleNextGmFaction('blue', false)).toBe('red');
+      expect(cycleNextGmFaction('neutral', false)).toBe('red');
+      expect(cycleNextGmFaction('red', true)).toBe('blue');
+      expect(cycleNextGmFaction('blue', true)).toBe('neutral');
+      expect(cycleNextGmFaction('neutral', true)).toBe('red');
+
+      // Unlimited puzzle (秘寶密令) recovers from legacy timeout and never increments reloadCount
+      const { loadPuzzleSession, savePuzzleSession } = await import('../lib/storage');
+      savePuzzleSession({
+        puzzleId: 'box-01',
+        status: 'timeout',
+        startedAtMs: 1000,
+        durationMs: 300000,
+        solvedAtMs: null,
+        claimedAtMs: null,
+        cooldownUntilMs: null,
+        reloadCount: 0,
+        resetCount: 0,
+        seedNum: null,
+      });
+      const recovered = loadPuzzleSession('box-01', 0, null, true);
+      expect(recovered.status).toBe('playing');
+      expect(recovered.durationMs).toBe(0);
+      expect(recovered.reloadCount).toBe(0);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });
 
 

@@ -653,8 +653,15 @@ export function parseGmFactionsNode(raw: unknown): Record<string, EffectiveFacti
     const serial = normalizeCardSerial(k);
     if (!isValidCardSerialFormat(serial)) continue;
     if (typeof v === 'object' && !Array.isArray(v)) {
-      const f = sanitizeFaction((v as Record<string, unknown>).faction);
-      if (f) out[serial] = f;
+      const rawFac = (v as Record<string, unknown>).faction;
+      if (rawFac === 'neutral') {
+        out[serial] = 'red';
+      } else {
+        const f = sanitizeFaction(rawFac);
+        if (f) out[serial] = f;
+      }
+    } else if (v === 'neutral') {
+      out[serial] = 'red';
     } else {
       const f = sanitizeFaction(v);
       if (f) out[serial] = f;

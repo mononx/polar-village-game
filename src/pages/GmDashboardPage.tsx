@@ -1591,19 +1591,37 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
     setRobinBusy(true);
     setMaintenanceNotice('');
     const res = await setGmRobinCardInCloud(nextVal || null);
-    setRobinBusy(false);
     if (!res.ok) {
+      setRobinBusy(false);
       audioFX.playError();
       setMaintenanceNotice(`❌ ${res.error}`);
       return;
     }
-    audioFX.playVictory();
     if (res.cardSerial) {
       const boundName = basePlayerNames[res.cardSerial]?.trim();
       const label = boundName ? `${boundName}（${res.cardSerial} 號）` : `${res.cardSerial} 號`;
-      setMaintenanceNotice(`✅ 已指派 ${label} 為紅毛羅賓捉人權限（可前往 #/robin 操作）。`);
-      showToast(`已指派 ${label} 為紅毛羅賓`);
+      const facRes = await savePlayerFactionInCloud(
+        res.cardSerial,
+        boundName || `村民 ${res.cardSerial}`,
+        'neutral',
+        Date.now() + serverTimeOffsetMs,
+      );
+      setRobinBusy(false);
+      audioFX.playVictory();
+      if (facRes.ok) {
+        setMaintenanceNotice(
+          `✅ 已指派 ${label} 為紅毛羅賓捉人權限（#/robin），並自動設為「⚪ 中立（免被陣營指認）」。`,
+        );
+        showToast(`已指派 ${label} 為紅毛羅賓（中立免指認）`);
+      } else {
+        setMaintenanceNotice(
+          `✅ 已指派 ${label} 為紅毛羅賓捉人權限（#/robin），但自動設為中立失敗：${facRes.error}`,
+        );
+        showToast(`已指派 ${label} 為紅毛羅賓`);
+      }
     } else {
+      setRobinBusy(false);
+      audioFX.playVictory();
       setMaintenanceNotice('✅ 已停用紅毛羅賓捉人權限。');
       showToast('已停用紅毛羅賓捉人權限');
     }

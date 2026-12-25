@@ -38,10 +38,10 @@ import {
   isJailManualReleaseOnly,
   isJailRecordActive,
   isJailTimerPendingStart,
+  type GmStoredFaction,
   type SnitchAttemptRecord,
   type SnitchConfig,
   type SnitchExposureRecord,
-  type SnitchFaction,
   type SnitchSubmissionRecord,
 } from '../../lib/snitchSystem';
 import {
@@ -59,8 +59,18 @@ import {
   type GmFactionEntry,
   type JailTimeUpdateAction,
 } from '../../lib/snitchSystemGm';
+import { subscribeGmRobinCard } from '../../lib/robinCapture';
 
 const BAIL_COIN_OPTIONS = [5, 4, 3, 2, 1, 0] as const;
+
+export function cycleNextGmFaction(
+  current?: GmStoredFaction | null,
+  allowNeutral = false,
+): GmStoredFaction {
+  if (current === 'red') return 'blue';
+  if (current === 'blue') return allowNeutral ? 'neutral' : 'red';
+  return 'red';
+}
 
 export interface GmSnitchPanelProps {
   syncConfigured?: boolean;
@@ -113,6 +123,7 @@ export const GmSnitchPanel: React.FC<GmSnitchPanelProps> = ({
   const [attempts, setAttempts] = useState<SnitchAttemptRecord[]>([]);
   const [exposures, setExposures] = useState<Record<string, SnitchExposureRecord>>({});
   const [playerNames, setPlayerNames] = useState<Record<string, string>>({});
+  const [robinCardSerial, setRobinCardSerial] = useState<string | null>(null);
   const [syncError, setSyncError] = useState<string>('');
 
   const [tableFilter, setTableFilter] = useState<TableFilter>('all');
@@ -187,6 +198,16 @@ export const GmSnitchPanel: React.FC<GmSnitchPanelProps> = ({
       onError: (err) => setSyncError(err),
     });
   }, [syncConfigured, isCommand, canViewOverview]);
+
+  useEffect(() => {
+    if (!isCommand) {
+      setRobinCardSerial(null);
+      return;
+    }
+    return subscribeGmRobinCard({
+      onCard: (card) => setRobinCardSerial(card),
+    });
+  }, [isCommand]);
 
   // Auto-release jailed players in RTDB once their countdown expires (when Command GM is online)
   useEffect(() => {
@@ -322,6 +343,7 @@ export const GmSnitchPanel: React.FC<GmSnitchPanelProps> = ({
 
   const currentVaultBlue = useMemo(() => baseRows.filter((r) => r.faction === 'blue').length, [baseRows]);
   const currentVaultRed = useMemo(() => baseRows.filter((r) => r.faction === 'red').length, [baseRows]);
+  const currentVaultNeutral = useMemo(() => baseRows.filter((r) => r.faction === 'neutral').length, [baseRows]);
   const activeTarget = useMemo(() => computeDynamicFactionCounts(activePlayerCount), [activePlayerCount]);
   const draftTarget = useMemo(() => computeDynamicFactionCounts(draftPlayerCount), [draftPlayerCount]);
 
@@ -557,13 +579,25 @@ export const GmSnitchPanel: React.FC<GmSnitchPanelProps> = ({
   const handleCopyFactionRoster = async () => {
     const blues = baseRows.filter((r) => r.faction === 'blue').map((r) => r.cardSerial);
     const reds = baseRows.filter((r) => r.faction === 'red').map((r) => r.cardSerial);
+    const neutrals = baseRows.filter((r) => r.faction === 'neutral').map((r) => r.cardSerial);
     const lines = baseRows.map(
-      (r) => `${r.cardSerial}號 ${r.playerName}：${r.faction === 'blue' ? '🔵藍' : r.faction === 'red' ? '🔴紅' : '未設'}`,
+      (r) =>
+        `${r.cardSerial}號 ${r.playerName}：${
+          r.faction === 'blue'
+            ? '🔵藍'
+            : r.faction === 'red'
+            ? '🔴紅'
+            : r.faction === 'neutral'
+            ? '⚪中立（免指認）'
+            : '未設'
+        }`,
     );
     const text =
-      `《聖誕極地山村》陣營對照名單（共 ${activePlayerCount} 人｜藍 ${blues.length}：紅 ${reds.length}）\n` +
+      `《聖誕極地山村》陣營對照名單（共 ${activePlayerCount} 人｜藍 ${blues.length}：紅 ${reds.length}${neutrals.length > 0 ? `：中立 ${neutrals.length}` : ''}）\n` +
       `🔵 藍隊 (${blues.length})：${blues.join(', ') || '無'}\n` +
-      `🔴 紅隊 (${reds.length})：${reds.join(', ') || '無'}\n\n` +
+      `🔴 紅隊 (${reds.length})：${reds.join(', ') || '無'}\n` +
+      (neutrals.length > 0 ? `⚪ 中立免指認 (${neutrals.length})：${neutrals.join(', ')}\n` : '') +
+      `\n` +
       lines.join('\n');
     try {
       await navigator.clipboard.writeText(text);
@@ -575,8 +609,13 @@ export const GmSnitchPanel: React.FC<GmSnitchPanelProps> = ({
     audioFX.playTick();
   };
 
-  const handleSetPlayerFaction = async (cardSerial: string, nextFaction: SnitchFaction) => {
+  const handleSetPlayerFaction = async (cardSerial: string, nextFaction: GmStoredFaction) => {
     if (!isCommand || busyKey) return;
+    if (nextFaction === 'neutral' && cardSerial !== robinCardSerial) {
+      audioFX.playError();
+      setFeedback({ ok: false, message: '僅限已指派的「紅毛羅賓」可設為中立（免被指認）。' });
+      return;
+    }
     setBusyKey(`fac:${cardSerial}`);
     const res = await savePlayerFactionInCloud(
       cardSerial,
@@ -591,11 +630,20 @@ export const GmSnitchPanel: React.FC<GmSnitchPanelProps> = ({
       return;
     }
     audioFX.playTick();
-    onToast?.(`${formatPlayerLabel(cardSerial)} 已設為${nextFaction === 'red' ? '🔴 紅隊' : '🔵 藍隊'}`);
+    const label =
+      nextFaction === 'red'
+        ? '🔴 紅隊'
+        : nextFaction === 'blue'
+        ? '🔵 藍隊'
+        : '⚪ 中立（免被指認）';
+    onToast?.(`${formatPlayerLabel(cardSerial)} 已設為${label}`);
   };
 
   const handleToggleFaction = async (entry: GmFactionEntry) => {
-    await handleSetPlayerFaction(entry.cardSerial, entry.faction === 'red' ? 'blue' : 'red');
+    await handleSetPlayerFaction(
+      entry.cardSerial,
+      cycleNextGmFaction(entry.faction, entry.cardSerial === robinCardSerial),
+    );
   };
 
   const handleResetOne = async (cardSerial: string) => {
@@ -714,6 +762,11 @@ export const GmSnitchPanel: React.FC<GmSnitchPanelProps> = ({
                 全場 <strong className="text-white">{activePlayerCount}</strong> 人｜🔵 藍{' '}
                 <strong className="text-sky-200">{currentVaultBlue}</strong> ／ 🔴 紅{' '}
                 <strong className="text-rose-200">{currentVaultRed}</strong>
+                {currentVaultNeutral > 0 && (
+                  <>
+                    {' '}／ ⚪ 中立 <strong className="text-zinc-200">{currentVaultNeutral}</strong>
+                  </>
+                )}
                 {activeTarget.blueCount !== currentVaultBlue || activeTarget.redCount !== currentVaultRed
                   ? `（目標 1:2 → 藍 ${activeTarget.blueCount}：紅 ${activeTarget.redCount}）`
                   : '（符合 1:2）'}
@@ -860,7 +913,7 @@ export const GmSnitchPanel: React.FC<GmSnitchPanelProps> = ({
             </h3>
             <p className="text-[10.5px] text-[#9ebbb0] mt-0.5">
               {isCommand
-                ? '點擊紅／藍標籤可直接切換玩家陣營以配合實體卡；總控可收押、調整刑期或解除坐監'
+                ? '點擊紅／藍標籤可直接切換玩家陣營；僅「紅毛羅賓」可設為中立（非紅非藍、免被指認）'
                 : '即時查看玩家綁定、被指證次數與坐監狀態，並可執行強制坐監（陣營與放監僅限總控／獄卒）'}
             </p>
           </div>
@@ -987,15 +1040,21 @@ export const GmSnitchPanel: React.FC<GmSnitchPanelProps> = ({
                             onClick={() =>
                               void handleSetPlayerFaction(
                                 row.cardSerial,
-                                row.faction === 'red' ? 'blue' : 'red',
+                                cycleNextGmFaction(row.faction, row.cardSerial === robinCardSerial),
                               )
                             }
-                            title="點擊切換紅／藍陣營（配合實體卡）"
+                            title={
+                              row.cardSerial === robinCardSerial
+                                ? '紅毛羅賓：點擊循環切換 紅隊 → 藍隊 → 中立（免被指認）'
+                                : '點擊切換紅／藍陣營（配合實體卡）'
+                            }
                             className={`px-2 py-0.5 rounded border text-[10px] font-extrabold transition-colors active:scale-95 disabled:opacity-50 ${
                               row.faction === 'red'
                                 ? 'bg-crimson-800/90 border-rose-400/60 text-rose-100'
                                 : row.faction === 'blue'
                                 ? 'bg-sky-900/90 border-sky-400/60 text-sky-100'
+                                : row.faction === 'neutral'
+                                ? 'bg-zinc-800/90 border-zinc-400/70 text-zinc-100'
                                 : 'bg-black/40 border-white/20 text-[#9ebbb0]'
                             }`}
                           >
@@ -1003,6 +1062,8 @@ export const GmSnitchPanel: React.FC<GmSnitchPanelProps> = ({
                               ? '🔴 紅隊 ⇄'
                               : row.faction === 'blue'
                               ? '🔵 藍隊 ⇄'
+                              : row.faction === 'neutral'
+                              ? '⚪ 中立（免指認） ⇄'
                               : '未設（點擊設定）'}
                           </button>
                         )}
@@ -1322,7 +1383,9 @@ export const GmSnitchPanel: React.FC<GmSnitchPanelProps> = ({
                             </span>
                           </span>
                           <span className="font-extrabold shrink-0">
-                            {item.matched === true
+                            {item.actual === 'neutral'
+                              ? '⚪ 中立免指認'
+                              : item.matched === true
                               ? '✅ 命中'
                               : item.matched === false
                               ? '❌ 未中'
@@ -1400,7 +1463,9 @@ export const GmSnitchPanel: React.FC<GmSnitchPanelProps> = ({
                       className={`rounded-xl px-2.5 py-2 border flex items-center justify-between gap-1 text-left ${
                         f.faction === 'red'
                           ? 'bg-crimson-950/60 border-rose-400/40 text-rose-100'
-                          : 'bg-sky-950/60 border-sky-400/40 text-sky-100'
+                          : f.faction === 'blue'
+                          ? 'bg-sky-950/60 border-sky-400/40 text-sky-100'
+                          : 'bg-zinc-900/75 border-zinc-400/50 text-zinc-100'
                       }`}
                     >
                       <span className="truncate font-bold text-[11px]">
@@ -1408,7 +1473,7 @@ export const GmSnitchPanel: React.FC<GmSnitchPanelProps> = ({
                         {resolveName(f.cardSerial)}
                       </span>
                       <span className="font-extrabold text-[10px] shrink-0">
-                        {f.faction === 'red' ? '🔴紅' : '🔵藍'}
+                        {f.faction === 'red' ? '🔴紅' : f.faction === 'blue' ? '🔵藍' : '⚪中立'}
                       </span>
                     </button>
                   ))}

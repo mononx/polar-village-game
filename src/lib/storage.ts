@@ -201,7 +201,7 @@ export function forceMarkPuzzleSolvedAndClaimed(
     puzzleId,
     status: 'solved',
     startedAtMs: ts,
-    durationMs: Math.max(60, Math.floor(durationSec || 300)) * 1000,
+    durationMs: durationSec <= 0 ? 0 : Math.max(60, Math.floor(durationSec)) * 1000,
     solvedAtMs: ts,
     claimedAtMs: ts,
     cooldownUntilMs: null,
@@ -222,7 +222,7 @@ export function createEmptySession<TState>(
     puzzleId,
     status: 'ready',
     startedAtMs: null,
-    durationMs: durationSec * 1000,
+    durationMs: durationSec <= 0 ? 0 : durationSec * 1000,
     solvedAtMs: null,
     claimedAtMs: null,
     cooldownUntilMs: null,
@@ -298,6 +298,7 @@ export function loadPuzzleSession<TState>(
   defaultSeed: number | null,
   countAsReload: boolean,
 ): PuzzleSession<TState> {
+  const isUnlimited = durationSec <= 0;
   const keys = keyFor(puzzleId);
   const candidates: PuzzleSession<TState>[] = [];
 
@@ -340,7 +341,12 @@ export function loadPuzzleSession<TState>(
   }
 
   const chosen = mergeStrictestCandidates(candidates);
-  if (countAsReload && chosen.status === 'playing') {
+  if (isUnlimited) {
+    chosen.durationMs = 0;
+    if (chosen.status === 'timeout') {
+      chosen.status = 'playing';
+    }
+  } else if (countAsReload && chosen.status === 'playing') {
     chosen.reloadCount = (chosen.reloadCount || 0) + 1;
   }
   if (chosen.status !== 'ready') {

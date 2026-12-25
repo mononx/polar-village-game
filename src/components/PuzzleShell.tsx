@@ -333,8 +333,11 @@ export function PuzzleShell<TState>({
     return () => document.removeEventListener('visibilitychange', onVis);
   }, [session.status]);
 
-  // Active F5 / Ctrl+R / Cmd+R intercept & beforeunload guard
+  const isUnlimited = meta.durationSec <= 0;
+
+  // Active F5 / Ctrl+R / Cmd+R intercept & beforeunload guard (disabled for unlimited puzzles so players can leave & resume anytime)
   useEffect(() => {
+    if (isUnlimited) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (session.status !== 'playing') return;
       const k = (e.key || '').toLowerCase();
@@ -359,13 +362,14 @@ export function PuzzleShell<TState>({
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('beforeunload', onBeforeUnload);
     };
-  }, [session, addTrauma]);
+  }, [session, addTrauma, isUnlimited]);
 
   // Wall-clock 100ms HUD ticker
   useEffect(() => {
     const id = window.setInterval(() => {
       const now = getServerNow();
       setNowMs(now);
+      if (isUnlimited) return;
       setSession((prev) => {
         if (prev.status !== 'playing') return prev;
         const rem = computeRemainingMs(prev, now);
@@ -384,7 +388,7 @@ export function PuzzleShell<TState>({
       });
     }, 100);
     return () => window.clearInterval(id);
-  }, [getServerNow]);
+  }, [getServerNow, isUnlimited]);
 
   const startChallenge = () => {
     audioFX.unlock();
@@ -1032,7 +1036,8 @@ export function PuzzleShell<TState>({
     return () => window.clearTimeout(timer);
   }, [confirmLeaveUnclaimed, isClaimedAnywhere, session.status]);
 
-  const showTopBackButton = !hideBackButton && session.status !== 'playing' && !isUnclaimedSolvedLock;
+  const showTopBackButton =
+    !hideBackButton && (isUnlimited || session.status !== 'playing') && !isUnclaimedSolvedLock;
   const totalDurationMs = Math.max(1000, session.durationMs || meta.durationSec * 1000);
   const progressPct =
     session.status === 'ready'
@@ -1098,13 +1103,21 @@ export function PuzzleShell<TState>({
             </div>
 
             <div className="flex flex-col items-center shrink-0">
-              <div className={`font-mono tabular-nums text-xl sm:text-2xl font-extrabold tracking-tight sm:tracking-wider ${timerColor}`}>
-                {formatMMSS(remMs)}
-              </div>
-              {session.reloadCount > 0 && session.status !== 'ready' && (
-                <div className="text-[10px] font-semibold text-amber-300 whitespace-nowrap">
-                  曾重新整理 {session.reloadCount} 次
+              {isUnlimited ? (
+                <div className="px-2.5 py-1 rounded-full bg-emerald-950/85 border border-emerald-400/50 text-xs sm:text-sm font-extrabold text-emerald-200 whitespace-nowrap">
+                  ∞ 不限時
                 </div>
+              ) : (
+                <>
+                  <div className={`font-mono tabular-nums text-xl sm:text-2xl font-extrabold tracking-tight sm:tracking-wider ${timerColor}`}>
+                    {formatMMSS(remMs)}
+                  </div>
+                  {session.reloadCount > 0 && session.status !== 'ready' && (
+                    <div className="text-[10px] font-semibold text-amber-300 whitespace-nowrap">
+                      曾重新整理 {session.reloadCount} 次
+                    </div>
+                  )}
+                </>
               )}
             </div>
 
@@ -1130,7 +1143,7 @@ export function PuzzleShell<TState>({
             </div>
 
             {/* Live hairline countdown progress indicator */}
-            {session.status === 'playing' && (
+            {!isUnlimited && session.status === 'playing' && (
               <div aria-hidden="true" className="absolute inset-x-0 bottom-0 h-[2px] bg-white/[0.06]">
                 <div
                   className={`h-full transition-[width] duration-200 ease-linear ${
@@ -1336,14 +1349,22 @@ export function PuzzleShell<TState>({
               ) : (
                 <div className="space-y-2.5">
                   <p className="text-center text-xs font-medium text-amber-200/90 leading-snug">
-                    請確認已領取題紙並與隊友準備好再按，開始後無法暫停。
+                    {isUnlimited
+                      ? '本題不限時，可隨時離開並於稍後繼續作答。'
+                      : '請確認已領取題紙並與隊友準備好再按，開始後無法暫停。'}
                   </p>
                   <button
                     type="button"
                     onClick={startChallenge}
                     className="w-full min-h-[54px] py-3.5 px-5 rounded-2xl pv-btn-brass font-extrabold text-base tracking-wide"
                   >
-                    開始挑戰 <span className="font-mono tabular-nums ml-1">{formatMMSS(meta.durationSec * 1000)}</span>
+                    {isUnlimited ? (
+                      '開始挑戰（不限時）'
+                    ) : (
+                      <>
+                        開始挑戰 <span className="font-mono tabular-nums ml-1">{formatMMSS(meta.durationSec * 1000)}</span>
+                      </>
+                    )}
                   </button>
                   <p className="text-center text-[11px] text-[#9cb8ab] leading-relaxed">{meta.rewardText}</p>
                 </div>

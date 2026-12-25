@@ -496,7 +496,10 @@ export const SiteCopyStudioModal: React.FC<SiteCopyStudioModalProps> = ({ onNavi
       stage: mStage.trim(),
       category: mCategory.trim(),
       requiresTwist: mRequiresTwist,
-      durationSec: Math.max(60, Math.min(3600, Number(mDuration) || 300)),
+      durationSec:
+        Number.isFinite(Number(mDuration)) && Math.floor(Number(mDuration)) <= 0
+          ? 0
+          : Math.max(60, Math.min(3600, Math.floor(Number(mDuration) || 300))),
       title: mTitle.trim(),
       subtitle: mSubtitle.trim(),
       introText: mIntroText.trim(),

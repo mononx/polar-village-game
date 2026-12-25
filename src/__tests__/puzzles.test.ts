@@ -984,7 +984,7 @@ describe('Physical Puzzles, Answer Normalization & Unified Code Routing', () => 
     );
 
     for (const p of PHYSICAL_PUZZLES) {
-      expect(p.durationSec).toBe(300);
+      expect(p.durationSec).toBe(p.category === '秘寶密令' ? 0 : 300);
       expect(p.acceptedAnswers.length).toBeGreaterThan(0);
       expect(p.hint.trim().length).toBeGreaterThan(0);
       expect(getPhysicalPuzzle(p.slug)).toEqual(p);

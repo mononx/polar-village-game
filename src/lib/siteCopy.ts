@@ -143,7 +143,9 @@ function parsePublicPuzzleOverride(raw: unknown): PublicPuzzleOverride | null {
       : 0;
   const durationSec =
     typeof obj.durationSec === 'number' && Number.isFinite(obj.durationSec)
-      ? Math.max(60, Math.min(3600, Math.floor(obj.durationSec)))
+      ? Math.floor(obj.durationSec) <= 0
+        ? 0
+        : Math.max(60, Math.min(3600, Math.floor(obj.durationSec)))
       : undefined;
   const answerHashes = Array.isArray(obj.answerHashes)
     ? obj.answerHashes
@@ -748,8 +750,8 @@ function splitCleanPuzzleOverride(
   if (
     typeof input.durationSec === 'number' &&
     Number.isFinite(input.durationSec) &&
-    input.durationSec >= 60 &&
-    input.durationSec <= 3600
+    (Math.floor(input.durationSec) === 0 ||
+      (input.durationSec >= 60 && input.durationSec <= 3600))
   ) {
     pub.durationSec = Math.floor(input.durationSec);
   }

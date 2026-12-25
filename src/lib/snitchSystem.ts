@@ -48,6 +48,8 @@ export const LOCAL_SNITCH_EVENT = 'polar-local-snitch-change';
 
 export type ReportStatus = 'unused' | 'used';
 export type SnitchFaction = 'red' | 'blue';
+/** Confidential GM faction vault value: 'neutral' means non-red/non-blue (immune to snitch exposure). */
+export type GmStoredFaction = SnitchFaction | 'neutral';
 
 export interface SnitchPick {
   targetCard: string;
@@ -338,6 +340,11 @@ export function sanitizeReportStatus(raw: unknown): ReportStatus {
 
 export function sanitizeSnitchFaction(raw: unknown): SnitchFaction | null {
   if (raw === 'red' || raw === 'blue') return raw;
+  return null;
+}
+
+export function sanitizeGmStoredFaction(raw: unknown): GmStoredFaction | null {
+  if (raw === 'red' || raw === 'blue' || raw === 'neutral') return raw;
   return null;
 }
 
@@ -751,7 +758,7 @@ export function validateSnitchPicksSelection(params: {
 export interface LocalSnitchStore {
   config: SnitchConfig;
   rosterNames: Record<string, string>;
-  factions: Record<string, SnitchFaction>;
+  factions: Record<string, GmStoredFaction>;
   attempts: Record<string, SnitchAttemptRecord>;
   submissions: Record<string, SnitchSubmissionRecord>;
   exposures: Record<string, SnitchExposureRecord>;
@@ -796,7 +803,7 @@ export function readLocalSnitchStore(): LocalSnitchStore {
       rosterNames:
         obj.rosterNames && typeof obj.rosterNames === 'object' ? (obj.rosterNames as Record<string, string>) : {},
       factions:
-        obj.factions && typeof obj.factions === 'object' ? (obj.factions as Record<string, SnitchFaction>) : {},
+        obj.factions && typeof obj.factions === 'object' ? (obj.factions as Record<string, GmStoredFaction>) : {},
       attempts,
       submissions,
       exposures,
