@@ -33,6 +33,8 @@ import {
   type PlayerIdentity,
 } from '../lib/playerIdentity';
 import { OFFICIAL_CARD_RANGE_LABEL, formatPlayerLabel } from '../lib/playerConfig';
+import { claimStaffCluePassInCloud, extractStaffPassCode } from '../lib/staffCluePass';
+import { useSiteCopy } from '../context/SiteCopyContext';
 import { audioFX } from '../lib/audio';
 import { ChristmasGarlandDivider } from '../components/ChristmasAtmosphere';
 import { EditableText } from '../components/EditableText';
@@ -54,6 +56,7 @@ export interface CluesPageProps {
   liveSyncError?: string;
   serverTimeOffsetMs: number;
   initialScriptCode?: string;
+  initialPassCode?: string;
   isGmMode?: boolean;
   onBack?: () => void;
 }
@@ -69,9 +72,11 @@ export const CluesPage: React.FC<CluesPageProps> = ({
   liveStatus,
   liveSyncError = '',
   serverTimeOffsetMs,
+  initialPassCode,
   isGmMode = false,
   onBack,
 }) => {
+  const { publicState } = useSiteCopy();
   const syncConfigured = useMemo(() => isLiveSyncConfigured(), []);
   const initialIdentity = useMemo(() => loadPlayerIdentity(), []);
 
@@ -80,6 +85,13 @@ export const CluesPage: React.FC<CluesPageProps> = ({
   const [draftName, setDraftName] = useState<string>(initialIdentity?.playerName ?? '');
   const [identityError, setIdentityError] = useState<string>('');
   const [bindBusy, setBindBusy] = useState<boolean>(false);
+
+  const [pendingPassCode, setPendingPassCode] = useState<string | null>(() =>
+    initialPassCode ? extractStaffPassCode(initialPassCode) : null,
+  );
+  const [passClaimBusy, setPassClaimBusy] = useState<boolean>(false);
+  const [passClaimNotice, setPassClaimNotice] = useState<{ ok: boolean; text: string } | null>(null);
+  const lastClaimedPassRef = useRef<string | null>(null);
 
   const [config, setConfig] = useState<PlotConfig>({ ...DEFAULT_PLOT_CONFIG });
   const [unlockedClues, setUnlockedClues] = useState<PlayerUnlockedClue[]>(() =>
@@ -271,6 +283,60 @@ export const CluesPage: React.FC<CluesPageProps> = ({
     audioFX.playTick();
   };
 
+  useEffect(() => {
+    if (!initialPassCode) return;
+    const parsed = extractStaffPassCode(initialPassCode);
+    if (parsed && parsed !== lastClaimedPassRef.current) {
+      setPendingPassCode(parsed);
+      setPassClaimNotice(null);
+    }
+  }, [initialPassCode]);
+
+  useEffect(() => {
+    if (!pendingPassCode || !identity || passClaimBusy) return;
+    if (lastClaimedPassRef.current === `${identity.cardSerial}:${pendingPassCode}`) return;
+    let cancelled = false;
+    setPassClaimBusy(true);
+    setPassClaimNotice(null);
+    const codeToClaim = pendingPassCode;
+
+    void claimStaffCluePassInCloud({
+      code: codeToClaim,
+      cardSerial: identity.cardSerial,
+      playerName: identity.playerName,
+      siteCopyPublicState: publicState,
+      nowMs: Date.now() + serverTimeOffsetMs,
+    }).then((res) => {
+      if (cancelled) return;
+      setPassClaimBusy(false);
+      lastClaimedPassRef.current = `${identity.cardSerial}:${codeToClaim}`;
+      setPendingPassCode(null);
+      if (typeof window !== 'undefined' && window.location.hash.includes('pass=')) {
+        window.history.replaceState(null, '', '#/clues');
+      }
+      if (!res.ok) {
+        audioFX.playError();
+        setPassClaimNotice({ ok: false, text: res.error });
+        return;
+      }
+      audioFX.playVictory();
+      setUnlockedClues((prev) =>
+        prev.some((c) => c.missionId === res.clue.missionId) ? prev : [res.clue, ...prev],
+      );
+      const bucket = classifyClueCategory(res.clue);
+      setExpandedCategories((prev) => ({ ...prev, [bucket]: true }));
+      setExpandedMissionId(res.clue.missionId);
+      setPassClaimNotice({
+        ok: true,
+        text: `✅ 已通關《${res.puzzleTitle}》並將解謎後線索收入你的線索冊！`,
+      });
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [identity, passClaimBusy, pendingPassCode, publicState, serverTimeOffsetMs]);
+
   const cardSurfaceClass = twistUnlocked ? 'pv-twist-card' : 'pv-gold-card';
   const wellSurfaceClass = twistUnlocked ? 'pv-twist-well' : 'pv-well';
   const subTextClass = twistUnlocked ? 'text-[#d5c3d1]' : 'text-[#b8d1c6]';
@@ -294,6 +360,36 @@ export const CluesPage: React.FC<CluesPageProps> = ({
             <ArrowLeft className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
             <span>返回 GM 控場台</span>
           </button>
+        </div>
+      )}
+
+      {/* Staff Pass Code Auto-Claim Status Banner */}
+      {pendingPassCode && !identity && (
+        <div
+          role="status"
+          className="rounded-2xl bg-amber-950/80 border border-amber-400/60 px-4 py-3 text-xs font-bold text-amber-100 leading-relaxed"
+        >
+          🔑 已讀取通關入庫碼 <span className="font-mono text-gold-200">{pendingPassCode}</span>，請先於下方綁定你的玩家數字編號與名字，綁定後將自動入庫線索並標記為已通關！
+        </div>
+      )}
+      {passClaimBusy && (
+        <div
+          role="status"
+          className="rounded-2xl pv-well border border-gold-400/50 px-4 py-3 text-xs font-bold text-gold-200 text-center animate-pulse"
+        >
+          ⏳ 正在核對通關入庫碼並同步線索冊…
+        </div>
+      )}
+      {passClaimNotice && (
+        <div
+          role={passClaimNotice.ok ? 'status' : 'alert'}
+          className={`rounded-2xl px-4 py-3 text-xs font-extrabold border leading-relaxed ${
+            passClaimNotice.ok
+              ? 'bg-emerald-950/85 border-emerald-400/60 text-emerald-100'
+              : 'bg-crimson-900/85 border-rose-400/60 text-rose-100'
+          }`}
+        >
+          {passClaimNotice.text}
         </div>
       )}
 

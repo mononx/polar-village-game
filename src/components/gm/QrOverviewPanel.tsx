@@ -2,18 +2,26 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 // @ts-expect-error qrcode has no bundled TypeScript declaration file
 import QRCode from 'qrcode';
 import {
+  CheckCircle2,
   Copy,
   Download,
   ExternalLink,
   Maximize2,
   Printer,
   QrCode,
+  RefreshCw,
   Search,
   X,
 } from 'lucide-react';
 import { PUZZLE_REGISTRY } from '../../puzzles/registry';
 import { PHYSICAL_PUZZLES, stageToRoundNumber } from '../../data/physicalPuzzles';
 import { audioFX } from '../../lib/audio';
+import {
+  createStaffCluePassInCloud,
+  revokeStaffCluePassInCloud,
+  subscribeStaffCluePass,
+  type StaffCluePassRecord,
+} from '../../lib/staffCluePass';
 
 export interface QrOverviewEntry {
   slug: string;
@@ -28,6 +36,8 @@ export interface QrOverviewEntry {
 }
 
 export interface QrOverviewPanelProps {
+  actorLabel?: string;
+  serverTimeOffsetMs?: number;
   onToast?: (msg: string) => void;
 }
 
@@ -55,7 +65,11 @@ const CATEGORY_OPTIONS = [
   '監獄字謎',
 ] as const;
 
-export const QrOverviewPanel: React.FC<QrOverviewPanelProps> = ({ onToast }) => {
+export const QrOverviewPanel: React.FC<QrOverviewPanelProps> = ({
+  actorLabel = '關主',
+  serverTimeOffsetMs = 0,
+  onToast,
+}) => {
   const [query, setQuery] = useState('');
   const [roundFilter, setRoundFilter] = useState<'ALL' | 1 | 2 | 3 | 4>('ALL');
   const [kindFilter, setKindFilter] = useState<'ALL' | 'web' | 'physical'>('ALL');
@@ -65,7 +79,79 @@ export const QrOverviewPanel: React.FC<QrOverviewPanelProps> = ({ onToast }) => 
   const [zoomDataUrl, setZoomDataUrl] = useState<string>('');
   const generatingRef = useRef<Set<string>>(new Set());
 
+  const [passEntry, setPassEntry] = useState<QrOverviewEntry | null>(null);
+  const [passRecord, setPassRecord] = useState<StaffCluePassRecord | null>(null);
+  const [passQrUrl, setPassQrUrl] = useState<string>('');
+  const [passBusy, setPassBusy] = useState(false);
+  const [passError, setPassError] = useState('');
+  const [passNowMs, setPassNowMs] = useState(() => Date.now() + serverTimeOffsetMs);
+
   const baseUrl = useMemo(() => buildBaseUrl(), []);
+
+  useEffect(() => {
+    if (!passRecord) return;
+    setPassNowMs(Date.now() + serverTimeOffsetMs);
+    const id = window.setInterval(() => setPassNowMs(Date.now() + serverTimeOffsetMs), 1000);
+    return () => window.clearInterval(id);
+  }, [passRecord, serverTimeOffsetMs]);
+
+  useEffect(() => {
+    if (!passRecord?.code) return;
+    return subscribeStaffCluePass(passRecord.code, (live) => {
+      if (live) setPassRecord(live);
+    });
+  }, [passRecord?.code]);
+
+  useEffect(() => {
+    if (!passRecord?.code) {
+      setPassQrUrl('');
+      return;
+    }
+    let cancelled = false;
+    const url = `${baseUrl}#/clues?pass=${passRecord.code}`;
+    void generateQrDataUrl(url, 520).then((dataUrl) => {
+      if (!cancelled) setPassQrUrl(dataUrl);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [baseUrl, passRecord?.code]);
+
+  const handleGeneratePass = async (entry: QrOverviewEntry) => {
+    audioFX.playTick();
+    setPassEntry(entry);
+    setPassBusy(true);
+    setPassError('');
+    setPassRecord(null);
+    setPassQrUrl('');
+    const res = await createStaffCluePassInCloud({
+      puzzleSlug: entry.slug,
+      createdBy: actorLabel || '關主',
+      nowMs: Date.now() + serverTimeOffsetMs,
+    });
+    setPassBusy(false);
+    if (!res.ok) {
+      audioFX.playError();
+      setPassError(res.error);
+      return;
+    }
+    audioFX.playVictory();
+    setPassRecord(res.record);
+  };
+
+  const handleRevokePass = async () => {
+    if (!passRecord || passBusy) return;
+    audioFX.playWarningTick();
+    setPassBusy(true);
+    const res = await revokeStaffCluePassInCloud(passRecord.code);
+    setPassBusy(false);
+    if (!res.ok) {
+      setPassError(res.error);
+      return;
+    }
+    setPassRecord((prev) => (prev ? { ...prev, revoked: true } : prev));
+    onToast?.(`已作廢入庫碼 ${passRecord.code}`);
+  };
 
   const allEntries = useMemo<QrOverviewEntry[]>(() => {
     const web: QrOverviewEntry[] = PUZZLE_REGISTRY.map((p) => ({
@@ -398,6 +484,15 @@ export const QrOverviewPanel: React.FC<QrOverviewPanelProps> = ({ onToast }) => 
                     <span>PNG</span>
                   </button>
                 </div>
+
+                <button
+                  type="button"
+                  onClick={() => void handleGeneratePass(entry)}
+                  className="pv-qr-no-print w-full min-h-[34px] px-2 py-1 rounded-lg bg-emerald-800/85 hover:bg-emerald-700 border border-emerald-400/55 text-[10.5px] font-extrabold text-emerald-50 flex items-center justify-center gap-1 active:scale-[0.98]"
+                >
+                  <CheckCircle2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  <span>通關入庫碼</span>
+                </button>
               </div>
             );
           })}
@@ -480,6 +575,137 @@ export const QrOverviewPanel: React.FC<QrOverviewPanelProps> = ({ onToast }) => 
                 <span>開啟</span>
               </a>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Fullscreen Staff Dynamic Pass Code Modal (Clue Sync + Force Solved) */}
+      {passEntry && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={`${passEntry.code} ${passEntry.title} 通關入庫碼`}
+          className="fixed inset-0 z-[130] bg-black/90 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setPassEntry(null)}
+        >
+          <div
+            className="w-full max-w-[380px] rounded-2xl pv-gold-card border-emerald-400/55 p-5 space-y-3 text-center"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div className="text-left min-w-0">
+                <div className="flex items-center gap-1.5 flex-wrap text-[11px] font-mono font-extrabold">
+                  <span className="px-2 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/50 text-emerald-200">
+                    ✅ 通關入庫碼
+                  </span>
+                  <span className="text-gold-200">{passEntry.code}</span>
+                </div>
+                <h3 className="font-serif text-base font-extrabold text-white mt-1 leading-snug">
+                  {passEntry.title}
+                </h3>
+                <p className="text-[10.5px] text-[#bfd8ce] mt-0.5">
+                  隊友掃碼或於「1. 進行任務」輸入 6 位數字，即同步入庫線索並強制標記已通關
+                </p>
+              </div>
+              <button
+                type="button"
+                aria-label="關閉通關入庫碼視窗"
+                onClick={() => setPassEntry(null)}
+                className="w-9 h-9 rounded-xl pv-btn-ghost flex items-center justify-center shrink-0"
+              >
+                <X className="w-4 h-4" aria-hidden="true" />
+              </button>
+            </div>
+
+            {passError && (
+              <div className="rounded-xl bg-crimson-900/80 border border-rose-400/55 px-3 py-2 text-xs font-bold text-rose-100">
+                {passError}
+              </div>
+            )}
+
+            {passBusy && !passRecord ? (
+              <div className="py-10 text-xs font-bold text-gold-200 animate-pulse">
+                正在產生動態通關入庫碼…
+              </div>
+            ) : passRecord ? (() => {
+              const remMs = Math.max(0, passRecord.expiresAtMs - passNowMs);
+              const isExpired = remMs <= 0;
+              const isRevoked = passRecord.revoked === true;
+              const claimedSerials = Object.keys(passRecord.claimedBy).sort((a, b) => Number(a) - Number(b));
+              const mm = String(Math.floor(remMs / 60000)).padStart(2, '0');
+              const ss = String(Math.floor((remMs % 60000) / 1000)).padStart(2, '0');
+              return (
+                <>
+                  <div className="rounded-xl bg-black/45 border border-emerald-400/40 px-3 py-2.5 space-y-1">
+                    <div className="text-[10px] font-bold text-emerald-200/90">
+                      6 位數字入庫碼（點擊複製）
+                    </div>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        try {
+                          await navigator.clipboard.writeText(passRecord.code);
+                          onToast?.(`已複製入庫碼 ${passRecord.code}`);
+                        } catch {
+                          // ignore
+                        }
+                      }}
+                      className={`font-mono text-3xl font-black tracking-[0.22em] ${
+                        isRevoked || isExpired ? 'line-through text-rose-300/70' : 'text-gold-200'
+                      }`}
+                    >
+                      {passRecord.code}
+                    </button>
+                    <div className="flex items-center justify-center gap-3 text-[11px] font-mono">
+                      <span className={isRevoked || isExpired ? 'text-rose-300 font-bold' : 'text-emerald-200 font-bold'}>
+                        {isRevoked ? '已作廢' : isExpired ? '已過期' : `剩餘 ${mm}:${ss}`}
+                      </span>
+                      <span className="text-[#cfe4da]">
+                        已入庫 {claimedSerials.length} / {passRecord.maxClaims} 人
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className={`w-full aspect-square max-w-[240px] mx-auto rounded-xl bg-white p-2.5 flex items-center justify-center shadow-lg ${isRevoked || isExpired ? 'opacity-35' : ''}`}>
+                    {passQrUrl ? (
+                      <img
+                        src={passQrUrl}
+                        alt={`通關入庫碼 ${passRecord.code} QR Code`}
+                        className="w-full h-full object-contain"
+                      />
+                    ) : (
+                      <QrCode className="w-10 h-10 text-slate-400 animate-pulse" aria-hidden="true" />
+                    )}
+                  </div>
+
+                  {claimedSerials.length > 0 && (
+                    <div className="rounded-xl bg-emerald-950/55 border border-emerald-400/35 px-3 py-1.5 text-[11px] text-emerald-100 font-mono">
+                      已入庫編號：{claimedSerials.map((s) => `${s}號`).join('、')}
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      disabled={passBusy}
+                      onClick={() => void handleGeneratePass(passEntry)}
+                      className="min-h-[42px] px-3 py-1.5 rounded-xl pv-btn-brass text-xs font-extrabold flex items-center justify-center gap-1.5 disabled:opacity-50"
+                    >
+                      <RefreshCw className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                      <span>重抽新碼</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={passBusy || isRevoked}
+                      onClick={() => void handleRevokePass()}
+                      className="min-h-[42px] px-3 py-1.5 rounded-xl bg-crimson-900/80 border border-rose-400/50 text-xs font-extrabold text-rose-100 disabled:opacity-45"
+                    >
+                      {isRevoked ? '已作廢' : '立即作廢'}
+                    </button>
+                  </div>
+                </>
+              );
+            })() : null}
           </div>
         </div>
       )}

@@ -308,7 +308,12 @@ function parseHash(rawHash: string): AppRoute {
   }
   if (clean === 'clues') {
     const scriptParam = query?.get('script')?.trim() || undefined;
-    return scriptParam ? { view: 'clues', scriptCode: scriptParam } : { view: 'clues' };
+    const passParam = query?.get('pass')?.trim() || undefined;
+    return {
+      view: 'clues' as const,
+      ...(scriptParam ? { scriptCode: scriptParam } : {}),
+      ...(passParam ? { passCode: passParam } : {}),
+    };
   }
   if (clean.startsWith('script/')) {
     const rawCode = clean.slice(7);
@@ -1134,6 +1139,7 @@ export const App: React.FC = () => {
                 liveSyncError={liveSyncError}
                 serverTimeOffsetMs={serverTimeOffsetMs}
                 initialScriptCode={route.view === 'clues' ? route.scriptCode : undefined}
+                initialPassCode={route.view === 'clues' ? route.passCode : undefined}
                 isGmMode={isGmMode}
                 onBack={backToHomeOrGm}
               />

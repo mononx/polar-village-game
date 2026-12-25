@@ -2,6 +2,7 @@ import React, { useRef, useState } from 'react';
 import { QrCode, ArrowLeft, ArrowRight, Camera, ScanLine, AlertCircle, Keyboard, Shield } from 'lucide-react';
 import { extractTaskCodeFromScan, findPuzzleRouteByCode, isPostTwistPuzzle } from '../data/physicalPuzzles';
 import { verifyTwistCode } from '../lib/prng';
+import { extractStaffPassCode } from '../lib/staffCluePass';
 import { audioFX } from '../lib/audio';
 import { QrScannerModal } from '../components/QrScannerModal';
 import { useSiteCopy } from '../context/SiteCopyContext';
@@ -43,6 +44,15 @@ export const PuzzlesHubPage: React.FC<PuzzlesHubPageProps> = ({
     if (!trimmed) {
       setErrorMsg('請先輸入任務識別碼或題目編號。');
       audioFX.playTick();
+      return;
+    }
+
+    const staffPass = extractStaffPassCode(trimmed);
+    if (staffPass) {
+      setScannerOpen(false);
+      setErrorMsg(null);
+      audioFX.playTick();
+      onNavigate(`#/clues?pass=${encodeURIComponent(staffPass)}`);
       return;
     }
 
@@ -149,7 +159,7 @@ export const PuzzlesHubPage: React.FC<PuzzlesHubPageProps> = ({
             </div>
             <div className="space-y-1 min-w-0">
               <h2 className="text-sm font-extrabold text-[#f5f3ea] leading-snug">
-                直接開啟相機掃描任務 QR Code
+                直接開啟相機掃描任務 QR Code / 通關入庫碼
               </h2>
               <EditableText
                 as="p"

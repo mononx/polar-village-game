@@ -28,7 +28,7 @@ export type AppRoute =
   | { view: 'puzzle'; slug: string }
   | { view: 'physical'; slug: string }
   | { view: 'verify' }
-  | { view: 'clues'; scriptCode?: string }
+  | { view: 'clues'; scriptCode?: string; passCode?: string }
   | { view: 'items'; mode?: 'status' | 'use' | 'settle'; itemId?: string; eventId?: string }
   | { view: 'snitch' }
   | { view: 'riddle' }

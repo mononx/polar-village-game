@@ -60,6 +60,7 @@ import { clearAllPlayerBindingsInCloud } from '../lib/playerIdentity';
 import { resetAllItemUsageInCloud } from '../lib/itemSystemGm';
 import { clearAllCoalGrantsInCloud } from '../lib/coalCardSystem';
 import { clearAllPuzzleExtensionsInCloud } from '../lib/puzzleExtensions';
+import { clearAllStaffCluePassesInCloud } from '../lib/staffCluePass';
 import {
   DEFAULT_BASE_SYSTEM_CONFIG,
   createEmptyCooldownsByBase,
@@ -1575,6 +1576,7 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
       resetBaseSystemInCloud(),
       clearAllCoalGrantsInCloud(),
       clearAllPuzzleExtensionsInCloud(),
+      clearAllStaffCluePassesInCloud(),
       resetAllItemUsageInCloud(now),
       clearAllDuskAuctionsInCloud(),
       clearAllAnnouncementsInCloud(),
@@ -2984,7 +2986,11 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
                 </button>
                 {frontlineOpenSection === 'qrOverview' && (
                   <div className="px-3 pb-3 pt-2 border-t border-white/10 pv-pop-in">
-                    <QrOverviewPanel onToast={showToast} />
+                    <QrOverviewPanel
+                      actorLabel={activeRoleShortTag || '關主'}
+                      serverTimeOffsetMs={serverTimeOffsetMs}
+                      onToast={showToast}
+                    />
                   </div>
                 )}
               </div>
@@ -3060,7 +3066,11 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
                 </button>
                 {gmQrOverviewOpen && (
                   <div className="px-3 pb-3 pt-2 border-t border-white/10 pv-pop-in">
-                    <QrOverviewPanel onToast={showToast} />
+                    <QrOverviewPanel
+                      actorLabel={activeRoleShortTag || 'GM'}
+                      serverTimeOffsetMs={serverTimeOffsetMs}
+                      onToast={showToast}
+                    />
                   </div>
                 )}
               </div>

@@ -186,6 +186,33 @@ export function unclaimPuzzleReward<TState>(
   return updated;
 }
 
+/**
+ * Forces a puzzle session (even if previously expired/failed or still running)
+ * into a clean `solved` + `claimedAtMs` state for staff pass-code clue sync.
+ */
+export function forceMarkPuzzleSolvedAndClaimed(
+  puzzleId: string,
+  durationSec: number,
+  nowMs = Date.now(),
+): PuzzleSession {
+  clearPuzzleSession(puzzleId);
+  const ts = Math.max(1, Math.floor(Number.isFinite(nowMs) ? nowMs : Date.now()));
+  const updated: PuzzleSession = {
+    puzzleId,
+    status: 'solved',
+    startedAtMs: ts,
+    durationMs: Math.max(60, Math.floor(durationSec || 300)) * 1000,
+    solvedAtMs: ts,
+    claimedAtMs: ts,
+    cooldownUntilMs: null,
+    reloadCount: 0,
+    resetCount: 0,
+    seedNum: null,
+  };
+  savePuzzleSession(updated);
+  return updated;
+}
+
 export function createEmptySession<TState>(
   puzzleId: string,
   durationSec: number,
