@@ -26,7 +26,7 @@ import {
 } from '../../lib/gmGodMode';
 import type { LiveConnectionStatus, StaffCloudRole } from '../../lib/liveSync';
 import type { GmPlotMission } from '../../lib/personalPlot';
-import { OFFICIAL_CARD_RANGE_LABEL } from '../../lib/playerConfig';
+import { MAX_PLAYER_COUNT, OFFICIAL_CARD_RANGE_LABEL } from '../../lib/playerConfig';
 import { JAIL_THRESHOLD } from '../../lib/snitchSystem';
 import { resetPlayerSnitchInCloud } from '../../lib/snitchSystemGm';
 import { PUZZLE_REGISTRY } from '../../puzzles/registry';
@@ -502,7 +502,7 @@ export const GmDevModePanel: React.FC<GmDevModePanelProps> = ({
                 <input
                   type="number"
                   min={0}
-                  max={40}
+                  max={MAX_PLAYER_COUNT}
                   aria-label="修改被陣營指認次數"
                   value={exposureDraft}
                   onChange={(e) => setExposureDraft(e.target.value)}
@@ -847,7 +847,7 @@ export const GmDevModePanel: React.FC<GmDevModePanelProps> = ({
             🧪 T000 測試任務入口顯示開關
           </div>
           <div className="text-[10.5px] text-[#b4ccc1]">
-            控制玩家端【1. 進行任務】是否顯示免解謎測試入口（正式開局前可隱藏）。
+            控制玩家端【1. 進行任務】是否顯示 T000（1+1）全流程測試入口（正式開局前可隱藏）。
           </div>
         </div>
         <button

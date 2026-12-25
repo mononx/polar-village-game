@@ -301,6 +301,10 @@ export const PeepholePuzzle: React.FC<{ ctx: PuzzleRenderContext<PeepholeSavedSt
   useEffect(() => {
     if (ctx.resetSignal > 0) {
       cancelHold();
+      if (solveTimerRef.current != null) {
+        window.clearTimeout(solveTimerRef.current);
+        solveTimerRef.current = null;
+      }
       setTargetLocked(false);
       initCamera(true);
       setBanner('已重置望遠鏡視角（倒數計時與冷卻不會重置）');

@@ -409,7 +409,10 @@ export function subscribeSiteCopyStaff(callbacks: {
         };
         const staffRole = getStaffCloudRole(liveUser);
         const canReadSiteCopyStaff =
-          staffRole === 'command' || staffRole === 'staff' || canUserEditSiteCopy(liveUser);
+          staffRole === 'command' ||
+          staffRole === 'staff' ||
+          staffRole === 'jailer' ||
+          canUserEditSiteCopy(liveUser);
         if (!canReadSiteCopyStaff) {
           detachNode();
           callbacks.onData({ puzzles: {} });
@@ -765,7 +768,12 @@ function splitCleanPuzzleOverride(
     .map((a) => a.trim().slice(0, 120))
     .filter(Boolean);
   if (cleanAnswers.length > 0) {
-    const hashes = Array.from(new Set(cleanAnswers.map(hashPhysicalAnswer).filter(Boolean)));
+    const baseCaseSensitive = Boolean(
+      PHYSICAL_PUZZLES.find((p) => p.slug === slug)?.caseSensitive,
+    );
+    const hashes = Array.from(
+      new Set(cleanAnswers.map((ans) => hashPhysicalAnswer(ans, baseCaseSensitive)).filter(Boolean)),
+    );
     if (hashes.length > 0) pub.answerHashes = hashes;
   }
 

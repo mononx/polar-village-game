@@ -415,6 +415,8 @@ export const HearthLockPuzzle: React.FC<{ ctx: PuzzleRenderContext<HearthLockSav
     audioRef.current = new HearthAudioEngine();
   }
   const solveTimerRef = useRef<number | null>(null);
+  const digitsRef = useRef<[number, number, number, number]>(digits);
+  digitsRef.current = digits;
 
   useEffect(() => {
     return () => {
@@ -424,7 +426,12 @@ export const HearthLockPuzzle: React.FC<{ ctx: PuzzleRenderContext<HearthLockSav
 
   useEffect(() => {
     if (ctx.resetSignal > 0) {
+      if (solveTimerRef.current != null) {
+        window.clearTimeout(solveTimerRef.current);
+        solveTimerRef.current = null;
+      }
       const zero: [number, number, number, number] = [0, 0, 0, 0];
+      digitsRef.current = zero;
       setDigits(zero);
       setUnlockedGlow(false);
       setBanner('已將四層木輪歸零（倒數計時不會重置）');
@@ -435,13 +442,13 @@ export const HearthLockPuzzle: React.FC<{ ctx: PuzzleRenderContext<HearthLockSav
 
   const handleDigitChange = useCallback(
     (wheelIdx: number, nextDigit: number) => {
-      setDigits((prev) => {
-        if (prev[wheelIdx] === nextDigit) return prev;
-        const next: [number, number, number, number] = [...prev] as [number, number, number, number];
-        next[wheelIdx] = nextDigit;
-        ctx.updatePuzzleState({ digits: next, attempts, log });
-        return next;
-      });
+      const prev = digitsRef.current;
+      if (prev[wheelIdx] === nextDigit) return;
+      const next: [number, number, number, number] = [...prev] as [number, number, number, number];
+      next[wheelIdx] = nextDigit;
+      digitsRef.current = next;
+      setDigits(next);
+      ctx.updatePuzzleState({ digits: next, attempts, log });
     },
     [attempts, log, ctx],
   );

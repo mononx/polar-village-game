@@ -35,9 +35,20 @@ export const KlotskiPuzzle: React.FC<{ ctx: PuzzleRenderContext<KlotskiSavedStat
   const [drag, setDrag] = useState<ActiveDrag | null>(null);
   const [exiting, setExiting] = useState(false);
   const boardRef = useRef<HTMLDivElement | null>(null);
+  const solveTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (solveTimerRef.current != null) window.clearTimeout(solveTimerRef.current);
+    };
+  }, []);
 
   useEffect(() => {
     if (ctx.resetSignal > 0) {
+      if (solveTimerRef.current != null) {
+        window.clearTimeout(solveTimerRef.current);
+        solveTimerRef.current = null;
+      }
       const fresh = cloneKlotskiBlocks();
       setBlocks(fresh);
       setMoves(0);
@@ -120,7 +131,9 @@ export const KlotskiPuzzle: React.FC<{ ctx: PuzzleRenderContext<KlotskiSavedStat
 
         if (isKlotskiSolved(next)) {
           setExiting(true);
-          setTimeout(() => {
+          if (solveTimerRef.current != null) window.clearTimeout(solveTimerRef.current);
+          solveTimerRef.current = window.setTimeout(() => {
+            solveTimerRef.current = null;
             ctx.markSolved(`移動 ${nextMoves} 步推出雪橇艙體`);
           }, 340);
         }

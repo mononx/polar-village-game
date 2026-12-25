@@ -152,9 +152,11 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
           video.srcObject = stream;
           await video.play().catch(() => {});
         }
-        if (!cancelled) {
-          setCameraReady(true);
+        if (cancelled) {
+          stopStream();
+          return;
         }
+        setCameraReady(true);
 
         const win = window as unknown as { BarcodeDetector?: NativeBarcodeDetectorCtor };
         let nativeDetector: InstanceType<NativeBarcodeDetectorCtor> | null = null;
@@ -175,6 +177,11 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
           } catch {
             jsQrFn = null;
           }
+        }
+
+        if (cancelled) {
+          stopStream();
+          return;
         }
 
         timerId = window.setInterval(async () => {
@@ -267,7 +274,7 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
       aria-modal="true"
       aria-labelledby="qr-scanner-title"
       onClick={onClose}
-      className="fixed inset-0 z-[200] bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 pb-[calc(env(safe-area-inset-bottom)+1rem)]"
+      className="fixed inset-0 z-[70] bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 pb-[calc(env(safe-area-inset-bottom)+1rem)]"
     >
       <div
         onClick={(e) => e.stopPropagation()}

@@ -75,7 +75,7 @@ export const JailLockoutModal: React.FC<JailLockoutModalProps> = ({
       aria-modal="true"
       aria-labelledby="jail-lockout-title"
       aria-describedby="jail-lockout-desc"
-      className="fixed inset-0 z-[70] bg-[#140508]/95 backdrop-blur-md flex items-center justify-center p-4 overflow-y-auto"
+      className="fixed inset-0 z-[200] bg-[#140508]/95 backdrop-blur-md flex items-center justify-center p-4 overflow-y-auto"
     >
       <div className="w-full max-w-md rounded-3xl bg-gradient-to-b from-[#3d0a14] via-[#24060d] to-[#160409] border-2 border-rose-400/85 shadow-[0_0_50px_rgba(225,29,72,0.5)] p-5 space-y-4 text-center">
         <div className="mx-auto w-16 h-16 rounded-2xl bg-rose-950/90 border-2 border-rose-400/80 flex items-center justify-center shadow-[0_0_24px_rgba(244,63,94,0.45)]">

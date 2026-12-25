@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { isValidOfficialCardSerial } from '../data/cards';
 import { audioFX } from '../lib/audio';
+import { acquireBodyScrollLock } from '../lib/scrollLock';
 import { getFirebaseConfig, isLiveSyncConfigured } from '../lib/firebaseConfig';
 import {
   getStaffCloudRole,
@@ -144,11 +145,19 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
     (nowMs: number): 1 | 2 | 3 | 4 => {
       if (gameSchedule && gameSchedule.phases.length > 0) {
         const evalRes = evaluateScheduleAt(gameSchedule, nowMs);
-        const phase = evalRes.currentPhase ?? evalRes.nextPhase;
+        const phase =
+          evalRes.currentPhase ??
+          evalRes.nextPhase ??
+          (evalRes.status === 'ended'
+            ? gameSchedule.phases[gameSchedule.phases.length - 1]
+            : null);
+        if (evalRes.status === 'ended' && !phase) {
+          return 4;
+        }
         return resolveCurrentGameRound({
           phaseId: phase?.phaseId,
           phaseName: phase?.phaseName,
-          liveStepIdx,
+          liveStepIdx: evalRes.status === 'ended' ? 3 : liveStepIdx,
         });
       }
       return resolveCurrentGameRound({ liveStepIdx });
@@ -395,11 +404,7 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
 
   useEffect(() => {
     if (typeof document === 'undefined' || useStage !== 'presenting') return;
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    return () => {
-      document.body.style.overflow = prevOverflow;
-    };
+    return acquireBodyScrollLock();
   }, [useStage]);
 
   // Live subscription to active settlement receipt event (syncs face-to-face / remote / GM confirmation)
@@ -698,10 +703,16 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
         actorName: isGmMode
           ? cloudRole === 'command'
             ? 'GM 總控'
+            : cloudRole === 'jailer'
+            ? '獄卒'
             : '關主'
           : effectivePlayerIdentity?.playerName,
         isGmStaff:
-          isGmMode && (!syncConfigured || cloudRole === 'command' || cloudRole === 'staff'),
+          isGmMode &&
+          (!syncConfigured ||
+            cloudRole === 'command' ||
+            cloudRole === 'staff' ||
+            cloudRole === 'jailer'),
         faceToFaceConfirmed: true,
         nowMs: now,
       });
@@ -813,6 +824,7 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
         mode,
         targetCard: receiptEvent.targetCard,
         settlerCard,
+        settlerName: mode === 'target_remote' ? effectivePlayerIdentity?.playerName : undefined,
         settlerLabel,
         nowMs: Date.now() + serverTimeOffsetRef.current,
       });
@@ -1400,7 +1412,7 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
                   role="dialog"
                   aria-modal="true"
                   aria-label="目標玩家道具展示確認彈窗"
-                  className={`fixed inset-0 z-[150] overflow-y-auto overscroll-contain ${
+                  className={`fixed inset-0 z-[75] overflow-y-auto overscroll-contain ${
                     twistUnlocked ? 'bg-[#120b09]' : 'bg-[#071511]'
                   }`}
                 >

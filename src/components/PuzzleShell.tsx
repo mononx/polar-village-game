@@ -253,11 +253,20 @@ export function PuzzleShell<TState>({
   }, [session.status, hasUsedZaWarudo, playerIdentity?.cardSerial, meta.slug]);
 
   const isHighReward = meta.category === '願力匯聚';
+  const isT000 = meta.slug === 't000' || meta.code.toUpperCase() === 'T000';
+  const isJailPuzzle =
+    meta.category === '監獄字謎' || meta.slug.startsWith('jail-') || meta.code.startsWith('獄');
   const isEscapePuzzle =
     meta.category === '遁逃構想' || meta.slug.startsWith('tao-') || meta.code.startsWith('逃');
   const gmRewardSummary =
     '成功解題｜薑餅幣：1人 $6・2人 $8・3人 $30・4人 $32・5人 $30｜道具卡：0 / 1 / 1 / 2 / 2';
-  const effectiveRewardText = meta.directComplete
+  const effectiveRewardText = isT000
+    ? '測試獎勵：兩枚薑餅幣＋自動寫入 T000 測試線索'
+    : isJailPuzzle
+    ? '越獄減刑專用：通關扣減 10 分鐘坐監刑期（不派發薑餅幣或道具卡）'
+    : isEscapePuzzle
+    ? '成功解題｜雪橇部件：每人 1 個相應雪橇部件（取代薑餅幣）｜道具卡：1人 0・2人 1・3人 1・4人 2・5人 2'
+    : meta.directComplete
     ? meta.autoClue
       ? `${meta.autoClue.clueTitle}（測試任務獎勵，免派實體幣）`
       : meta.rewardText
@@ -1500,7 +1509,7 @@ export function PuzzleShell<TState>({
                       <div className="rounded-xl pv-well p-2.5">
                         <div className="text-[11px] text-[#8eada0]">剩餘時間</div>
                         <div className="font-mono tabular-nums text-base font-bold text-emerald-300">
-                          {formatMMSS(remMs)}
+                          {isUnlimited ? '∞ 不限時' : formatMMSS(remMs)}
                         </div>
                       </div>
                       <div className="rounded-xl pv-well p-2.5">
@@ -1640,26 +1649,34 @@ export function PuzzleShell<TState>({
                   </div>
                   <span
                     className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold border shrink-0 ${
-                      meta.directComplete
+                      isT000
                         ? 'bg-emerald-950/90 border-emerald-400/60 text-emerald-200'
+                        : isJailPuzzle
+                        ? 'bg-sky-950/90 border-sky-400/60 text-sky-200'
                         : isEscapePuzzle
                         ? 'bg-amber-950/90 border-amber-400/70 text-amber-200'
+                        : meta.directComplete
+                        ? 'bg-emerald-950/90 border-emerald-400/60 text-emerald-200'
                         : isHighReward
                         ? 'bg-amber-950/90 border-amber-400/60 text-amber-200'
                         : 'pv-well border-gold-500/40 text-gold-300'
                     }`}
                   >
-                    {meta.directComplete
-                      ? '測試任務（免派實體幣）'
+                    {isT000
+                      ? '測試任務（2 枚薑餅幣）'
+                      : isJailPuzzle
+                      ? '越獄減刑專用（-10 分鐘）'
                       : isEscapePuzzle
                       ? '遁逃構想（改發雪橇部件）'
+                      : meta.directComplete
+                      ? '測試任務（免派實體幣）'
                       : isHighReward
                       ? '高額題（願力匯聚）'
                       : '一般線索題'}
                   </span>
                 </div>
 
-                {meta.directComplete ? (
+                {meta.directComplete || isT000 || isJailPuzzle ? (
                   <div className="rounded-xl pv-well px-3 py-2.5 text-xs font-bold leading-relaxed text-[#f5f3ea]">
                     {effectiveRewardText}
                   </div>
@@ -1689,17 +1706,28 @@ export function PuzzleShell<TState>({
                         </tr>
                       </thead>
                       <tbody>
-                        <tr className="border-b border-gold-500/20">
-                          <th scope="row" className="py-2 px-1 font-extrabold text-[#f5f3ea] bg-pine-900/50 border-r border-gold-500/20">
-                            薑餅幣
-                          </th>
-                          <td className="py-2 px-0.5 font-mono tabular-nums font-extrabold text-gold-200 border-r border-gold-500/15">$6</td>
-                          <td className="py-2 px-0.5 font-mono tabular-nums font-extrabold text-gold-200 border-r border-gold-500/15">$8</td>
-                          <td className="py-2 px-0.5 font-mono tabular-nums font-extrabold text-gold-200 border-r border-gold-500/15">$30</td>
-                          <td className="py-2 px-0.5 font-mono tabular-nums font-extrabold text-gold-200 border-r border-gold-500/15">$32</td>
-                          <td className="py-2 px-0.5 font-mono tabular-nums font-extrabold text-gold-200">$30</td>
-                        </tr>
-                        <tr className="border-b border-gold-500/20">
+                        {isEscapePuzzle ? (
+                          <tr className="border-b border-gold-500/20 bg-amber-950/35">
+                            <th scope="row" className="py-2 px-1 font-extrabold text-amber-200 bg-amber-950/60 border-r border-gold-500/20 leading-tight">
+                              雪橇部件
+                            </th>
+                            <td colSpan={5} className="py-2 px-2 text-center font-bold text-amber-100 leading-snug">
+                              每人 1 個相應雪橇部件（取代薑餅幣）
+                            </td>
+                          </tr>
+                        ) : (
+                          <tr className="border-b border-gold-500/20">
+                            <th scope="row" className="py-2 px-1 font-extrabold text-[#f5f3ea] bg-pine-900/50 border-r border-gold-500/20">
+                              薑餅幣
+                            </th>
+                            <td className="py-2 px-0.5 font-mono tabular-nums font-extrabold text-gold-200 border-r border-gold-500/15">$6</td>
+                            <td className="py-2 px-0.5 font-mono tabular-nums font-extrabold text-gold-200 border-r border-gold-500/15">$8</td>
+                            <td className="py-2 px-0.5 font-mono tabular-nums font-extrabold text-gold-200 border-r border-gold-500/15">$30</td>
+                            <td className="py-2 px-0.5 font-mono tabular-nums font-extrabold text-gold-200 border-r border-gold-500/15">$32</td>
+                            <td className="py-2 px-0.5 font-mono tabular-nums font-extrabold text-gold-200">$30</td>
+                          </tr>
+                        )}
+                        <tr className={isEscapePuzzle ? '' : 'border-b border-gold-500/20'}>
                           <th scope="row" className="py-2 px-1 font-extrabold text-[#f5f3ea] bg-pine-900/50 border-r border-gold-500/20">
                             道具卡
                           </th>
@@ -1709,14 +1737,16 @@ export function PuzzleShell<TState>({
                           <td className="py-2 px-0.5 font-mono tabular-nums font-extrabold text-emerald-200 border-r border-gold-500/15">2</td>
                           <td className="py-2 px-0.5 font-mono tabular-nums font-extrabold text-emerald-200">2</td>
                         </tr>
-                        <tr className="bg-amber-950/35">
-                          <th scope="row" className="py-2 px-1 font-extrabold text-amber-200 bg-amber-950/60 border-r border-gold-500/20 leading-tight">
-                            遁逃構想
-                          </th>
-                          <td colSpan={5} className="py-2 px-2 text-center font-bold text-amber-100 leading-snug">
-                            僅取代薑餅幣，改為每人 1 個相應雪橇部件（道具卡照常派發）
-                          </td>
-                        </tr>
+                        {!isEscapePuzzle && (
+                          <tr className="bg-amber-950/35">
+                            <th scope="row" className="py-2 px-1 font-extrabold text-amber-200 bg-amber-950/60 border-r border-gold-500/20 leading-tight">
+                              遁逃構想
+                            </th>
+                            <td colSpan={5} className="py-2 px-2 text-center font-bold text-amber-100 leading-snug">
+                              僅取代薑餅幣，改為每人 1 個相應雪橇部件（道具卡照常派發）
+                            </td>
+                          </tr>
+                        )}
                       </tbody>
                     </table>
                   </div>

@@ -14,7 +14,8 @@ import {
   type PlayerUnlockedClue,
 } from './personalPlot';
 import {
-  ensurePlayerCloudAuth,
+  bindPlayerCardInCloud,
+  ensurePlayerAuthWithOwnerSync,
   isValidCardSerialFormat,
   normalizeCardSerial,
 } from './playerIdentity';
@@ -382,9 +383,18 @@ export async function claimStaffCluePassInCloud(params: {
   }
 
   try {
-    const authRes = await ensurePlayerCloudAuth();
+    const authRes = await ensurePlayerAuthWithOwnerSync(serial);
     if (!authRes.ok) {
       return { ok: false, error: authRes.error };
+    }
+    if (params.playerName?.trim()) {
+      const bindRes = await bindPlayerCardInCloud({
+        cardSerial: serial,
+        playerName: params.playerName.trim(),
+      });
+      if (!bindRes.ok) {
+        return { ok: false, error: bindRes.error };
+      }
     }
     const [db, { get, ref, set }] = await Promise.all([
       getFirebaseDatabaseLazy(),
@@ -403,13 +413,14 @@ export async function claimStaffCluePassInCloud(params: {
     if (now > pass.expiresAtMs) {
       return { ok: false, error: '此通關入庫碼已超過 5 分鐘效期，請關主重新產生。' };
     }
-    const alreadyClaimed = pass.claimedBy[serial] === authRes.uid;
+    const alreadyClaimedSameUid = pass.claimedBy[serial] === authRes.uid;
+    const alreadyClaimedBySerial = Boolean(pass.claimedBy[serial]);
     const claimedCount = Object.keys(pass.claimedBy).length;
-    if (!alreadyClaimed && claimedCount >= pass.maxClaims) {
+    if (!alreadyClaimedBySerial && claimedCount >= pass.maxClaims) {
       return { ok: false, error: `此通關入庫碼已達 ${pass.maxClaims} 人領取上限。` };
     }
 
-    if (!alreadyClaimed) {
+    if (!alreadyClaimedSameUid) {
       await set(ref(db, `${STAFF_CLUE_PASS_ROOT}/${code}/claimedBy/${serial}`), authRes.uid);
     }
 

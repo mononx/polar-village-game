@@ -92,6 +92,9 @@ export const CluesPage: React.FC<CluesPageProps> = ({
   const [passClaimBusy, setPassClaimBusy] = useState<boolean>(false);
   const [passClaimNotice, setPassClaimNotice] = useState<{ ok: boolean; text: string } | null>(null);
   const lastClaimedPassRef = useRef<string | null>(null);
+  const passClaimInFlightRef = useRef<string | null>(null);
+  const publicStateRef = useRef(publicState);
+  publicStateRef.current = publicState;
 
   const [config, setConfig] = useState<PlotConfig>({ ...DEFAULT_PLOT_CONFIG });
   const [unlockedClues, setUnlockedClues] = useState<PlayerUnlockedClue[]>(() =>
@@ -293,9 +296,13 @@ export const CluesPage: React.FC<CluesPageProps> = ({
   }, [initialPassCode]);
 
   useEffect(() => {
-    if (!pendingPassCode || !identity || passClaimBusy) return;
-    if (lastClaimedPassRef.current === `${identity.cardSerial}:${pendingPassCode}`) return;
+    if (!pendingPassCode || !identity) return;
+    const claimKey = `${identity.cardSerial}:${pendingPassCode}`;
+    if (passClaimInFlightRef.current === claimKey || lastClaimedPassRef.current === claimKey) {
+      return;
+    }
     let cancelled = false;
+    passClaimInFlightRef.current = claimKey;
     setPassClaimBusy(true);
     setPassClaimNotice(null);
     const codeToClaim = pendingPassCode;
@@ -304,46 +311,61 @@ export const CluesPage: React.FC<CluesPageProps> = ({
       code: codeToClaim,
       cardSerial: identity.cardSerial,
       playerName: identity.playerName,
-      siteCopyPublicState: publicState,
-      nowMs: Date.now() + serverTimeOffsetMs,
-    }).then((res) => {
-      if (cancelled) return;
-      setPassClaimBusy(false);
-      lastClaimedPassRef.current = `${identity.cardSerial}:${codeToClaim}`;
-      setPendingPassCode(null);
-      if (typeof window !== 'undefined' && window.location.hash.includes('pass=')) {
-        window.history.replaceState(null, '', '#/clues');
-      }
-      if (!res.ok) {
+      siteCopyPublicState: publicStateRef.current,
+      nowMs: Date.now() + serverTimeOffsetRef.current,
+    })
+      .then((res) => {
+        if (cancelled) return;
+        passClaimInFlightRef.current = null;
+        setPassClaimBusy(false);
+        lastClaimedPassRef.current = claimKey;
+        setPendingPassCode(null);
+        if (typeof window !== 'undefined' && window.location.hash.includes('pass=')) {
+          window.history.replaceState(null, '', isGmMode ? '#/clues?role=gm' : '#/clues');
+        }
+        if (!res.ok) {
+          audioFX.playError();
+          setPassClaimNotice({ ok: false, text: res.error });
+          return;
+        }
+        audioFX.playVictory();
+        if (res.clue) {
+          const savedClue = res.clue;
+          setUnlockedClues((prev) =>
+            prev.some((c) => c.missionId === savedClue.missionId) ? prev : [savedClue, ...prev],
+          );
+          const bucket = classifyClueCategory(savedClue);
+          setExpandedCategories((prev) => ({ ...prev, [bucket]: true }));
+          setExpandedMissionId(savedClue.missionId);
+          setPassClaimNotice({
+            ok: true,
+            text: `✅ 已通關《${res.puzzleTitle}》並將解謎後線索收入你的線索冊！`,
+          });
+        } else {
+          setPassClaimNotice({
+            ok: true,
+            text: `✅ 已將《${res.puzzleTitle}》標記為通關狀態！（本題無額外線索卡片）`,
+          });
+        }
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        passClaimInFlightRef.current = null;
+        setPassClaimBusy(false);
         audioFX.playError();
-        setPassClaimNotice({ ok: false, text: res.error });
-        return;
-      }
-      audioFX.playVictory();
-      if (res.clue) {
-        const savedClue = res.clue;
-        setUnlockedClues((prev) =>
-          prev.some((c) => c.missionId === savedClue.missionId) ? prev : [savedClue, ...prev],
-        );
-        const bucket = classifyClueCategory(savedClue);
-        setExpandedCategories((prev) => ({ ...prev, [bucket]: true }));
-        setExpandedMissionId(savedClue.missionId);
         setPassClaimNotice({
-          ok: true,
-          text: `✅ 已通關《${res.puzzleTitle}》並將解謎後線索收入你的線索冊！`,
+          ok: false,
+          text: err instanceof Error ? err.message : '核對通關入庫碼失敗，請重試。',
         });
-      } else {
-        setPassClaimNotice({
-          ok: true,
-          text: `✅ 已將《${res.puzzleTitle}》標記為通關狀態！（本題無額外線索卡片）`,
-        });
-      }
-    });
+      });
 
     return () => {
       cancelled = true;
+      if (passClaimInFlightRef.current === claimKey) {
+        passClaimInFlightRef.current = null;
+      }
     };
-  }, [identity, passClaimBusy, pendingPassCode, publicState, serverTimeOffsetMs]);
+  }, [identity, pendingPassCode, isGmMode]);
 
   const cardSurfaceClass = twistUnlocked ? 'pv-twist-card' : 'pv-gold-card';
   const wellSurfaceClass = twistUnlocked ? 'pv-twist-well' : 'pv-well';

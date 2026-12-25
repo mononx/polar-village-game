@@ -2,6 +2,7 @@ import React, { useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 import { audioFX } from '../../lib/audio';
+import { acquireBodyScrollLock } from '../../lib/scrollLock';
 
 export interface BottomSheetModalProps {
   open: boolean;
@@ -30,9 +31,8 @@ export const BottomSheetModal: React.FC<BottomSheetModalProps> = ({
 
   useEffect(() => {
     if (!open) return;
-    const prevOverflow = document.body.style.overflow;
+    const releaseScrollLock = acquireBodyScrollLock();
     const prevActive = document.activeElement as HTMLElement | null;
-    document.body.style.overflow = 'hidden';
     if (sheetRef.current && !sheetRef.current.contains(document.activeElement)) {
       sheetRef.current.focus();
     }
@@ -44,7 +44,7 @@ export const BottomSheetModal: React.FC<BottomSheetModalProps> = ({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => {
-      document.body.style.overflow = prevOverflow;
+      releaseScrollLock();
       window.removeEventListener('keydown', onKeyDown);
       if (prevActive && typeof prevActive.focus === 'function') {
         prevActive.focus();
@@ -70,7 +70,7 @@ export const BottomSheetModal: React.FC<BottomSheetModalProps> = ({
       aria-modal="true"
       aria-label={title}
       onClick={handleClose}
-      className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+      className="fixed inset-0 z-[60] bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
     >
       <div
         ref={sheetRef}

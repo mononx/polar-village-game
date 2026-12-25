@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import type { PuzzleRenderContext } from '../../components/PuzzleShell';
 import {
   XIANGQI_COLS,
@@ -23,9 +23,20 @@ export const XiangqiPuzzle: React.FC<{ ctx: PuzzleRenderContext<XiangqiSavedStat
   const [log, setLog] = useState<string[]>(() => ctx.session.puzzleState?.log ?? []);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [banner, setBanner] = useState('紅先 3 步殺《雙馬飲泉》：點擊紅子再點擊目標交叉點行棋');
+  const solveTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (solveTimerRef.current != null) window.clearTimeout(solveTimerRef.current);
+    };
+  }, []);
 
   useEffect(() => {
     if (ctx.resetSignal > 0) {
+      if (solveTimerRef.current != null) {
+        window.clearTimeout(solveTimerRef.current);
+        solveTimerRef.current = null;
+      }
       setPieces(cloneXiangqiPieces());
       setStepIndex(0);
       setLog([]);
@@ -67,7 +78,11 @@ export const XiangqiPuzzle: React.FC<{ ctx: PuzzleRenderContext<XiangqiSavedStat
 
     if (res.solved) {
       setBanner('雙馬飲泉・絕殺！');
-      setTimeout(() => ctx.markSolved('雙馬飲泉 紅先 3 步絕殺'), 350);
+      if (solveTimerRef.current != null) window.clearTimeout(solveTimerRef.current);
+      solveTimerRef.current = window.setTimeout(() => {
+        solveTimerRef.current = null;
+        ctx.markSolved('雙馬飲泉 紅先 3 步絕殺');
+      }, 350);
     } else {
       setBanner(`進度 ${nextStep}/3 步：${res.log.join(' ➔ ')}`);
     }

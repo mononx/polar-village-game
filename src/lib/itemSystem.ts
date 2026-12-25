@@ -1542,6 +1542,7 @@ export async function settleItemEffectEventInCloud(params: {
   mode: ItemEffectSettlementMode;
   targetCard?: string;
   settlerCard?: string;
+  settlerName?: string;
   settlerLabel?: string;
   nowMs?: number;
 }): Promise<
@@ -1609,7 +1610,11 @@ export async function settleItemEffectEventInCloud(params: {
       isValidCardSerialFormat(normSettlerCard) &&
       isValidOfficialCardSerial(normSettlerCard)
     ) {
-      const boundRes = await ensurePlayerCardBoundForItems(normSettlerCard, undefined, nowMs);
+      const boundRes = await ensurePlayerCardBoundForItems(
+        normSettlerCard,
+        params.settlerName,
+        nowMs,
+      );
       if (!boundRes.ok) {
         return { ok: false, error: boundRes.error };
       }

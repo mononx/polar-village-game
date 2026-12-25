@@ -6,6 +6,7 @@ import {
   type ItemEffectEventRecord,
 } from '../lib/itemSystem';
 import { formatPlayerLabel } from '../lib/playerConfig';
+import { loadPlayerIdentity } from '../lib/playerIdentity';
 import { LiveServerClockBanner } from './LiveServerClockBanner';
 import { BottomSheetModal } from './ui/BottomSheetModal';
 
@@ -109,6 +110,7 @@ export const ItemEffectInboxModal: React.FC<ItemEffectInboxModalProps> = ({
         mode: 'target_remote',
         targetCard: playerCardSerial,
         settlerCard: playerCardSerial,
+        settlerName: loadPlayerIdentity()?.playerName,
         settlerLabel: `${formatPlayerLabel(playerCardSerial)}（目標本人手機確認）`,
         nowMs: Date.now() + serverTimeOffsetRef.current,
       });

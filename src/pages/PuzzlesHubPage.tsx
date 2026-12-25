@@ -240,13 +240,18 @@ export const PuzzlesHubPage: React.FC<PuzzlesHubPageProps> = ({
               type="button"
               onClick={() => {
                 audioFX.unlock();
+                if (isPlayerJailed && !isGmMode) {
+                  setErrorMsg('🚨 你目前正在坐監封鎖期間，禁止進行任何任務。');
+                  audioFX.playError();
+                  return;
+                }
                 audioFX.playTick();
                 const t000 = findPuzzleRouteByCode('T000');
                 if (t000) onNavigate(t000.route);
               }}
               className="w-full min-h-[44px] px-3.5 py-2 rounded-xl pv-btn-ghost text-xs font-extrabold text-gold-200 flex items-center justify-between gap-2"
             >
-              <span>🧪 開始測試任務 T000（免解謎全流程測試）</span>
+              <span>🧪 開始測試任務 T000（1+1 全流程測試）</span>
               <ArrowRight className="w-3.5 h-3.5 text-gold-300 shrink-0" aria-hidden="true" />
             </button>
           )}

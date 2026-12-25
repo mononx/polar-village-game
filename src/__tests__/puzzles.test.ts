@@ -763,7 +763,8 @@ describe('Zero-Spoiler Participant Guarantees & Twist Auto-Unlock Validation', (
     expect(gmDash).not.toContain('1225');
     expect(gmDash).not.toContain('#/awaken/AWAKEN');
     expect(gmDash).toContain('buildTwistUnlockUrl');
-    expect(gmDash).toContain('./qr/staff-print-sheet.html');
+    expect(gmDash).not.toContain('./qr/staff-print-sheet.html');
+    expect(gmDash).toContain('QrOverviewPanel');
     expect(gmDash).toContain('PHYSICAL_PUZZLES');
     expect(gmDash).toContain('#/p/');
     expect(gmDash).toContain('#/q/');
@@ -930,7 +931,7 @@ describe('Zero-Spoiler Participant Guarantees & Twist Auto-Unlock Validation', (
     // Unified Staff Pop-Up Modal UX
     const bottomSheet = readSrc('components/ui/BottomSheetModal.tsx');
     expect(bottomSheet).toContain('createPortal');
-    expect(bottomSheet).toContain('z-50');
+    expect(bottomSheet).toContain('z-[60]');
 
     const gmDash = readSrc('pages/GmDashboardPage.tsx');
     expect(gmDash).toContain('BottomSheetModal');

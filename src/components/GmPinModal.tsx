@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { X } from 'lucide-react';
 import { verifyGmPin } from '../lib/prng';
 import { audioFX } from '../lib/audio';
+import { acquireBodyScrollLock } from '../lib/scrollLock';
 import type { PuzzleMeta } from '../puzzles/registry';
 
 interface GmPinModalProps {
@@ -89,8 +90,7 @@ export const GmPinModal: React.FC<GmPinModalProps> = ({
 
   useEffect(() => {
     if (!open) return;
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
+    const releaseScrollLock = acquireBodyScrollLock();
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         onCloseRef.current();
@@ -98,7 +98,7 @@ export const GmPinModal: React.FC<GmPinModalProps> = ({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => {
-      document.body.style.overflow = prevOverflow;
+      releaseScrollLock();
       window.removeEventListener('keydown', onKeyDown);
     };
   }, [open]);
@@ -179,7 +179,7 @@ export const GmPinModal: React.FC<GmPinModalProps> = ({
   return (
     <div
       onClick={onClose}
-      className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto"
+      className="fixed inset-0 z-[65] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto"
     >
       <div
         role="dialog"

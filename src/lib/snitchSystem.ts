@@ -670,6 +670,7 @@ export function applyExposureIncrement(
   const crossedThreshold =
     Math.floor(nextCount / safeThreshold) > Math.floor(prevCount / safeThreshold);
   const alreadyJailed = Boolean(current && isJailRecordActive(current, nowMs));
+  const clearExpiredJail = Boolean(current?.isJailed && !alreadyJailed && !crossedThreshold);
   const shouldEnterJail = !alreadyJailed && crossedThreshold;
   const startManualCountdown = shouldEnterJail && (params.isDaytime ?? true);
   const nextIsJailed = alreadyJailed || shouldEnterJail;
@@ -680,15 +681,25 @@ export function applyExposureIncrement(
     ? startManualCountdown
       ? nowMs
       : undefined
-    : current?.jailTimerStartedAtMs;
-  const nextJailEndAtMs = shouldEnterJail ? undefined : current?.jailEndAtMs;
+    : clearExpiredJail
+      ? undefined
+      : current?.jailTimerStartedAtMs;
+  const nextJailEndAtMs = shouldEnterJail || clearExpiredJail ? undefined : current?.jailEndAtMs;
   const nextJailManualEndAtMs = shouldEnterJail
     ? startManualCountdown
       ? nowMs + JAIL_BASE_MINUTES * 60 * 1000
       : undefined
-    : current?.jailManualEndAtMs;
-  const nextBailPaidCoins = shouldEnterJail ? undefined : current?.bailPaidCoins;
-  const nextJailPenaltyMinutes = shouldEnterJail ? 0 : current?.jailPenaltyMinutes;
+    : clearExpiredJail
+      ? undefined
+      : current?.jailManualEndAtMs;
+  const nextBailPaidCoins = shouldEnterJail || clearExpiredJail ? undefined : current?.bailPaidCoins;
+  const nextJailPenaltyMinutes = shouldEnterJail
+    ? 0
+    : clearExpiredJail
+      ? undefined
+      : current?.jailPenaltyMinutes;
+  const nextReleasedAtMs = clearExpiredJail ? nowMs : current?.releasedAtMs;
+  const nextReleasedBy = clearExpiredJail ? '刑期屆滿自動釋放' : current?.releasedBy;
 
   return {
     next: {
@@ -708,8 +719,8 @@ export function applyExposureIncrement(
         : {}),
       ...(nextBailPaidCoins !== undefined ? { bailPaidCoins: nextBailPaidCoins } : {}),
       ...(nextJailPenaltyMinutes !== undefined ? { jailPenaltyMinutes: nextJailPenaltyMinutes } : {}),
-      ...(current?.releasedAtMs !== undefined ? { releasedAtMs: current.releasedAtMs } : {}),
-      ...(current?.releasedBy ? { releasedBy: current.releasedBy } : {}),
+      ...(nextReleasedAtMs !== undefined ? { releasedAtMs: nextReleasedAtMs } : {}),
+      ...(nextReleasedBy ? { releasedBy: nextReleasedBy } : {}),
       isExposedPunished: nextIsJailed,
       exposedBy: nextExposedBy,
       lastBy: reporterCard,
@@ -828,17 +839,18 @@ export function writeLocalSnitchStore(next: LocalSnitchStore): void {
   }
 }
 
-export function isPlayerJailedInLocalStore(cardSerial: string): boolean {
+export function isPlayerJailedInLocalStore(cardSerial: string, nowMs = Date.now()): boolean {
   const norm = normalizeCardSerial(cardSerial);
   if (!isValidCardSerialFormat(norm)) return false;
-  return Boolean(readLocalSnitchStore().exposures[norm]?.isJailed);
+  const rec = readLocalSnitchStore().exposures[norm];
+  return Boolean(rec && isJailRecordActive(rec, nowMs));
 }
 
-export async function checkPlayerJailedInCloud(cardSerial: string): Promise<boolean> {
+export async function checkPlayerJailedInCloud(cardSerial: string, nowMs = Date.now()): Promise<boolean> {
   const norm = normalizeCardSerial(cardSerial);
   if (!isValidCardSerialFormat(norm)) return false;
   if (!isLiveSyncConfigured()) {
-    return isPlayerJailedInLocalStore(norm);
+    return isPlayerJailedInLocalStore(norm, nowMs);
   }
   if (isStaffSignOutInProgress()) return false;
   try {
@@ -852,7 +864,8 @@ export async function checkPlayerJailedInCloud(cardSerial: string): Promise<bool
       import('firebase/database'),
     ]);
     const snap = await get(ref(db, `${SNITCH_SYSTEM_ROOT}/exposures/${norm}`));
-    return Boolean(parseSnitchExposure(norm, snap.val())?.isJailed);
+    const rec = parseSnitchExposure(norm, snap.val());
+    return Boolean(rec && isJailRecordActive(rec, nowMs));
   } catch {
     return false;
   }

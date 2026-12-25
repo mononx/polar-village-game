@@ -84,6 +84,18 @@ export function loadPlayerIdentity(): PlayerIdentity | null {
 }
 
 export const PLAYER_IDENTITY_EVENT = 'polar-identity-change';
+export const PLAYER_IDENTITY_BOUND_AT_KEY = 'polar_player_identity_bound_at_ms_v1';
+
+export function loadPlayerIdentityBoundAtMs(): number {
+  try {
+    const raw = localStorage.getItem(PLAYER_IDENTITY_BOUND_AT_KEY);
+    if (!raw) return 0;
+    const n = Number(raw);
+    return Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
+  } catch {
+    return 0;
+  }
+}
 
 export function savePlayerIdentity(identity: PlayerIdentity): void {
   const serial = normalizeCardSerial(identity.cardSerial);
@@ -94,6 +106,7 @@ export function savePlayerIdentity(identity: PlayerIdentity): void {
       PLAYER_IDENTITY_STORAGE_KEY,
       JSON.stringify({ cardSerial: serial, playerName: name }),
     );
+    localStorage.setItem(PLAYER_IDENTITY_BOUND_AT_KEY, String(Date.now()));
   } catch {
     // ignore storage errors
   }
@@ -109,6 +122,7 @@ export function savePlayerIdentity(identity: PlayerIdentity): void {
 export function clearPlayerIdentity(): void {
   try {
     localStorage.removeItem(PLAYER_IDENTITY_STORAGE_KEY);
+    localStorage.removeItem(PLAYER_IDENTITY_BOUND_AT_KEY);
   } catch {
     // ignore
   }
@@ -137,7 +151,7 @@ export function resetSyncedPlayerOwnerCache(): void {
 }
 
 /**
- * Clears local player binding, owner sync cache, and cached clue lists on this browser.
+ * Clears local player binding, owner sync cache, prize cache, and cached clue lists on this browser.
  */
 export function clearAllLocalPlayerCaches(): void {
   resetSyncedPlayerOwnerCache();
@@ -146,7 +160,11 @@ export function clearAllLocalPlayerCaches(): void {
     const keysToRemove: string[] = [];
     for (let i = 0; i < localStorage.length; i += 1) {
       const k = localStorage.key(i);
-      if (k && k.startsWith('polar_player_clues_cache_v1_')) {
+      if (
+        k &&
+        (k.startsWith('polar_player_clues_cache_v1_') ||
+          k.startsWith('polar_prize_cache_v1_'))
+      ) {
         keysToRemove.push(k);
       }
     }

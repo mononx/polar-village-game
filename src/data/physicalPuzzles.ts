@@ -25,6 +25,7 @@ export interface PhysicalPuzzleDef {
   postSolveClue?: string;
   directComplete?: boolean;
   isPlaceholder?: boolean;
+  caseSensitive?: boolean;
   autoClue?: AutoClueReward;
 }
 
@@ -120,7 +121,7 @@ export const PHYSICAL_PUZZLES: PhysicalPuzzleDef[] = [
     answerPlaceholder: "輸入顏色＋英文字母代號",
     acceptedAnswers: ["RED NOSE", "REDNOSE"],
     durationSec: 300,
-    hint: "紅色字組成英文單詞NOSE，紅色的NOSE，答案為NOSE",
+    hint: "紅色字組成英文單詞 NOSE，連同顏色名稱，答案為 RED NOSE（或 REDNOSE）。",
     postSolveClue: "失落村史・線索卡｜編號：失 R3.1《數迷大陣》\n\n將所有煙幕刪去之後，盤面上殘留的紅色數字赫然拼出了一個英文單字，就是隊長的真實代號。\n\n你們猛然想起早前的行動報告——「隊長失憶、混跡於人群之中」。利用這個名諱，或許能喚醒他的記憶，使得隊長成為左右整個戰局的關鍵人物。\n\n【解答：隊長的真實代號是甚麼？】",
   },
   {
@@ -224,6 +225,7 @@ export const PHYSICAL_PUZZLES: PhysicalPuzzleDef[] = [
     prompt: "【玩法】\n1. 局面 A 對應著聖誕密語 A：\n   2br3k/1p4p1/r7/p5N1/5R2/3B4/n1P2PPP/4R1K1\n2. 破解聖誕密語與局面之間的邏輯關係。\n3. 找出與實體題紙「局面 B」對應的聖誕密語（FEN 記譜法）。\n\n【備注】\n• P=Pawn, N=Knight, B=Bishop, R=Rook, Q=Queen, K=King\n• 聖誕密語其實是對應局面的 FEN 記譜法，用以描述當前局面棋子的擺放位置。",
     answerPlaceholder: "輸入局面 B 的 FEN 聖誕密語",
     acceptedAnswers: ["r1br2k1/ppq2ppp/5n2/6N1/1Q6/3B4/P1P2PPP/1R3RK1"],
+    caseSensitive: true,
     durationSec: 300,
     hint: "提示方向：\n1. 大小寫的分別是？（大寫為白方、小寫為黑方）\n2. “ / ” 分開了幾個部分？（由第 8 橫列到第 1 橫列、由左到右）\n3. 連續空格用數字 1–8 表示。",
     postSolveClue: "遁逃構想・線索卡｜編號：逃 R4.1《棋盤之外》\n\n隨著最後一隻棋子穩穩落定，盤底的魔法機關應聲啟動——其中一格驟然泛起溫熱微光，鎖扣「咔噠」一聲彈開。你們拿起那隻明顯沉重幾分的棋子，這才發現它本身正是雪橇引擎的啟動鑰匙！緊握著這枚得來不易的部件，你們終於能點燃雪橇引擎，離衝出極地山村只差一步之遙。",
@@ -551,12 +553,13 @@ function toHalfWidth(str: string): string {
     .replace(/[\uFF01-\uFF5E]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) - 0xfee0));
 }
 
-export function normalizePhysicalAnswer(raw: string): string {
-  return toHalfWidth(raw).replace(/\s+/g, '').toUpperCase();
+export function normalizePhysicalAnswer(raw: string, caseSensitive = false): string {
+  const normalized = toHalfWidth(raw).replace(/\s+/g, '');
+  return caseSensitive ? normalized : normalized.toUpperCase();
 }
 
-export function hashPhysicalAnswer(raw: string): string {
-  const norm = normalizePhysicalAnswer(raw);
+export function hashPhysicalAnswer(raw: string, caseSensitive = false): string {
+  const norm = normalizePhysicalAnswer(raw, caseSensitive);
   if (!norm) return '';
   return fnv1aHash(`PV_PHYS_ANS:${norm}`);
 }
@@ -638,9 +641,10 @@ export function getPhysicalPuzzle(slug: string): PhysicalPuzzleDef | undefined {
 }
 
 export function verifyPhysicalAnswer(puzzle: PhysicalPuzzleDef, input: string): boolean {
-  const norm = normalizePhysicalAnswer(input);
+  const cs = Boolean(puzzle.caseSensitive);
+  const norm = normalizePhysicalAnswer(input, cs);
   if (!norm) return false;
-  return puzzle.acceptedAnswers.some((ans) => normalizePhysicalAnswer(ans) === norm);
+  return puzzle.acceptedAnswers.some((ans) => normalizePhysicalAnswer(ans, cs) === norm);
 }
 
 export function verifyPhysicalAnswerWithHashes(
@@ -648,13 +652,14 @@ export function verifyPhysicalAnswerWithHashes(
   input: string,
   overrideAnswerHashes?: string[],
 ): boolean {
-  const norm = normalizePhysicalAnswer(input);
+  const cs = Boolean(puzzle.caseSensitive);
+  const norm = normalizePhysicalAnswer(input, cs);
   if (!norm) return false;
   if (overrideAnswerHashes && overrideAnswerHashes.length > 0) {
-    const h = hashPhysicalAnswer(norm);
+    const h = hashPhysicalAnswer(norm, cs);
     return overrideAnswerHashes.includes(h);
   }
-  return puzzle.acceptedAnswers.some((ans) => normalizePhysicalAnswer(ans) === norm);
+  return puzzle.acceptedAnswers.some((ans) => normalizePhysicalAnswer(ans, cs) === norm);
 }
 
 export function parseIntroBlock(

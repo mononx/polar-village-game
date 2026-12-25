@@ -17,6 +17,7 @@ import {
 import { PUZZLE_REGISTRY } from '../../puzzles/registry';
 import { PHYSICAL_PUZZLES, stageToRoundNumber } from '../../data/physicalPuzzles';
 import { audioFX } from '../../lib/audio';
+import { acquireBodyScrollLock } from '../../lib/scrollLock';
 import {
   createStaffCluePassInCloud,
   revokeStaffCluePassInCloud,
@@ -233,8 +234,7 @@ export const QrOverviewPanel: React.FC<QrOverviewPanelProps> = ({
 
   useEffect(() => {
     if (!zoomEntry && !passEntry) return;
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
+    const releaseScrollLock = acquireBodyScrollLock();
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         if (passEntry) {
@@ -246,7 +246,7 @@ export const QrOverviewPanel: React.FC<QrOverviewPanelProps> = ({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => {
-      document.body.style.overflow = prevOverflow;
+      releaseScrollLock();
       window.removeEventListener('keydown', onKeyDown);
     };
   }, [zoomEntry, passEntry]);

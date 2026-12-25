@@ -63,6 +63,7 @@ export interface LedgerClaimRecord {
   eventLabel: string;
   stationId: LedgerStationId;
   pointsDelta: number;
+  actorEmail?: string;
   actorRoleTag: string;
   createdAtMs: number;
 }
@@ -381,6 +382,7 @@ export function parseLedgerClaimsMap(raw: unknown): Record<string, LedgerClaimRe
       eventLabel,
       stationId: sanitizeStationId(obj.stationId),
       pointsDelta: clampPointsDelta(obj.pointsDelta),
+      actorEmail: sanitizeShortText(obj.actorEmail, 64) || undefined,
       actorRoleTag: sanitizeShortText(obj.actorRoleTag, 32) || '工作人員',
       createdAtMs:
         typeof obj.createdAtMs === 'number' && Number.isFinite(obj.createdAtMs)
@@ -566,6 +568,7 @@ export async function confirmGmEventInCloud(
       eventLabel: preset.label,
       stationId: resolvedStationId,
       pointsDelta: preset.pointsDelta,
+      actorEmail: eventRecord.actorEmail,
       actorRoleTag: roleShort,
       createdAtMs: nowMs,
     };

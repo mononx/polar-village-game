@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
+import { acquireBodyScrollLock, getBodyScrollLockCount } from '../lib/scrollLock';
 import {
   BLACKBOX_MYSTERY_QUOTE,
   CLUE_CATEGORIES,
@@ -24,6 +25,7 @@ import {
   MAX_TEAM_BET_SIZE,
   STAFF_CONFIDENTIAL_BET_DONE_MSG,
   STICKERS_PER_PAID_STEP,
+  buildJailStatusMapFromExposures,
   clearPlayerCooldownInCloud,
   computeStickerGuidanceForStaff,
   evaluateGroupBetDirection,
@@ -58,6 +60,7 @@ import {
   canStaffConfirmPreset,
   computePlayerLedgerPoints,
   LEDGER_EVENT_PRESETS,
+  parseLedgerClaimsMap,
 } from '../lib/gmEventLedger';
 import {
   AREA_REFRESH_INTERVAL_MS,
@@ -154,6 +157,7 @@ import {
   parseIntroBlock,
   resolvePuzzleSlugFromNo,
   stageToRoundNumber,
+  verifyPhysicalAnswer,
   verifyPhysicalAnswerWithHashes,
 } from '../data/physicalPuzzles';
 import {
@@ -224,6 +228,7 @@ import {
   isJailManualReleaseOnly,
   isJailRecordActive,
   isJailTimerPendingStart,
+  isPlayerJailedInLocalStore,
   onTriggerExposePunishment,
   parseSnitchConfig,
   parseSnitchExposure,
@@ -496,7 +501,7 @@ describe('Workflow 3: Independent Anti-Cheat Item System (replaces removed secre
     expect(itemsPage).toContain('持有者私密預覽');
     expect(itemsPage).toContain('確定使用（展示給目標）');
     expect(itemsPage).toContain('目標玩家道具展示確認彈窗');
-    expect(itemsPage).toContain('fixed inset-0 z-[150]');
+    expect(itemsPage).toContain('fixed inset-0 z-[75]');
     expect(itemsPage).toContain('bg-[#071511]');
     expect(itemsPage).toContain('請目標玩家／關主確認效果後按下');
     expect(itemsPage).toContain("'已確定'");
@@ -1345,7 +1350,7 @@ describe('Workflow 6: Dynamic Checkpoint Score Cap & Task QR Scanner (PuzzlesHub
 
     const scannerSrc = fs.readFileSync(path.resolve(__dirname, '../components/QrScannerModal.tsx'), 'utf8');
     expect(scannerSrc).toContain('createPortal');
-    expect(scannerSrc).toContain('z-[200]');
+    expect(scannerSrc).toContain('z-[70]');
   });
 });
 
@@ -4951,7 +4956,7 @@ describe('Mandatory Twist Reveal Scroll-to-Bottom Modal & Copy Contracts', () =>
 
     const modalSrc = readSrc('components/TwistRevealModal.tsx');
     expect(modalSrc).toContain('createPortal');
-    expect(modalSrc).toContain('z-[80]');
+    expect(modalSrc).toContain('z-[180]');
     expect(modalSrc).toContain('IntersectionObserver');
     expect(modalSrc).toContain('computeTwistScrollProgress');
     expect(modalSrc).toContain('computeTwistMandatoryProgress');
@@ -5300,6 +5305,282 @@ describe('Dual-Source High-Visibility Player Round Timer & Milestone Alerts', ()
     expect(app).toContain('liveClock={syncedLiveClock}');
     expect(app).toContain("hideUntilScrolled={effectiveView === 'home'}");
     expect(app).toContain('gameSchedule={gameSchedule}');
+  });
+});
+
+describe('P0 / P1 / Batch 3 deep-audit regression fixes', () => {
+  it('validates updated FIREBASE_SETUP.md RTDB rules for robinCard guard, jailer Za Warudo access, and staffCluePasses UID re-sync', () => {
+    const setupMd = fs.readFileSync(path.resolve(__dirname, '../../FIREBASE_SETUP.md'), 'utf8');
+    const match = setupMd.match(/```json\n([\s\S]*?)\n```/);
+    expect(match?.[1]).toBeTruthy();
+    const rulesRoot = JSON.parse(match![1]);
+    const rules = rulesRoot.rules;
+
+    // Zero strict equality operators in RTDB rules
+    expect(match![1]).not.toContain('===');
+    expect(match![1]).not.toContain('!==');
+
+    // P0-2: robinCard.exists() guard & capture-only bypass on exposures
+    const expWrite: string = rules.snitchSystem.exposures.$targetCard['.write'];
+    expect(expWrite).toContain("root.child('snitchSystem/robinCard').exists()");
+    expect(expWrite).toContain("jailedBy').val()=='隱藏捉人者收押'");
+
+    const isJailedValidate: string = rules.snitchSystem.exposures.$targetCard.isJailed['.validate'];
+    expect(isJailedValidate).toContain("root.child('snitchSystem/robinCard').exists()");
+    expect(isJailedValidate).toContain("jailEndAtMs').val()<=now");
+
+    // P0-5: jailer access on itemSystem usageLogs, effectEvents, and playerInbox
+    expect(rules.itemSystem.usageLogs['.read']).toContain('jailer@polar-village.hk');
+    expect(rules.itemSystem.usageLogs.$logId['.write']).toContain('jailer@polar-village.hk');
+    expect(rules.itemSystem.effectEvents['.read']).toContain('jailer@polar-village.hk');
+    expect(rules.itemSystem.effectEvents.$eventId['.read']).toContain('jailer@polar-village.hk');
+    expect(rules.itemSystem.effectEvents.$eventId['.write']).toContain('jailer@polar-village.hk');
+    expect(rules.itemSystem.playerInbox['.read']).toContain('jailer@polar-village.hk');
+    expect(rules.itemSystem.playerInbox.$targetCard['.read']).toContain('jailer@polar-village.hk');
+    expect(rules.itemSystem.playerInbox.$targetCard.$eventId['.write']).toContain(
+      'jailer@polar-village.hk',
+    );
+
+    // P1-3: staffCluePasses allows owner UID re-sync
+    const passWrite: string = rules.staffCluePasses.$passCode.claimedBy.$cardSerial['.write'];
+    expect(passWrite).toContain(
+      "(!data.exists() || root.child('players/player_' + $cardSerial + '/ownerUid').val() == auth.uid)",
+    );
+  });
+
+  it('includes actorEmail in gmEventLedger claim writes and parses it back', () => {
+    const src = fs.readFileSync(path.resolve(__dirname, '../lib/gmEventLedger.ts'), 'utf8');
+    expect(src).toContain('actorEmail: eventRecord.actorEmail');
+
+    const parsed = parseLedgerClaimsMap({
+      claim_1: {
+        eventId: 'evt_1',
+        cardSerial: '1',
+        playerName: '測試員',
+        eventTypeId: 'mission_pass',
+        eventLabel: '通關',
+        stationId: 'HQ',
+        pointsDelta: 1,
+        actorEmail: 'staff@polar-village.hk',
+        actorRoleTag: '關主',
+        createdAtMs: 1000,
+      },
+    });
+    expect(parsed.claim_1?.actorEmail).toBe('staff@polar-village.hk');
+  });
+
+  it('treats expired Stage 2 jail as free in local store, base jail maps, and applyExposureIncrement', () => {
+    const lsMap = new Map<string, string>();
+    vi.stubGlobal('localStorage', {
+      getItem: (k: string) => lsMap.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        lsMap.set(k, String(v));
+      },
+      removeItem: (k: string) => {
+        lsMap.delete(k);
+      },
+      clear: () => lsMap.clear(),
+      key: (i: number) => Array.from(lsMap.keys())[i] ?? null,
+      get length() {
+        return lsMap.size;
+      },
+    });
+    const now = 2_000_000;
+    const expiredRec = {
+      cardSerial: '3',
+      playerId: 'player_3',
+      exposedCount: 2,
+      isJailed: true,
+      jailCount: 1,
+      jailedAtMs: now - 900_000,
+      jailTimerStartedAtMs: now - 600_000,
+      jailEndAtMs: now - 1000,
+      jailManualEndAtMs: now - 1000,
+      isExposedPunished: true,
+      exposedBy: { player_1: true as const, player_2: true as const },
+      updatedAtMs: now - 600_000,
+    };
+
+    try {
+      const prevStore = readLocalSnitchStore();
+      writeLocalSnitchStore({
+        ...prevStore,
+        exposures: { '3': expiredRec },
+      });
+      expect(isPlayerJailedInLocalStore('3', now)).toBe(false);
+      expect(isPlayerJailedInLocalStore('3', now - 5000)).toBe(true);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+
+    const jailMap = buildJailStatusMapFromExposures({ '3': expiredRec }, now);
+    expect(jailMap.player_3?.isJailed).toBe(false);
+
+    const inc = applyExposureIncrement(expiredRec, {
+      targetCard: '3',
+      reporterCard: '4',
+      threshold: 5,
+      nowMs: now,
+    });
+    expect(inc.changed).toBe(true);
+    expect(inc.next.isJailed).toBe(false);
+    expect(inc.next.jailEndAtMs).toBeUndefined();
+    expect(inc.next.releasedAtMs).toBe(now);
+    expect(inc.next.releasedBy).toBe('刑期屆滿自動釋放');
+  });
+
+  it('fixes shi-r3-1 hint, enforces case-sensitive tao-r4-1 FEN checks, and preserves durationMs 0', () => {
+    const shiR31 = getPhysicalPuzzle('shi-r3-1')!;
+    expect(shiR31.hint).toContain('RED NOSE');
+
+    const taoR41 = getPhysicalPuzzle('tao-r4-1')!;
+    expect(taoR41.caseSensitive).toBe(true);
+    const correctFen = taoR41.acceptedAnswers[0];
+    expect(verifyPhysicalAnswer(taoR41, correctFen)).toBe(true);
+    expect(verifyPhysicalAnswer(taoR41, correctFen.toUpperCase())).toBe(false);
+    expect(verifyPhysicalAnswer(taoR41, correctFen.toLowerCase())).toBe(false);
+    const hash = hashPhysicalAnswer(correctFen, true);
+    expect(verifyPhysicalAnswerWithHashes(taoR41, correctFen, [hash])).toBe(true);
+    expect(verifyPhysicalAnswerWithHashes(taoR41, correctFen.toUpperCase(), [hash])).toBe(false);
+
+    const encodedZero = encodeCompactMeta({
+      puzzleId: 'box-01',
+      status: 'playing',
+      startedAtMs: 1_700_000_000_000,
+      solvedAtMs: null,
+      cooldownUntilMs: null,
+      durationMs: 0,
+      reloadCount: 0,
+      resetCount: 0,
+      seedNum: null,
+      extraDurationMs: 0,
+    });
+    expect(decodeCompactMeta('box-01', encodedZero)?.durationMs).toBe(0);
+  });
+
+  it('keeps body scroll locked across nested acquireBodyScrollLock calls until all release', () => {
+    if (typeof document === 'undefined') {
+      const fakeBody = { style: { overflow: 'auto' } };
+      vi.stubGlobal('document', { body: fakeBody });
+      try {
+        const unlock1 = acquireBodyScrollLock();
+        expect(getBodyScrollLockCount()).toBe(1);
+        expect(fakeBody.style.overflow).toBe('hidden');
+        const unlock2 = acquireBodyScrollLock();
+        expect(getBodyScrollLockCount()).toBe(2);
+        unlock1();
+        unlock1(); // idempotent
+        expect(getBodyScrollLockCount()).toBe(1);
+        expect(fakeBody.style.overflow).toBe('hidden');
+        unlock2();
+        expect(getBodyScrollLockCount()).toBe(0);
+        expect(fakeBody.style.overflow).toBe('auto');
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    } else {
+      const orig = document.body.style.overflow;
+      document.body.style.overflow = 'auto';
+      const unlock1 = acquireBodyScrollLock();
+      const unlock2 = acquireBodyScrollLock();
+      unlock1();
+      expect(document.body.style.overflow).toBe('hidden');
+      unlock2();
+      expect(document.body.style.overflow).toBe('auto');
+      document.body.style.overflow = orig;
+    }
+  });
+
+  it('preserves wine effect fields on preserveLiveUsage save and clears them on resetGameItemUsesInCloud', async () => {
+    const lsMap = new Map<string, string>();
+    vi.stubGlobal('localStorage', {
+      getItem: (k: string) => lsMap.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        lsMap.set(k, String(v));
+      },
+      removeItem: (k: string) => {
+        lsMap.delete(k);
+      },
+      clear: () => lsMap.clear(),
+      key: (i: number) => Array.from(lsMap.keys())[i] ?? null,
+      get length() {
+        return lsMap.size;
+      },
+    });
+    try {
+      const now = 1_800_000_000_000;
+      const itemId = 'WINE-TEST-99';
+      const pubCode = 'PUB-WINE99';
+      const saved = await saveGameItemInCloud({
+        item: {
+          id: itemId,
+          publicCode: pubCode,
+          name: 'N-31 葡萄酒',
+          description: '測試葡萄酒',
+          status: 'valid',
+          usedCount: 0,
+          maxUses: 1,
+          lastUsedAt: null,
+          effectType: 'wine_aging',
+          updatedAtMs: now,
+        },
+        nowMs: now,
+      });
+      expect(saved.ok).toBe(true);
+
+      const used = await useGameItemInCloud({
+        itemId,
+        actorCard: '1',
+        actorName: '測試員',
+        activatedRound: 2,
+        faceToFaceConfirmed: true,
+        nowMs: now + 1000,
+      });
+      expect(used.ok).toBe(true);
+      if (used.ok) {
+        expect(used.item.effectType).toBe('wine_aging');
+        expect(used.item.activatedRound).toBe(2);
+        expect(used.item.activatedAtMs).toBe(now + 1000);
+      }
+
+      const edited = await saveGameItemInCloud({
+        item: {
+          id: itemId,
+          publicCode: pubCode,
+          name: 'N-31 葡萄酒（修）',
+          description: '更新說明',
+          status: 'valid',
+          usedCount: 0,
+          maxUses: 1,
+          lastUsedAt: null,
+          updatedAtMs: now + 2000,
+        },
+        preserveLiveUsage: true,
+        nowMs: now + 2000,
+      });
+      expect(edited.ok).toBe(true);
+      if (edited.ok) {
+        expect(edited.item.effectType).toBe('wine_aging');
+        expect(edited.item.activatedRound).toBe(2);
+        expect(edited.item.activatedAtMs).toBe(now + 1000);
+      }
+
+      const resetRes = await resetGameItemUsesInCloud(itemId, now + 3000);
+      expect(resetRes.ok).toBe(true);
+      const afterReset = await loadSecretItemForActivationInCloud({
+        secretPin: itemId,
+        isGmStaff: true,
+        nowMs: now + 3100,
+      });
+      expect(afterReset.ok).toBe(true);
+      if (afterReset.ok) {
+        expect(afterReset.item.usedCount).toBe(0);
+        expect(afterReset.item.activatedAtMs).toBeUndefined();
+        expect(afterReset.item.activatedRound).toBeUndefined();
+      }
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
 

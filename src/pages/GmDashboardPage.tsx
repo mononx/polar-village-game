@@ -114,7 +114,12 @@ import { GmDevModePanel } from '../components/gm/GmDevModePanel';
 import { StaffHandbookPanel } from '../components/gm/StaffHandbookPanel';
 import { QrOverviewPanel } from '../components/gm/QrOverviewPanel';
 import { CoalCardGrantPanel } from '../components/gm/CoalCardGrantPanel';
-import type { GameScheduleState } from '../lib/gameSchedule';
+import { getOfficialVillagerSerialsByFaction } from '../data/cards';
+import {
+  LOCAL_SCHEDULE_FALLBACK_KEY,
+  clearGameScheduleInCloud,
+  type GameScheduleState,
+} from '../lib/gameSchedule';
 import { ensureInitialWorkspaceFileInCloud } from '../lib/secretWorkspaces';
 import { BottomSheetModal } from '../components/ui/BottomSheetModal';
 import {
@@ -141,7 +146,6 @@ import {
   Pause,
   Pencil,
   Play,
-  Printer,
   QrCode,
   RotateCcw,
   Settings,
@@ -1593,6 +1597,7 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
     if (!isGmView || robinBusy) return;
     setRobinBusy(true);
     setMaintenanceNotice('');
+    const prevRobin = robinCardSerial;
     const res = await setGmRobinCardInCloud(nextVal || null);
     if (!res.ok) {
       setRobinBusy(false);
@@ -1600,6 +1605,31 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
       setMaintenanceNotice(`❌ ${res.error}`);
       return;
     }
+
+    let restoredNote = '';
+    if (prevRobin && prevRobin !== res.cardSerial) {
+      const prevEntry = vaultFactions.find((f) => f.cardSerial === prevRobin);
+      if (!prevEntry || prevEntry.faction === 'neutral') {
+        const restoredFaction: 'red' | 'blue' = getOfficialVillagerSerialsByFaction(
+          'blue',
+          MAX_PLAYER_COUNT,
+        ).includes(prevRobin)
+          ? 'blue'
+          : 'red';
+        const prevName =
+          basePlayerNames[prevRobin]?.trim() || prevEntry?.playerName || `村民 ${prevRobin}`;
+        const restoreRes = await savePlayerFactionInCloud(
+          prevRobin,
+          prevName,
+          restoredFaction,
+          Date.now() + serverTimeOffsetMs,
+        );
+        restoredNote = restoreRes.ok
+          ? `；已將前任 ${prevRobin} 號還原為${restoredFaction === 'blue' ? '藍隊' : '紅隊'}`
+          : `；但前任 ${prevRobin} 號還原陣營失敗：${restoreRes.error}`;
+      }
+    }
+
     if (res.cardSerial) {
       const boundName = basePlayerNames[res.cardSerial]?.trim();
       const label = boundName ? `${boundName}（${res.cardSerial} 號）` : `${res.cardSerial} 號`;
@@ -1613,19 +1643,19 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
       audioFX.playVictory();
       if (facRes.ok) {
         setMaintenanceNotice(
-          `✅ 已指派 ${label} 為紅毛羅賓捉人權限（#/robin），並自動設為「⚪ 中立（免被陣營指認）」。`,
+          `✅ 已指派 ${label} 為紅毛羅賓捉人權限（#/robin），並自動設為「⚪ 中立（免被陣營指認）」${restoredNote}。`,
         );
         showToast(`已指派 ${label} 為紅毛羅賓（中立免指認）`);
       } else {
         setMaintenanceNotice(
-          `✅ 已指派 ${label} 為紅毛羅賓捉人權限（#/robin），但自動設為中立失敗：${facRes.error}`,
+          `✅ 已指派 ${label} 為紅毛羅賓捉人權限（#/robin），但自動設為中立失敗：${facRes.error}${restoredNote}`,
         );
         showToast(`已指派 ${label} 為紅毛羅賓`);
       }
     } else {
       setRobinBusy(false);
       audioFX.playVictory();
-      setMaintenanceNotice('✅ 已停用紅毛羅賓捉人權限。');
+      setMaintenanceNotice(`✅ 已停用紅毛羅賓捉人權限${restoredNote}。`);
       showToast('已停用紅毛羅賓捉人權限');
     }
   };
@@ -1682,6 +1712,7 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
       ['現場事件總帳', clearAllGameLedgerInCloud()],
       ['玩家計分', clearAllPlayerScoresInCloud()],
       ['幕後劇本領取', clearAllSecretScriptClaimsInCloud()],
+      ['多回合時間表', clearGameScheduleInCloud(now, '總控')],
     ];
 
     const results = await Promise.allSettled(labeledTasks.map(([, p]) => p));
@@ -1691,8 +1722,23 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
     clearAllLocalPlayerCaches();
     try {
       localStorage.setItem(LAST_RESET_EPOCH_KEY, String(now));
-      localStorage.removeItem('polar_gm_dusk_auctions_v2');
-      localStorage.removeItem('polar_gm_dusk_active_night_v1');
+      const gmKeysToRemove = [
+        LOCAL_SCHEDULE_FALLBACK_KEY,
+        'polar_gm_dusk_auctions_v2',
+        'polar_gm_dusk_active_night_v1',
+        'polar_gm_checkpoints_v1',
+        'polar_gm_area_log_v1',
+        'polar_gm_total_stickers_v1',
+        'polar_gm_cp_stickers_v1',
+        'polar_gm_area_mode_v1',
+        'polar_gm_area_decree_v1',
+        'polar_gm_area_decree_target_v1',
+        'polar_gm_area_filter_v1',
+        GM_DRAWN_OMEN_KEY,
+      ];
+      for (const key of gmKeysToRemove) {
+        localStorage.removeItem(key);
+      }
     } catch {
       // ignore
     }
@@ -3621,16 +3667,6 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
                 onOpenCloudLogin={() => setGearTab('maintenance')}
                 onToast={showToast}
               />
-
-              <a
-                href="./qr/staff-print-sheet.html"
-                target="_blank"
-                rel="noreferrer"
-                className="w-full min-h-[44px] py-2 px-3 rounded-xl pv-btn-ghost border border-gold-400/35 text-gold-200 font-extrabold text-xs flex items-center justify-center gap-1.5"
-              >
-                <Printer className="w-4 h-4 shrink-0" aria-hidden="true" />
-                <span>打開 38×38mm 工作人員完整 QR 列印總表 ↗</span>
-              </a>
             </div>
           )}
 

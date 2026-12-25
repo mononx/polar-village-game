@@ -21,6 +21,7 @@ import {
 import { isValidCardSerialFormat, normalizeCardSerial } from './playerIdentity';
 import {
   LOCAL_SNITCH_EVENT,
+  isJailRecordActive,
   readLocalSnitchStore,
   type SnitchExposureRecord,
 } from './snitchSystem';
@@ -410,6 +411,7 @@ export function parseJailStatusMap(raw: unknown): Record<string, PlayerJailStatu
 
 export function buildJailStatusMapFromExposures(
   exposures: Record<string, SnitchExposureRecord>,
+  nowMs = Date.now(),
 ): Record<string, PlayerJailStatus> {
   const out: Record<string, PlayerJailStatus> = {};
   for (const rec of Object.values(exposures)) {
@@ -418,7 +420,7 @@ export function buildJailStatusMapFromExposures(
     out[playerId] = {
       playerId,
       cardSerial: rec.cardSerial,
-      isJailed: rec.isJailed === true,
+      isJailed: isJailRecordActive(rec, nowMs),
       updatedAtMs: rec.updatedAtMs,
       ...(rec.jailedBy ? { updatedBy: rec.jailedBy } : {}),
     };
@@ -426,8 +428,11 @@ export function buildJailStatusMapFromExposures(
   return out;
 }
 
-export function parseExposuresToJailStatusMap(raw: unknown): Record<string, PlayerJailStatus> {
-  return buildJailStatusMapFromExposures(parseAllSnitchExposures(raw));
+export function parseExposuresToJailStatusMap(
+  raw: unknown,
+  nowMs = Date.now(),
+): Record<string, PlayerJailStatus> {
+  return buildJailStatusMapFromExposures(parseAllSnitchExposures(raw), nowMs);
 }
 
 export function mergeJailStatusMaps(

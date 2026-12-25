@@ -39,6 +39,7 @@ import {
   PLAYER_IDENTITY_EVENT,
   clearAllLocalPlayerCaches,
   loadPlayerIdentity,
+  loadPlayerIdentityBoundAtMs,
   switchFromStaffToPlayerCloud,
 } from './lib/playerIdentity';
 import {
@@ -767,12 +768,15 @@ export const App: React.FC = () => {
               // ignore
             }
             if (cloudState.resetEpochMs > lastSeenEpoch) {
-              clearAllLocalPlayerCaches();
-              clearTwistAcknowledged();
-              setTwistAcked(false);
-              setPuzzleBannerDismissed(false);
-              PUZZLE_REGISTRY.forEach((p) => clearPuzzleSession(p.slug));
-              PHYSICAL_PUZZLES.forEach((p) => clearPuzzleSession(p.slug));
+              const boundAtMs = loadPlayerIdentityBoundAtMs();
+              if (boundAtMs <= cloudState.resetEpochMs) {
+                clearAllLocalPlayerCaches();
+                clearTwistAcknowledged();
+                setTwistAcked(false);
+                setPuzzleBannerDismissed(false);
+                PUZZLE_REGISTRY.forEach((p) => clearPuzzleSession(p.slug));
+                PHYSICAL_PUZZLES.forEach((p) => clearPuzzleSession(p.slug));
+              }
               try {
                 localStorage.setItem(LAST_RESET_EPOCH_KEY, String(cloudState.resetEpochMs));
               } catch {

@@ -21,7 +21,7 @@ import {
   saveLocalCachedClues,
   type PlayerUnlockedClue,
 } from './personalPlot';
-import { OFFICIAL_CARD_RANGE_LABEL, toPlayerProfileKey } from './playerConfig';
+import { MAX_PLAYER_COUNT, OFFICIAL_CARD_RANGE_LABEL, toPlayerProfileKey } from './playerConfig';
 import {
   LOCAL_PLAYERS_STORAGE_KEY,
   PLAYERS_ROOT,
@@ -495,7 +495,10 @@ export async function gmSetPlayerExposureAndJailInCloud(params: {
   }
   const playerId = toPlayerProfileKey(serial);
   const ts = Math.max(1, Math.floor(Number.isFinite(params.nowMs) ? (params.nowMs as number) : Date.now()));
-  const clampedCount = Math.min(40, Math.max(0, Math.floor(Number.isFinite(params.exposedCount) ? params.exposedCount : 0)));
+  const clampedCount = Math.min(
+    MAX_PLAYER_COUNT,
+    Math.max(0, Math.floor(Number.isFinite(params.exposedCount) ? params.exposedCount : 0)),
+  );
   const targetJailed = Boolean(params.isJailed);
   const isDaytime = targetJailed
     ? await resolveCurrentPhaseIsDaytimeInCloud(ts, params.isDaytime)
@@ -506,9 +509,15 @@ export async function gmSetPlayerExposureAndJailInCloud(params: {
     const wasJailed = Boolean(cur && isJailRecordActive(cur, ts));
     const nextJailCount =
       targetJailed && !wasJailed
-        ? Math.min(40, (cur?.jailCount ?? 0) + 1)
+        ? Math.min(MAX_PLAYER_COUNT, (cur?.jailCount ?? 0) + 1)
         : cur?.jailCount ?? (targetJailed ? 1 : 0);
-    const exposedBy = params.clearExposedBy ? {} : { ...(cur?.exposedBy ?? {}) };
+    let exposedBy: Record<string, true> = {};
+    if (!params.clearExposedBy && clampedCount > 0 && cur?.exposedBy) {
+      const entries = Object.entries(cur.exposedBy).filter(([, v]) => v === true);
+      for (const [k] of entries.slice(0, clampedCount)) {
+        exposedBy[k] = true;
+      }
+    }
     return {
       cardSerial: serial,
       playerId,

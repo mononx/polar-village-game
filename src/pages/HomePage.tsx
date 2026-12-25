@@ -7,6 +7,7 @@ import {
   type RoundId,
 } from '../data/handbook';
 import { audioFX } from '../lib/audio';
+import { acquireBodyScrollLock } from '../lib/scrollLock';
 import type { LiveClockState } from '../lib/gameClock';
 import type { GameScheduleState } from '../lib/gameSchedule';
 import { CHECKPOINT_MAX_BARRIER } from '../lib/scoring';
@@ -300,8 +301,7 @@ export const HomePage: React.FC<HomePageProps> = ({
   // ESC to close modal + lock background scroll while popup is open
   useEffect(() => {
     if (!activeModal) return;
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
+    const releaseScrollLock = acquireBodyScrollLock();
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setActiveModal(null);
@@ -309,7 +309,7 @@ export const HomePage: React.FC<HomePageProps> = ({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => {
-      document.body.style.overflow = prevOverflow;
+      releaseScrollLock();
       window.removeEventListener('keydown', onKeyDown);
     };
   }, [activeModal]);
@@ -1342,7 +1342,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                               </span>
                               <span className="inline-flex items-center gap-1.5 shrink-0">
                                 <span className="px-2 py-0.5 rounded-full bg-white/[0.06] border border-white/10 text-[11px] text-[#e6d8e2] font-mono tabular-nums">
-                                  2 部件／補 8 幣
+                                  3 部件（無折抵）
                                 </span>
                                 <ChevronDown
                                   aria-hidden="true"
@@ -1355,7 +1355,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                             {openRuleSection === 'sled' && (
                               <div className="px-3.5 pb-3.5 pt-2.5 border-t border-white/10 space-y-2.5">
                                 <div className="text-[13px] text-[#f0e4ed] leading-relaxed">
-                                  驗票需 2 件雪橇部件（每缺 1 件補繳 8 枚薑餅幣）：
+                                  驗票需集齊 3 件雪橇部件（不設現金折抵）：
                                 </div>
                                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center font-mono text-xs tabular-nums">
                                   <div className="rounded-xl pv-twist-well py-2 px-2">

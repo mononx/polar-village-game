@@ -190,6 +190,9 @@ export async function saveGameItemInCloud(params: {
     lastUsedAt: params.item.lastUsedAt ?? null,
     ...(params.item.lastUsedBy ? { lastUsedBy: params.item.lastUsedBy.slice(0, 48) } : {}),
     ...(params.item.expiresAt ? { expiresAt: params.item.expiresAt } : {}),
+    ...(params.item.effectType ? { effectType: params.item.effectType } : {}),
+    ...(params.item.activatedAtMs ? { activatedAtMs: params.item.activatedAtMs } : {}),
+    ...(params.item.activatedRound ? { activatedRound: params.item.activatedRound } : {}),
     updatedAtMs: nowMs,
   };
 
@@ -223,6 +226,9 @@ export async function saveGameItemInCloud(params: {
         lastUsedAt: live.lastUsedAt ?? null,
         ...(live.lastUsedBy ? { lastUsedBy: live.lastUsedBy } : {}),
         ...(live.expiresAt ? { expiresAt: live.expiresAt } : {}),
+        ...(live.effectType ? { effectType: live.effectType } : {}),
+        ...(live.activatedAtMs ? { activatedAtMs: live.activatedAtMs } : {}),
+        ...(live.activatedRound ? { activatedRound: live.activatedRound } : {}),
         updatedAtMs: nowMs,
       };
       map[normId] = merged;
@@ -290,6 +296,9 @@ export async function saveGameItemInCloud(params: {
           lastUsedAt: live.lastUsedAt ?? null,
           ...(live.lastUsedBy ? { lastUsedBy: live.lastUsedBy } : {}),
           ...(live.expiresAt ? { expiresAt: live.expiresAt } : {}),
+          ...(live.effectType ? { effectType: live.effectType } : {}),
+          ...(live.activatedAtMs ? { activatedAtMs: live.activatedAtMs } : {}),
+          ...(live.activatedRound ? { activatedRound: live.activatedRound } : {}),
           updatedAtMs: nowMs,
         };
         return finalSaved;
@@ -398,6 +407,8 @@ export async function resetGameItemUsesInCloud(
       lastUsedBy: undefined,
       updatedAtMs: ts,
     };
+    delete nextItem.activatedAtMs;
+    delete nextItem.activatedRound;
     if (cur.expiresAt && cur.expiresAt <= ts) {
       delete nextItem.expiresAt;
     }
@@ -424,6 +435,8 @@ export async function resetGameItemUsesInCloud(
       [`secretItems/${normId}/usedCount`]: 0,
       [`secretItems/${normId}/lastUsedAt`]: null,
       [`secretItems/${normId}/lastUsedBy`]: null,
+      [`secretItems/${normId}/activatedAtMs`]: null,
+      [`secretItems/${normId}/activatedRound`]: null,
       [`secretItems/${normId}/updatedAtMs`]: ts,
       [`publicStatus/${pubCode}`]: {
         status: 'valid',
@@ -462,6 +475,8 @@ export async function resetAllItemUsageInCloud(
         lastUsedBy: undefined,
         updatedAtMs: ts,
       };
+      delete nextItem.activatedAtMs;
+      delete nextItem.activatedRound;
       if (cur.expiresAt && cur.expiresAt <= ts) {
         delete nextItem.expiresAt;
       }

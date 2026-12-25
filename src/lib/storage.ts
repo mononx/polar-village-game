@@ -74,7 +74,8 @@ export function decodeCompactMeta(puzzleId: string, raw: string): PuzzleSession 
     puzzleId,
     status,
     startedAtMs: Number(p[2]) || null,
-    durationMs: Number(p[3]) || 300_000,
+    durationMs:
+      p[3] !== '' && Number.isFinite(Number(p[3])) ? Math.max(0, Number(p[3])) : 300_000,
     solvedAtMs: Number(p[4]) || null,
     claimedAtMs: p.length >= 11 ? Number(p[10]) || null : null,
     cooldownUntilMs: Number(p[5]) || null,

@@ -28,6 +28,11 @@ interface PhysicalSavedState {
 const WRONG_ANSWER_COOLDOWN_MS = 8000;
 
 function toShellMeta(def: ResolvedPhysicalPuzzle): PuzzleShellMeta {
+  const isT000 = def.slug === 't000' || def.code.toUpperCase() === 'T000';
+  const isJailPuzzle =
+    def.category === '監獄字謎' || def.slug.startsWith('jail-') || def.code.startsWith('獄');
+  const isEscapePuzzle =
+    def.category === '遁逃構想' || def.slug.startsWith('tao-') || def.code.startsWith('逃');
   return {
     slug: def.slug,
     code: def.code,
@@ -44,6 +49,12 @@ function toShellMeta(def: ResolvedPhysicalPuzzle): PuzzleShellMeta {
     showContentDrawerInPlaying: false,
     rewardText: def.customRewardText
       ? def.customRewardText
+      : isT000
+      ? '測試獎勵：兩枚薑餅幣＋自動寫入 T000 測試線索'
+      : isJailPuzzle
+      ? '越獄減刑專用：通關扣減 10 分鐘坐監刑期（不派發薑餅幣或道具卡）'
+      : isEscapePuzzle
+      ? '成功解題｜雪橇部件：每人 1 個相應雪橇部件（取代薑餅幣）｜道具卡：1人 0・2人 1・3人 1・4人 2・5人 2'
       : def.directComplete
       ? '測試獎勵：自動寫入 T000 測試線索並進入任務完成兌獎畫面'
       : '成功解題｜薑餅幣：1人 $6・2人 $8・3人 $30・4人 $32・5人 $30｜道具卡：0 / 1 / 1 / 2 / 2',
@@ -57,7 +68,9 @@ function toShellMeta(def: ResolvedPhysicalPuzzle): PuzzleShellMeta {
         ]
       : [
           '按下「開始挑戰」後即顯示本題內容並啟動倒數，請與隊友一同對照現場線索解謎。',
-          '解出答案後在手機輸入並按「提交答案」（大小寫、全半形與空格均不影響）。',
+          def.caseSensitive
+            ? '解出答案後在手機輸入並按「提交答案」（本題區分大小寫，全半形與空格不影響）。'
+            : '解出答案後在手機輸入並按「提交答案」（大小寫、全半形與空格均不影響）。',
           '若答錯須稍等 8 秒後再試；答對後畫面會顯示「解謎後線索」並自動收藏至線索冊，請找關主核銷領獎。',
         ],
     gmQuickAnswer: `正確答案：${def.acceptedAnswers.join(' / ')}（編號：${def.code}／識別碼：${def.lookupCode}）`,
@@ -194,7 +207,9 @@ const PhysicalPuzzleBody: React.FC<{
               <FileText className="w-3.5 h-3.5 text-gold-300 shrink-0" />
               <span>對照實體題紙輸入答案</span>
             </label>
-            <span className="text-[11px] text-[#9ab7aa]">大小寫、空格皆可</span>
+            <span className="text-[11px] text-[#9ab7aa]">
+              {def.caseSensitive ? '區分大小寫，空格不影響' : '大小寫、空格皆可'}
+            </span>
           </div>
 
           <div className="relative flex items-center">
@@ -211,7 +226,7 @@ const PhysicalPuzzleBody: React.FC<{
               placeholder={def.answerPlaceholder}
               autoComplete="off"
               autoCorrect="off"
-              autoCapitalize="characters"
+              autoCapitalize={def.caseSensitive ? 'none' : 'characters'}
               spellCheck={false}
               className="w-full min-h-[52px] pl-3.5 pr-12 py-2.5 rounded-xl pv-well border border-gold-500/45 focus:border-gold-300 focus:outline-none font-mono text-lg font-extrabold tracking-wider text-white placeholder:font-sans placeholder:text-[#658779] placeholder:font-normal placeholder:text-sm select-text disabled:opacity-55"
             />

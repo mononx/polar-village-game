@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ArrowDown, CheckCircle2 } from 'lucide-react';
 import { audioFX } from '../lib/audio';
+import { acquireBodyScrollLock } from '../lib/scrollLock';
 import {
   TWIST_SECTION_IDS,
   computeTwistMandatoryProgress,
@@ -127,8 +128,7 @@ export const TwistRevealModal: React.FC<TwistRevealModalProps> = ({ open, onConf
   useEffect(() => {
     if (!open) return;
 
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
+    const releaseScrollLock = acquireBodyScrollLock();
 
     reachedRef.current = false;
     setExpandedIds(new Set());
@@ -161,7 +161,7 @@ export const TwistRevealModal: React.FC<TwistRevealModalProps> = ({ open, onConf
     window.addEventListener('resize', onResize);
 
     return () => {
-      document.body.style.overflow = prevOverflow;
+      releaseScrollLock();
       if (nudgeTimerRef.current !== null) {
         window.clearTimeout(nudgeTimerRef.current);
         nudgeTimerRef.current = null;
@@ -211,7 +211,7 @@ export const TwistRevealModal: React.FC<TwistRevealModalProps> = ({ open, onConf
       aria-modal="true"
       aria-labelledby="twist-reveal-modal-title"
       onClick={triggerNudge}
-      className="fixed inset-0 z-[80] bg-[#0b040c]/92 backdrop-blur-md flex items-end sm:items-center justify-center p-0 sm:p-4"
+      className="fixed inset-0 z-[180] bg-[#0b040c]/92 backdrop-blur-md flex items-end sm:items-center justify-center p-0 sm:p-4"
     >
       <div
         onClick={(e) => e.stopPropagation()}
