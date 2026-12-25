@@ -383,27 +383,69 @@ export const FrontlineJailPanel: React.FC<FrontlineJailPanelProps> = ({
           </span>
         </div>
 
-        <form onSubmit={handleLookupSubmit} className="flex gap-2">
-          <input
-            type="text"
-            inputMode="numeric"
-            aria-label="查詢玩家數字編號"
-            value={queryInput}
-            onChange={(e) => {
-              setQueryInput(e.target.value);
-              if (lookupError) setLookupError('');
-            }}
-            placeholder={`輸入編號（1–${activePlayerCount}）`}
-            className="flex-1 min-w-0 min-h-[46px] px-3 py-2 rounded-xl pv-well border border-gold-500/40 font-mono text-sm font-bold text-white placeholder:font-sans placeholder:text-xs placeholder:text-[#78978a] focus:outline-none focus:border-gold-300"
-          />
-          <button
-            type="submit"
-            disabled={!canRead}
-            className="min-h-[46px] px-4 py-2 rounded-xl pv-btn-brass font-extrabold text-xs shrink-0 disabled:opacity-45"
-          >
-            查詢
-          </button>
-        </form>
+        <div className="space-y-2">
+          <label className="block space-y-1">
+            <span className="block text-[11px] font-bold text-gold-200">
+              直接選擇玩家（共 {activePlayerCount} 人）
+            </span>
+            <select
+              aria-label="選擇玩家（查詢與強制坐監）"
+              disabled={!canRead}
+              value={lookupSerial ?? ''}
+              onChange={(e) => {
+                const serial = e.target.value;
+                audioFX.playTick();
+                setFeedback(null);
+                setLookupError('');
+                setConfirmForceJailCard(null);
+                setConfirmReleaseCard(null);
+                if (!serial) {
+                  setLookupSerial(null);
+                  setQueryInput('');
+                  return;
+                }
+                setLookupSerial(serial);
+                setQueryInput(serial);
+              }}
+              className="w-full min-h-[46px] px-3 py-2 rounded-xl bg-[#071811] border border-gold-500/45 font-mono text-xs font-bold text-white focus:outline-none focus:border-gold-300 disabled:opacity-45"
+            >
+              <option value="">— 請選擇玩家編號與名字 —</option>
+              {Array.from({ length: activePlayerCount }, (_, idx) => {
+                const serial = String(idx + 1);
+                const rec = exposures[serial];
+                const jailed = isJailRecordActive(rec, serverNowMs);
+                const name = resolvePlayerName(serial);
+                return (
+                  <option key={serial} value={serial}>
+                    {formatPlayerLabel(serial)}・{name}（{jailed ? '🔒 坐監中' : `自由・指證 ${rec?.exposedCount ?? 0}/${JAIL_THRESHOLD}`}）
+                  </option>
+                );
+              })}
+            </select>
+          </label>
+
+          <form onSubmit={handleLookupSubmit} className="flex gap-2">
+            <input
+              type="text"
+              inputMode="numeric"
+              aria-label="查詢玩家數字編號"
+              value={queryInput}
+              onChange={(e) => {
+                setQueryInput(e.target.value);
+                if (lookupError) setLookupError('');
+              }}
+              placeholder={`或快速輸入編號（1–${activePlayerCount}）`}
+              className="flex-1 min-w-0 min-h-[42px] px-3 py-2 rounded-xl pv-well border border-white/15 font-mono text-xs font-bold text-white placeholder:font-sans placeholder:text-xs placeholder:text-[#78978a] focus:outline-none focus:border-gold-300"
+            />
+            <button
+              type="submit"
+              disabled={!canRead}
+              className="min-h-[42px] px-4 py-2 rounded-xl pv-btn-brass font-extrabold text-xs shrink-0 disabled:opacity-45"
+            >
+              查詢
+            </button>
+          </form>
+        </div>
 
         {lookupError && (
           <div role="alert" className="text-rose-200 font-bold text-[11px]">

@@ -13,6 +13,8 @@ import {
 } from '../../lib/coalCardSystem';
 import { OFFICIAL_PLAYER_COUNT, formatPlayerLabel } from '../../lib/playerConfig';
 import { isValidCardSerialFormat, normalizeCardSerial } from '../../lib/playerIdentity';
+import type { SnitchRosterEntry } from '../../lib/snitchSystem';
+import { subscribeJailerOverview } from '../../lib/snitchSystemGm';
 
 export interface CoalCardGrantPanelProps {
   canOperate: boolean;
@@ -44,6 +46,9 @@ export const CoalCardGrantPanel: React.FC<CoalCardGrantPanelProps> = ({
 }) => {
   const [records, setRecords] = useState<CoalGrantRecord[]>([]);
   const [syncError, setSyncError] = useState('');
+  const [playerNames, setPlayerNames] = useState<Record<string, string>>({});
+  const [roster, setRoster] = useState<SnitchRosterEntry[]>([]);
+  const [activePlayerCount, setActivePlayerCount] = useState<number>(totalPlayers);
 
   const [mode, setMode] = useState<'grant' | 'destroy'>('grant');
   const [cardInput, setCardInput] = useState('');
@@ -58,19 +63,43 @@ export const CoalCardGrantPanel: React.FC<CoalCardGrantPanelProps> = ({
   const [showAllLogs, setShowAllLogs] = useState(false);
 
   useEffect(() => {
+    setActivePlayerCount(totalPlayers);
+  }, [totalPlayers]);
+
+  useEffect(() => {
     if (!canOperate) {
       setRecords([]);
       setSyncError('');
+      setPlayerNames({});
+      setRoster([]);
       return;
     }
-    return subscribeCoalGrants(
+    const unsubGrants = subscribeCoalGrants(
       (list) => {
         setSyncError('');
         setRecords(list);
       },
       (err) => setSyncError(err),
     );
+    const unsubPlayers = subscribeJailerOverview({
+      onConfig: (cfg) => setActivePlayerCount(cfg.playerCount),
+      onExposures: () => {},
+      onRoster: setRoster,
+      onPlayerNames: setPlayerNames,
+    });
+    return () => {
+      unsubGrants();
+      unsubPlayers();
+    };
   }, [canOperate]);
+
+  const resolvePlayerName = (cardSerial: string): string => {
+    return (
+      playerNames[cardSerial]?.trim() ||
+      roster.find((r) => r.cardSerial === cardSerial)?.playerName ||
+      '尚未綁定名字'
+    );
+  };
 
   useEffect(() => {
     if (!confirmSubmit) return;
@@ -237,24 +266,37 @@ export const CoalCardGrantPanel: React.FC<CoalCardGrantPanelProps> = ({
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
           <label className="space-y-1">
             <span className="flex items-center justify-between text-[11px] font-bold text-gold-200">
-              <span>玩家數字編號</span>
+              <span>選擇玩家（共 {activePlayerCount} 人）</span>
               {inputCurrentCount !== null && (
                 <span className="font-mono text-[10px] text-[#cfe4da]">
                   現持：{inputCurrentCount} 張（{inputCurrentCount > 0 ? `−${inputCurrentCount * COAL_PENALTY_PER_CARD}` : '0'} 分）
                 </span>
               )}
             </span>
-            <input
-              type="text"
-              inputMode="numeric"
-              value={cardInput}
+            <select
+              aria-label="選擇玩家（煤炭卡發放或銷毀）"
+              value={normalizedInputSerial}
               onChange={(e) => {
+                audioFX.playTick();
                 setCardInput(e.target.value);
                 setConfirmSubmit(false);
+                setFeedback(null);
               }}
-              placeholder={`1 至 ${totalPlayers}`}
-              className="w-full min-h-[42px] px-3 rounded-xl bg-black/45 border border-gold-400/40 font-mono text-sm text-white placeholder:text-[#6f8f82] outline-none focus:border-gold-300"
-            />
+              className="w-full min-h-[42px] px-3 rounded-xl bg-[#071811] border border-gold-400/45 font-mono text-xs font-bold text-white outline-none focus:border-gold-300"
+            >
+              <option value="">— 請選擇玩家編號與名字 —</option>
+              {Array.from({ length: activePlayerCount }, (_, idx) => {
+                const serial = String(idx + 1);
+                const count = summaryBySerial.get(serial) ?? 0;
+                const name = resolvePlayerName(serial);
+                return (
+                  <option key={serial} value={serial}>
+                    {formatPlayerLabel(serial)}・{name}
+                    {count !== 0 ? `（現持 ${count} 張）` : ''}
+                  </option>
+                );
+              })}
+            </select>
           </label>
 
           <div className="space-y-1">
@@ -337,7 +379,7 @@ export const CoalCardGrantPanel: React.FC<CoalCardGrantPanelProps> = ({
             {busy
               ? '同步登記中…'
               : confirmSubmit
-                ? `再點一次確認：${normalizedInputSerial || '?'} 號 ${mode === 'grant' ? `+${qty}` : `−${qty}`} 張`
+                ? `再點一次確認：${formatPlayerLabel(normalizedInputSerial || '?')}・${normalizedInputSerial ? resolvePlayerName(normalizedInputSerial) : ''} ${mode === 'grant' ? `+${qty}` : `−${qty}`} 張`
                 : mode === 'grant'
                   ? `發放 +${qty} 張煤炭卡`
                   : `登記銷毀 −${qty} 張煤炭卡`}
@@ -384,9 +426,9 @@ export const CoalCardGrantPanel: React.FC<CoalCardGrantPanelProps> = ({
                     ? 'bg-rose-950/70 border-rose-400/45 text-rose-100 hover:border-rose-300'
                     : 'bg-emerald-950/60 border-emerald-400/40 text-emerald-100 hover:border-emerald-300'
                 }`}
-                title={`累計發放 ${s.grantedTotal}／已銷毀 ${s.destroyedTotal}（點擊帶入編號）`}
+                title={`累計發放 ${s.grantedTotal}／已銷毀 ${s.destroyedTotal}（點擊選擇此玩家）`}
               >
-                {formatPlayerLabel(s.cardSerial)}：{s.netCount}張
+                {formatPlayerLabel(s.cardSerial)}・{resolvePlayerName(s.cardSerial)}：{s.netCount}張
                 {s.netCount > 0 ? ` (−${s.penaltyPoints}分)` : ''}
               </button>
             ))}
@@ -423,7 +465,7 @@ export const CoalCardGrantPanel: React.FC<CoalCardGrantPanelProps> = ({
                   <div className="min-w-0 space-y-0.5">
                     <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
                       <span className="font-mono font-bold text-white">
-                        {formatPlayerLabel(rec.cardSerial)}
+                        {formatPlayerLabel(rec.cardSerial)}・{resolvePlayerName(rec.cardSerial)}
                       </span>
                       <span
                         className={`font-mono font-extrabold ${
