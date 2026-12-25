@@ -26,6 +26,7 @@ import {
   type ItemUsageLogRecord,
 } from '../../lib/itemSystem';
 import {
+  cleanupOrphanPublicCodesInCloud,
   deleteGameItemInCloud,
   exportDualCodeItemsCsv,
   generateItemId,
@@ -86,6 +87,8 @@ export const GmItemManagerPanel: React.FC<GmItemManagerPanelProps> = ({
   const [seedBusy, setSeedBusy] = useState(false);
   const [importBusy, setImportBusy] = useState(false);
   const [confirmImportList, setConfirmImportList] = useState(false);
+  const [cleanupBusy, setCleanupBusy] = useState(false);
+  const [confirmCleanup, setConfirmCleanup] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{ ok: boolean; message: string } | null>(null);
   const [logsExpanded, setLogsExpanded] = useState(false);
@@ -296,6 +299,40 @@ export const GmItemManagerPanel: React.FC<GmItemManagerPanelProps> = ({
     );
   };
 
+  const handleCleanupOrphanCodes = async () => {
+    if (!isCommand || cleanupBusy) return;
+    if (!confirmCleanup) {
+      audioFX.playWarningTick();
+      setConfirmCleanup(true);
+      return;
+    }
+    setConfirmCleanup(false);
+    audioFX.playTick();
+    setCleanupBusy(true);
+    const res = await cleanupOrphanPublicCodesInCloud(Date.now() + serverTimeOffsetRef.current);
+    setCleanupBusy(false);
+    if (!res.ok) {
+      audioFX.playError();
+      setFeedback({ ok: false, message: res.error });
+      return;
+    }
+    audioFX.playVictory();
+    const preview =
+      res.removedCodes.length > 0
+        ? `（例如：${res.removedCodes.slice(0, 6).join('、')}${res.removedCodes.length > 6 ? '…' : ''}）`
+        : '';
+    const msg =
+      res.migratedCount === 0 && res.removedCount === 0
+        ? '目前沒有需要清理的舊公開碼，所有道具公開碼皆已對齊新版流水號。'
+        : `✅ 已升級 ${res.migratedCount} 件舊道具的公開碼為新版流水號，並清除 ${res.removedCount} 個舊／孤兒公開碼${preview}！原有使用次數與紀錄維持不變。`;
+    setFeedback({ ok: true, message: msg });
+    onToast?.(
+      res.migratedCount === 0 && res.removedCount === 0
+        ? '無舊公開碼需清理'
+        : `已清理 ${res.removedCount} 個舊公開碼`,
+    );
+  };
+
   const handleShowQr = async (item: GameItemRecord) => {
     audioFX.playTick();
     const base =
@@ -461,6 +498,24 @@ export const GmItemManagerPanel: React.FC<GmItemManagerPanelProps> = ({
                   : confirmImportList
                   ? `⚠️ 再點一次確認匯入《極地山村》道具列表 ${POLAR_VILLAGE_ITEM_LIST.length} 件`
                   : `📥 匯入道具列表（${POLAR_VILLAGE_ITEM_LIST.length} 件）`}
+              </span>
+            </button>
+            <button
+              type="button"
+              disabled={!isCommand || cleanupBusy}
+              onClick={() => void handleCleanupOrphanCodes()}
+              className={`min-h-[38px] px-2.5 py-1 rounded-xl text-[11px] font-extrabold flex items-center gap-1 shrink-0 disabled:opacity-45 transition-colors border ${
+                confirmCleanup
+                  ? 'bg-crimson-700 border-amber-300 text-white shadow'
+                  : 'pv-btn-ghost border-amber-400/45 text-amber-200'
+              }`}
+            >
+              <span>
+                {cleanupBusy
+                  ? '清理中…'
+                  : confirmCleanup
+                  ? '⚠️ 再點一次確認清理舊公開碼'
+                  : '🧹 清理舊公開碼'}
               </span>
             </button>
             <button

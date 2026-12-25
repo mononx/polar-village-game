@@ -683,6 +683,130 @@ export async function importPolarVillageItemListInCloud(
   }
 }
 
+/**
+ * 清理舊版 46 件匯入遺留的舊公開碼（如 `N01`、`N02`）：
+ * 1. 若 `secretItems/$id` 存在於最新 296 件快照，但仍掛著舊 `publicCode`（如 `N01`），
+ *    自動升級為新版流水號（如 `N01-2`），保留原有 `usedCount` 與狀態，絕不覆蓋使用紀錄；
+ * 2. 移除 `publicStatus` 與 `publicToSecret` 中不再屬於任何 `secretItems` 的孤兒鍵。
+ */
+export async function cleanupOrphanPublicCodesInCloud(
+  nowMs = Date.now(),
+): Promise<
+  | { ok: true; migratedCount: number; removedCount: number; removedCodes: string[] }
+  | { ok: false; error: string }
+> {
+  const ts = Math.max(1, Math.floor(nowMs));
+  const snapshotPubById = new Map<string, string>();
+  for (const item of POLAR_VILLAGE_ITEM_LIST) {
+    snapshotPubById.set(normalizeItemId(item.id), normalizeItemId(item.publicCode));
+  }
+
+  if (!isLiveSyncConfigured()) {
+    const map = readLocalFallbackItemsMap(ts);
+    let migratedCount = 0;
+    const removedCodes: string[] = [];
+    for (const [id, rec] of Object.entries(map)) {
+      const targetPub = snapshotPubById.get(normalizeItemId(id));
+      if (targetPub && normalizeItemId(rec.publicCode) !== targetPub) {
+        removedCodes.push(normalizeItemId(rec.publicCode));
+        map[id] = { ...rec, publicCode: targetPub, updatedAtMs: ts };
+        migratedCount += 1;
+      }
+    }
+    if (migratedCount > 0) {
+      writeLocalFallbackItemsMap(map);
+    }
+    return {
+      ok: true,
+      migratedCount,
+      removedCount: removedCodes.length,
+      removedCodes: Array.from(new Set(removedCodes)).sort(),
+    };
+  }
+
+  try {
+    const staffAuth = await ensureCommandAuthReady();
+    if (!staffAuth.ok) {
+      return { ok: false, error: '請先登入總控雲端帳號後再清理舊公開碼' };
+    }
+    const [db, { get, ref, update }] = await Promise.all([
+      getFirebaseDatabaseLazy(),
+      import('firebase/database'),
+    ]);
+    const [secSnap, statusSnap, mapSnap] = await Promise.all([
+      get(ref(db, `${ITEM_SYSTEM_ROOT}/secretItems`)),
+      get(ref(db, `${ITEM_SYSTEM_ROOT}/publicStatus`)),
+      get(ref(db, `${ITEM_SYSTEM_ROOT}/publicToSecret`)),
+    ]);
+
+    const patch: Record<string, unknown> = {};
+    const validPubs = new Set<string>();
+    let migratedCount = 0;
+
+    const secObj = secSnap.val();
+    if (secObj && typeof secObj === 'object' && !Array.isArray(secObj)) {
+      for (const [rawId, rawVal] of Object.entries(secObj as Record<string, unknown>)) {
+        const normId = normalizeItemId(rawId);
+        const rec = parseGameItemRecord(normId, rawVal, ts);
+        if (!rec) continue;
+        const curPub = normalizeItemId(rec.publicCode);
+        const targetPub = snapshotPubById.get(normId);
+        if (targetPub && curPub !== targetPub) {
+          patch[`secretItems/${normId}/publicCode`] = targetPub;
+          patch[`secretItems/${normId}/updatedAtMs`] = ts;
+          patch[`publicStatus/${targetPub}`] = {
+            status: rec.status === 'valid' && rec.usedCount < rec.maxUses ? 'valid' : 'invalid',
+            ...(rec.expiresAt ? { expiresAt: rec.expiresAt } : {}),
+            updatedAtMs: ts,
+          };
+          patch[`publicToSecret/${targetPub}`] = normId;
+          validPubs.add(targetPub);
+          migratedCount += 1;
+        } else if (curPub) {
+          validPubs.add(curPub);
+        }
+      }
+    }
+
+    const removedSet = new Set<string>();
+    const statusObj = statusSnap.val();
+    if (statusObj && typeof statusObj === 'object' && !Array.isArray(statusObj)) {
+      for (const key of Object.keys(statusObj as Record<string, unknown>)) {
+        const normKey = normalizeItemId(key);
+        if (!validPubs.has(normKey)) {
+          patch[`publicStatus/${key}`] = null;
+          removedSet.add(normKey || key);
+        }
+      }
+    }
+
+    const mapObj = mapSnap.val();
+    if (mapObj && typeof mapObj === 'object' && !Array.isArray(mapObj)) {
+      for (const key of Object.keys(mapObj as Record<string, unknown>)) {
+        const normKey = normalizeItemId(key);
+        if (!validPubs.has(normKey)) {
+          patch[`publicToSecret/${key}`] = null;
+          removedSet.add(normKey || key);
+        }
+      }
+    }
+
+    if (Object.keys(patch).length > 0) {
+      await update(ref(db, ITEM_SYSTEM_ROOT), patch);
+    }
+
+    const removedCodes = Array.from(removedSet).sort();
+    return {
+      ok: true,
+      migratedCount,
+      removedCount: removedCodes.length,
+      removedCodes,
+    };
+  } catch (err) {
+    return { ok: false, error: formatLiveSyncErrorZh(err) };
+  }
+}
+
 export async function lookupItemByPublicCodeForStaff(
   rawCode: string,
   nowMs = Date.now(),

@@ -7,7 +7,10 @@ import {
   writeLocalFallbackItemsMap,
   type GameItemRecord,
 } from '../lib/itemSystem';
-import { importPolarVillageItemListInCloud } from '../lib/itemSystemGm';
+import {
+  cleanupOrphanPublicCodesInCloud,
+  importPolarVillageItemListInCloud,
+} from '../lib/itemSystemGm';
 
 class MemoryStorage {
   private store = new Map<string, string>();
@@ -210,5 +213,29 @@ describe('importPolarVillageItemListInCloud（單機 local fallback 路徑）', 
     const after = readLocalFallbackItemsMap();
     expect(after['K7M4P9']?.updatedAtMs).toBe(1_800_000_003_000);
     expect(after['P4N2W6']?.maxUses).toBe(99);
+  });
+
+  it('cleanupOrphanPublicCodesInCloud 將舊公開碼 N01 升級為 N01-2 且保留使用紀錄', async () => {
+    const legacy: GameItemRecord = {
+      id: 'X3V8N2',
+      publicCode: 'N01',
+      name: '一小袋金幣',
+      description: '【指令：舊】',
+      status: 'exhausted',
+      usedCount: 1,
+      maxUses: 1,
+      lastUsedAt: 1_799_000_000_000,
+      lastUsedBy: '3',
+      updatedAtMs: 1,
+    };
+    writeLocalFallbackItemsMap({ X3V8N2: legacy });
+    const res = await cleanupOrphanPublicCodesInCloud(1_800_000_005_000);
+    if (!res.ok) throw new Error(res.error);
+    expect(res.migratedCount).toBe(1);
+    expect(res.removedCodes).toEqual(['N01']);
+    const after = readLocalFallbackItemsMap();
+    expect(after['X3V8N2']?.publicCode).toBe('N01-2');
+    expect(after['X3V8N2']?.usedCount).toBe(1);
+    expect(after['X3V8N2']?.lastUsedBy).toBe('3');
   });
 });
