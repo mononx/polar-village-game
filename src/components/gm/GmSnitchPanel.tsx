@@ -6,6 +6,7 @@ import {
   Clock,
   Cloud,
   Lock,
+  Play,
   RotateCcw,
   ShieldAlert,
   Sparkles,
@@ -47,6 +48,7 @@ import {
   releaseJailedPlayerInCloud,
   resetPlayerSnitchInCloud,
   savePlayerFactionInCloud,
+  startAllPendingJailTimersInCloud,
   subscribeGmSnitchOverview,
   updateJailBailOrExtendInCloud,
   updatePlayerCountPreservingFactionsInCloud,
@@ -119,6 +121,7 @@ export const GmSnitchPanel: React.FC<GmSnitchPanelProps> = ({
   const [confirmClearAll, setConfirmClearAll] = useState<boolean>(false);
   const [confirmForceJailCard, setConfirmForceJailCard] = useState<string | null>(null);
   const [confirmReleaseCard, setConfirmReleaseCard] = useState<string | null>(null);
+  const [confirmBatchStart, setConfirmBatchStart] = useState<boolean>(false);
   const [confirmUnbindCard, setConfirmUnbindCard] = useState<string | null>(null);
   const [serverNowMs, setServerNowMs] = useState<number>(() => Date.now() + serverTimeOffsetMs);
   const [feedback, setFeedback] = useState<{ ok: boolean; message: string } | null>(null);
@@ -222,6 +225,12 @@ export const GmSnitchPanel: React.FC<GmSnitchPanelProps> = ({
   }, [confirmReleaseCard]);
 
   useEffect(() => {
+    if (!confirmBatchStart) return;
+    const id = window.setTimeout(() => setConfirmBatchStart(false), 4000);
+    return () => window.clearTimeout(id);
+  }, [confirmBatchStart]);
+
+  useEffect(() => {
     if (!confirmUnbindCard) return;
     const id = window.setTimeout(() => setConfirmUnbindCard(null), 4000);
     return () => window.clearTimeout(id);
@@ -308,6 +317,10 @@ export const GmSnitchPanel: React.FC<GmSnitchPanelProps> = ({
   const draftTarget = useMemo(() => computeDynamicFactionCounts(draftPlayerCount), [draftPlayerCount]);
 
   const jailedCount = useMemo(() => baseRows.filter((r) => r.isJailed).length, [baseRows]);
+  const pendingTimerCount = useMemo(
+    () => baseRows.filter((r) => r.isJailed && r.jailEndAtMs === undefined).length,
+    [baseRows],
+  );
   const highRiskCount = useMemo(
     () => baseRows.filter((r) => r.isJailed || r.exposedCount >= 3).length,
     [baseRows],
@@ -358,7 +371,7 @@ export const GmSnitchPanel: React.FC<GmSnitchPanelProps> = ({
     audioFX.playWarningTick();
     setFeedback({
       ok: true,
-      message: `已強制收押 ${formatPlayerLabel(cardSerial)}，對方手機將立即鎖定（總控或獄卒可隨時釋放）。`,
+      message: `已強制收押 ${formatPlayerLabel(cardSerial)}，對方手機將立即鎖定（尚未開始倒數，總控或獄卒可啟動倒數或釋放）。`,
     });
     onToast?.(`已收押 ${formatPlayerLabel(cardSerial)}`);
   };
@@ -392,6 +405,29 @@ export const GmSnitchPanel: React.FC<GmSnitchPanelProps> = ({
     onToast?.(`已釋放 ${formatPlayerLabel(cardSerial)}`);
   };
 
+  const handleBatchStartTimers = async () => {
+    if (!isCommand || busyKey || pendingTimerCount === 0) return;
+    if (!confirmBatchStart) {
+      audioFX.playWarningTick();
+      setConfirmBatchStart(true);
+      return;
+    }
+    setConfirmBatchStart(false);
+    setBusyKey('batchStart');
+    setFeedback(null);
+    const res = await startAllPendingJailTimersInCloud(Date.now() + serverTimeOffsetRef.current);
+    setBusyKey(null);
+    if (!res.ok) {
+      audioFX.playError();
+      setFeedback({ ok: false, message: res.error });
+      return;
+    }
+    audioFX.playVictory();
+    const msg = `▶ 已為 ${res.startedCount} 位囚犯啟動坐監倒數！`;
+    setFeedback({ ok: true, message: msg });
+    onToast?.(msg);
+  };
+
   const handleUpdateJailTime = async (cardSerial: string, action: JailTimeUpdateAction) => {
     if (!isCommand || busyKey) return;
     audioFX.playTick();
@@ -409,7 +445,9 @@ export const GmSnitchPanel: React.FC<GmSnitchPanelProps> = ({
       return;
     }
     const label =
-      action.type === 'setBail'
+      action.type === 'startTimer'
+        ? `▶ 已啟動 ${formatPlayerLabel(cardSerial)} 坐監倒數！`
+        : action.type === 'setBail'
         ? `已結算 ${formatPlayerLabel(cardSerial)} 薑餅幣 $${action.paidCoins}/$${JAIL_BAIL_REQUIRED_COINS}（欠 $${JAIL_BAIL_REQUIRED_COINS - action.paidCoins} → +${JAIL_BAIL_REQUIRED_COINS - action.paidCoins} 分）`
         : `已調整 ${formatPlayerLabel(cardSerial)} 刑期 ${action.deltaMinutes > 0 ? `+${action.deltaMinutes}` : action.deltaMinutes} 分鐘`;
     setFeedback({ ok: true, message: label });
@@ -848,6 +886,28 @@ export const GmSnitchPanel: React.FC<GmSnitchPanelProps> = ({
           ))}
         </div>
 
+        {isCommand && pendingTimerCount > 0 && (
+          <button
+            type="button"
+            disabled={Boolean(busyKey)}
+            onClick={() => void handleBatchStartTimers()}
+            className={`w-full min-h-[44px] px-3 rounded-xl font-extrabold text-xs border flex items-center justify-center gap-1.5 shadow transition-all active:scale-[0.98] disabled:opacity-50 ${
+              confirmBatchStart
+                ? 'bg-amber-300 border-white text-pine-950'
+                : 'bg-amber-400 hover:bg-amber-300 border-amber-100 text-pine-950'
+            }`}
+          >
+            <Play className="w-4 h-4 shrink-0 fill-current" aria-hidden="true" />
+            <span>
+              {busyKey === 'batchStart'
+                ? '正在啟動全部倒數…'
+                : confirmBatchStart
+                ? `⚠️ 再點一次確認：同時啟動 ${pendingTimerCount} 位囚犯倒數`
+                : `▶ 一鍵為全部待計時囚犯啟動倒數（${pendingTimerCount} 人）`}
+            </span>
+          </button>
+        )}
+
         <div className="space-y-1.5 max-h-[420px] overflow-y-auto pr-0.5">
           {filteredRows.length === 0 ? (
             <div className="py-5 text-center text-[#9ebbb0]">目前無符合條件的玩家</div>
@@ -864,6 +924,7 @@ export const GmSnitchPanel: React.FC<GmSnitchPanelProps> = ({
               const isConfirmingRelease = confirmReleaseCard === row.cardSerial;
               const isConfirmingUnbind = confirmUnbindCard === row.cardSerial;
               const isRowBusy =
+                busyKey === 'batchStart' ||
                 busyKey === `jail:${row.cardSerial}` ||
                 busyKey === `release:${row.cardSerial}` ||
                 busyKey === `time:${row.cardSerial}` ||
@@ -1031,7 +1092,11 @@ export const GmSnitchPanel: React.FC<GmSnitchPanelProps> = ({
                     </div>
                   </div>
 
-                  {row.isJailed && isCommand && row.exposure && (
+                  {row.isJailed && isCommand && row.exposure && (() => {
+                    const isPendingTimer = row.jailEndAtMs === undefined;
+                    const penaltyMinutes = Math.max(0, row.exposure.jailPenaltyMinutes ?? 0);
+                    const plannedMinutes = JAIL_BASE_MINUTES + penaltyMinutes;
+                    return (
                     <div className="rounded-xl bg-black/35 border border-rose-400/35 p-2.5 space-y-2 text-[11px]">
                       <div className="flex items-center justify-between gap-2 flex-wrap">
                         <span
@@ -1040,15 +1105,34 @@ export const GmSnitchPanel: React.FC<GmSnitchPanelProps> = ({
                           }`}
                         >
                           <Clock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                          <span>{isTimeUp ? '刑期已滿（已自動放監）' : `剩餘 ${formatJailRemainingMMSS(remMs)}`}</span>
+                          <span>
+                            {isPendingTimer
+                              ? '⏳ 等待啟動倒數'
+                              : isTimeUp
+                              ? '刑期已滿（已自動放監）'
+                              : `剩餘 ${formatJailRemainingMMSS(remMs)}`}
+                          </span>
                         </span>
                         <span className="font-mono text-[10px] text-rose-100/85">
-                          預計 {formatClockHMS(row.jailEndAtMs)}
-                          {row.exposure.jailPenaltyMinutes && row.exposure.jailPenaltyMinutes > 0
-                            ? `（加罰+${row.exposure.jailPenaltyMinutes}分）`
-                            : ''}
+                          {isPendingTimer
+                            ? `預計刑期 ${plannedMinutes} 分鐘${penaltyMinutes > 0 ? `（含加罰+${penaltyMinutes}分）` : ''}`
+                            : `預計 ${formatClockHMS(row.jailEndAtMs)}${penaltyMinutes > 0 ? `（加罰+${penaltyMinutes}分）` : ''}`}
                         </span>
                       </div>
+
+                      {isPendingTimer && (
+                        <button
+                          type="button"
+                          disabled={isRowBusy}
+                          onClick={() =>
+                            void handleUpdateJailTime(row.cardSerial, { type: 'startTimer' })
+                          }
+                          className="w-full min-h-[40px] rounded-xl bg-amber-400 hover:bg-amber-300 border border-amber-100 text-pine-950 font-extrabold text-xs flex items-center justify-center gap-1.5 shadow active:scale-[0.98] disabled:opacity-45"
+                        >
+                          <Play className="w-3.5 h-3.5 shrink-0 fill-current" aria-hidden="true" />
+                          <span>{isRowBusy ? '啟動中…' : `▶ 開始倒數（${plannedMinutes} 分鐘）`}</span>
+                        </button>
+                      )}
 
                       <div className="space-y-1">
                         <div className="text-[10px] font-bold text-[#d5e3dc]">
@@ -1097,7 +1181,7 @@ export const GmSnitchPanel: React.FC<GmSnitchPanelProps> = ({
                           <button
                             key={delta}
                             type="button"
-                            disabled={isRowBusy}
+                            disabled={isRowBusy || (isPendingTimer && delta < 0 && penaltyMinutes <= 0)}
                             onClick={() =>
                               void handleUpdateJailTime(row.cardSerial, {
                                 type: 'addMinutes',
@@ -1111,7 +1195,8 @@ export const GmSnitchPanel: React.FC<GmSnitchPanelProps> = ({
                         ))}
                       </div>
                     </div>
-                  )}
+                    );
+                  })()}
                 </div>
               );
             })

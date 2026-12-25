@@ -22,7 +22,6 @@ import {
 } from '../lib/robinCapture';
 import {
   DEFAULT_SNITCH_CONFIG,
-  JAIL_BASE_MINUTES,
   formatJailRemainingMMSS,
   getJailEndAtMs,
   isJailRecordActive,
@@ -186,7 +185,7 @@ export const RobinCapturePage: React.FC<RobinCapturePageProps> = ({
       : `${selectedEntry.serial} 號`;
     setFeedback({
       ok: true,
-      message: `已成功收押 ${label}！對方手機已立即鎖定（基本 ${JAIL_BASE_MINUTES} 分鐘）。`,
+      message: `已成功收押 ${label}！對方手機已立即鎖定，待獄卒啟動坐監倒數。`,
     });
     setSelectedSerial('');
     setSearchQuery('');
@@ -368,10 +367,9 @@ export const RobinCapturePage: React.FC<RobinCapturePageProps> = ({
                   <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-rose-900/90 border border-rose-400/60 text-[10.5px] font-extrabold text-rose-100 shrink-0 font-mono tabular-nums">
                     <Clock className="w-3 h-3 shrink-0" aria-hidden="true" />
                     <span>
-                      坐監中{' '}
                       {selectedEntry.endMs !== undefined
-                        ? formatJailRemainingMMSS(Math.max(0, selectedEntry.endMs - serverNowMs))
-                        : ''}
+                        ? `坐監中 ${formatJailRemainingMMSS(Math.max(0, selectedEntry.endMs - serverNowMs))}`
+                        : '坐監中・待啟動計時'}
                     </span>
                   </span>
                 ) : (
@@ -400,7 +398,7 @@ export const RobinCapturePage: React.FC<RobinCapturePageProps> = ({
                 ? '該玩家目前已經在坐監中'
                 : confirmTargetSerial === selectedEntry.serial
                 ? `⚠️ 再點一次確認收押 ${selectedEntry.isBound ? `${selectedEntry.name}（${selectedEntry.serial} 號）` : `${selectedEntry.serial} 號`}`
-                : `🚨 捉到他！收押進監（${JAIL_BASE_MINUTES} 分鐘）`}
+                : '🚨 捉到他！收押進監（待獄卒啟動倒數）'}
             </button>
           </section>
 
@@ -422,7 +420,7 @@ export const RobinCapturePage: React.FC<RobinCapturePageProps> = ({
               <div className="space-y-2">
                 {jailedList.map((rec) => {
                   const endMs = getJailEndAtMs(rec);
-                  const remMs = endMs !== undefined ? Math.max(0, endMs - serverNowMs) : 0;
+                  const remMs = endMs !== undefined ? Math.max(0, endMs - serverNowMs) : null;
                   const liveName = playerNames[rec.cardSerial]?.trim() || '尚未綁定';
                   return (
                     <div
@@ -439,7 +437,7 @@ export const RobinCapturePage: React.FC<RobinCapturePageProps> = ({
                       </div>
                       <span className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-black/40 border border-amber-400/50 font-mono tabular-nums text-[11px] font-extrabold text-amber-200 shrink-0">
                         <Clock className="w-3 h-3 shrink-0" aria-hidden="true" />
-                        <span>{formatJailRemainingMMSS(remMs)}</span>
+                        <span>{remMs !== null ? formatJailRemainingMMSS(remMs) : '待啟動計時'}</span>
                       </span>
                     </div>
                   );

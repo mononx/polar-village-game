@@ -618,6 +618,7 @@ export const App: React.FC = () => {
     if (!playerExposure?.isJailed) return;
     const tick = () => setJailClockMs(Date.now() + serverTimeOffsetMs);
     tick();
+    if (getJailEndAtMs(playerExposure) === undefined) return;
     const id = window.setInterval(tick, 1000);
     return () => window.clearInterval(id);
   }, [playerExposure?.isJailed, playerExposure?.jailEndAtMs, serverTimeOffsetMs]);
@@ -927,20 +928,28 @@ export const App: React.FC = () => {
                   : '🚨 坐監封鎖中｜你的陣營已被多人識破'}
               </div>
               <div className="text-[10.5px] sm:text-[11px] font-mono text-rose-100/95 truncate">
-                {playerExposure.jailedBy
-                  ? `${formatPlayerLabel(playerCardSerial)} · 倒數完自動放監`
-                  : `${formatPlayerLabel(playerCardSerial)} · 指證 ${playerExposure.exposedCount}/${JAIL_THRESHOLD} 次 · 倒數完自動放監`}
+                {jailBannerRemainingMs !== null
+                  ? playerExposure.jailedBy
+                    ? `${formatPlayerLabel(playerCardSerial)} · 倒數完自動放監`
+                    : `${formatPlayerLabel(playerCardSerial)} · 指證 ${playerExposure.exposedCount}/${JAIL_THRESHOLD} 次 · 倒數完自動放監`
+                  : playerExposure.jailedBy
+                  ? `${formatPlayerLabel(playerCardSerial)} · 請向獄卒報到・待啟動倒數`
+                  : `${formatPlayerLabel(playerCardSerial)} · 指證 ${playerExposure.exposedCount}/${JAIL_THRESHOLD} 次 · 請向獄卒報到・待啟動倒數`}
               </div>
             </div>
           </div>
 
           <div className="flex items-center gap-2 shrink-0 ml-auto">
-            {jailBannerRemainingMs !== null && (
+            {jailBannerRemainingMs !== null ? (
               <div className="px-2.5 py-1 rounded-xl bg-black/50 border border-amber-300/80 text-center leading-tight">
                 <div className="text-[9px] font-bold text-amber-200/90 tracking-wider">剩餘時間</div>
                 <div className="font-mono tabular-nums text-sm sm:text-base font-extrabold text-amber-200">
                   {formatJailRemainingMMSS(jailBannerRemainingMs)}
                 </div>
+              </div>
+            ) : (
+              <div className="px-2.5 py-1.5 rounded-xl bg-black/45 border border-amber-300/70 text-[10.5px] font-extrabold text-amber-200 whitespace-nowrap">
+                待啟動計時
               </div>
             )}
             <button

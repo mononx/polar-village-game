@@ -2670,6 +2670,7 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
                 <ZaWarudoExtendPanel
                   grantedByLabel={activeRoleShortTag || 'GM'}
                   serverTimeOffsetMs={serverTimeOffsetMs}
+                  canOperate={!syncConfigured || cloudRole === 'command' || cloudRole === 'staff' || cloudRole === 'jailer'}
                 />
               </div>
             </div>
@@ -2969,7 +2970,7 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
                       <span>6. 砸瓦魯多遠端加時 (+3m)</span>
                     </div>
                     <div className="text-[11px] text-[#b7cfc4] mt-0.5 truncate">
-                      玩家解題中出示 N-30，輸入編號與題目即時 +3 分鐘
+                      玩家解題中出示 N-30，輸入／選擇玩家姓名與題目即時 +3 分鐘
                     </div>
                   </div>
                   {frontlineOpenSection === 'zaWarudo' ? (
@@ -2983,6 +2984,7 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
                     <ZaWarudoExtendPanel
                       grantedByLabel={activeRoleShortTag || '關主'}
                       serverTimeOffsetMs={serverTimeOffsetMs}
+                      canOperate={!syncConfigured || cloudRole === 'command' || cloudRole === 'staff' || cloudRole === 'jailer'}
                     />
                   </div>
                 )}

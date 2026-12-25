@@ -49,15 +49,17 @@ export const JailLockoutModal: React.FC<JailLockoutModalProps> = ({
 }) => {
   const [serverNowMs, setServerNowMs] = useState<number>(() => Date.now() + serverTimeOffsetMs);
 
+  const effectiveEndMs = getJailEndAtMs({ jailEndAtMs });
+
   useEffect(() => {
+    if (effectiveEndMs === undefined) return;
     const tick = () => setServerNowMs(Date.now() + serverTimeOffsetMs);
     tick();
     const id = window.setInterval(tick, 1000);
     return () => window.clearInterval(id);
-  }, [serverTimeOffsetMs]);
+  }, [effectiveEndMs, serverTimeOffsetMs]);
 
   const isForced = Boolean(jailedBy && jailedBy.trim());
-  const effectiveEndMs = getJailEndAtMs({ jailedAtMs, jailEndAtMs });
   const remainingMs = effectiveEndMs !== undefined ? Math.max(0, effectiveEndMs - serverNowMs) : null;
   const isTimeUp = remainingMs !== null && remainingMs <= 0;
   const missingCoins =
@@ -97,8 +99,8 @@ export const JailLockoutModal: React.FC<JailLockoutModalProps> = ({
           </p>
         </div>
 
-        {/* Live Jail Sentence Countdown Card */}
-        {remainingMs !== null && (
+        {/* Live Jail Sentence Countdown / Pending Timer Card */}
+        {remainingMs !== null ? (
           <div
             className={`rounded-2xl border p-3.5 space-y-1.5 ${
               isTimeUp
@@ -134,6 +136,31 @@ export const JailLockoutModal: React.FC<JailLockoutModalProps> = ({
                 </div>
               )}
             </div>
+          </div>
+        ) : (
+          <div className="rounded-2xl border p-3.5 space-y-1.5 bg-black/50 border-amber-400/60">
+            <div className="flex items-center justify-center gap-1.5 text-[11px] font-extrabold text-amber-200">
+              <Clock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span>⏳ 等待獄卒核對報到並啟動坐監計時</span>
+            </div>
+            <div className="text-[11px] text-rose-100/95 leading-relaxed">
+              請先依規則前往監獄報到並結算薑餅幣；待翌日開局並由獄卒啟動倒數後，畫面才會開始顯示剩餘時間，倒數完自動放監。
+            </div>
+            {(bailPaidCoins !== undefined || (jailPenaltyMinutes && jailPenaltyMinutes > 0)) && (
+              <div className="text-[10.5px] font-mono text-gold-200 flex items-center justify-center gap-2 flex-wrap pt-0.5">
+                {bailPaidCoins !== undefined && (
+                  <span className="font-bold">
+                    已結算：${bailPaidCoins} / ${JAIL_BAIL_REQUIRED_COINS}
+                    {missingCoins && missingCoins > 0 ? `（欠 $${missingCoins}，+${missingCoins} 分）` : '（已清）'}
+                  </span>
+                )}
+                {jailPenaltyMinutes && jailPenaltyMinutes > 0 ? (
+                  <span className="px-1.5 py-0.5 rounded bg-rose-900/80 border border-rose-400/50 text-amber-200 font-bold">
+                    加罰 +{jailPenaltyMinutes} 分
+                  </span>
+                ) : null}
+              </div>
+            )}
           </div>
         )}
 
@@ -178,7 +205,7 @@ export const JailLockoutModal: React.FC<JailLockoutModalProps> = ({
             ⛔ 已強制鎖死：進行任務／道具查詢與使用／陣營指認
           </div>
           <div>
-            重新整理網頁（F5）仍會維持封鎖。請立即前往監獄向獄卒報到，結算薑餅幣與刑期後，待獄卒按下「一鍵解鎖」即可自動恢復。
+            重新整理網頁（F5）仍會維持封鎖。請立即前往監獄向獄卒報到並結算薑餅幣；待獄卒啟動坐監倒數屆滿或手動解鎖後即可自動恢復。
           </div>
           <div className="font-mono text-[10.5px] text-emerald-200 pt-0.5">
             ⏳ 即時監聽獄卒解鎖狀態中…

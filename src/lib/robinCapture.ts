@@ -18,7 +18,6 @@ import {
   normalizeCardSerial,
 } from './playerIdentity';
 import {
-  JAIL_BASE_MINUTES,
   LOCAL_SNITCH_EVENT,
   SNITCH_SYSTEM_ROOT,
   isJailRecordActive,
@@ -314,7 +313,6 @@ export async function robinCapturePlayerInCloud(
   }
 
   const ts = Math.max(1, Math.floor(Number.isFinite(nowMs) ? nowMs : Date.now()));
-  const baseEndMs = ts + JAIL_BASE_MINUTES * 60 * 1000;
 
   if (!isLiveSyncConfigured()) {
     const assigned = readLocalRobinCard();
@@ -334,7 +332,6 @@ export async function robinCapturePlayerInCloud(
       jailCount: (cur?.jailCount ?? 0) + 1,
       jailedAtMs: ts,
       jailedBy: ROBIN_CAPTURE_ACTOR_LABEL,
-      jailEndAtMs: baseEndMs,
       jailPenaltyMinutes: 0,
       ...(cur?.releasedAtMs !== undefined ? { releasedAtMs: cur.releasedAtMs } : {}),
       ...(cur?.releasedBy ? { releasedBy: cur.releasedBy } : {}),
@@ -373,7 +370,6 @@ export async function robinCapturePlayerInCloud(
         jailCount: (current?.jailCount ?? 0) + 1,
         jailedAtMs: ts,
         jailedBy: ROBIN_CAPTURE_ACTOR_LABEL,
-        jailEndAtMs: baseEndMs,
         jailPenaltyMinutes: 0,
         ...(current?.releasedAtMs !== undefined ? { releasedAtMs: current.releasedAtMs } : {}),
         ...(current?.releasedBy ? { releasedBy: current.releasedBy } : {}),

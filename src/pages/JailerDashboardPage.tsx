@@ -6,6 +6,7 @@ import {
   Clock,
   Lock,
   LogOut,
+  Play,
   ShieldAlert,
   Unlock,
 } from 'lucide-react';
@@ -34,6 +35,7 @@ import {
 import {
   forceJailPlayerInCloud,
   releaseJailedPlayerInCloud,
+  startAllPendingJailTimersInCloud,
   subscribeJailerOverview,
   updateJailBailOrExtendInCloud,
   type JailTimeUpdateAction,
@@ -89,6 +91,8 @@ export const JailerDashboardPage: React.FC<JailerDashboardPageProps> = ({
 
   const [confirmReleaseCard, setConfirmReleaseCard] = useState<string | null>(null);
   const [confirmForceJailCard, setConfirmForceJailCard] = useState<string | null>(null);
+  const [confirmBatchStart, setConfirmBatchStart] = useState(false);
+  const [batchStarting, setBatchStarting] = useState(false);
   const [selectedJailCard, setSelectedJailCard] = useState<string>('1');
   const [busyCard, setBusyCard] = useState<string | null>(null);
   const [toastMsg, setToastMsg] = useState('');
@@ -149,6 +153,12 @@ export const JailerDashboardPage: React.FC<JailerDashboardPageProps> = ({
     const id = window.setTimeout(() => setConfirmForceJailCard(null), 4000);
     return () => window.clearTimeout(id);
   }, [confirmForceJailCard]);
+
+  useEffect(() => {
+    if (!confirmBatchStart) return;
+    const id = window.setTimeout(() => setConfirmBatchStart(false), 4000);
+    return () => window.clearTimeout(id);
+  }, [confirmBatchStart]);
 
   useEffect(() => {
     if (!toastMsg) return;
@@ -217,6 +227,11 @@ export const JailerDashboardPage: React.FC<JailerDashboardPageProps> = ({
             Number(a.cardSerial) - Number(b.cardSerial),
         ),
     [exposures, serverNowMs],
+  );
+
+  const pendingTimerList = useMemo(
+    () => jailedList.filter((rec) => getJailEndAtMs(rec) === undefined),
+    [jailedList],
   );
 
   const warningList = useMemo(
@@ -292,7 +307,7 @@ export const JailerDashboardPage: React.FC<JailerDashboardPageProps> = ({
   };
 
   const handleReleaseTap = async (rec: SnitchExposureRecord) => {
-    if (busyCard) return;
+    if (busyCard || batchStarting) return;
     if (confirmReleaseCard !== rec.cardSerial) {
       audioFX.playWarningTick();
       setConfirmReleaseCard(rec.cardSerial);
@@ -316,7 +331,7 @@ export const JailerDashboardPage: React.FC<JailerDashboardPageProps> = ({
   };
 
   const handleForceJailTap = async (cardSerial: string) => {
-    if (busyCard || !cardSerial) return;
+    if (busyCard || batchStarting || !cardSerial) return;
     if (confirmForceJailCard !== cardSerial) {
       audioFX.playWarningTick();
       setConfirmForceJailCard(cardSerial);
@@ -337,12 +352,32 @@ export const JailerDashboardPage: React.FC<JailerDashboardPageProps> = ({
     }
     audioFX.playWarningTick();
     setToastMsg(
-      `⛓️ 已強制收押 ${formatPlayerLabel(cardSerial)}・${resolvePlayerName(cardSerial)}，對方手機將立即進入坐監封鎖！`,
+      `⛓️ 已強制收押 ${formatPlayerLabel(cardSerial)}・${resolvePlayerName(cardSerial)}，對方手機已鎖定（尚未開始倒數，請於翌日按啟動倒數）！`,
     );
   };
 
+  const handleBatchStartTimers = async () => {
+    if (batchStarting || busyCard || pendingTimerList.length === 0) return;
+    if (!confirmBatchStart) {
+      audioFX.playWarningTick();
+      setConfirmBatchStart(true);
+      return;
+    }
+    setConfirmBatchStart(false);
+    setBatchStarting(true);
+    const res = await startAllPendingJailTimersInCloud(Date.now() + serverTimeOffsetRef.current);
+    setBatchStarting(false);
+    if (!res.ok) {
+      audioFX.playError();
+      setToastMsg(`❌ ${res.error}`);
+      return;
+    }
+    audioFX.playVictory();
+    setToastMsg(`▶ 已為 ${res.startedCount} 位囚犯啟動坐監倒數！`);
+  };
+
   const handleUpdateJailTime = async (cardSerial: string, action: JailTimeUpdateAction) => {
-    if (busyCard) return;
+    if (busyCard || batchStarting) return;
     audioFX.playTick();
     setBusyCard(cardSerial);
     const res = await updateJailBailOrExtendInCloud(
@@ -356,7 +391,9 @@ export const JailerDashboardPage: React.FC<JailerDashboardPageProps> = ({
       setToastMsg(`❌ ${res.error}`);
       return;
     }
-    if (action.type === 'setBail') {
+    if (action.type === 'startTimer') {
+      setToastMsg(`▶ 已啟動 ${formatPlayerLabel(cardSerial)} 坐監倒數！`);
+    } else if (action.type === 'setBail') {
       const missing = JAIL_BAIL_REQUIRED_COINS - action.paidCoins;
       setToastMsg(
         `💰 已結算 ${formatPlayerLabel(cardSerial)} 薑餅幣 $${action.paidCoins}/$${JAIL_BAIL_REQUIRED_COINS}${missing > 0 ? `（欠 $${missing} → 加罰 +${missing} 分）` : '（已結清，基本 10 分）'}`,
@@ -589,6 +626,28 @@ export const JailerDashboardPage: React.FC<JailerDashboardPageProps> = ({
               <span className="text-[10.5px] text-[#9ebbb0]">雙擊確認放人</span>
             </div>
 
+            {pendingTimerList.length > 0 && (
+              <button
+                type="button"
+                disabled={batchStarting || Boolean(busyCard)}
+                onClick={() => void handleBatchStartTimers()}
+                className={`w-full min-h-[46px] px-3 rounded-xl font-extrabold text-xs border flex items-center justify-center gap-1.5 shadow transition-all active:scale-[0.98] disabled:opacity-50 ${
+                  confirmBatchStart
+                    ? 'bg-amber-300 border-white text-pine-950'
+                    : 'bg-amber-400 hover:bg-amber-300 border-amber-100 text-pine-950'
+                }`}
+              >
+                <Play className="w-4 h-4 shrink-0 fill-current" aria-hidden="true" />
+                <span>
+                  {batchStarting
+                    ? '正在啟動全部倒數…'
+                    : confirmBatchStart
+                    ? `⚠️ 再點一次確認：同時啟動 ${pendingTimerList.length} 位囚犯倒數`
+                    : `▶ 一鍵為全部待計時囚犯啟動倒數（${pendingTimerList.length} 人）`}
+                </span>
+              </button>
+            )}
+
             {jailedList.length === 0 ? (
               <div className="rounded-xl bg-black/25 border border-white/10 p-5 text-center space-y-1">
                 <CheckCircle2 className="w-7 h-7 text-emerald-300 mx-auto" aria-hidden="true" />
@@ -601,8 +660,11 @@ export const JailerDashboardPage: React.FC<JailerDashboardPageProps> = ({
               <div className="space-y-2.5">
                 {jailedList.map((rec) => {
                   const isConfirming = confirmReleaseCard === rec.cardSerial;
-                  const isBusy = busyCard === rec.cardSerial;
+                  const isBusy = busyCard === rec.cardSerial || batchStarting;
                   const endMs = getJailEndAtMs(rec);
+                  const isPendingTimer = endMs === undefined;
+                  const penaltyMinutes = Math.max(0, rec.jailPenaltyMinutes ?? 0);
+                  const plannedMinutes = JAIL_BASE_MINUTES + penaltyMinutes;
                   const remMs = endMs !== undefined ? Math.max(0, endMs - serverNowMs) : 0;
                   const isTimeUp = endMs !== undefined && remMs <= 0;
                   const missing =
@@ -639,8 +701,14 @@ export const JailerDashboardPage: React.FC<JailerDashboardPageProps> = ({
                             )}
                           </div>
                         </div>
-                        <span className="px-2 py-0.5 rounded-full bg-rose-700/80 border border-rose-300/60 text-[10px] font-extrabold text-white shrink-0">
-                          坐監中
+                        <span
+                          className={`px-2 py-0.5 rounded-full border text-[10px] font-extrabold shrink-0 ${
+                            isPendingTimer
+                              ? 'bg-amber-900/80 border-amber-300/65 text-amber-100'
+                              : 'bg-rose-700/80 border-rose-300/60 text-white'
+                          }`}
+                        >
+                          {isPendingTimer ? '待啟動計時' : '坐監中'}
                         </span>
                       </div>
 
@@ -652,15 +720,33 @@ export const JailerDashboardPage: React.FC<JailerDashboardPageProps> = ({
                             }`}
                           >
                             <Clock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                            <span>{isTimeUp ? '刑期已滿（已自動放監）' : `剩餘 ${formatJailRemainingMMSS(remMs)}`}</span>
+                            <span>
+                              {isPendingTimer
+                                ? '⏳ 等待啟動倒數'
+                                : isTimeUp
+                                ? '刑期已滿（已自動放監）'
+                                : `剩餘 ${formatJailRemainingMMSS(remMs)}`}
+                            </span>
                           </span>
                           <span className="font-mono text-[10px] text-rose-100/85">
-                            預計 {formatClockHMS(endMs)}
-                            {rec.jailPenaltyMinutes && rec.jailPenaltyMinutes > 0
-                              ? `（加罰+${rec.jailPenaltyMinutes}分）`
-                              : ''}
+                            {isPendingTimer
+                              ? `預計刑期 ${plannedMinutes} 分鐘${penaltyMinutes > 0 ? `（含加罰+${penaltyMinutes}分）` : ''}`
+                              : `預計 ${formatClockHMS(endMs)}${penaltyMinutes > 0 ? `（加罰+${penaltyMinutes}分）` : ''}`}
                           </span>
                         </div>
+                        {isPendingTimer && (
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() =>
+                              void handleUpdateJailTime(rec.cardSerial, { type: 'startTimer' })
+                            }
+                            className="w-full min-h-[42px] rounded-xl bg-amber-400 hover:bg-amber-300 border border-amber-100 text-pine-950 font-extrabold text-xs flex items-center justify-center gap-1.5 shadow active:scale-[0.98] disabled:opacity-45"
+                          >
+                            <Play className="w-3.5 h-3.5 shrink-0 fill-current" aria-hidden="true" />
+                            <span>{isBusy ? '啟動中…' : `▶ 開始倒數（${plannedMinutes} 分鐘）`}</span>
+                          </button>
+                        )}
                         <div className="space-y-1">
                           <div className="text-[10px] font-bold text-[#d5e3dc]">
                             結算 ${JAIL_BAIL_REQUIRED_COINS} 薑餅幣（基本 {JAIL_BASE_MINUTES} 分・每欠 $1 加罰 1 分）
@@ -711,7 +797,7 @@ export const JailerDashboardPage: React.FC<JailerDashboardPageProps> = ({
                             <button
                               key={delta}
                               type="button"
-                              disabled={isBusy}
+                              disabled={isBusy || (isPendingTimer && delta < 0 && penaltyMinutes <= 0)}
                               onClick={() =>
                                 void handleUpdateJailTime(rec.cardSerial, {
                                   type: 'addMinutes',

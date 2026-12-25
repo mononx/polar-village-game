@@ -219,6 +219,7 @@ import {
   computeJailSentenceMinutes,
   formatJailRemainingMMSS,
   getJailEndAtMs,
+  isJailRecordActive,
   onTriggerExposePunishment,
   parseSnitchConfig,
   parseSnitchExposure,
@@ -237,6 +238,7 @@ import {
   parseAllSnitchAttempts,
   parseAllSnitchExposures,
   releaseJailedPlayerInCloud,
+  startAllPendingJailTimersInCloud,
   updateJailBailOrExtendInCloud,
 } from '../lib/snitchSystemGm';
 import { parseStaffCluePass } from '../lib/staffCluePass';
@@ -245,6 +247,7 @@ import {
   robinCapturePlayerInCloud,
   setGmRobinCardInCloud,
 } from '../lib/robinCapture';
+import { resolveZaWarudoTarget } from '../components/gm/ZaWarudoExtendPanel';
 import {
   clearGmSession,
   isGmSessionUnlocked,
@@ -3040,7 +3043,9 @@ describe('Workflow 13: Face-to-Face Item Confirmation, Urgent Timer Visuals, Num
       if (capRes.ok) {
         expect(capRes.record.isJailed).toBe(true);
         expect(capRes.record.jailedBy).toBe(ROBIN_CAPTURE_ACTOR_LABEL);
-        expect(capRes.record.jailEndAtMs).toBe(t0 + 10 * 60 * 1000);
+        expect(capRes.record.jailEndAtMs).toBeUndefined();
+        expect(getJailEndAtMs(capRes.record)).toBeUndefined();
+        expect(isJailRecordActive(capRes.record, t0 + 12 * 3600_000)).toBe(true);
       }
 
       // Self-capture blocked
@@ -4279,7 +4284,7 @@ describe('Workflow 16: 1-5 Player Auto-Resolved Team Coin Betting, Exact Coin Ta
 });
 
 describe('Jail timer, $5 bail settlement, and overtime controls', () => {
-  it('computes 10-minute base sentence + 1 minute per missing coin, supports bail & overtime updates, and preserves timer metadata on release', async () => {
+  it('enforces two-stage jail timer (pending lock -> jailer/GM startTimer), pre/post-timer bail & overtime, batch start, re-jail wipe, and role guards', async () => {
     expect(JAIL_BASE_MINUTES).toBe(10);
     expect(JAIL_BAIL_REQUIRED_COINS).toBe(5);
     expect(JAIL_PENALTY_MINUTES_PER_MISSING_COIN).toBe(1);
@@ -4319,42 +4324,127 @@ describe('Jail timer, $5 bail settlement, and overtime controls', () => {
     });
     try {
       const t0 = 1_766_600_000_000;
+      // 1. Stage 1: Force jail enters pending lock with NO jailEndAtMs and NEVER expires overnight
       const jailed = await forceJailPlayerInCloud('12', 'staff', t0);
       expect(jailed.ok).toBe(true);
       if (jailed.ok) {
         expect(jailed.record.isJailed).toBe(true);
         expect(jailed.record.jailedAtMs).toBe(t0);
-        expect(jailed.record.jailEndAtMs).toBe(t0 + 10 * 60_000);
+        expect(jailed.record.jailEndAtMs).toBeUndefined();
+        expect(jailed.record.jailTimerStartedAtMs).toBeUndefined();
         expect(jailed.record.jailPenaltyMinutes).toBe(0);
-        expect(getJailEndAtMs(jailed.record)).toBe(t0 + 10 * 60_000);
+        expect(getJailEndAtMs(jailed.record)).toBeUndefined();
+        expect(isJailRecordActive(jailed.record, t0 + 8 * 3600_000)).toBe(true);
       }
 
+      // 2. Pre-timer bail settlement records penalty WITHOUT starting countdown
       const bail3 = await updateJailBailOrExtendInCloud('12', { type: 'setBail', paidCoins: 3 }, t0 + 1000);
       expect(bail3.ok).toBe(true);
       if (bail3.ok) {
         expect(bail3.record.bailPaidCoins).toBe(3);
         expect(bail3.record.jailPenaltyMinutes).toBe(2);
-        expect(bail3.record.jailEndAtMs).toBe(t0 + 12 * 60_000);
+        expect(bail3.record.jailEndAtMs).toBeUndefined();
+        expect(bail3.record.jailTimerStartedAtMs).toBeUndefined();
       }
 
-      const ext5 = await updateJailBailOrExtendInCloud('12', { type: 'addMinutes', deltaMinutes: 5 }, t0 + 2000);
-      expect(ext5.ok).toBe(true);
-      if (ext5.ok) {
-        expect(ext5.record.bailPaidCoins).toBe(3);
-        expect(ext5.record.jailPenaltyMinutes).toBe(7);
-        expect(ext5.record.jailEndAtMs).toBe(t0 + 17 * 60_000);
+      // 3. Pre-timer +5 / -1 minutes adjust penalty WITHOUT starting countdown
+      const preAdd5 = await updateJailBailOrExtendInCloud('12', { type: 'addMinutes', deltaMinutes: 5 }, t0 + 2000);
+      expect(preAdd5.ok).toBe(true);
+      const preSub1 = await updateJailBailOrExtendInCloud('12', { type: 'addMinutes', deltaMinutes: -1 }, t0 + 3000);
+      expect(preSub1.ok).toBe(true);
+      if (preSub1.ok) {
+        expect(preSub1.record.jailPenaltyMinutes).toBe(6);
+        expect(preSub1.record.jailEndAtMs).toBeUndefined();
       }
 
-      const released = await releaseJailedPlayerInCloud('12', 'jailer', t0 + 3000);
+      // 4. Stage 2: Start timer next day (t1 = t0 + 60m) -> 10 base + 6 penalty from t1
+      const t1 = t0 + 60 * 60_000;
+      const started = await updateJailBailOrExtendInCloud('12', { type: 'startTimer' }, t1);
+      expect(started.ok).toBe(true);
+      if (started.ok) {
+        expect(started.record.jailTimerStartedAtMs).toBe(t1);
+        expect(started.record.jailEndAtMs).toBe(t1 + 16 * 60_000);
+        expect(getJailEndAtMs(started.record)).toBe(t1 + 16 * 60_000);
+      }
+
+      // 5. Duplicate startTimer rejected without resetting countdown
+      const dupStart = await updateJailBailOrExtendInCloud('12', { type: 'startTimer' }, t1 + 30_000);
+      expect(dupStart.ok).toBe(false);
+      expect(readLocalSnitchStore().exposures['12']?.jailEndAtMs).toBe(t1 + 16 * 60_000);
+
+      // 6. Post-timer setBail anchors to t1 (NOT t0!) and post-timer addMinutes shifts from t1
+      const postBail5 = await updateJailBailOrExtendInCloud('12', { type: 'setBail', paidCoins: 5 }, t1 + 60_000);
+      expect(postBail5.ok).toBe(true);
+      if (postBail5.ok) {
+        expect(postBail5.record.bailPaidCoins).toBe(5);
+        expect(postBail5.record.jailPenaltyMinutes).toBe(0);
+        expect(postBail5.record.jailEndAtMs).toBe(t1 + 10 * 60_000);
+      }
+      const postExt5 = await updateJailBailOrExtendInCloud('12', { type: 'addMinutes', deltaMinutes: 5 }, t1 + 90_000);
+      expect(postExt5.ok).toBe(true);
+      if (postExt5.ok) {
+        expect(postExt5.record.jailPenaltyMinutes).toBe(5);
+        expect(postExt5.record.jailEndAtMs).toBe(t1 + 15 * 60_000);
+      }
+
+      // 7. Batch start starts ONLY pending players (leaves already-running #12 untouched)
+      const t2 = t1 + 120_000;
+      const jailed14 = await forceJailPlayerInCloud('14', 'jailer', t2 - 5000);
+      expect(jailed14.ok).toBe(true);
+      const batch = await startAllPendingJailTimersInCloud(t2);
+      expect(batch).toEqual({ ok: true, startedCount: 1, startedSerials: ['14'] });
+      expect(readLocalSnitchStore().exposures['14']?.jailTimerStartedAtMs).toBe(t2);
+      expect(readLocalSnitchStore().exposures['14']?.jailEndAtMs).toBe(t2 + 10 * 60_000);
+      expect(readLocalSnitchStore().exposures['12']?.jailEndAtMs).toBe(t1 + 15 * 60_000);
+
+      // 8. Release preserves timer metadata; re-jail cleanly wipes stale jailEndAtMs/jailTimerStartedAtMs/bailPaidCoins
+      const released = await releaseJailedPlayerInCloud('12', 'jailer', t2 + 1000);
       expect(released.ok).toBe(true);
       const localAfterRelease = readLocalSnitchStore().exposures['12'];
       expect(localAfterRelease?.isJailed).toBe(false);
-      expect(localAfterRelease?.jailEndAtMs).toBe(t0 + 17 * 60_000);
-      expect(localAfterRelease?.bailPaidCoins).toBe(3);
-      expect(localAfterRelease?.jailPenaltyMinutes).toBe(7);
+      expect(localAfterRelease?.jailTimerStartedAtMs).toBe(t1);
+      expect(localAfterRelease?.jailEndAtMs).toBe(t1 + 15 * 60_000);
+      expect(localAfterRelease?.bailPaidCoins).toBe(5);
+      expect(localAfterRelease?.jailPenaltyMinutes).toBe(5);
+
+      const reJailed = await forceJailPlayerInCloud('12', 'jailer', t2 + 5000);
+      expect(reJailed.ok).toBe(true);
+      if (reJailed.ok) {
+        expect(reJailed.record.jailCount).toBe(2);
+        expect(reJailed.record.jailTimerStartedAtMs).toBeUndefined();
+        expect(reJailed.record.jailEndAtMs).toBeUndefined();
+        expect(reJailed.record.bailPaidCoins).toBeUndefined();
+        expect(reJailed.record.jailPenaltyMinutes).toBe(0);
+        expect(isJailRecordActive(reJailed.record, t2 + 24 * 3600_000)).toBe(true);
+      }
+
+      // 9. 5-hit snitch threshold enters Stage 1 pending lock (no jailEndAtMs)
+      let hitRec = null;
+      for (let i = 1; i <= 5; i += 1) {
+        hitRec = applyExposureIncrement(hitRec, {
+          targetCard: '20',
+          reporterCard: String(i),
+          nowMs: t0 + i * 1000,
+        }).next;
+      }
+      expect(hitRec?.isJailed).toBe(true);
+      expect(hitRec?.jailCount).toBe(1);
+      expect(hitRec?.jailTimerStartedAtMs).toBeUndefined();
+      expect(hitRec?.jailEndAtMs).toBeUndefined();
+      expect(getJailEndAtMs(hitRec)).toBeUndefined();
+      expect(isJailRecordActive(hitRec, t0 + 12 * 3600_000)).toBe(true);
     } finally {
       vi.unstubAllGlobals();
     }
+
+    // 10. Role-guard source checks: startTimer & batch start restricted to jailer/command
+    const gmLibSrc = fs.readFileSync(path.resolve(__dirname, '../lib/snitchSystemGm.ts'), 'utf8');
+    expect(gmLibSrc).toContain("if (action.type === 'startTimer') {\n      const auth = await ensureJailerOrCommandAuthReady();");
+    expect(gmLibSrc).toContain('export async function startAllPendingJailTimersInCloud');
+    const frontlineSrc = fs.readFileSync(path.resolve(__dirname, '../components/gm/FrontlineJailPanel.tsx'), 'utf8');
+    expect(frontlineSrc).toContain('isPendingTimer && canRelease');
+    expect(frontlineSrc).toContain('canRelease && pendingTimerList.length > 0');
+    expect(frontlineSrc).toContain("if (action.type === 'startTimer' && !canRelease) return;");
   });
 });
 
@@ -4410,6 +4500,54 @@ describe('N-30 砸瓦魯多 & N-31 葡萄酒 mechanics', () => {
     expect(merged.durationMs).toBe(480_000);
     expect(merged.extraDurationMs).toBe(180_000);
     expect(merged.zaWarudoPin).toBe('N-30-A');
+  });
+
+  it('resolves Za Warudo target by exact/partial player name, selectedSerial, and unbound numeric fallback', () => {
+    const players = [
+      { serial: '1', name: '小明', isBound: true },
+      { serial: '2', name: '小明同學', isBound: true },
+      { serial: '3', name: 'Alice', isBound: true },
+      { serial: '4', name: '尚未綁定姓名', isBound: false },
+    ];
+
+    // Exact match wins over substring match
+    expect(resolveZaWarudoTarget('小明', '', players)).toEqual({
+      ok: true,
+      player: players[0],
+    });
+
+    // Unique partial match resolves cleanly (case-insensitive)
+    expect(resolveZaWarudoTarget('ali', '', players)).toEqual({
+      ok: true,
+      player: players[2],
+    });
+
+    // Ambiguous partial match asks to pick from dropdown
+    const amb = resolveZaWarudoTarget('小', '', players);
+    expect(amb.ok).toBe(false);
+
+    // Explicit selectedSerial takes precedence over query text
+    expect(resolveZaWarudoTarget('小明', '2', players)).toEqual({
+      ok: true,
+      player: players[1],
+    });
+
+    // Numeric fallback works for unbound players
+    expect(resolveZaWarudoTarget('4', '', players)).toEqual({
+      ok: true,
+      player: players[3],
+    });
+
+    // Empty input rejected
+    expect(resolveZaWarudoTarget('   ', '', players).ok).toBe(false);
+
+    // UI source check: live player name subscription + optgroup dropdown
+    const panelSrc = fs.readFileSync(
+      path.resolve(__dirname, '../components/gm/ZaWarudoExtendPanel.tsx'),
+      'utf8',
+    );
+    expect(panelSrc).toContain('subscribeJailerOverview');
+    expect(panelSrc).toContain('<optgroup');
   });
 });
 

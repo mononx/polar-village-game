@@ -83,6 +83,7 @@ export interface SnitchExposureRecord {
   jailCount: number;
   jailedAtMs?: number;
   jailedBy?: string;
+  jailTimerStartedAtMs?: number;
   jailEndAtMs?: number;
   bailPaidCoins?: number;
   jailPenaltyMinutes?: number;
@@ -117,14 +118,11 @@ export function computeJailSentenceMinutes(paidCoins: number, extraPenaltyMinute
 }
 
 export function getJailEndAtMs(
-  rec: Pick<SnitchExposureRecord, 'jailedAtMs' | 'jailEndAtMs'> | null | undefined,
+  rec: Pick<SnitchExposureRecord, 'jailEndAtMs'> | null | undefined,
 ): number | undefined {
   if (!rec) return undefined;
   if (typeof rec.jailEndAtMs === 'number' && Number.isFinite(rec.jailEndAtMs) && rec.jailEndAtMs > 0) {
     return Math.floor(rec.jailEndAtMs);
-  }
-  if (typeof rec.jailedAtMs === 'number' && Number.isFinite(rec.jailedAtMs) && rec.jailedAtMs > 0) {
-    return Math.floor(rec.jailedAtMs) + JAIL_BASE_MINUTES * 60 * 1000;
   }
   return undefined;
 }
@@ -398,6 +396,12 @@ export function parseSnitchExposure(
     typeof obj.jailedBy === 'string' && obj.jailedBy.trim()
       ? obj.jailedBy.trim().slice(0, 32)
       : undefined;
+  const jailTimerStartedAtMs =
+    typeof obj.jailTimerStartedAtMs === 'number' &&
+    Number.isFinite(obj.jailTimerStartedAtMs) &&
+    obj.jailTimerStartedAtMs > 0
+      ? Math.floor(obj.jailTimerStartedAtMs)
+      : undefined;
   const jailEndAtMs =
     typeof obj.jailEndAtMs === 'number' && Number.isFinite(obj.jailEndAtMs) && obj.jailEndAtMs > 0
       ? Math.floor(obj.jailEndAtMs)
@@ -447,6 +451,7 @@ export function parseSnitchExposure(
     jailCount,
     ...(jailedAtMs !== undefined ? { jailedAtMs } : {}),
     ...(jailedBy ? { jailedBy } : {}),
+    ...(jailTimerStartedAtMs !== undefined ? { jailTimerStartedAtMs } : {}),
     ...(jailEndAtMs !== undefined ? { jailEndAtMs } : {}),
     ...(bailPaidCoins !== undefined ? { bailPaidCoins } : {}),
     ...(jailPenaltyMinutes !== undefined ? { jailPenaltyMinutes } : {}),
@@ -508,15 +513,14 @@ export function applyExposureIncrement(
   // Released players stay free at counts 5..9 until crossing 10.
   const crossedThreshold =
     Math.floor(nextCount / safeThreshold) > Math.floor(prevCount / safeThreshold);
-  const alreadyJailed = Boolean(current?.isJailed);
+  const alreadyJailed = Boolean(current && isJailRecordActive(current, nowMs));
   const shouldEnterJail = !alreadyJailed && crossedThreshold;
   const nextIsJailed = alreadyJailed || shouldEnterJail;
   const nextJailCount = (current?.jailCount ?? 0) + (shouldEnterJail ? 1 : 0);
   const nextJailedAtMs = shouldEnterJail ? nowMs : current?.jailedAtMs;
   const nextJailedBy = alreadyJailed ? current?.jailedBy : undefined;
-  const nextJailEndAtMs = shouldEnterJail
-    ? nowMs + JAIL_BASE_MINUTES * 60 * 1000
-    : current?.jailEndAtMs;
+  const nextJailTimerStartedAtMs = shouldEnterJail ? undefined : current?.jailTimerStartedAtMs;
+  const nextJailEndAtMs = shouldEnterJail ? undefined : current?.jailEndAtMs;
   const nextBailPaidCoins = shouldEnterJail ? undefined : current?.bailPaidCoins;
   const nextJailPenaltyMinutes = shouldEnterJail ? 0 : current?.jailPenaltyMinutes;
 
@@ -529,6 +533,9 @@ export function applyExposureIncrement(
       jailCount: nextJailCount,
       ...(nextJailedAtMs !== undefined ? { jailedAtMs: nextJailedAtMs } : {}),
       ...(nextJailedBy ? { jailedBy: nextJailedBy } : {}),
+      ...(nextJailTimerStartedAtMs !== undefined
+        ? { jailTimerStartedAtMs: nextJailTimerStartedAtMs }
+        : {}),
       ...(nextJailEndAtMs !== undefined ? { jailEndAtMs: nextJailEndAtMs } : {}),
       ...(nextBailPaidCoins !== undefined ? { bailPaidCoins: nextBailPaidCoins } : {}),
       ...(nextJailPenaltyMinutes !== undefined ? { jailPenaltyMinutes: nextJailPenaltyMinutes } : {}),
@@ -953,7 +960,7 @@ export async function submitSnitchAttemptInCloud(params: {
 
   if (!isLiveSyncConfigured()) {
     const store = readLocalSnitchStore();
-    if (store.exposures[normCard]?.isJailed) {
+    if (isJailRecordActive(store.exposures[normCard], nowMs)) {
       return {
         ok: false,
         reason: 'jailed',
@@ -1025,7 +1032,7 @@ export async function submitSnitchAttemptInCloud(params: {
     const myExpSnap = await get(ref(db, `${SNITCH_SYSTEM_ROOT}/exposures/${normCard}`)).catch(
       () => null,
     );
-    if (myExpSnap && parseSnitchExposure(normCard, myExpSnap.val())?.isJailed) {
+    if (myExpSnap && isJailRecordActive(parseSnitchExposure(normCard, myExpSnap.val()), nowMs)) {
       return {
         ok: false,
         reason: 'jailed',
@@ -1070,7 +1077,7 @@ export async function submitSnitchAttemptInCloud(params: {
         const afterExp = await get(ref(db, `${SNITCH_SYSTEM_ROOT}/exposures/${normCard}`)).catch(
           () => null,
         );
-        if (afterExp && parseSnitchExposure(normCard, afterExp.val())?.isJailed) {
+        if (afterExp && isJailRecordActive(parseSnitchExposure(normCard, afterExp.val()), nowMs)) {
           return {
             ok: false,
             reason: 'jailed',
