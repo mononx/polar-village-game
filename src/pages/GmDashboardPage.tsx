@@ -1635,7 +1635,7 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
     } else {
       audioFX.playVictory();
       setMaintenanceNotice(
-        '✅ 已完成開局前全場重設！玩家綁定、煤炭卡、砸瓦魯多加時、陣營指認／坐監、據點與投幣冷卻、拍賣、公告、兌獎、線索解鎖、暗號領取與道具使用次數均已清空／歸零，並已恢復為 R1 未反轉狀態（完整保留 296 張道具卡、陣營底牌、題庫與 /workspace 檔案）。',
+        '✅ 已完成開局前全場重設！玩家綁定、煤炭卡、砸瓦魯多加時、陣營指認／坐監、據點與投幣冷卻、拍賣、公告、兌獎、線索解鎖、暗號領取與道具使用次數均已清空／歸零，並已恢復為 R1 未反轉狀態（完整保留 296 張道具卡、陣營底牌（姓名已重置為預設村民編號）、題庫與 /workspace 檔案）。',
       );
       showToast('已完成開局前全場遊戲資料重設');
     }
@@ -2385,7 +2385,7 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
             onToast={showToast}
           />
 
-          {/* 1C. Snitch & Player Jail Status Overview (NO personal scores, NO release button) */}
+          {/* 1C. Snitch & Player Jail Status Overview (NO personal scores; Command GM can force-jail & release) */}
           <GmSnitchPanel
             syncConfigured={syncConfigured}
             liveStatus={liveStatus}

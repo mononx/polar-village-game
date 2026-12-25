@@ -3,12 +3,14 @@ import {
   AlertTriangle,
   ChevronDown,
   ChevronUp,
+  Clock,
   Cloud,
   Lock,
   RotateCcw,
   ShieldAlert,
   Sparkles,
   Trash2,
+  Unlock,
 } from 'lucide-react';
 import { audioFX } from '../../lib/audio';
 import { isLiveSyncConfigured } from '../../lib/firebaseConfig';
@@ -25,7 +27,12 @@ import {
 import {
   DEFAULT_SNITCH_CONFIG,
   DEFAULT_SNITCH_TARGET_COUNT,
+  JAIL_BAIL_REQUIRED_COINS,
+  JAIL_BASE_MINUTES,
   JAIL_THRESHOLD,
+  formatJailRemainingMMSS,
+  getJailEndAtMs,
+  isJailRecordActive,
   type SnitchAttemptRecord,
   type SnitchConfig,
   type SnitchExposureRecord,
@@ -36,13 +43,18 @@ import {
   clearAllSnitchSubmissionsInCloud,
   forceJailPlayerInCloud,
   randomizeAndSyncFactionsToCloud,
+  releaseJailedPlayerInCloud,
   resetPlayerSnitchInCloud,
   savePlayerFactionInCloud,
   subscribeGmSnitchOverview,
+  updateJailBailOrExtendInCloud,
   updatePlayerCountPreservingFactionsInCloud,
   updateSnitchRequiredCountInCloud,
   type GmFactionEntry,
+  type JailTimeUpdateAction,
 } from '../../lib/snitchSystemGm';
+
+const BAIL_COIN_OPTIONS = [5, 4, 3, 2, 1, 0] as const;
 
 export interface GmSnitchPanelProps {
   syncConfigured?: boolean;
@@ -68,7 +80,7 @@ type TableSort = 'exposed_desc' | 'card_asc';
 
 /**
  * Command GM snitch & jail status overview.
- * Strictly prohibits releasing jailed players — only Jailer (`jailer@polar-village.hk`) can release.
+ * Allows Command GM to force-jail, adjust bail/jail timer, and release jailed players.
  */
 export const GmSnitchPanel: React.FC<GmSnitchPanelProps> = ({
   syncConfigured: syncConfiguredProp,
@@ -105,13 +117,23 @@ export const GmSnitchPanel: React.FC<GmSnitchPanelProps> = ({
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [confirmClearAll, setConfirmClearAll] = useState<boolean>(false);
   const [confirmForceJailCard, setConfirmForceJailCard] = useState<string | null>(null);
+  const [confirmReleaseCard, setConfirmReleaseCard] = useState<string | null>(null);
+  const [serverNowMs, setServerNowMs] = useState<number>(() => Date.now() + serverTimeOffsetMs);
   const [feedback, setFeedback] = useState<{ ok: boolean; message: string } | null>(null);
 
   const serverTimeOffsetRef = useRef(serverTimeOffsetMs);
   serverTimeOffsetRef.current = serverTimeOffsetMs;
   const autoHealedConfigRef = useRef<boolean>(false);
+  const autoReleasedKeysRef = useRef<Set<string>>(new Set());
 
   const activePlayerCount = snitchConfig.playerCount;
+
+  useEffect(() => {
+    const tick = () => setServerNowMs(Date.now() + serverTimeOffsetRef.current);
+    tick();
+    const id = window.setInterval(tick, 1000);
+    return () => window.clearInterval(id);
+  }, [serverTimeOffsetMs]);
 
   useEffect(() => {
     setDraftPlayerCount(activePlayerCount);
@@ -155,6 +177,24 @@ export const GmSnitchPanel: React.FC<GmSnitchPanelProps> = ({
     });
   }, [syncConfigured, isCommand]);
 
+  // Auto-release jailed players in RTDB once their countdown expires (when Command GM is online)
+  useEffect(() => {
+    if (!isCommand) return;
+    for (const rec of Object.values(exposures)) {
+      if (!rec.isJailed) continue;
+      const endMs = getJailEndAtMs(rec);
+      if (endMs === undefined || serverNowMs < endMs) continue;
+      const key = `${rec.cardSerial}:${endMs}`;
+      if (autoReleasedKeysRef.current.has(key)) continue;
+      autoReleasedKeysRef.current.add(key);
+      void releaseJailedPlayerInCloud(rec.cardSerial, '倒數屆滿自動放監', serverNowMs).then((res) => {
+        if (!res.ok) {
+          autoReleasedKeysRef.current.delete(key);
+        }
+      });
+    }
+  }, [isCommand, exposures, serverNowMs]);
+
   useEffect(() => {
     if (!confirmClearAll) return;
     const id = window.setTimeout(() => setConfirmClearAll(false), 4000);
@@ -172,6 +212,12 @@ export const GmSnitchPanel: React.FC<GmSnitchPanelProps> = ({
     const id = window.setTimeout(() => setConfirmForceJailCard(null), 4000);
     return () => window.clearTimeout(id);
   }, [confirmForceJailCard]);
+
+  useEffect(() => {
+    if (!confirmReleaseCard) return;
+    const id = window.setTimeout(() => setConfirmReleaseCard(null), 4000);
+    return () => window.clearTimeout(id);
+  }, [confirmReleaseCard]);
 
   const factionMap = useMemo(() => {
     const m = new Map<string, GmFactionEntry>();
@@ -211,7 +257,6 @@ export const GmSnitchPanel: React.FC<GmSnitchPanelProps> = ({
     return (
       playerNames[cardSerial]?.trim() ||
       plotNameMap.get(cardSerial) ||
-      factionMap.get(cardSerial)?.playerName ||
       submissionMap.get(cardSerial)?.playerName ||
       `村民 ${cardSerial}`
     );
@@ -228,17 +273,19 @@ export const GmSnitchPanel: React.FC<GmSnitchPanelProps> = ({
           cardSerial,
           playerName: resolveName(cardSerial),
           faction: fac,
+          exposure: exp,
           exposedCount: exp?.exposedCount ?? 0,
-          isJailed: Boolean(exp?.isJailed),
+          isJailed: isJailRecordActive(exp, serverNowMs),
           jailCount: exp?.jailCount ?? 0,
           jailedAtMs: exp?.jailedAtMs,
           jailedBy: exp?.jailedBy,
+          jailEndAtMs: exp ? getJailEndAtMs(exp) : undefined,
           releasedAtMs: exp?.releasedAtMs,
           cluesCount: cluesCountMap.get(cardSerial) ?? 0,
           snitchStatus: sub?.reportStatus === 'used' ? ('used' as const) : ('unused' as const),
         };
       }),
-    [activePlayerCount, exposures, submissionMap, factionMap, playerNames, cluesCountMap, plotNameMap],
+    [activePlayerCount, exposures, submissionMap, factionMap, playerNames, cluesCountMap, plotNameMap, serverNowMs],
   );
 
   const currentVaultBlue = useMemo(() => baseRows.filter((r) => r.faction === 'blue').length, [baseRows]);
@@ -297,16 +344,69 @@ export const GmSnitchPanel: React.FC<GmSnitchPanelProps> = ({
     audioFX.playWarningTick();
     setFeedback({
       ok: true,
-      message: `已強制收押 ${formatPlayerLabel(cardSerial)}，對方手機將立即鎖定（需由獄卒釋放）。`,
+      message: `已強制收押 ${formatPlayerLabel(cardSerial)}，對方手機將立即鎖定（總控或獄卒可隨時釋放）。`,
     });
     onToast?.(`已收押 ${formatPlayerLabel(cardSerial)}`);
+  };
+
+  const handleReleasePlayer = async (cardSerial: string) => {
+    if (!isCommand || busyKey) return;
+    if (confirmReleaseCard !== cardSerial) {
+      audioFX.playWarningTick();
+      setConfirmReleaseCard(cardSerial);
+      return;
+    }
+    setConfirmReleaseCard(null);
+    setBusyKey(`release:${cardSerial}`);
+    setFeedback(null);
+    const res = await releaseJailedPlayerInCloud(
+      cardSerial,
+      roleShortTag ? `${roleShortTag} 釋放` : '總控 釋放',
+      Date.now() + serverTimeOffsetRef.current,
+    );
+    setBusyKey(null);
+    if (!res.ok) {
+      audioFX.playError();
+      setFeedback({ ok: false, message: res.error });
+      return;
+    }
+    audioFX.playVictory();
+    setFeedback({
+      ok: true,
+      message: `已釋放 ${formatPlayerLabel(cardSerial)}・${resolveName(cardSerial)}，對方手機已解除坐監封鎖！`,
+    });
+    onToast?.(`已釋放 ${formatPlayerLabel(cardSerial)}`);
+  };
+
+  const handleUpdateJailTime = async (cardSerial: string, action: JailTimeUpdateAction) => {
+    if (!isCommand || busyKey) return;
+    audioFX.playTick();
+    setBusyKey(`time:${cardSerial}`);
+    setFeedback(null);
+    const res = await updateJailBailOrExtendInCloud(
+      cardSerial,
+      action,
+      Date.now() + serverTimeOffsetRef.current,
+    );
+    setBusyKey(null);
+    if (!res.ok) {
+      audioFX.playError();
+      setFeedback({ ok: false, message: res.error });
+      return;
+    }
+    const label =
+      action.type === 'setBail'
+        ? `已結算 ${formatPlayerLabel(cardSerial)} 薑餅幣 $${action.paidCoins}/$${JAIL_BAIL_REQUIRED_COINS}（欠 $${JAIL_BAIL_REQUIRED_COINS - action.paidCoins} → +${JAIL_BAIL_REQUIRED_COINS - action.paidCoins} 分）`
+        : `已調整 ${formatPlayerLabel(cardSerial)} 刑期 ${action.deltaMinutes > 0 ? `+${action.deltaMinutes}` : action.deltaMinutes} 分鐘`;
+    setFeedback({ ok: true, message: label });
+    onToast?.(label);
   };
 
   const buildExistingNamesMap = (): Record<string, string> => {
     const existingNames: Record<string, string> = {};
     for (let n = 1; n <= MAX_PLAYER_COUNT; n += 1) {
       const serial = String(n);
-      const name = playerNames[serial]?.trim() || factionMap.get(serial)?.playerName?.trim();
+      const name = playerNames[serial]?.trim();
       if (name) existingNames[serial] = name;
     }
     return existingNames;
@@ -671,7 +771,7 @@ export const GmSnitchPanel: React.FC<GmSnitchPanelProps> = ({
               <span>陣營指認與玩家狀態總覽</span>
             </h3>
             <p className="text-[10.5px] text-[#9ebbb0] mt-0.5">
-              點擊紅／藍標籤可直接切換玩家陣營以配合實體卡（解除坐監僅限獄卒帳戶）
+              點擊紅／藍標籤可直接切換玩家陣營以配合實體卡；總控可收押、調整刑期或解除坐監
             </p>
           </div>
           <button
@@ -722,10 +822,21 @@ export const GmSnitchPanel: React.FC<GmSnitchPanelProps> = ({
                 ? 'bg-sky-950/80 border-sky-400/45 text-sky-200'
                 : 'bg-black/25 border-white/10 text-[#89a599]';
               const isConfirmingJail = confirmForceJailCard === row.cardSerial;
+              const isConfirmingRelease = confirmReleaseCard === row.cardSerial;
+              const isRowBusy =
+                busyKey === `jail:${row.cardSerial}` ||
+                busyKey === `release:${row.cardSerial}` ||
+                busyKey === `time:${row.cardSerial}`;
+              const remMs = row.jailEndAtMs !== undefined ? Math.max(0, row.jailEndAtMs - serverNowMs) : 0;
+              const isTimeUp = row.jailEndAtMs !== undefined && remMs <= 0;
+              const missingBail =
+                row.exposure?.bailPaidCoins !== undefined
+                  ? Math.max(0, JAIL_BAIL_REQUIRED_COINS - row.exposure.bailPaidCoins)
+                  : null;
               return (
                 <div
                   key={row.cardSerial}
-                  className={`rounded-xl border px-3 py-2.5 flex items-center justify-between gap-2 ${
+                  className={`rounded-xl border px-3 py-2.5 flex flex-col gap-2 ${
                     row.isJailed
                       ? 'bg-crimson-950/60 border-rose-400/55'
                       : row.exposedCount >= 3
@@ -733,100 +844,206 @@ export const GmSnitchPanel: React.FC<GmSnitchPanelProps> = ({
                       : 'bg-black/25 border-white/10'
                   }`}
                 >
-                  <div className="min-w-0 space-y-1">
-                    <div className="flex items-center gap-1.5 flex-wrap">
-                      <span className="font-mono font-extrabold text-gold-200">
-                        {formatPlayerLabel(row.cardSerial)}
-                      </span>
-                      <span className="font-bold text-white truncate max-w-[120px]">
-                        {row.playerName}
-                      </span>
-                      {isCommand ? (
-                        <button
-                          type="button"
-                          disabled={busyKey === `fac:${row.cardSerial}`}
-                          onClick={() =>
-                            void handleSetPlayerFaction(
-                              row.cardSerial,
-                              row.faction === 'red' ? 'blue' : 'red',
-                            )
-                          }
-                          title="點擊切換紅／藍陣營（配合實體卡）"
-                          className={`px-2 py-0.5 rounded border text-[10px] font-extrabold transition-colors active:scale-95 disabled:opacity-50 ${
-                            row.faction === 'red'
-                              ? 'bg-crimson-800/90 border-rose-400/60 text-rose-100'
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span className="font-mono font-extrabold text-gold-200">
+                          {formatPlayerLabel(row.cardSerial)}
+                        </span>
+                        <span className="font-bold text-white truncate max-w-[120px]">
+                          {row.playerName}
+                        </span>
+                        {isCommand ? (
+                          <button
+                            type="button"
+                            disabled={busyKey === `fac:${row.cardSerial}`}
+                            onClick={() =>
+                              void handleSetPlayerFaction(
+                                row.cardSerial,
+                                row.faction === 'red' ? 'blue' : 'red',
+                              )
+                            }
+                            title="點擊切換紅／藍陣營（配合實體卡）"
+                            className={`px-2 py-0.5 rounded border text-[10px] font-extrabold transition-colors active:scale-95 disabled:opacity-50 ${
+                              row.faction === 'red'
+                                ? 'bg-crimson-800/90 border-rose-400/60 text-rose-100'
+                                : row.faction === 'blue'
+                                ? 'bg-sky-900/90 border-sky-400/60 text-sky-100'
+                                : 'bg-black/40 border-white/20 text-[#9ebbb0]'
+                            }`}
+                          >
+                            {row.faction === 'red'
+                              ? '🔴 紅隊 ⇄'
                               : row.faction === 'blue'
-                              ? 'bg-sky-900/90 border-sky-400/60 text-sky-100'
-                              : 'bg-black/40 border-white/20 text-[#9ebbb0]'
-                          }`}
-                        >
-                          {row.faction === 'red'
-                            ? '🔴 紅隊 ⇄'
-                            : row.faction === 'blue'
-                            ? '🔵 藍隊 ⇄'
-                            : '未設（點擊設定）'}
-                        </button>
-                      ) : row.faction ? (
+                              ? '🔵 藍隊 ⇄'
+                              : '未設（點擊設定）'}
+                          </button>
+                        ) : row.faction ? (
+                          <span
+                            className={`px-1.5 py-0.5 rounded text-[9.5px] font-extrabold ${
+                              row.faction === 'red'
+                                ? 'bg-crimson-800/90 text-rose-100'
+                                : 'bg-sky-900/90 text-sky-100'
+                            }`}
+                          >
+                            {row.faction === 'red' ? '紅隊' : '藍隊'}
+                          </span>
+                        ) : (
+                          <span className="text-[9.5px] text-[#7e998e]">未設陣營</span>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-2 text-[10px] font-mono text-[#a6c2b6] flex-wrap">
+                        <span>線索 {row.cluesCount} 條</span>
                         <span
-                          className={`px-1.5 py-0.5 rounded text-[9.5px] font-extrabold ${
-                            row.faction === 'red'
-                              ? 'bg-crimson-800/90 text-rose-100'
-                              : 'bg-sky-900/90 text-sky-100'
-                          }`}
+                          className={
+                            row.snitchStatus === 'used' ? 'text-emerald-300 font-bold' : 'text-[#89a599]'
+                          }
                         >
-                          {row.faction === 'red' ? '紅隊' : '藍隊'}
+                          {row.snitchStatus === 'used' ? '已陣營指認' : '未陣營指認'}
                         </span>
-                      ) : (
-                        <span className="text-[9.5px] text-[#7e998e]">未設陣營</span>
-                      )}
+                        {row.isJailed && row.jailedAtMs ? (
+                          <span className="text-rose-200">
+                            入獄 {formatClockHMS(row.jailedAtMs).slice(0, 5)}
+                          </span>
+                        ) : row.releasedAtMs ? (
+                          <span className="text-emerald-200">
+                            曾釋放 {formatClockHMS(row.releasedAtMs).slice(0, 5)}
+                          </span>
+                        ) : null}
+                      </div>
                     </div>
-                    <div className="flex items-center gap-2 text-[10px] font-mono text-[#a6c2b6] flex-wrap">
-                      <span>線索 {row.cluesCount} 條</span>
-                      <span
-                        className={
-                          row.snitchStatus === 'used' ? 'text-emerald-300 font-bold' : 'text-[#89a599]'
-                        }
-                      >
-                        {row.snitchStatus === 'used' ? '已陣營指認' : '未陣營指認'}
+
+                    <div className="flex flex-col items-end gap-1.5 shrink-0">
+                      <span className={`px-2 py-0.5 rounded-lg border font-mono text-[11px] font-extrabold ${badgeClass}`}>
+                        {row.exposedCount}/{JAIL_THRESHOLD}
                       </span>
-                      {row.isJailed && row.jailedAtMs ? (
-                        <span className="text-rose-200">
-                          入獄 {formatClockHMS(row.jailedAtMs).slice(0, 5)}
-                        </span>
-                      ) : row.releasedAtMs ? (
-                        <span className="text-emerald-200">
-                          曾釋放 {formatClockHMS(row.releasedAtMs).slice(0, 5)}
-                        </span>
-                      ) : null}
+                      {row.isJailed ? (
+                        isCommand ? (
+                          <button
+                            type="button"
+                            disabled={isRowBusy}
+                            onClick={() => void handleReleasePlayer(row.cardSerial)}
+                            className={`min-h-[34px] px-2.5 py-1 rounded-lg text-[10.5px] font-extrabold border whitespace-nowrap inline-flex items-center gap-1 transition-all active:scale-95 disabled:opacity-50 ${
+                              isConfirmingRelease
+                                ? 'bg-amber-400 border-amber-200 text-pine-950 shadow'
+                                : 'bg-emerald-700 hover:bg-emerald-600 border-emerald-300/80 text-white'
+                            }`}
+                          >
+                            <Unlock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                            <span>
+                              {busyKey === `release:${row.cardSerial}`
+                                ? '釋放中…'
+                                : isConfirmingRelease
+                                ? '再點確認釋放'
+                                : '解除坐監'}
+                            </span>
+                          </button>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-rose-950/90 border border-rose-400/55 text-[10px] font-extrabold text-rose-200 whitespace-nowrap">
+                            <Lock className="w-3 h-3 shrink-0" aria-hidden="true" />
+                            <span>坐監中</span>
+                          </span>
+                        )
+                      ) : (
+                        isCommand && (
+                          <button
+                            type="button"
+                            disabled={isRowBusy}
+                            onClick={() => void handleForceJailPlayer(row.cardSerial)}
+                            className={`min-h-[34px] px-2.5 py-1 rounded-lg text-[10.5px] font-extrabold border whitespace-nowrap ${
+                              isConfirmingJail
+                                ? 'bg-amber-400 border-amber-200 text-pine-950'
+                                : 'bg-crimson-800/90 border-rose-400/60 text-rose-100'
+                            }`}
+                          >
+                            {isConfirmingJail ? '再點確認收押' : '強制坐監'}
+                          </button>
+                        )
+                      )}
                     </div>
                   </div>
 
-                  <div className="flex flex-col items-end gap-1.5 shrink-0">
-                    <span className={`px-2 py-0.5 rounded-lg border font-mono text-[11px] font-extrabold ${badgeClass}`}>
-                      {row.exposedCount}/{JAIL_THRESHOLD}
-                    </span>
-                    {row.isJailed ? (
-                      <span className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-rose-950/90 border border-rose-400/55 text-[10px] font-extrabold text-rose-200 whitespace-nowrap">
-                        <Lock className="w-3 h-3 shrink-0" aria-hidden="true" />
-                        <span>🔒 坐監中（需由獄卒釋放）</span>
-                      </span>
-                    ) : (
-                      isCommand && (
-                        <button
-                          type="button"
-                          disabled={busyKey === `jail:${row.cardSerial}`}
-                          onClick={() => void handleForceJailPlayer(row.cardSerial)}
-                          className={`min-h-[34px] px-2.5 py-1 rounded-lg text-[10.5px] font-extrabold border whitespace-nowrap ${
-                            isConfirmingJail
-                              ? 'bg-amber-400 border-amber-200 text-pine-950'
-                              : 'bg-crimson-800/90 border-rose-400/60 text-rose-100'
+                  {row.isJailed && isCommand && row.exposure && (
+                    <div className="rounded-xl bg-black/35 border border-rose-400/35 p-2.5 space-y-2 text-[11px]">
+                      <div className="flex items-center justify-between gap-2 flex-wrap">
+                        <span
+                          className={`inline-flex items-center gap-1 font-mono tabular-nums font-extrabold ${
+                            isTimeUp ? 'text-emerald-200' : 'text-amber-200'
                           }`}
                         >
-                          {isConfirmingJail ? '再點確認收押' : '強制坐監'}
-                        </button>
-                      )
-                    )}
-                  </div>
+                          <Clock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                          <span>{isTimeUp ? '刑期已滿（已自動放監）' : `剩餘 ${formatJailRemainingMMSS(remMs)}`}</span>
+                        </span>
+                        <span className="font-mono text-[10px] text-rose-100/85">
+                          預計 {formatClockHMS(row.jailEndAtMs)}
+                          {row.exposure.jailPenaltyMinutes && row.exposure.jailPenaltyMinutes > 0
+                            ? `（加罰+${row.exposure.jailPenaltyMinutes}分）`
+                            : ''}
+                        </span>
+                      </div>
+
+                      <div className="space-y-1">
+                        <div className="text-[10px] font-bold text-[#d5e3dc]">
+                          結算 ${JAIL_BAIL_REQUIRED_COINS} 薑餅幣（基本 {JAIL_BASE_MINUTES} 分・每欠 $1 加罰 1 分）
+                          {row.exposure.bailPaidCoins !== undefined && (
+                            <span className="ml-1 font-mono text-gold-200">
+                              ｜已付 ${row.exposure.bailPaidCoins}
+                              {missingBail && missingBail > 0 ? `（欠$${missingBail}）` : '（已清）'}
+                            </span>
+                          )}
+                        </div>
+                        <div className="grid grid-cols-6 gap-1">
+                          {BAIL_COIN_OPTIONS.map((coins) => {
+                            const active = row.exposure?.bailPaidCoins === coins;
+                            const penalty = JAIL_BAIL_REQUIRED_COINS - coins;
+                            return (
+                              <button
+                                key={coins}
+                                type="button"
+                                disabled={isRowBusy}
+                                onClick={() =>
+                                  void handleUpdateJailTime(row.cardSerial, {
+                                    type: 'setBail',
+                                    paidCoins: coins,
+                                  })
+                                }
+                                className={`min-h-[34px] px-1 rounded-lg border font-mono text-[10px] font-extrabold leading-tight flex flex-col items-center justify-center active:scale-95 disabled:opacity-45 ${
+                                  active
+                                    ? 'bg-gold-400 text-pine-950 border-gold-200'
+                                    : 'bg-pine-950/75 text-gold-100 border-gold-500/35 hover:border-gold-300/70'
+                                }`}
+                              >
+                                <span>${coins}</span>
+                                <span className={`text-[8.5px] ${active ? 'text-pine-900' : 'text-amber-300/90'}`}>
+                                  {penalty === 0 ? '10分' : `+${penalty}分`}
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-[10px] font-bold text-[#c7dbd2] shrink-0">加時調整：</span>
+                        {([1, 5, -1] as const).map((delta) => (
+                          <button
+                            key={delta}
+                            type="button"
+                            disabled={isRowBusy}
+                            onClick={() =>
+                              void handleUpdateJailTime(row.cardSerial, {
+                                type: 'addMinutes',
+                                deltaMinutes: delta,
+                              })
+                            }
+                            className="flex-1 min-h-[32px] rounded-lg pv-well border border-white/20 hover:border-gold-400/55 font-mono text-[10.5px] font-extrabold text-white active:scale-95 disabled:opacity-45"
+                          >
+                            {delta > 0 ? `+${delta} 分` : `${delta} 分`}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                 </div>
               );
             })

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { BookOpen, Clock, Lock, Megaphone, ScrollText, ShieldAlert } from 'lucide-react';
+import { BookOpen, Clock, KeyRound, Lock, Megaphone, ScrollText, ShieldAlert } from 'lucide-react';
 import {
   JAIL_BAIL_REQUIRED_COINS,
   JAIL_BASE_MINUTES,
@@ -19,7 +19,7 @@ export interface JailLockoutModalProps {
   bailPaidCoins?: number;
   jailPenaltyMinutes?: number;
   serverTimeOffsetMs?: number;
-  onGoToInfo: (hash: '#/' | '#/clues') => void;
+  onGoToInfo: (hash: '#/' | '#/clues' | '#/riddle') => void;
   onGoToAnnouncements: () => void;
 }
 
@@ -175,7 +175,7 @@ export const JailLockoutModal: React.FC<JailLockoutModalProps> = ({
 
         <div className="rounded-2xl bg-rose-950/75 border border-rose-400/40 px-3.5 py-2.5 text-[11px] text-rose-100 leading-relaxed space-y-1">
           <div className="font-extrabold text-amber-200">
-            ⛔ 已強制鎖死：進行任務／道具查詢與使用／陣營指認／暗號輸入
+            ⛔ 已強制鎖死：進行任務／道具查詢與使用／陣營指認
           </div>
           <div>
             重新整理網頁（F5）仍會維持封鎖。請立即前往監獄向獄卒報到，結算薑餅幣與刑期後，待獄卒按下「一鍵解鎖」即可自動恢復。
@@ -187,7 +187,7 @@ export const JailLockoutModal: React.FC<JailLockoutModalProps> = ({
 
         <div className="space-y-2 pt-1">
           <div className="text-[11px] font-bold text-rose-200/90">
-            坐監期間僅可唯讀查閱以下資訊：
+            坐監期間仍可使用終端破譯與查閱以下資訊：
           </div>
           <div className="grid grid-cols-2 gap-2">
             <button
@@ -206,15 +206,23 @@ export const JailLockoutModal: React.FC<JailLockoutModalProps> = ({
               <ScrollText className="w-4 h-4 text-gold-200 shrink-0" aria-hidden="true" />
               <span>線索冊</span>
             </button>
+            <button
+              type="button"
+              onClick={() => onGoToInfo('#/riddle')}
+              className="min-h-[46px] px-3 py-2 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-300/50 text-xs font-extrabold text-amber-100 flex items-center justify-center gap-1.5 active:scale-95 transition-transform"
+            >
+              <KeyRound className="w-4 h-4 text-amber-200 shrink-0" aria-hidden="true" />
+              <span>終端破譯</span>
+            </button>
+            <button
+              type="button"
+              onClick={onGoToAnnouncements}
+              className="min-h-[46px] px-3 py-2 rounded-xl bg-white/10 hover:bg-white/15 border border-white/25 text-xs font-extrabold text-gold-200 flex items-center justify-center gap-1.5 active:scale-95 transition-transform"
+            >
+              <Megaphone className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span>公告欄</span>
+            </button>
           </div>
-          <button
-            type="button"
-            onClick={onGoToAnnouncements}
-            className="w-full min-h-[46px] px-3 py-2 rounded-xl bg-white/10 hover:bg-white/15 border border-white/25 text-xs font-extrabold text-gold-200 flex items-center justify-center gap-1.5 active:scale-95 transition-transform"
-          >
-            <Megaphone className="w-4 h-4 shrink-0" aria-hidden="true" />
-            <span>查看公告欄（唯讀）</span>
-          </button>
         </div>
       </div>
     </div>

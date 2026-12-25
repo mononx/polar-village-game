@@ -120,7 +120,8 @@ export function getStaffCloudRole(
 }
 
 export function canUserOperateJailer(user: LiveAuthUser | null): boolean {
-  return getStaffCloudRole(user) === 'jailer';
+  const role = getStaffCloudRole(user);
+  return role === 'jailer' || role === 'command';
 }
 
 export function canUserForceJail(user: LiveAuthUser | null): boolean {

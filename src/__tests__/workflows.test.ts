@@ -231,6 +231,7 @@ import {
   writeLocalSnitchStore,
 } from '../lib/snitchSystem';
 import {
+  clearAllSnitchSubmissionsInCloud,
   forceJailPlayerInCloud,
   parseAllSnitchAttempts,
   parseAllSnitchExposures,
@@ -2785,7 +2786,7 @@ describe('Workflow 13: Face-to-Face Item Confirmation, Urgent Timer Visuals, Num
     expect(parsed.rules.itemSystem.secretItems.$secretPin['.write']).toContain('isJailed');
     expect(parsed.rules.itemSystem.usageLogs.$logId['.write']).toContain('isJailed');
     expect(parsed.rules.itemSystem.effectEvents.$eventId['.write']).toContain('isJailed');
-    expect(parsed.rules.secretRiddles.claims.$cardSerial.$riddleId['.write']).toContain('isJailed');
+    expect(parsed.rules.secretRiddles.claims.$cardSerial.$riddleId['.write']).not.toContain('isJailed');
     expect(parsed.rules.snitchSystem.exposures.$targetCard['.read']).toBe('auth != null');
     expect(parsed.rules.snitchSystem.exposures.$targetCard.exposedCount['.validate']).toContain('data.val() + 1');
     expect(parsed.rules.snitchSystem.exposures.$targetCard['.write']).toContain('staff@polar-village.hk');
@@ -2807,15 +2808,23 @@ describe('Workflow 13: Face-to-Face Item Confirmation, Urgent Timer Visuals, Num
     expect(jailedValidate).toContain('releasedAtMs');
     expect(parsed.rules.snitchSystem.exposures.$targetCard.exposedBy.$reporterKey['.validate']).toContain('player_');
 
-    // UI isolation: GmSnitchPanel must NEVER release jailed players; FrontlineJailPanel gates release on canRelease
+    // UI isolation: GmSnitchPanel and FrontlineJailPanel gate release properly; stale gmFactions names never leak
     const gmSnitchSrc = fs.readFileSync(path.resolve(__dirname, '../components/gm/GmSnitchPanel.tsx'), 'utf8');
-    expect(gmSnitchSrc).not.toContain('releaseJailedPlayerInCloud');
-    expect(gmSnitchSrc).toContain('🔒 坐監中（需由獄卒釋放）');
+    expect(gmSnitchSrc).toContain('releaseJailedPlayerInCloud');
+    expect(gmSnitchSrc).toContain('解除坐監');
     expect(gmSnitchSrc).toContain('強制坐監');
+    expect(gmSnitchSrc).not.toContain('factionMap.get(cardSerial)?.playerName');
     const frontlineSrc = fs.readFileSync(path.resolve(__dirname, '../components/gm/FrontlineJailPanel.tsx'), 'utf8');
     expect(frontlineSrc).toContain('canRelease');
     expect(frontlineSrc).toContain('一鍵解除坐監');
-    expect(frontlineSrc).toContain('需由獄卒釋放');
+    expect(frontlineSrc).toContain('需由總控或獄卒釋放');
+
+    // snitchSystemGm contracts: GM+Jailer can release (not jailer-only), reset clears cached gmFactions names while keeping factions
+    const snitchGmSrc = fs.readFileSync(path.resolve(__dirname, '../lib/snitchSystemGm.ts'), 'utf8');
+    expect(snitchGmSrc).toContain('ensureJailerOrCommandAuthReady');
+    expect(snitchGmSrc).not.toContain('ensureJailerOnlyAuthReady');
+    expect(snitchGmSrc).toContain('gmFactions/${serial}');
+    expect(snitchGmSrc).toContain('playerName: `村民 ${serial}`');
 
     // Zero 破曉 & zero plaintext PINs in new/refactored components
     for (const rel of [
@@ -2830,6 +2839,69 @@ describe('Workflow 13: Face-to-Face Item Confirmation, Urgent Timer Visuals, Num
       expect(content, `${rel} must not contain 破曉`).not.toContain('破曉');
       expect(content, `${rel} must not contain PIN 20261226`).not.toContain('20261226');
       expect(content, `${rel} must not contain PIN 660125`).not.toContain('660125');
+    }
+  });
+
+  it('clears attempts, submissions, exposures, and roster names in offline reset while preserving faction assignments', async () => {
+    const lsMap = new Map<string, string>();
+    vi.stubGlobal('localStorage', {
+      getItem: (k: string) => lsMap.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        lsMap.set(k, v);
+      },
+      removeItem: (k: string) => {
+        lsMap.delete(k);
+      },
+    });
+    try {
+      const store = readLocalSnitchStore();
+      store.factions = { '1': 'red', '2': 'blue', '3': 'red' };
+      store.rosterNames = { '1': '舊測試甲', '2': '舊測試乙' };
+      store.submissions = {
+        '1': {
+          cardSerial: '1',
+          playerName: '舊測試甲',
+          ownerUid: 'uid_1',
+          reportStatus: 'used',
+          requiredCount: 3,
+          submittedAtMs: 1_765_820_000_000,
+        },
+      };
+      store.attempts = {
+        '1': {
+          cardSerial: '1',
+          playerName: '舊測試甲',
+          ownerUid: 'uid_1',
+          requiredCount: 3,
+          picks: [{ targetCard: '2', guessedFaction: 'blue' }],
+          submittedAtMs: 1_765_820_000_000,
+        },
+      };
+      store.exposures = {
+        '2': {
+          cardSerial: '2',
+          playerId: 'player_2',
+          exposedCount: 5,
+          isJailed: true,
+          jailCount: 1,
+          isExposedPunished: true,
+          exposedBy: { player_1: true },
+          updatedAtMs: 1_765_820_000_000,
+        },
+      };
+      writeLocalSnitchStore(store);
+
+      const res = await clearAllSnitchSubmissionsInCloud();
+      expect(res).toEqual({ ok: true });
+
+      const after = readLocalSnitchStore();
+      expect(after.factions).toEqual({ '1': 'red', '2': 'blue', '3': 'red' });
+      expect(after.rosterNames).toEqual({});
+      expect(after.submissions).toEqual({});
+      expect(after.attempts).toEqual({});
+      expect(after.exposures).toEqual({});
+    } finally {
+      vi.unstubAllGlobals();
     }
   });
 });

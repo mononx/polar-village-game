@@ -514,49 +514,27 @@ export const NavBar: React.FC<NavBarProps> = ({
 
             <button
               type="button"
-              disabled={jailLocked}
               onClick={() =>
                 navigateAndClose(isGmMode ? '#/gm?tab=ops&sub=riddles' : '#/riddle', !isGmMode)
               }
-              className={
-                jailLocked
-                  ? lockedTileClass
-                  : 'w-full min-h-[58px] rounded-2xl pv-gold-card pv-tile px-4 py-3 flex items-center justify-between gap-3 text-left'
-              }
+              className="w-full min-h-[58px] rounded-2xl pv-gold-card pv-tile px-4 py-3 flex items-center justify-between gap-3 text-left"
             >
               <div className="flex items-center gap-3 min-w-0">
-                <span
-                  className={`w-10 h-10 rounded-xl border flex items-center justify-center shrink-0 ${
-                    jailLocked
-                      ? 'bg-black/30 border-white/15 text-[#8ea99d]'
-                      : 'bg-amber-400/15 border-amber-400/40 text-amber-200'
-                  }`}
-                >
-                  {jailLocked ? (
-                    <Lock className="w-5 h-5" aria-hidden="true" />
-                  ) : (
-                    <KeyRound className="w-5 h-5" aria-hidden="true" />
-                  )}
+                <span className="w-10 h-10 rounded-xl border flex items-center justify-center shrink-0 bg-amber-400/15 border-amber-400/40 text-amber-200">
+                  <KeyRound className="w-5 h-5" aria-hidden="true" />
                 </span>
                 <div className="min-w-0">
                   <div className="font-serif text-[15px] font-extrabold text-gold-200 flex items-center gap-1.5 flex-wrap">
                     <span>4. 終端破譯</span>
-                    {jailLocked && (
-                      <span className="px-2 py-0.5 rounded-full border text-[10px] font-mono bg-crimson-900/90 border-rose-400/60 text-rose-200">
-                        坐監封鎖
-                      </span>
-                    )}
                   </div>
                   <div className="text-[11px] text-[#bfd7cd] leading-snug">
-                    {jailLocked
-                      ? '坐監期間禁止輸入暗號'
-                      : isGmMode
+                    {isGmMode
                       ? '新增與管理暗號題庫與發獎紀錄'
                       : '聆聽低語中的暗號，窺探被掩埋的真相。'}
                   </div>
                 </div>
               </div>
-              {!jailLocked && <ChevronRight className="w-4 h-4 text-amber-300 shrink-0" aria-hidden="true" />}
+              <ChevronRight className="w-4 h-4 text-amber-300 shrink-0" aria-hidden="true" />
             </button>
 
             {isGmMode && (

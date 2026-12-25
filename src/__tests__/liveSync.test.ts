@@ -349,7 +349,7 @@ describe('2-Tier Staff Auth Roles & Multi-Staff Dusk Auction Sync', () => {
       getStaffCloudRole({ uid: '4', email: 'editor@polar-village.hk' }, 'gm@polar-village.hk'),
     ).toBe('none');
 
-    // Strictly ONLY jailer may release jailed players
+    // Jailer and Command GM may release jailed players; staff/editor/anon remain blocked
     expect(canUserOperateJailer(null)).toBe(false);
     expect(canUserOperateJailer({ uid: 'a', email: 'staff@polar-village.hk' })).toBe(false);
     expect(canUserOperateJailer({ uid: 'e', email: 'editor@polar-village.hk' })).toBe(false);
@@ -357,7 +357,7 @@ describe('2-Tier Staff Auth Roles & Multi-Staff Dusk Auction Sync', () => {
       false,
     );
     expect(canUserOperateJailer({ uid: 'j', email: 'JAILER@POLAR-VILLAGE.HK' })).toBe(true);
-    expect(canUserOperateJailer({ uid: 'g', email: 'gm@polar-village.hk' })).toBe(false);
+    expect(canUserOperateJailer({ uid: 'g', email: 'gm@polar-village.hk' })).toBe(true);
 
     // ALL management accounts (gm, staff, jailer) may force-jail
     expect(canUserForceJail(null)).toBe(false);

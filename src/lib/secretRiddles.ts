@@ -20,7 +20,6 @@ import {
   isValidCardSerialFormat,
   normalizeCardSerial,
 } from './playerIdentity';
-import { checkPlayerJailedInCloud, isPlayerJailedInLocalStore } from './snitchSystem';
 
 export const SECRET_RIDDLES_ROOT = 'secretRiddles';
 export const RIDDLE_COOLDOWN_MS = 3000;
@@ -367,12 +366,6 @@ export async function submitSecretRiddleAnswer(params: {
 
   // Offline / Local simulation mode
   if (!isLiveSyncConfigured()) {
-    if (isPlayerJailedInLocalStore(normCard)) {
-      return {
-        status: 'error',
-        error: '🚨 你目前正在坐監封鎖期間，無法使用暗號功能，請等待獄卒解除封鎖。',
-      };
-    }
     const store = readLocalRiddlesStore();
     const matched = Object.values(store.gmList).find(
       (r) => r.active && r.normalizedCodes.includes(normalized),
@@ -499,12 +492,6 @@ export async function submitSecretRiddleAnswer(params: {
   });
   if (!bindRes.ok) {
     return { status: 'error', error: bindRes.error };
-  }
-  if (await checkPlayerJailedInCloud(normCard)) {
-    return {
-      status: 'error',
-      error: '🚨 你目前正在坐監封鎖期間，無法使用暗號功能，請等待獄卒解除封鎖。',
-    };
   }
 
   try {

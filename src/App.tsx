@@ -866,7 +866,6 @@ export const App: React.FC = () => {
     route.view === 'physical' ||
     route.view === 'items' ||
     route.view === 'snitch' ||
-    route.view === 'riddle' ||
     route.view === 'verify';
 
   const jailLockoutModal =

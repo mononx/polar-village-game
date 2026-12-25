@@ -3,7 +3,7 @@ import { isLiveSyncConfigured } from './firebaseConfig';
 import {
   ensureAnyManagementAuthReady,
   ensureCommandAuthReady,
-  ensureJailerOnlyAuthReady,
+  ensureJailerOrCommandAuthReady,
   formatLiveSyncErrorZh,
   getFirebaseDatabaseLazy,
   runTransactionWithLiveSeed,
@@ -384,7 +384,7 @@ export function subscribeJailerOverview(callbacks: {
 /**
  * Releases a jailed player (`isJailed: false`, records `releasedAtMs` & `releasedBy`)
  * WITHOUT resetting `exposedCount`, `exposedBy`, or `jailCount`.
- * STRICTLY restricted to Jailer (`jailer@polar-village.hk`) — Command GM and Staff cannot release.
+ * Allowed for Jailer (`jailer@polar-village.hk`) and Command GM (`gm@polar-village.hk`); frontline Staff (`staff@polar-village.hk`) cannot release.
  */
 export async function releaseJailedPlayerInCloud(
   cardSerial: string,
@@ -418,9 +418,9 @@ export async function releaseJailedPlayerInCloud(
   }
 
   try {
-    const auth = await ensureJailerOnlyAuthReady();
+    const auth = await ensureJailerOrCommandAuthReady();
     if (!auth.ok) {
-      return { ok: false, error: '僅限獄卒帳號（jailer@polar-village.hk）可解除坐監，總控與一般關主無權釋放' };
+      return { ok: false, error: '僅限獄卒（jailer@polar-village.hk）或總控（gm@polar-village.hk）帳號可解除坐監，一般關主無權釋放' };
     }
     const [db, { ref }] = await Promise.all([
       getFirebaseDatabaseLazy(),
@@ -1103,16 +1103,35 @@ export async function clearAllSnitchSubmissionsInCloud(): Promise<
     if (!staffAuth.ok) {
       return { ok: false, error: '請先登入總控雲端帳號後再清空全部陣營指認紀錄' };
     }
-    const [db, { ref, update }] = await Promise.all([
+    const [db, { get, ref, update }] = await Promise.all([
       getFirebaseDatabaseLazy(),
       import('firebase/database'),
     ]);
-    await update(ref(db, SNITCH_SYSTEM_ROOT), {
+    const patch: Record<string, unknown> = {
       attempts: null,
       submissions: null,
       exposures: null,
       roster: null,
-    });
+    };
+    const gmFactionsSnap = await get(ref(db, `${SNITCH_SYSTEM_ROOT}/gmFactions`));
+    const rawFactions = gmFactionsSnap.val();
+    const ts = Date.now();
+    if (rawFactions && typeof rawFactions === 'object' && !Array.isArray(rawFactions)) {
+      for (const [k, v] of Object.entries(rawFactions as Record<string, unknown>)) {
+        if (!isCanonicalCardSerialKey(k) || !v || typeof v !== 'object' || Array.isArray(v)) continue;
+        const serial = normalizeCardSerial(k);
+        const faction = sanitizeSnitchFaction((v as Record<string, unknown>).faction);
+        if (isValidCardSerialFormat(serial) && faction) {
+          patch[`gmFactions/${serial}`] = {
+            cardSerial: serial,
+            playerName: `村民 ${serial}`,
+            faction,
+            updatedAtMs: ts,
+          };
+        }
+      }
+    }
+    await update(ref(db, SNITCH_SYSTEM_ROOT), patch);
     return { ok: true };
   } catch (err) {
     return { ok: false, error: formatLiveSyncErrorZh(err) };

@@ -188,7 +188,7 @@ export const FrontlineJailPanel: React.FC<FrontlineJailPanelProps> = ({
       return;
     }
     audioFX.playWarningTick();
-    const msg = `已強制坐監 ${formatPlayerLabel(cardSerial)}・${resolvePlayerName(cardSerial)}，對方手機已鎖定（需由獄卒釋放）。`;
+    const msg = `已強制坐監 ${formatPlayerLabel(cardSerial)}・${resolvePlayerName(cardSerial)}，對方手機已鎖定（需由總控或獄卒釋放）。`;
     setFeedback({ ok: true, message: msg });
     onToast?.(`已收押 ${formatPlayerLabel(cardSerial)}`);
   };
@@ -336,7 +336,7 @@ export const FrontlineJailPanel: React.FC<FrontlineJailPanelProps> = ({
               <span>尚未登入工作人員雲端帳號</span>
             </div>
             <div className="text-[11px] text-sky-200/85">
-              登入後可查詢玩家狀態與執行強制坐監（僅限獄卒帳號可解除坐監）。
+              登入後可查詢玩家狀態與執行強制坐監（僅限總控或獄卒帳號可解除坐監）。
             </div>
           </div>
           {onOpenCloudLogin && (
@@ -497,7 +497,7 @@ export const FrontlineJailPanel: React.FC<FrontlineJailPanelProps> = ({
             ) : (
               <div className="rounded-xl bg-rose-950/90 border border-rose-400/50 px-3 py-2 text-center text-[11px] font-extrabold text-rose-200 flex items-center justify-center gap-1.5">
                 <Lock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                <span>🔒 坐監中（需由獄卒釋放）</span>
+                <span>🔒 坐監中（需由總控或獄卒釋放）</span>
               </div>
             )}
           </div>
@@ -512,7 +512,7 @@ export const FrontlineJailPanel: React.FC<FrontlineJailPanelProps> = ({
             <span>正在坐監名單總覽（{jailedList.length}）</span>
           </h2>
           <span className="text-[10.5px] font-bold text-[#9ebbb0]">
-            {canRelease ? '獄卒專屬放監' : '僅限獄卒釋放'}
+            {canRelease ? '可執行放監' : '僅限總控或獄卒釋放'}
           </span>
         </div>
 
@@ -551,7 +551,7 @@ export const FrontlineJailPanel: React.FC<FrontlineJailPanelProps> = ({
                     {!canRelease && (
                       <span className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-rose-950/90 border border-rose-400/50 text-[10px] font-extrabold text-rose-200 shrink-0 whitespace-nowrap">
                         <Lock className="w-3 h-3 shrink-0" aria-hidden="true" />
-                        <span>需由獄卒釋放</span>
+                        <span>需由總控或獄卒釋放</span>
                       </span>
                     )}
                   </div>

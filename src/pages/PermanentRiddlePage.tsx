@@ -160,7 +160,7 @@ export const PermanentRiddlePage: React.FC<PermanentRiddlePageProps> = ({
 
   const handleSubmitRiddle = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!effectiveIdentity || submitting || cooldownSecLeft > 0 || (isPlayerJailed && !isGmMode)) return;
+    if (!effectiveIdentity || submitting || cooldownSecLeft > 0) return;
 
     audioFX.unlock();
     const raw = answerInput;

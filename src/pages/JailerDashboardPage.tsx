@@ -13,6 +13,7 @@ import { audioFX } from '../lib/audio';
 import { getFirebaseConfig, isLiveSyncConfigured } from '../lib/firebaseConfig';
 import {
   canUserOperateJailer,
+  getStaffCloudRole,
   signInStaffCloud,
   subscribeStaffCloudAuth,
   type LiveAuthUser,
@@ -115,6 +116,7 @@ export const JailerDashboardPage: React.FC<JailerDashboardPageProps> = ({
   }, [syncConfigured]);
 
   const authorized = syncConfigured ? canUserOperateJailer(authUser) : localUnlocked;
+  const actorRoleLabel = getStaffCloudRole(authUser) === 'command' ? '總控' : '獄卒';
 
   useEffect(() => {
     if (!authorized) {
@@ -262,7 +264,7 @@ export const JailerDashboardPage: React.FC<JailerDashboardPageProps> = ({
     if (!canUserOperateJailer(res.user)) {
       audioFX.playError();
       setLoginError(
-        `此帳號（${res.user.email}）沒有獄卒解除坐監權限；請使用獄卒專屬帳號（${defaultJailerEmail}）。`,
+        `此帳號（${res.user.email}）沒有解除坐監權限；請使用獄卒（${defaultJailerEmail}）或總控帳號。`,
       );
       return;
     }
@@ -300,7 +302,7 @@ export const JailerDashboardPage: React.FC<JailerDashboardPageProps> = ({
     setBusyCard(rec.cardSerial);
     const res = await releaseJailedPlayerInCloud(
       rec.cardSerial,
-      '獄卒',
+      actorRoleLabel,
       Date.now() + serverTimeOffsetRef.current,
     );
     setBusyCard(null);
@@ -324,7 +326,7 @@ export const JailerDashboardPage: React.FC<JailerDashboardPageProps> = ({
     setBusyCard(cardSerial);
     const res = await forceJailPlayerInCloud(
       cardSerial,
-      '獄卒強制收押',
+      `${actorRoleLabel}強制收押`,
       Date.now() + serverTimeOffsetRef.current,
     );
     setBusyCard(null);
