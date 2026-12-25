@@ -110,6 +110,9 @@ const WorkspacePage = lazy(() =>
 const JailerDashboardPage = lazy(() =>
   import('./pages/JailerDashboardPage').then((m) => ({ default: m.JailerDashboardPage })),
 );
+const RobinCapturePage = lazy(() =>
+  import('./pages/RobinCapturePage').then((m) => ({ default: m.RobinCapturePage })),
+);
 const GmDashboardPage = lazy(() =>
   import('./pages/GmDashboardPage').then((m) => ({ default: m.GmDashboardPage })),
 );
@@ -363,6 +366,9 @@ function parseHash(rawHash: string): AppRoute {
   }
   if (clean === 'jailer') {
     return { view: 'jailer' };
+  }
+  if (clean === 'robin') {
+    return { view: 'robin' };
   }
   if (clean === 'gm' || clean === 'staff') {
     const tab = query?.get('tab')?.trim() || undefined;
@@ -866,6 +872,7 @@ export const App: React.FC = () => {
     route.view === 'physical' ||
     route.view === 'items' ||
     route.view === 'snitch' ||
+    route.view === 'robin' ||
     route.view === 'verify';
 
   const jailLockoutModal =
@@ -1233,6 +1240,15 @@ export const App: React.FC = () => {
                 liveStatus={liveStatus}
                 serverTimeOffsetMs={serverTimeOffsetMs}
                 onReturnToPlayer={handleGmLogout}
+                onNavigate={navigate}
+              />
+            )}
+            {effectiveView === 'robin' && (
+              <RobinCapturePage
+                twistUnlocked={twistUnlocked}
+                liveStatus={liveStatus}
+                serverTimeOffsetMs={serverTimeOffsetMs}
+                onBack={backToHomeOrGm}
                 onNavigate={navigate}
               />
             )}

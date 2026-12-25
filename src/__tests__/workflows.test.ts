@@ -241,6 +241,11 @@ import {
 } from '../lib/snitchSystemGm';
 import { parseStaffCluePass } from '../lib/staffCluePass';
 import {
+  ROBIN_CAPTURE_ACTOR_LABEL,
+  robinCapturePlayerInCloud,
+  setGmRobinCardInCloud,
+} from '../lib/robinCapture';
+import {
   clearGmSession,
   isGmSessionUnlocked,
   markGmSessionUnlocked,
@@ -2784,6 +2789,7 @@ describe('Workflow 13: Face-to-Face Item Confirmation, Urgent Timer Visuals, Num
     };
     expect(parsed.rules.players['.read']).toContain('jailer@polar-village.hk');
     expect(parsed.rules.players.$playerId['.write']).toContain('player_');
+    expect(parsed.rules.players.$playerId['.write']).toContain("clientRev').val() >= 2");
     expect(parsed.rules.prizeRedemptions.$recordKey['.write']).toContain('isJailed');
     expect(parsed.rules.itemSystem.secretItems.$secretPin['.write']).toContain('isJailed');
     expect(parsed.rules.itemSystem.usageLogs.$logId['.write']).toContain('isJailed');
@@ -2947,9 +2953,11 @@ describe('Workflow 13: Face-to-Face Item Confirmation, Urgent Timer Visuals, Num
     });
     expect(passFromArray?.claimedBy).toEqual({ '1': 'uid_1', '3': 'uid_3' });
 
-    // 3. playerIdentity.ts guards against snap === null resurrection
+    // 3. playerIdentity.ts guards against snap === null resurrection and writes clientRev >= 2
     const identitySrc = fs.readFileSync(path.resolve(__dirname, '../lib/playerIdentity.ts'), 'utf8');
     expect(identitySrc).toContain('if (!snap) return;');
+    expect(identitySrc).toContain('PLAYER_BIND_CLIENT_REV = 2');
+    expect(identitySrc).toContain('clientRev: PLAYER_BIND_CLIENT_REV');
 
     // 4. SnitchPage and PuzzleShell both listen to PLAYER_IDENTITY_EVENT
     const snitchPageSrc = fs.readFileSync(path.resolve(__dirname, '../pages/SnitchPage.tsx'), 'utf8');
@@ -2961,6 +2969,100 @@ describe('Workflow 13: Face-to-Face Item Confirmation, Urgent Timer Visuals, Num
     const gmSnitchSrc = fs.readFileSync(path.resolve(__dirname, '../components/gm/GmSnitchPanel.tsx'), 'utf8');
     expect(gmSnitchSrc).toContain('gmForceUnbindPlayerInCloud');
     expect(gmSnitchSrc).toContain('解除綁定');
+  });
+
+  it('enforces Red Robin Option A RTDB security rules, offline capture guards, and RobinCapturePage UI isolation', async () => {
+    // 1. RTDB rules verification
+    const md = fs.readFileSync(path.resolve(__dirname, '../../FIREBASE_SETUP.md'), 'utf8');
+    const jsonMatch = md.match(/```json\n([\s\S]*?)\n```/);
+    expect(jsonMatch).not.toBeNull();
+    const parsed = JSON.parse(jsonMatch![1]) as {
+      rules: {
+        players: { '.read': string };
+        snitchSystem: {
+          robinCard: { '.read': string; '.write': string };
+          exposures: {
+            '.read': string;
+            $targetCard: {
+              '.write': string;
+              '.validate': string;
+              exposedCount: { '.validate': string };
+              exposedBy: { '.validate': string };
+              isJailed: { '.write': string; '.validate': string };
+            };
+          };
+        };
+      };
+    };
+
+    expect(parsed.rules.snitchSystem.robinCard['.read']).toBe("auth != null && auth.token.email == 'gm@polar-village.hk'");
+    expect(parsed.rules.snitchSystem.robinCard['.write']).toBe("auth != null && auth.token.email == 'gm@polar-village.hk'");
+    expect(parsed.rules.players['.read']).toContain('snitchSystem/robinCard');
+    expect(parsed.rules.snitchSystem.exposures['.read']).toContain('snitchSystem/robinCard');
+
+    const expCard = parsed.rules.snitchSystem.exposures.$targetCard;
+    expect(expCard['.write']).toContain('snitchSystem/robinCard');
+    expect(expCard['.write'].length).toBeLessThanOrEqual(950);
+    expect(expCard['.validate']).toContain('snitchSystem/robinCard');
+    expect(expCard.exposedCount['.validate']).toContain('snitchSystem/robinCard');
+    expect(expCard.exposedBy['.validate']).toContain('snitchSystem/robinCard');
+    expect(expCard.isJailed['.write']).toContain('snitchSystem/robinCard');
+    expect(expCard.isJailed['.validate']).toContain('snitchSystem/robinCard');
+    expect(expCard.isJailed['.validate'].length).toBeLessThanOrEqual(950);
+    const falseBranch = expCard.isJailed['.write'].slice(expCard.isJailed['.write'].indexOf('newData.val() == false'));
+    expect(falseBranch).not.toContain('robinCard');
+    expect(falseBranch).not.toContain('staff@polar-village.hk');
+
+    // 2. Offline capture flow
+    const lsMap = new Map<string, string>();
+    vi.stubGlobal('localStorage', {
+      getItem: (k: string) => lsMap.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        lsMap.set(k, v);
+      },
+      removeItem: (k: string) => {
+        lsMap.delete(k);
+      },
+    });
+    try {
+      const t0 = 1_765_830_000_000;
+      expect(await setGmRobinCardInCloud('15')).toEqual({ ok: true, cardSerial: '15' });
+
+      // Unauthorized player (#3) cannot capture
+      lsMap.set('polar_player_clue_identity_v1', JSON.stringify({ cardSerial: '3', playerName: '村民丙' }));
+      const unauthRes = await robinCapturePlayerInCloud('7', t0);
+      expect(unauthRes.ok).toBe(false);
+
+      // Assigned Red Robin (#15) captures #7 cleanly
+      lsMap.set('polar_player_clue_identity_v1', JSON.stringify({ cardSerial: '15', playerName: '羅賓測試' }));
+      const capRes = await robinCapturePlayerInCloud('7', t0);
+      expect(capRes.ok).toBe(true);
+      if (capRes.ok) {
+        expect(capRes.record.isJailed).toBe(true);
+        expect(capRes.record.jailedBy).toBe(ROBIN_CAPTURE_ACTOR_LABEL);
+        expect(capRes.record.jailEndAtMs).toBe(t0 + 10 * 60 * 1000);
+      }
+
+      // Self-capture blocked
+      const selfRes = await robinCapturePlayerInCloud('15', t0 + 1000);
+      expect(selfRes.ok).toBe(false);
+
+      // Double-capture while actively jailed blocked
+      const dupRes = await robinCapturePlayerInCloud('7', t0 + 2000);
+      expect(dupRes.ok).toBe(false);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+
+    // 3. UI isolation checks on RobinCapturePage
+    const robinSrc = fs.readFileSync(path.resolve(__dirname, '../pages/RobinCapturePage.tsx'), 'utf8');
+    expect(robinSrc).toContain('robinCapturePlayerInCloud');
+    expect(robinSrc).toContain('optgroup');
+    expect(robinSrc).not.toContain('releaseJailedPlayerInCloud');
+    expect(robinSrc).not.toContain('gmFactions');
+    expect(robinSrc).not.toContain('破曉');
+    expect(robinSrc).not.toContain('20261226');
+    expect(robinSrc).not.toContain('660125');
   });
 });
 

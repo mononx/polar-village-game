@@ -88,6 +88,7 @@ import {
   updatePlayerCountPreservingFactionsInCloud,
   type GmFactionEntry,
 } from '../lib/snitchSystemGm';
+import { setGmRobinCardInCloud, subscribeGmRobinCard } from '../lib/robinCapture';
 import { clearPuzzleSession, formatMMSS } from '../lib/storage';
 import { audioFX } from '../lib/audio';
 import { OMEN_CARDS } from '../data/lore';
@@ -427,6 +428,8 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
   const [confirmResetAllGame, setConfirmResetAllGame] = useState<boolean>(false);
   const [maintenanceBusy, setMaintenanceBusy] = useState<boolean>(false);
   const [maintenanceNotice, setMaintenanceNotice] = useState<string>('');
+  const [robinCardSerial, setRobinCardSerial] = useState<string | null>(null);
+  const [robinBusy, setRobinBusy] = useState<boolean>(false);
 
   const cloudRole = useMemo(
     () => getStaffCloudRole(cloudUser, firebaseCfg.defaultStaffEmail),
@@ -839,6 +842,26 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
       onConfig: () => {},
       onFactions: setVaultFactions,
       onSubmissions: () => {},
+      onError: (err) => {
+        if (!isStaffSignOutInProgress()) setMaintenanceNotice(`⚠️ ${err}`);
+      },
+    });
+  }, [unlocked, isGmView, activeModal, gearTab, syncConfigured, isCloudCommand]);
+
+  // Subscribe confidential Red Robin assignment ONLY when GM Gear Maintenance tab is open
+  useEffect(() => {
+    if (
+      !unlocked ||
+      !isGmView ||
+      activeModal !== 'settings' ||
+      gearTab !== 'maintenance' ||
+      (syncConfigured && !isCloudCommand)
+    ) {
+      setRobinCardSerial(null);
+      return;
+    }
+    return subscribeGmRobinCard({
+      onCard: setRobinCardSerial,
       onError: (err) => {
         if (!isStaffSignOutInProgress()) setMaintenanceNotice(`⚠️ ${err}`);
       },
@@ -1560,6 +1583,29 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
       return;
     }
     audioFX.playTick();
+  };
+
+  const handleSelectRobinCard = async (nextVal: string) => {
+    if (!isGmView || robinBusy) return;
+    setRobinBusy(true);
+    setMaintenanceNotice('');
+    const res = await setGmRobinCardInCloud(nextVal || null);
+    setRobinBusy(false);
+    if (!res.ok) {
+      audioFX.playError();
+      setMaintenanceNotice(`❌ ${res.error}`);
+      return;
+    }
+    audioFX.playVictory();
+    if (res.cardSerial) {
+      const boundName = basePlayerNames[res.cardSerial]?.trim();
+      const label = boundName ? `${boundName}（${res.cardSerial} 號）` : `${res.cardSerial} 號`;
+      setMaintenanceNotice(`✅ 已指派 ${label} 為紅毛羅賓捉人權限（可前往 #/robin 操作）。`);
+      showToast(`已指派 ${label} 為紅毛羅賓`);
+    } else {
+      setMaintenanceNotice('✅ 已停用紅毛羅賓捉人權限。');
+      showToast('已停用紅毛羅賓捉人權限');
+    }
   };
 
   const handleFullGameResetTap = async () => {
@@ -3708,6 +3754,50 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
                     ))}
                   </div>
                 )}
+              </div>
+
+              {/* Red Robin (紅毛羅賓) Capture Permission Assignment */}
+              <div className="rounded-2xl pv-well border border-crimson-500/45 p-3.5 space-y-2.5">
+                <div className="font-extrabold text-rose-200 flex items-center gap-1.5 text-xs">
+                  <span aria-hidden="true">🐦</span>
+                  <span>紅毛羅賓捉人權限（僅總控可見）</span>
+                </div>
+                <p className="text-[11px] text-[#c5dcd2] leading-relaxed">
+                  指定哪個玩家編號擁有隱藏頁 <code className="font-mono text-gold-200">#/robin</code> 的捉人（強制坐監）權限；對方無須登出玩家帳號即可操作，且無法放監或查看陣營／答案。
+                </p>
+                <div className="space-y-1.5">
+                  <label htmlFor="gm-robin-card-select" className="block text-[10.5px] font-bold text-gold-200">
+                    指派玩家（全場重設時會保留此指派）
+                  </label>
+                  <select
+                    id="gm-robin-card-select"
+                    disabled={robinBusy}
+                    value={robinCardSerial ?? ''}
+                    onChange={(e) => void handleSelectRobinCard(e.target.value)}
+                    className="w-full min-h-[42px] px-3 rounded-xl bg-black/40 border border-gold-500/40 text-xs font-bold text-white focus:outline-none focus:border-gold-300 disabled:opacity-50"
+                  >
+                    <option value="">— 尚未指派（停用） —</option>
+                    {Array.from({ length: activePlayerCount }, (_, idx) => {
+                      const s = String(idx + 1);
+                      const liveName = basePlayerNames[s]?.trim();
+                      return (
+                        <option key={s} value={s}>
+                          {liveName ? `${liveName}（${s} 號）` : `${s} 號（尚未綁定姓名）`}
+                        </option>
+                      );
+                    })}
+                  </select>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const url = `${window.location.origin}${window.location.pathname}#/robin`;
+                    void copyText(url, '已複製紅毛羅賓隱藏捉人連結（#/robin）！');
+                  }}
+                  className="w-full min-h-[40px] px-3 rounded-xl pv-btn-ghost border border-gold-400/35 text-gold-200 text-[11px] font-extrabold"
+                >
+                  📋 複製羅賓隱藏捉人連結（#/robin）
+                </button>
               </div>
 
               {/* High-Risk Full Game Reset */}

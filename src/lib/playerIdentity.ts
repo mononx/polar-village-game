@@ -19,6 +19,7 @@ export const PLAYER_IDENTITY_STORAGE_KEY = 'polar_player_clue_identity_v1';
 export const PLAYER_BINDINGS_ROOT = 'playerBindings';
 export const PLAYERS_ROOT = 'players';
 export const LOCAL_PLAYERS_STORAGE_KEY = 'polar_players_local_v1';
+export const PLAYER_BIND_CLIENT_REV = 2;
 
 export const NAME_MISMATCH_ERROR_MSG = '此編號已被其他名字綁定，請檢查輸入是否正確';
 
@@ -474,6 +475,7 @@ export async function bindPlayerCardInCloud(params: {
           ownerUid: authRes.uid,
           boundAtMs: nowMs,
           updatedAtMs: nowMs,
+          clientRev: PLAYER_BIND_CLIENT_REV,
         };
       }
       const currObj = current as { playerName?: unknown; boundAtMs?: unknown };
@@ -493,6 +495,7 @@ export async function bindPlayerCardInCloud(params: {
             ? currObj.boundAtMs
             : nowMs,
         updatedAtMs: nowMs,
+        clientRev: PLAYER_BIND_CLIENT_REV,
       };
     });
 
@@ -561,9 +564,22 @@ export async function resetPlayerCardBindingInCloud(
       getFirebaseDatabaseLazy(),
       import('firebase/database'),
     ]);
+    const padded = normSerial.padStart(2, '0');
+    const legacyRemovals: Array<Promise<unknown>> = [
+      remove(ref(db, `${PLAYERS_ROOT}/${normSerial}`)).catch(() => {}),
+      remove(ref(db, `${PLAYERS_ROOT}/PV-${padded}`)).catch(() => {}),
+      remove(ref(db, `${PLAYER_BINDINGS_ROOT}/${normSerial}`)).catch(() => {}),
+      remove(ref(db, `${PLAYER_BINDINGS_ROOT}/PV-${padded}`)).catch(() => {}),
+    ];
+    if (padded !== normSerial) {
+      legacyRemovals.push(
+        remove(ref(db, `${PLAYERS_ROOT}/player_${padded}`)).catch(() => {}),
+        remove(ref(db, `${PLAYERS_ROOT}/${padded}`)).catch(() => {}),
+      );
+    }
     await Promise.all([
       remove(ref(db, `${PLAYERS_ROOT}/${playerId}`)),
-      remove(ref(db, `${PLAYER_BINDINGS_ROOT}/${normSerial}`)).catch(() => {}),
+      ...legacyRemovals,
     ]);
     return { ok: true };
   } catch (err) {
