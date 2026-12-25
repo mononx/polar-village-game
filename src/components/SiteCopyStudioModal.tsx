@@ -353,7 +353,7 @@ export const SiteCopyStudioModal: React.FC<SiteCopyStudioModalProps> = ({ onNavi
       return {
         kind: 'physical' as const,
         isPlaceholder: Boolean(p.isPlaceholder && !resolved.isOverridden),
-        isDirectTest: Boolean(p.directComplete),
+        isDirectTest: p.slug === 't000' || Boolean(p.directComplete),
         base: p,
         resolved,
       };

@@ -938,11 +938,12 @@ describe('Security, Zero-Spoiler, Zero-Leak & RTDB Rules Contracts', () => {
     }
   });
 
-  it('T000 supports QR/code routing, direct completion, automatic local/cloud clue write, and RTDB rules', async () => {
+  it('T000 supports QR/code routing, 1+1=2 answer, automatic local/cloud clue write, and RTDB rules', async () => {
     const t000 = getPhysicalPuzzle('t000');
     expect(t000).toBeDefined();
-    expect(t000?.directComplete).toBe(true);
+    expect(t000?.acceptedAnswers).toEqual(['2']);
     expect(t000?.autoClue?.missionId).toBe(TEST_TASK_T000_ID);
+    expect(t000?.autoClue?.clueBody).toBe('這是一題測試謎題，完成後請向工作人員獲取兩枚薑餅幣。');
 
     expect(findPuzzleRouteByCode('T000')?.route).toBe('#/q/t000');
     expect(findPuzzleRouteByCode('t000')?.route).toBe('#/q/t000');
@@ -979,7 +980,7 @@ describe('Security, Zero-Spoiler, Zero-Leak & RTDB Rules Contracts', () => {
       const cached = readLocalCachedClues('PV-03');
       expect(cached).toHaveLength(1);
       expect(cached[0].missionId).toBe('t000');
-      expect(cached[0].clueTitle).toBe('測試線索：極地雪印認證（T000）');
+      expect(cached[0].clueTitle).toBe('測試謎題（T000）');
 
       const second = await unlockTaskAutoClueInCloud({
         cardSerial: 'PV-03',

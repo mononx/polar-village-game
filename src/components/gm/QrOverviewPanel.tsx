@@ -174,7 +174,7 @@ export const QrOverviewPanel: React.FC<QrOverviewPanelProps> = ({
       category: p.category,
       title: p.title,
       hashRoute: `#/q/${p.slug}`,
-      isTest: Boolean(p.directComplete),
+      isTest: p.slug === 't000' || Boolean(p.directComplete),
     }));
     return [...web, ...phys];
   }, []);

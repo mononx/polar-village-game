@@ -969,7 +969,7 @@ describe('Physical Puzzles, Answer Normalization & Unified Code Routing', () => 
   it('defines valid, unique physical puzzles spanning R1–R4 and all 7 puzzle categories', () => {
     expect(FORMAL_MISSION_COUNT).toBe(37);
     expect(PUZZLE_REGISTRY.length).toBe(5);
-    expect(PUZZLE_REGISTRY.length + PHYSICAL_PUZZLES.filter((p) => !p.directComplete).length).toBe(37);
+    expect(PUZZLE_REGISTRY.length + PHYSICAL_PUZZLES.filter((p) => p.slug !== 't000' && !p.directComplete).length).toBe(37);
     expect(PHYSICAL_PUZZLES.length).toBeGreaterThanOrEqual(4);
     const slugs = new Set(PHYSICAL_PUZZLES.map((p) => p.slug));
     const lookupCodes = new Set(PHYSICAL_PUZZLES.map((p) => p.lookupCode.toUpperCase()));
@@ -1107,7 +1107,8 @@ describe('Physical Puzzles, Answer Normalization & Unified Code Routing', () => 
     expect(findPuzzleRouteByCode('#/claim/tao-r2-1')?.route).toBe('#/q/tao-r2-1');
     expect(findPuzzleRouteByCode('T000')?.route).toBe('#/q/t000');
     expect(findPuzzleRouteByCode('https://mononx.github.io/polar-village-game/#/q/t000')?.route).toBe('#/q/t000');
-    expect(getPhysicalPuzzle('T000')?.directComplete).toBe(true);
+    expect(getPhysicalPuzzle('T000')?.acceptedAnswers).toEqual(['2']);
+    expect(getPhysicalPuzzle('T000')?.postSolveClue).toBe('這是一題測試謎題，完成後請向工作人員獲取兩枚薑餅幣。');
     expect(getPhysicalPuzzle('t000')?.autoClue?.missionId).toBe('t000');
 
     // Invalid codes rejected cleanly

@@ -48,18 +48,18 @@ export const PHYSICAL_PUZZLES: PhysicalPuzzleDef[] = [
     lookupCode: "T000",
     stage: "R1",
     category: "失落村史",
-    title: "測試任務（全流程驗證）",
-    prompt: "【全流程測試任務】此為系統測試專用題目，無須現場解謎。確認綁定臨時村民證與參加者名稱後點擊下方「完成任務」，系統將自動把測試線索寫入 Firebase 線索庫並跳轉兌獎畫面。",
-    answerPlaceholder: "輸入 T000 或 PASS 快速通過",
-    acceptedAnswers: ["T000", "PASS", "完成任務"],
+    title: "測試謎題",
+    prompt: "1 + 1 = ?",
+    answerPlaceholder: "輸入答案",
+    acceptedAnswers: ["2"],
     durationSec: 300,
-    hint: "點擊下方「完成任務」按鈕或輸入 T000 即可完成全流程測試。",
-    directComplete: true,
+    hint: "1 + 1 = 2",
+    postSolveClue: "這是一題測試謎題，完成後請向工作人員獲取兩枚薑餅幣。",
     autoClue: {
       missionId: "t000",
-      missionTitle: "T000・測試任務（全流程驗證）",
-      clueTitle: "測試線索：極地雪印認證（T000）",
-      clueBody: "【全流程測試完成】你已透過任務 T000 自動解鎖此筆測試線索，並已同步寫入個人 Firebase 線索庫。請向現場 GM 出示任務完成兌獎畫面進行核銷領獎。",
+      missionTitle: "T000・測試謎題",
+      clueTitle: "測試謎題（T000）",
+      clueBody: "這是一題測試謎題，完成後請向工作人員獲取兩枚薑餅幣。",
       clueTag: "測試線索",
     },
   },
@@ -543,7 +543,7 @@ export const PHYSICAL_PUZZLES: PhysicalPuzzleDef[] = [
 ];
 
 export const FORMAL_MISSION_COUNT =
-  PUZZLE_REGISTRY.length + PHYSICAL_PUZZLES.filter((p) => !p.directComplete).length;
+  PUZZLE_REGISTRY.length + PHYSICAL_PUZZLES.filter((p) => p.slug !== 't000' && !p.directComplete).length;
 
 function toHalfWidth(str: string): string {
   return str
