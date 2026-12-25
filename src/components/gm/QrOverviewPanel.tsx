@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 // @ts-expect-error qrcode has no bundled TypeScript declaration file
 import QRCode from 'qrcode';
 import {
@@ -229,6 +230,26 @@ export const QrOverviewPanel: React.FC<QrOverviewPanelProps> = ({
       cancelled = true;
     };
   }, [filteredEntries, qrMap, baseUrl]);
+
+  useEffect(() => {
+    if (!zoomEntry && !passEntry) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        if (passEntry) {
+          setPassEntry(null);
+        } else if (zoomEntry) {
+          setZoomEntry(null);
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [zoomEntry, passEntry]);
 
   useEffect(() => {
     if (!zoomEntry) {
@@ -499,17 +520,17 @@ export const QrOverviewPanel: React.FC<QrOverviewPanelProps> = ({
         </div>
       )}
 
-      {/* Fullscreen Zoom Modal */}
-      {zoomEntry && (
+      {/* Fullscreen Zoom Modal (portaled to document.body so fixed positioning is anchored to viewport on mobile) */}
+      {zoomEntry && typeof document !== 'undefined' && createPortal(
         <div
           role="dialog"
           aria-modal="true"
           aria-label={`${zoomEntry.code} ${zoomEntry.title} QR Code`}
-          className="fixed inset-0 z-[120] bg-black/90 backdrop-blur-sm flex items-center justify-center p-4"
+          className="fixed inset-0 z-[120] bg-black/90 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4"
           onClick={() => setZoomEntry(null)}
         >
           <div
-            className="w-full max-w-[360px] rounded-2xl pv-gold-card p-5 space-y-3 text-center"
+            className="w-full max-w-[360px] max-h-[90dvh] overflow-y-auto overscroll-contain rounded-2xl pv-gold-card p-4 sm:p-5 space-y-3 text-center"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-start justify-between gap-2">
@@ -534,7 +555,7 @@ export const QrOverviewPanel: React.FC<QrOverviewPanelProps> = ({
               </button>
             </div>
 
-            <div className="w-full aspect-square rounded-xl bg-white p-3 flex items-center justify-center shadow-lg">
+            <div className="w-full aspect-square max-w-[260px] mx-auto rounded-xl bg-white p-3 flex items-center justify-center shadow-lg">
               {zoomDataUrl ? (
                 <img
                   src={zoomDataUrl}
@@ -576,20 +597,21 @@ export const QrOverviewPanel: React.FC<QrOverviewPanelProps> = ({
               </a>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body,
       )}
 
       {/* Fullscreen Staff Dynamic Pass Code Modal (Clue Sync + Force Solved) */}
-      {passEntry && (
+      {passEntry && typeof document !== 'undefined' && createPortal(
         <div
           role="dialog"
           aria-modal="true"
           aria-label={`${passEntry.code} ${passEntry.title} 通關入庫碼`}
-          className="fixed inset-0 z-[130] bg-black/90 backdrop-blur-sm flex items-center justify-center p-4"
+          className="fixed inset-0 z-[130] bg-black/90 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4"
           onClick={() => setPassEntry(null)}
         >
           <div
-            className="w-full max-w-[380px] rounded-2xl pv-gold-card border-emerald-400/55 p-5 space-y-3 text-center"
+            className="w-full max-w-[380px] max-h-[90dvh] overflow-y-auto overscroll-contain rounded-2xl pv-gold-card border-emerald-400/55 p-4 sm:p-5 space-y-2.5 sm:space-y-3 text-center"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-start justify-between gap-2">
@@ -636,7 +658,7 @@ export const QrOverviewPanel: React.FC<QrOverviewPanelProps> = ({
               const ss = String(Math.floor((remMs % 60000) / 1000)).padStart(2, '0');
               return (
                 <>
-                  <div className="rounded-xl bg-black/45 border border-emerald-400/40 px-3 py-2.5 space-y-1">
+                  <div className="rounded-xl bg-black/45 border border-emerald-400/40 px-3 py-2 space-y-1">
                     <div className="text-[10px] font-bold text-emerald-200/90">
                       6 位數字入庫碼（點擊複製）
                     </div>
@@ -666,7 +688,7 @@ export const QrOverviewPanel: React.FC<QrOverviewPanelProps> = ({
                     </div>
                   </div>
 
-                  <div className={`w-full aspect-square max-w-[240px] mx-auto rounded-xl bg-white p-2.5 flex items-center justify-center shadow-lg ${isRevoked || isExpired ? 'opacity-35' : ''}`}>
+                  <div className={`w-full aspect-square max-w-[200px] sm:max-w-[230px] mx-auto rounded-xl bg-white p-2 flex items-center justify-center shadow-lg ${isRevoked || isExpired ? 'opacity-35' : ''}`}>
                     {passQrUrl ? (
                       <img
                         src={passQrUrl}
@@ -707,7 +729,8 @@ export const QrOverviewPanel: React.FC<QrOverviewPanelProps> = ({
               );
             })() : null}
           </div>
-        </div>
+        </div>,
+        document.body,
       )}
     </div>
   );
