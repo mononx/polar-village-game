@@ -355,7 +355,9 @@ export const JailerDashboardPage: React.FC<JailerDashboardPageProps> = ({
     }
     audioFX.playWarningTick();
     setToastMsg(
-      `⛓️ 已強制收押 ${formatPlayerLabel(cardSerial)}・${resolvePlayerName(cardSerial)}，對方手機已鎖定（尚未開始倒數，請於翌日按啟動倒數）！`,
+      isJailManualReleaseOnly(res.record)
+        ? `⛓️ 已強制收押 ${formatPlayerLabel(cardSerial)}・${resolvePlayerName(cardSerial)}（日間模式：已自動倒數 10 分鐘，倒數結束仍維持鎖定，須手動解鎖）！`
+        : `⛓️ 已強制收押 ${formatPlayerLabel(cardSerial)}・${resolvePlayerName(cardSerial)}（非日間兩段式：尚未開始倒數，待翌日按啟動倒數）！`,
     );
   };
 

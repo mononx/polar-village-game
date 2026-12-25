@@ -206,7 +206,9 @@ export const FrontlineJailPanel: React.FC<FrontlineJailPanelProps> = ({
       return;
     }
     audioFX.playWarningTick();
-    const msg = `已強制坐監 ${formatPlayerLabel(cardSerial)}・${resolvePlayerName(cardSerial)}，對方手機已鎖定（尚未開始倒數，需由獄卒或總控啟動倒數或釋放）。`;
+    const msg = isJailManualReleaseOnly(res.record)
+      ? `已強制坐監 ${formatPlayerLabel(cardSerial)}・${resolvePlayerName(cardSerial)}（日間模式：已自動倒數 10 分鐘，倒數結束仍維持鎖定，須由獄卒或總控手動解鎖）。`
+      : `已強制坐監 ${formatPlayerLabel(cardSerial)}・${resolvePlayerName(cardSerial)}（非日間兩段式：尚未開始倒數，需由獄卒或總控啟動倒數或釋放）。`;
     setFeedback({ ok: true, message: msg });
     onToast?.(`已收押 ${formatPlayerLabel(cardSerial)}`);
   };

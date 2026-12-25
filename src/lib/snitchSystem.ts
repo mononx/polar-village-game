@@ -1,6 +1,12 @@
 import { TIMELINE_STEPS } from '../data/handbook';
 import { isLiveSyncConfigured } from './firebaseConfig';
-import { GAME_SCHEDULE_PATH, evaluateScheduleAt, parseGameSchedule } from './gameSchedule';
+import { loadLiveClock } from './gameClock';
+import {
+  GAME_SCHEDULE_PATH,
+  LOCAL_SCHEDULE_FALLBACK_KEY,
+  evaluateScheduleAt,
+  parseGameSchedule,
+} from './gameSchedule';
 import {
   LIVE_STATE_PATH,
   formatLiveSyncErrorZh,
@@ -203,6 +209,63 @@ export function isCurrentPhaseDaytime(params: {
   }
 
   return true;
+}
+
+/**
+ * Resolves whether the game is currently in a daytime phase (`day` / `final1` / `final2`)
+ * vs non-daytime (`dusk` / `night` / `twist`) using live RTDB schedule/clock (or local fallback in offline mode).
+ */
+export async function resolveCurrentPhaseIsDaytimeInCloud(
+  nowMs = Date.now(),
+  fallbackIsDaytime?: boolean,
+): Promise<boolean> {
+  const safeNow = Math.max(1, Math.floor(Number.isFinite(nowMs) ? nowMs : Date.now()));
+
+  if (!isLiveSyncConfigured()) {
+    if (typeof fallbackIsDaytime === 'boolean') {
+      return fallbackIsDaytime;
+    }
+    try {
+      const rawSched = localStorage.getItem(LOCAL_SCHEDULE_FALLBACK_KEY);
+      const parsedSched = rawSched ? parseGameSchedule(JSON.parse(rawSched)) : null;
+      const evalRes = parsedSched ? evaluateScheduleAt(parsedSched, safeNow) : null;
+      const clock = loadLiveClock();
+      return isCurrentPhaseDaytime({
+        phaseId: evalRes?.currentPhase?.phaseId ?? null,
+        phaseName: evalRes?.currentPhase?.phaseName ?? null,
+        liveStepIdx: clock.stepIdx,
+      });
+    } catch {
+      return true;
+    }
+  }
+
+  let effectiveIsDaytime = fallbackIsDaytime ?? true;
+  try {
+    const [db, { get, ref }] = await Promise.all([
+      getFirebaseDatabaseLazy(),
+      import('firebase/database'),
+    ]);
+    const [scheduleSnap, stepSnap] = await Promise.all([
+      get(ref(db, GAME_SCHEDULE_PATH)).catch(() => null),
+      get(ref(db, `${LIVE_STATE_PATH}/clock/stepIdx`)).catch(() => null),
+    ]);
+    const parsedSchedule = scheduleSnap ? parseGameSchedule(scheduleSnap.val()) : null;
+    const evalRes = parsedSchedule ? evaluateScheduleAt(parsedSchedule, safeNow) : null;
+    const rawStep = stepSnap?.val();
+    const liveStepIdx =
+      typeof rawStep === 'number' && Number.isInteger(rawStep) ? rawStep : null;
+    if (evalRes?.currentPhase || liveStepIdx !== null) {
+      effectiveIsDaytime = isCurrentPhaseDaytime({
+        phaseId: evalRes?.currentPhase?.phaseId ?? null,
+        phaseName: evalRes?.currentPhase?.phaseName ?? null,
+        liveStepIdx,
+      });
+    }
+  } catch {
+    // keep fallbackIsDaytime
+  }
+  return effectiveIsDaytime;
 }
 
 export function isJailRecordActive(
@@ -1209,23 +1272,7 @@ export async function submitSnitchAttemptInCloud(params: {
 
     // Step 3: Independently attempt blind per-target exposure increment.
     // Determine live day vs night/dusk/twist from public schedule & clock nodes before writing exposure.
-    let effectiveIsDaytime = params.isDaytime ?? true;
-    const [scheduleSnap, stepSnap] = await Promise.all([
-      get(ref(db, GAME_SCHEDULE_PATH)).catch(() => null),
-      get(ref(db, `${LIVE_STATE_PATH}/clock/stepIdx`)).catch(() => null),
-    ]);
-    const parsedSchedule = scheduleSnap ? parseGameSchedule(scheduleSnap.val()) : null;
-    const evalRes = parsedSchedule ? evaluateScheduleAt(parsedSchedule, nowMs) : null;
-    const rawStep = stepSnap?.val();
-    const liveStepIdx =
-      typeof rawStep === 'number' && Number.isInteger(rawStep) ? rawStep : null;
-    if (evalRes?.currentPhase || liveStepIdx !== null) {
-      effectiveIsDaytime = isCurrentPhaseDaytime({
-        phaseId: evalRes?.currentPhase?.phaseId ?? null,
-        phaseName: evalRes?.currentPhase?.phaseName ?? null,
-        liveStepIdx,
-      });
-    }
+    const effectiveIsDaytime = await resolveCurrentPhaseIsDaytimeInCloud(nowMs, params.isDaytime);
 
     // Firebase RTDB rules verify each pick against confidential `gmFactions/$targetCard/faction`.
     // Mismatched picks fail with PERMISSION_DENIED and are silently swallowed for total secrecy.

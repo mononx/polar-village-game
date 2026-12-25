@@ -187,7 +187,9 @@ export const RobinCapturePage: React.FC<RobinCapturePageProps> = ({
       : `${selectedEntry.serial} 號`;
     setFeedback({
       ok: true,
-      message: `已成功收押 ${label}！對方手機已立即鎖定，待獄卒啟動坐監倒數。`,
+      message: isJailManualReleaseOnly(res.record)
+        ? `已成功收押 ${label}！日間模式已自動倒數 10 分鐘（倒數結束仍鎖定，須由獄卒手動解鎖）。`
+        : `已成功收押 ${label}！非日間兩段式已鎖定，待翌日由獄卒啟動坐監倒數。`,
     });
     setSelectedSerial('');
     setSearchQuery('');
@@ -402,7 +404,7 @@ export const RobinCapturePage: React.FC<RobinCapturePageProps> = ({
                 ? '該玩家目前已經在坐監中'
                 : confirmTargetSerial === selectedEntry.serial
                 ? `⚠️ 再點一次確認收押 ${selectedEntry.isBound ? `${selectedEntry.name}（${selectedEntry.serial} 號）` : `${selectedEntry.serial} 號`}`
-                : '🚨 捉到他！收押進監（待獄卒啟動倒數）'}
+                : '🚨 捉到他！收押進監'}
             </button>
           </section>
 

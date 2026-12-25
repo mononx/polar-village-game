@@ -41,6 +41,7 @@ import {
   parseSnitchRoster,
   parseSnitchSubmission,
   readLocalSnitchStore,
+  resolveCurrentPhaseIsDaytimeInCloud,
   sanitizeSnitchFaction,
   writeLocalSnitchStore,
   type SnitchAttemptRecord,
@@ -477,15 +478,19 @@ export async function releaseJailedPlayerInCloud(
 }
 
 /**
- * Forces a player directly into jail Stage 1 (`isJailed: true`, records `jailedAtMs` & `jailedBy`,
- * increments `jailCount`, resets `jailPenaltyMinutes: 0`, and OMITS `jailEndAtMs` / `jailManualEndAtMs` / `jailTimerStartedAtMs` / `bailPaidCoins`
- * so the player stays locked until Jailer or Command GM starts the countdown) WITHOUT modifying `exposedCount` or `exposedBy`.
+ * Forces a player directly into jail (`isJailed: true`, records `jailedAtMs` & `jailedBy`,
+ * increments `jailCount`, resets `jailPenaltyMinutes: 0`, and wipes stale prior-round timer/bail fields)
+ * WITHOUT modifying `exposedCount` or `exposedBy`.
+ * - Daytime (`day` / `final1` / `final2`): starts an immediate 10-minute manual-release-only countdown
+ *   (`jailTimerStartedAtMs` + `jailManualEndAtMs`, omitting `jailEndAtMs` so RTDB & UI remain locked past `00:00`).
+ * - Non-daytime (`dusk` / `night` / `twist`): enters Stage 1 two-stage pending lock (no countdown until Jailer/GM starts).
  * Accessible to ALL management accounts (`gm`, `staff`, `jailer`).
  */
 export async function forceJailPlayerInCloud(
   cardSerial: string,
   jailedBy: string,
   nowMs = Date.now(),
+  options?: { isDaytime?: boolean },
 ): Promise<{ ok: true; record: SnitchExposureRecord } | { ok: false; error: string }> {
   const serial = normalizeCardSerial(cardSerial);
   if (!isValidCardSerialFormat(serial)) {
@@ -493,6 +498,8 @@ export async function forceJailPlayerInCloud(
   }
   const actor = jailedBy.trim().slice(0, 32) || '管理人員強制收押';
   const ts = Math.max(1, Math.floor(Number.isFinite(nowMs) ? nowMs : Date.now()));
+  const isDaytime = await resolveCurrentPhaseIsDaytimeInCloud(ts, options?.isDaytime);
+  const manualEndMs = isDaytime ? ts + JAIL_BASE_MINUTES * 60 * 1000 : undefined;
 
   if (!isLiveSyncConfigured()) {
     const store = readLocalSnitchStore();
@@ -508,6 +515,8 @@ export async function forceJailPlayerInCloud(
       jailCount: (cur?.jailCount ?? 0) + 1,
       jailedAtMs: ts,
       jailedBy: actor,
+      ...(isDaytime ? { jailTimerStartedAtMs: ts } : {}),
+      ...(manualEndMs !== undefined ? { jailManualEndAtMs: manualEndMs } : {}),
       jailPenaltyMinutes: 0,
       ...(cur?.releasedAtMs !== undefined ? { releasedAtMs: cur.releasedAtMs } : {}),
       ...(cur?.releasedBy ? { releasedBy: cur.releasedBy } : {}),
@@ -546,6 +555,8 @@ export async function forceJailPlayerInCloud(
         jailCount: (current?.jailCount ?? 0) + 1,
         jailedAtMs: ts,
         jailedBy: actor,
+        ...(isDaytime ? { jailTimerStartedAtMs: ts } : {}),
+        ...(manualEndMs !== undefined ? { jailManualEndAtMs: manualEndMs } : {}),
         jailPenaltyMinutes: 0,
         ...(current?.releasedAtMs !== undefined ? { releasedAtMs: current.releasedAtMs } : {}),
         ...(current?.releasedBy ? { releasedBy: current.releasedBy } : {}),

@@ -4328,8 +4328,8 @@ describe('Jail timer, $5 bail settlement, and overtime controls', () => {
     });
     try {
       const t0 = 1_766_600_000_000;
-      // 1. Stage 1: Force jail enters pending lock with NO jailEndAtMs and NEVER expires overnight
-      const jailed = await forceJailPlayerInCloud('12', 'staff', t0);
+      // 1. Stage 1 (non-daytime): Force jail enters pending lock with NO jailEndAtMs and NEVER expires overnight
+      const jailed = await forceJailPlayerInCloud('12', 'staff', t0, { isDaytime: false });
       expect(jailed.ok).toBe(true);
       if (jailed.ok) {
         expect(jailed.record.isJailed).toBe(true);
@@ -4393,7 +4393,7 @@ describe('Jail timer, $5 bail settlement, and overtime controls', () => {
 
       // 7. Batch start starts ONLY pending players (leaves already-running #12 untouched)
       const t2 = t1 + 120_000;
-      const jailed14 = await forceJailPlayerInCloud('14', 'jailer', t2 - 5000);
+      const jailed14 = await forceJailPlayerInCloud('14', 'jailer', t2 - 5000, { isDaytime: false });
       expect(jailed14.ok).toBe(true);
       const batch = await startAllPendingJailTimersInCloud(t2);
       expect(batch).toEqual({ ok: true, startedCount: 1, startedSerials: ['14'] });
@@ -4401,7 +4401,7 @@ describe('Jail timer, $5 bail settlement, and overtime controls', () => {
       expect(readLocalSnitchStore().exposures['14']?.jailEndAtMs).toBe(t2 + 10 * 60_000);
       expect(readLocalSnitchStore().exposures['12']?.jailEndAtMs).toBe(t1 + 15 * 60_000);
 
-      // 8. Release preserves timer metadata; re-jail cleanly wipes stale jailEndAtMs/jailTimerStartedAtMs/bailPaidCoins
+      // 8. Release preserves timer metadata; non-daytime re-jail cleanly wipes stale fields
       const released = await releaseJailedPlayerInCloud('12', 'jailer', t2 + 1000);
       expect(released.ok).toBe(true);
       const localAfterRelease = readLocalSnitchStore().exposures['12'];
@@ -4411,7 +4411,7 @@ describe('Jail timer, $5 bail settlement, and overtime controls', () => {
       expect(localAfterRelease?.bailPaidCoins).toBe(5);
       expect(localAfterRelease?.jailPenaltyMinutes).toBe(5);
 
-      const reJailed = await forceJailPlayerInCloud('12', 'jailer', t2 + 5000);
+      const reJailed = await forceJailPlayerInCloud('12', 'jailer', t2 + 5000, { isDaytime: false });
       expect(reJailed.ok).toBe(true);
       if (reJailed.ok) {
         expect(reJailed.record.jailCount).toBe(2);
@@ -4555,9 +4555,20 @@ describe('Jail timer, $5 bail settlement, and overtime controls', () => {
       expect(after['21']?.jailManualEndAtMs).toBe(hitAtMs + 17 * 60_000);
       expect(after['22']?.jailEndAtMs).toBe(tNextDay + 10 * 60_000);
 
-      // 7. Re-jailing after releasing #21 cleanly wipes stale jailManualEndAtMs
+      // 7. Daytime forceJailPlayerInCloud also enters immediate 10m manual-release-only countdown
+      const dayForced = await forceJailPlayerInCloud('23', 'staff', tNextDay, { isDaytime: true });
+      expect(dayForced.ok).toBe(true);
+      if (dayForced.ok) {
+        expect(dayForced.record.jailEndAtMs).toBeUndefined();
+        expect(dayForced.record.jailTimerStartedAtMs).toBe(tNextDay);
+        expect(dayForced.record.jailManualEndAtMs).toBe(tNextDay + 10 * 60_000);
+        expect(isJailManualReleaseOnly(dayForced.record)).toBe(true);
+        expect(isJailRecordActive(dayForced.record, tNextDay + 2 * 3600_000)).toBe(true);
+      }
+
+      // 8. Re-jailing #21 during non-daytime cleanly wipes stale jailManualEndAtMs
       expect((await releaseJailedPlayerInCloud('21', 'jailer', tNextDay + 1000)).ok).toBe(true);
-      const reJailed21 = await forceJailPlayerInCloud('21', 'jailer', tNextDay + 5000);
+      const reJailed21 = await forceJailPlayerInCloud('21', 'jailer', tNextDay + 5000, { isDaytime: false });
       expect(reJailed21.ok).toBe(true);
       if (reJailed21.ok) {
         expect(reJailed21.record.jailManualEndAtMs).toBeUndefined();

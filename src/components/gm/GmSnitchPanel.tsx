@@ -377,7 +377,9 @@ export const GmSnitchPanel: React.FC<GmSnitchPanelProps> = ({
     audioFX.playWarningTick();
     setFeedback({
       ok: true,
-      message: `已強制收押 ${formatPlayerLabel(cardSerial)}，對方手機將立即鎖定（尚未開始倒數，總控或獄卒可啟動倒數或釋放）。`,
+      message: isJailManualReleaseOnly(res.record)
+        ? `已強制收押 ${formatPlayerLabel(cardSerial)}（日間模式：已自動倒數 10 分鐘，倒數結束仍維持鎖定，須由總控或獄卒手動解鎖）。`
+        : `已強制收押 ${formatPlayerLabel(cardSerial)}（非日間兩段式：尚未開始倒數，總控或獄卒可於翌日啟動倒數或釋放）。`,
     });
     onToast?.(`已收押 ${formatPlayerLabel(cardSerial)}`);
   };
