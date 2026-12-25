@@ -33,8 +33,11 @@ import {
   JAIL_BASE_MINUTES,
   JAIL_THRESHOLD,
   formatJailRemainingMMSS,
+  getJailDisplayEndAtMs,
   getJailEndAtMs,
+  isJailManualReleaseOnly,
   isJailRecordActive,
+  isJailTimerPendingStart,
   type SnitchAttemptRecord,
   type SnitchConfig,
   type SnitchExposureRecord,
@@ -303,6 +306,9 @@ export const GmSnitchPanel: React.FC<GmSnitchPanelProps> = ({
           jailedAtMs: exp?.jailedAtMs,
           jailedBy: exp?.jailedBy,
           jailEndAtMs: exp ? getJailEndAtMs(exp) : undefined,
+          jailDisplayEndAtMs: exp ? getJailDisplayEndAtMs(exp) : undefined,
+          isManualReleaseOnly: exp ? isJailManualReleaseOnly(exp) : false,
+          isPendingTimer: isJailTimerPendingStart(exp),
           releasedAtMs: exp?.releasedAtMs,
           cluesCount: cluesCountMap.get(cardSerial) ?? 0,
           snitchStatus: sub?.reportStatus === 'used' ? ('used' as const) : ('unused' as const),
@@ -318,7 +324,7 @@ export const GmSnitchPanel: React.FC<GmSnitchPanelProps> = ({
 
   const jailedCount = useMemo(() => baseRows.filter((r) => r.isJailed).length, [baseRows]);
   const pendingTimerCount = useMemo(
-    () => baseRows.filter((r) => r.isJailed && r.jailEndAtMs === undefined).length,
+    () => baseRows.filter((r) => r.isJailed && r.isPendingTimer).length,
     [baseRows],
   );
   const highRiskCount = useMemo(
@@ -929,8 +935,11 @@ export const GmSnitchPanel: React.FC<GmSnitchPanelProps> = ({
                 busyKey === `release:${row.cardSerial}` ||
                 busyKey === `time:${row.cardSerial}` ||
                 busyKey === `unbind:${row.cardSerial}`;
-              const remMs = row.jailEndAtMs !== undefined ? Math.max(0, row.jailEndAtMs - serverNowMs) : 0;
-              const isTimeUp = row.jailEndAtMs !== undefined && remMs <= 0;
+              const remMs =
+                row.jailDisplayEndAtMs !== undefined
+                  ? Math.max(0, row.jailDisplayEndAtMs - serverNowMs)
+                  : 0;
+              const isTimeUp = row.jailDisplayEndAtMs !== undefined && remMs <= 0;
               const missingBail =
                 row.exposure?.bailPaidCoins !== undefined
                   ? Math.max(0, JAIL_BAIL_REQUIRED_COINS - row.exposure.bailPaidCoins)
@@ -1093,7 +1102,8 @@ export const GmSnitchPanel: React.FC<GmSnitchPanelProps> = ({
                   </div>
 
                   {row.isJailed && isCommand && row.exposure && (() => {
-                    const isPendingTimer = row.jailEndAtMs === undefined;
+                    const isPendingTimer = row.isPendingTimer;
+                    const isManualOnly = row.isManualReleaseOnly;
                     const penaltyMinutes = Math.max(0, row.exposure.jailPenaltyMinutes ?? 0);
                     const plannedMinutes = JAIL_BASE_MINUTES + penaltyMinutes;
                     return (
@@ -1101,23 +1111,40 @@ export const GmSnitchPanel: React.FC<GmSnitchPanelProps> = ({
                       <div className="flex items-center justify-between gap-2 flex-wrap">
                         <span
                           className={`inline-flex items-center gap-1 font-mono tabular-nums font-extrabold ${
-                            isTimeUp ? 'text-emerald-200' : 'text-amber-200'
+                            isTimeUp && !isManualOnly ? 'text-emerald-200' : 'text-amber-200'
                           }`}
                         >
                           <Clock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                           <span>
                             {isPendingTimer
                               ? '⏳ 等待啟動倒數'
+                              : isManualOnly && isTimeUp
+                              ? '⏰ 倒數已滿（請手動按解除坐監）'
+                              : isManualOnly
+                              ? `剩餘 ${formatJailRemainingMMSS(remMs)}（需手動解鎖）`
                               : isTimeUp
                               ? '刑期已滿（已自動放監）'
                               : `剩餘 ${formatJailRemainingMMSS(remMs)}`}
                           </span>
                         </span>
-                        <span className="font-mono text-[10px] text-rose-100/85">
-                          {isPendingTimer
-                            ? `預計刑期 ${plannedMinutes} 分鐘${penaltyMinutes > 0 ? `（含加罰+${penaltyMinutes}分）` : ''}`
-                            : `預計 ${formatClockHMS(row.jailEndAtMs)}${penaltyMinutes > 0 ? `（加罰+${penaltyMinutes}分）` : ''}`}
-                        </span>
+                        <div className="flex items-center gap-1.5 flex-wrap justify-end">
+                          {isManualOnly && (
+                            <span
+                              className={`px-1.5 py-0.5 rounded border text-[9.5px] font-extrabold ${
+                                isTimeUp
+                                  ? 'bg-amber-500 border-amber-200 text-pine-950'
+                                  : 'bg-rose-800/90 border-amber-300/65 text-amber-100'
+                              }`}
+                            >
+                              {isTimeUp ? '⏰ 待放監' : '🔒 需手動解鎖'}
+                            </span>
+                          )}
+                          <span className="font-mono text-[10px] text-rose-100/85">
+                            {isPendingTimer
+                              ? `預計刑期 ${plannedMinutes} 分鐘${penaltyMinutes > 0 ? `（含加罰+${penaltyMinutes}分）` : ''}`
+                              : `預計 ${formatClockHMS(row.jailDisplayEndAtMs)}${penaltyMinutes > 0 ? `（加罰+${penaltyMinutes}分）` : ''}`}
+                          </span>
+                        </div>
                       </div>
 
                       {isPendingTimer && (

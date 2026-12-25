@@ -5,7 +5,8 @@ import {
   JAIL_BASE_MINUTES,
   JAIL_THRESHOLD,
   formatJailRemainingMMSS,
-  getJailEndAtMs,
+  getJailDisplayEndAtMs,
+  isJailManualReleaseOnly,
 } from '../lib/snitchSystem';
 import { formatPlayerLabel } from '../lib/playerConfig';
 
@@ -16,6 +17,7 @@ export interface JailLockoutModalProps {
   jailedAtMs?: number;
   jailedBy?: string;
   jailEndAtMs?: number;
+  jailManualEndAtMs?: number;
   bailPaidCoins?: number;
   jailPenaltyMinutes?: number;
   serverTimeOffsetMs?: number;
@@ -41,6 +43,7 @@ export const JailLockoutModal: React.FC<JailLockoutModalProps> = ({
   jailedAtMs,
   jailedBy,
   jailEndAtMs,
+  jailManualEndAtMs,
   bailPaidCoins,
   jailPenaltyMinutes,
   serverTimeOffsetMs = 0,
@@ -49,7 +52,8 @@ export const JailLockoutModal: React.FC<JailLockoutModalProps> = ({
 }) => {
   const [serverNowMs, setServerNowMs] = useState<number>(() => Date.now() + serverTimeOffsetMs);
 
-  const effectiveEndMs = getJailEndAtMs({ jailEndAtMs });
+  const effectiveEndMs = getJailDisplayEndAtMs({ jailEndAtMs, jailManualEndAtMs });
+  const isManualReleaseOnly = isJailManualReleaseOnly({ jailEndAtMs, jailManualEndAtMs });
 
   useEffect(() => {
     if (effectiveEndMs === undefined) return;
@@ -103,30 +107,45 @@ export const JailLockoutModal: React.FC<JailLockoutModalProps> = ({
         {remainingMs !== null ? (
           <div
             className={`rounded-2xl border p-3.5 space-y-1.5 ${
-              isTimeUp
+              isTimeUp && !isManualReleaseOnly
                 ? 'bg-emerald-950/75 border-emerald-400/70'
+                : isTimeUp && isManualReleaseOnly
+                ? 'bg-amber-950/75 border-amber-300/80'
                 : 'bg-black/50 border-amber-400/60'
             }`}
           >
             <div className="flex items-center justify-center gap-1.5 text-[11px] font-extrabold text-amber-200">
               <Clock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-              <span>{isTimeUp ? '✅ 刑期已屆滿・自動放監中' : '剩餘坐監時間（倒數完自動放監）'}</span>
+              <span>
+                {isManualReleaseOnly
+                  ? isTimeUp
+                    ? '⏰ 10 分鐘倒數已結束・等待獄卒手動解鎖'
+                    : '剩餘坐監時間（倒數完須由獄卒手動解鎖）'
+                  : isTimeUp
+                  ? '✅ 刑期已屆滿・自動放監中'
+                  : '剩餘坐監時間（倒數完自動放監）'}
+              </span>
             </div>
             <div
               className={`font-mono tabular-nums text-4xl font-extrabold tracking-wider ${
-                isTimeUp ? 'text-emerald-200' : 'text-gold-200'
+                isTimeUp && !isManualReleaseOnly ? 'text-emerald-200' : 'text-gold-200'
               }`}
             >
               {formatJailRemainingMMSS(remainingMs)}
             </div>
             <div className="text-[10.5px] font-mono text-rose-100/90 flex items-center justify-center gap-2 flex-wrap">
-              <span>預計釋放：{formatClockHMS(effectiveEndMs)}</span>
+              <span>{isManualReleaseOnly ? `預計到期：${formatClockHMS(effectiveEndMs)}` : `預計釋放：${formatClockHMS(effectiveEndMs)}`}</span>
               {jailPenaltyMinutes && jailPenaltyMinutes > 0 ? (
                 <span className="px-1.5 py-0.5 rounded bg-rose-900/80 border border-rose-400/50 text-amber-200 font-bold">
                   加罰 +{jailPenaltyMinutes} 分
                 </span>
               ) : null}
             </div>
+            {isManualReleaseOnly && (
+              <div className="text-[10.5px] text-amber-200 font-bold leading-snug pt-0.5">
+                倒數歸零後不會自動解鎖；請前往監獄向獄卒核對報到並結算 ${JAIL_BAIL_REQUIRED_COINS} 薑餅幣，由獄卒手動解鎖後恢復行動。
+              </div>
+            )}
             <div className="text-[10.5px] text-[#e8d5de] leading-snug pt-0.5">
               基本坐監 {JAIL_BASE_MINUTES} 分鐘｜結算 ${JAIL_BAIL_REQUIRED_COINS} 薑餅幣（每欠 $1 加罰 1 分鐘）
               {bailPaidCoins !== undefined && (

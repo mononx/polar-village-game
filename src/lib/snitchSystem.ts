@@ -1,5 +1,8 @@
+import { TIMELINE_STEPS } from '../data/handbook';
 import { isLiveSyncConfigured } from './firebaseConfig';
+import { GAME_SCHEDULE_PATH, evaluateScheduleAt, parseGameSchedule } from './gameSchedule';
 import {
+  LIVE_STATE_PATH,
   formatLiveSyncErrorZh,
   getFirebaseAuthLazy,
   getFirebaseDatabaseLazy,
@@ -85,6 +88,8 @@ export interface SnitchExposureRecord {
   jailedBy?: string;
   jailTimerStartedAtMs?: number;
   jailEndAtMs?: number;
+  /** Daytime snitch 10-minute countdown target (never auto-releases; RTDB rules lock when `jailEndAtMs` is absent). */
+  jailManualEndAtMs?: number;
   bailPaidCoins?: number;
   jailPenaltyMinutes?: number;
   releasedAtMs?: number;
@@ -125,6 +130,79 @@ export function getJailEndAtMs(
     return Math.floor(rec.jailEndAtMs);
   }
   return undefined;
+}
+
+export function getJailDisplayEndAtMs(
+  rec: Pick<SnitchExposureRecord, 'jailEndAtMs' | 'jailManualEndAtMs'> | null | undefined,
+): number | undefined {
+  if (!rec) return undefined;
+  const autoEnd = getJailEndAtMs(rec);
+  if (autoEnd !== undefined) return autoEnd;
+  if (
+    typeof rec.jailManualEndAtMs === 'number' &&
+    Number.isFinite(rec.jailManualEndAtMs) &&
+    rec.jailManualEndAtMs > 0
+  ) {
+    return Math.floor(rec.jailManualEndAtMs);
+  }
+  return undefined;
+}
+
+export function isJailManualReleaseOnly(
+  rec: Pick<SnitchExposureRecord, 'jailEndAtMs' | 'jailManualEndAtMs'> | null | undefined,
+): boolean {
+  return Boolean(rec && getJailEndAtMs(rec) === undefined && getJailDisplayEndAtMs(rec) !== undefined);
+}
+
+export function isJailTimerPendingStart(
+  rec: Pick<SnitchExposureRecord, 'isJailed' | 'jailEndAtMs' | 'jailManualEndAtMs'> | null | undefined,
+): boolean {
+  return Boolean(rec?.isJailed && getJailDisplayEndAtMs(rec) === undefined);
+}
+
+export function isCurrentPhaseDaytime(params: {
+  phaseId?: string | null;
+  phaseName?: string | null;
+  liveStepIdx?: number | null;
+}): boolean {
+  const pid = (params.phaseId ?? '').trim().toLowerCase();
+  if (pid) {
+    const matchedStep = TIMELINE_STEPS.find((step) => step.id.toLowerCase() === pid);
+    if (matchedStep) {
+      return (
+        matchedStep.phaseKind === 'day' ||
+        matchedStep.phaseKind === 'final1' ||
+        matchedStep.phaseKind === 'final2'
+      );
+    }
+    if (pid.includes('night') || pid.includes('dusk') || pid.includes('twist')) return false;
+    if (pid.includes('day') || pid.includes('final')) return true;
+  }
+
+  const pname = (params.phaseName ?? '').trim();
+  if (pname) {
+    if (
+      pname.includes('夜') ||
+      pname.includes('黃昏') ||
+      pname.includes('中場') ||
+      pname.includes('休整') ||
+      pname.includes('反轉') ||
+      pname.includes('真相')
+    ) {
+      return false;
+    }
+    if (pname.includes('日間') || pname.includes('決戰') || pname.includes('衝刺')) {
+      return true;
+    }
+  }
+
+  const idx = params.liveStepIdx;
+  if (typeof idx === 'number' && Number.isInteger(idx) && idx >= 0 && idx < TIMELINE_STEPS.length) {
+    const kind = TIMELINE_STEPS[idx].phaseKind;
+    return kind === 'day' || kind === 'final1' || kind === 'final2';
+  }
+
+  return true;
 }
 
 export function isJailRecordActive(
@@ -406,6 +484,12 @@ export function parseSnitchExposure(
     typeof obj.jailEndAtMs === 'number' && Number.isFinite(obj.jailEndAtMs) && obj.jailEndAtMs > 0
       ? Math.floor(obj.jailEndAtMs)
       : undefined;
+  const jailManualEndAtMs =
+    typeof obj.jailManualEndAtMs === 'number' &&
+    Number.isFinite(obj.jailManualEndAtMs) &&
+    obj.jailManualEndAtMs > 0
+      ? Math.floor(obj.jailManualEndAtMs)
+      : undefined;
   const bailPaidCoins =
     typeof obj.bailPaidCoins === 'number' && Number.isFinite(obj.bailPaidCoins) && obj.bailPaidCoins >= 0
       ? Math.min(JAIL_BAIL_REQUIRED_COINS, Math.floor(obj.bailPaidCoins))
@@ -453,6 +537,7 @@ export function parseSnitchExposure(
     ...(jailedBy ? { jailedBy } : {}),
     ...(jailTimerStartedAtMs !== undefined ? { jailTimerStartedAtMs } : {}),
     ...(jailEndAtMs !== undefined ? { jailEndAtMs } : {}),
+    ...(jailManualEndAtMs !== undefined ? { jailManualEndAtMs } : {}),
     ...(bailPaidCoins !== undefined ? { bailPaidCoins } : {}),
     ...(jailPenaltyMinutes !== undefined ? { jailPenaltyMinutes } : {}),
     ...(releasedAtMs !== undefined ? { releasedAtMs } : {}),
@@ -471,6 +556,7 @@ export function applyExposureIncrement(
     reporterCard: string;
     nowMs: number;
     threshold?: number;
+    isDaytime?: boolean;
   },
 ): { next: SnitchExposureRecord; changed: boolean } {
   const targetCard = normalizeCardSerial(params.targetCard);
@@ -515,12 +601,22 @@ export function applyExposureIncrement(
     Math.floor(nextCount / safeThreshold) > Math.floor(prevCount / safeThreshold);
   const alreadyJailed = Boolean(current && isJailRecordActive(current, nowMs));
   const shouldEnterJail = !alreadyJailed && crossedThreshold;
+  const startManualCountdown = shouldEnterJail && (params.isDaytime ?? true);
   const nextIsJailed = alreadyJailed || shouldEnterJail;
   const nextJailCount = (current?.jailCount ?? 0) + (shouldEnterJail ? 1 : 0);
   const nextJailedAtMs = shouldEnterJail ? nowMs : current?.jailedAtMs;
   const nextJailedBy = alreadyJailed ? current?.jailedBy : undefined;
-  const nextJailTimerStartedAtMs = shouldEnterJail ? undefined : current?.jailTimerStartedAtMs;
+  const nextJailTimerStartedAtMs = shouldEnterJail
+    ? startManualCountdown
+      ? nowMs
+      : undefined
+    : current?.jailTimerStartedAtMs;
   const nextJailEndAtMs = shouldEnterJail ? undefined : current?.jailEndAtMs;
+  const nextJailManualEndAtMs = shouldEnterJail
+    ? startManualCountdown
+      ? nowMs + JAIL_BASE_MINUTES * 60 * 1000
+      : undefined
+    : current?.jailManualEndAtMs;
   const nextBailPaidCoins = shouldEnterJail ? undefined : current?.bailPaidCoins;
   const nextJailPenaltyMinutes = shouldEnterJail ? 0 : current?.jailPenaltyMinutes;
 
@@ -537,6 +633,9 @@ export function applyExposureIncrement(
         ? { jailTimerStartedAtMs: nextJailTimerStartedAtMs }
         : {}),
       ...(nextJailEndAtMs !== undefined ? { jailEndAtMs: nextJailEndAtMs } : {}),
+      ...(nextJailManualEndAtMs !== undefined
+        ? { jailManualEndAtMs: nextJailManualEndAtMs }
+        : {}),
       ...(nextBailPaidCoins !== undefined ? { bailPaidCoins: nextBailPaidCoins } : {}),
       ...(nextJailPenaltyMinutes !== undefined ? { jailPenaltyMinutes: nextJailPenaltyMinutes } : {}),
       ...(current?.releasedAtMs !== undefined ? { releasedAtMs: current.releasedAtMs } : {}),
@@ -927,6 +1026,7 @@ export async function submitSnitchAttemptInCloud(params: {
   playerName: string;
   picks: Array<{ targetCard: string; guessedFaction: string }>;
   requiredCount: number;
+  isDaytime?: boolean;
   nowMs?: number;
 }): Promise<
   | { ok: true; record: SnitchSubmissionRecord }
@@ -1003,6 +1103,7 @@ export async function submitSnitchAttemptInCloud(params: {
           targetCard: p.targetCard,
           reporterCard: normCard,
           nowMs,
+          isDaytime: params.isDaytime ?? true,
         });
         if (expRes.changed) {
           store.exposures[p.targetCard] = expRes.next;
@@ -1107,6 +1208,25 @@ export async function submitSnitchAttemptInCloud(params: {
     });
 
     // Step 3: Independently attempt blind per-target exposure increment.
+    // Determine live day vs night/dusk/twist from public schedule & clock nodes before writing exposure.
+    let effectiveIsDaytime = params.isDaytime ?? true;
+    const [scheduleSnap, stepSnap] = await Promise.all([
+      get(ref(db, GAME_SCHEDULE_PATH)).catch(() => null),
+      get(ref(db, `${LIVE_STATE_PATH}/clock/stepIdx`)).catch(() => null),
+    ]);
+    const parsedSchedule = scheduleSnap ? parseGameSchedule(scheduleSnap.val()) : null;
+    const evalRes = parsedSchedule ? evaluateScheduleAt(parsedSchedule, nowMs) : null;
+    const rawStep = stepSnap?.val();
+    const liveStepIdx =
+      typeof rawStep === 'number' && Number.isInteger(rawStep) ? rawStep : null;
+    if (evalRes?.currentPhase || liveStepIdx !== null) {
+      effectiveIsDaytime = isCurrentPhaseDaytime({
+        phaseId: evalRes?.currentPhase?.phaseId ?? null,
+        phaseName: evalRes?.currentPhase?.phaseName ?? null,
+        liveStepIdx,
+      });
+    }
+
     // Firebase RTDB rules verify each pick against confidential `gmFactions/$targetCard/faction`.
     // Mismatched picks fail with PERMISSION_DENIED and are silently swallowed for total secrecy.
     await Promise.allSettled(
@@ -1118,6 +1238,7 @@ export async function submitSnitchAttemptInCloud(params: {
             targetCard: p.targetCard,
             reporterCard: normCard,
             nowMs,
+            isDaytime: effectiveIsDaytime,
           });
           return res.changed ? res.next : undefined;
         }).catch(() => null);

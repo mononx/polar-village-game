@@ -44,7 +44,8 @@ import {
 import {
   JAIL_THRESHOLD,
   formatJailRemainingMMSS,
-  getJailEndAtMs,
+  getJailDisplayEndAtMs,
+  isJailManualReleaseOnly,
   isJailRecordActive,
   onTriggerExposePunishment,
   subscribePlayerExposureStatus,
@@ -618,10 +619,15 @@ export const App: React.FC = () => {
     if (!playerExposure?.isJailed) return;
     const tick = () => setJailClockMs(Date.now() + serverTimeOffsetMs);
     tick();
-    if (getJailEndAtMs(playerExposure) === undefined) return;
+    if (getJailDisplayEndAtMs(playerExposure) === undefined) return;
     const id = window.setInterval(tick, 1000);
     return () => window.clearInterval(id);
-  }, [playerExposure?.isJailed, playerExposure?.jailEndAtMs, serverTimeOffsetMs]);
+  }, [
+    playerExposure?.isJailed,
+    playerExposure?.jailEndAtMs,
+    playerExposure?.jailManualEndAtMs,
+    serverTimeOffsetMs,
+  ]);
 
   const inStaffJailContext = isGmMode || isRoleSwitching || route.view === 'jailer';
   const isPlayerJailed =
@@ -885,6 +891,7 @@ export const App: React.FC = () => {
         jailedAtMs={playerExposure.jailedAtMs}
         jailedBy={playerExposure.jailedBy}
         jailEndAtMs={playerExposure.jailEndAtMs}
+        jailManualEndAtMs={playerExposure.jailManualEndAtMs}
         bailPaidCoins={playerExposure.bailPaidCoins}
         jailPenaltyMinutes={playerExposure.jailPenaltyMinutes}
         serverTimeOffsetMs={serverTimeOffsetMs}
@@ -908,9 +915,11 @@ export const App: React.FC = () => {
     </div>
   ) : null;
 
-  const jailBannerEndMs = playerExposure ? getJailEndAtMs(playerExposure) : undefined;
+  const jailBannerEndMs = playerExposure ? getJailDisplayEndAtMs(playerExposure) : undefined;
+  const jailBannerManualOnly = playerExposure ? isJailManualReleaseOnly(playerExposure) : false;
   const jailBannerRemainingMs =
     jailBannerEndMs !== undefined ? Math.max(0, jailBannerEndMs - jailClockMs) : null;
+  const jailBannerTimeUp = jailBannerRemainingMs !== null && jailBannerRemainingMs <= 0;
 
   const jailStatusBanner =
     isPlayerJailed && playerExposure ? (
@@ -928,7 +937,11 @@ export const App: React.FC = () => {
                   : '🚨 坐監封鎖中｜你的陣營已被多人識破'}
               </div>
               <div className="text-[10.5px] sm:text-[11px] font-mono text-rose-100/95 truncate">
-                {jailBannerRemainingMs !== null
+                {jailBannerRemainingMs !== null && jailBannerManualOnly
+                  ? playerExposure.jailedBy
+                    ? `${formatPlayerLabel(playerCardSerial)} · ${jailBannerTimeUp ? '倒數已滿・請向獄卒報到解鎖（不自動放監）' : '倒數完須由獄卒手動解鎖'}`
+                    : `${formatPlayerLabel(playerCardSerial)} · 指證 ${playerExposure.exposedCount}/${JAIL_THRESHOLD} 次 · ${jailBannerTimeUp ? '倒數已滿・請向獄卒報到解鎖（不自動放監）' : '倒數完須由獄卒手動解鎖'}`
+                  : jailBannerRemainingMs !== null
                   ? playerExposure.jailedBy
                     ? `${formatPlayerLabel(playerCardSerial)} · 倒數完自動放監`
                     : `${formatPlayerLabel(playerCardSerial)} · 指證 ${playerExposure.exposedCount}/${JAIL_THRESHOLD} 次 · 倒數完自動放監`
@@ -942,7 +955,9 @@ export const App: React.FC = () => {
           <div className="flex items-center gap-2 shrink-0 ml-auto">
             {jailBannerRemainingMs !== null ? (
               <div className="px-2.5 py-1 rounded-xl bg-black/50 border border-amber-300/80 text-center leading-tight">
-                <div className="text-[9px] font-bold text-amber-200/90 tracking-wider">剩餘時間</div>
+                <div className="text-[9px] font-bold text-amber-200/90 tracking-wider">
+                  {jailBannerManualOnly && jailBannerTimeUp ? '待獄卒解鎖' : '剩餘時間'}
+                </div>
                 <div className="font-mono tabular-nums text-sm sm:text-base font-extrabold text-amber-200">
                   {formatJailRemainingMMSS(jailBannerRemainingMs)}
                 </div>
@@ -1205,6 +1220,8 @@ export const App: React.FC = () => {
                 serverTimeOffsetMs={serverTimeOffsetMs}
                 liveStatus={liveStatus}
                 liveSyncError={liveSyncError}
+                gameSchedule={gameSchedule}
+                liveStepIdx={liveClock?.stepIdx ?? null}
                 onStatusChange={setPlayerSnitchStatus}
                 onBack={backToHomeOrGm}
                 onGoToGmLogin={() => navigate('#/gm')}

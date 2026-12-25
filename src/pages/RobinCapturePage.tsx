@@ -23,7 +23,8 @@ import {
 import {
   DEFAULT_SNITCH_CONFIG,
   formatJailRemainingMMSS,
-  getJailEndAtMs,
+  getJailDisplayEndAtMs,
+  isJailManualReleaseOnly,
   isJailRecordActive,
   type SnitchConfig,
   type SnitchExposureRecord,
@@ -99,8 +100,8 @@ export const RobinCapturePage: React.FC<RobinCapturePageProps> = ({
   const mySerial = identity?.cardSerial ?? '';
 
   const allTargets = useMemo(() => {
-    const bound: Array<{ serial: string; name: string; isBound: boolean; isJailed: boolean; endMs?: number }> = [];
-    const unbound: Array<{ serial: string; name: string; isBound: boolean; isJailed: boolean; endMs?: number }> = [];
+    const bound: Array<{ serial: string; name: string; isBound: boolean; isJailed: boolean; endMs?: number; isManualOnly?: boolean }> = [];
+    const unbound: Array<{ serial: string; name: string; isBound: boolean; isJailed: boolean; endMs?: number; isManualOnly?: boolean }> = [];
     const q = searchQuery.trim().toLowerCase();
 
     for (let n = 1; n <= totalPlayers; n += 1) {
@@ -115,8 +116,9 @@ export const RobinCapturePage: React.FC<RobinCapturePageProps> = ({
       }
       const exp = exposures[serial] ?? null;
       const isJailed = isJailRecordActive(exp, serverNowMs);
-      const endMs = exp ? getJailEndAtMs(exp) : undefined;
-      const entry = { serial, name: displayName, isBound, isJailed, endMs };
+      const endMs = exp ? getJailDisplayEndAtMs(exp) : undefined;
+      const isManualOnly = exp ? isJailManualReleaseOnly(exp) : false;
+      const entry = { serial, name: displayName, isBound, isJailed, endMs, isManualOnly };
       if (isBound) {
         bound.push(entry);
       } else {
@@ -368,7 +370,9 @@ export const RobinCapturePage: React.FC<RobinCapturePageProps> = ({
                     <Clock className="w-3 h-3 shrink-0" aria-hidden="true" />
                     <span>
                       {selectedEntry.endMs !== undefined
-                        ? `坐監中 ${formatJailRemainingMMSS(Math.max(0, selectedEntry.endMs - serverNowMs))}`
+                        ? selectedEntry.isManualOnly && Math.max(0, selectedEntry.endMs - serverNowMs) <= 0
+                          ? '坐監中・待手動放監'
+                          : `坐監中 ${formatJailRemainingMMSS(Math.max(0, selectedEntry.endMs - serverNowMs))}`
                         : '坐監中・待啟動計時'}
                     </span>
                   </span>
@@ -419,7 +423,8 @@ export const RobinCapturePage: React.FC<RobinCapturePageProps> = ({
             ) : (
               <div className="space-y-2">
                 {jailedList.map((rec) => {
-                  const endMs = getJailEndAtMs(rec);
+                  const endMs = getJailDisplayEndAtMs(rec);
+                  const isManualOnly = isJailManualReleaseOnly(rec);
                   const remMs = endMs !== undefined ? Math.max(0, endMs - serverNowMs) : null;
                   const liveName = playerNames[rec.cardSerial]?.trim() || '尚未綁定';
                   return (
@@ -437,7 +442,13 @@ export const RobinCapturePage: React.FC<RobinCapturePageProps> = ({
                       </div>
                       <span className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-black/40 border border-amber-400/50 font-mono tabular-nums text-[11px] font-extrabold text-amber-200 shrink-0">
                         <Clock className="w-3 h-3 shrink-0" aria-hidden="true" />
-                        <span>{remMs !== null ? formatJailRemainingMMSS(remMs) : '待啟動計時'}</span>
+                        <span>
+                          {remMs !== null
+                            ? isManualOnly && remMs <= 0
+                              ? '待手動放監'
+                              : formatJailRemainingMMSS(remMs)
+                            : '待啟動計時'}
+                        </span>
                       </span>
                     </div>
                   );

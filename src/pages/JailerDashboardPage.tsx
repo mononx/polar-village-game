@@ -27,8 +27,11 @@ import {
   JAIL_BASE_MINUTES,
   JAIL_THRESHOLD,
   formatJailRemainingMMSS,
+  getJailDisplayEndAtMs,
   getJailEndAtMs,
+  isJailManualReleaseOnly,
   isJailRecordActive,
+  isJailTimerPendingStart,
   type SnitchExposureRecord,
   type SnitchRosterEntry,
 } from '../lib/snitchSystem';
@@ -230,7 +233,7 @@ export const JailerDashboardPage: React.FC<JailerDashboardPageProps> = ({
   );
 
   const pendingTimerList = useMemo(
-    () => jailedList.filter((rec) => getJailEndAtMs(rec) === undefined),
+    () => jailedList.filter((rec) => isJailTimerPendingStart(rec)),
     [jailedList],
   );
 
@@ -661,12 +664,13 @@ export const JailerDashboardPage: React.FC<JailerDashboardPageProps> = ({
                 {jailedList.map((rec) => {
                   const isConfirming = confirmReleaseCard === rec.cardSerial;
                   const isBusy = busyCard === rec.cardSerial || batchStarting;
-                  const endMs = getJailEndAtMs(rec);
-                  const isPendingTimer = endMs === undefined;
+                  const displayEndMs = getJailDisplayEndAtMs(rec);
+                  const isPendingTimer = isJailTimerPendingStart(rec);
+                  const isManualOnly = isJailManualReleaseOnly(rec);
                   const penaltyMinutes = Math.max(0, rec.jailPenaltyMinutes ?? 0);
                   const plannedMinutes = JAIL_BASE_MINUTES + penaltyMinutes;
-                  const remMs = endMs !== undefined ? Math.max(0, endMs - serverNowMs) : 0;
-                  const isTimeUp = endMs !== undefined && remMs <= 0;
+                  const remMs = displayEndMs !== undefined ? Math.max(0, displayEndMs - serverNowMs) : 0;
+                  const isTimeUp = displayEndMs !== undefined && remMs <= 0;
                   const missing =
                     rec.bailPaidCoins !== undefined
                       ? Math.max(0, JAIL_BAIL_REQUIRED_COINS - rec.bailPaidCoins)
@@ -705,10 +709,20 @@ export const JailerDashboardPage: React.FC<JailerDashboardPageProps> = ({
                           className={`px-2 py-0.5 rounded-full border text-[10px] font-extrabold shrink-0 ${
                             isPendingTimer
                               ? 'bg-amber-900/80 border-amber-300/65 text-amber-100'
+                              : isManualOnly && isTimeUp
+                              ? 'bg-amber-500 border-amber-200 text-pine-950'
+                              : isManualOnly
+                              ? 'bg-rose-800/90 border-amber-300/65 text-amber-100'
                               : 'bg-rose-700/80 border-rose-300/60 text-white'
                           }`}
                         >
-                          {isPendingTimer ? '待啟動計時' : '坐監中'}
+                          {isPendingTimer
+                            ? '待啟動計時'
+                            : isManualOnly && isTimeUp
+                            ? '⏰ 待手動放監'
+                            : isManualOnly
+                            ? '🔒 需手動解鎖'
+                            : '坐監中'}
                         </span>
                       </div>
 
@@ -716,13 +730,17 @@ export const JailerDashboardPage: React.FC<JailerDashboardPageProps> = ({
                         <div className="flex items-center justify-between gap-2 flex-wrap">
                           <span
                             className={`inline-flex items-center gap-1 font-mono tabular-nums font-extrabold ${
-                              isTimeUp ? 'text-emerald-200' : 'text-amber-200'
+                              isTimeUp && !isManualOnly ? 'text-emerald-200' : 'text-amber-200'
                             }`}
                           >
                             <Clock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                             <span>
                               {isPendingTimer
                                 ? '⏳ 等待啟動倒數'
+                                : isManualOnly && isTimeUp
+                                ? '⏰ 倒數已滿（請手動按解除坐監）'
+                                : isManualOnly
+                                ? `剩餘 ${formatJailRemainingMMSS(remMs)}（需手動解鎖）`
                                 : isTimeUp
                                 ? '刑期已滿（已自動放監）'
                                 : `剩餘 ${formatJailRemainingMMSS(remMs)}`}
@@ -731,7 +749,7 @@ export const JailerDashboardPage: React.FC<JailerDashboardPageProps> = ({
                           <span className="font-mono text-[10px] text-rose-100/85">
                             {isPendingTimer
                               ? `預計刑期 ${plannedMinutes} 分鐘${penaltyMinutes > 0 ? `（含加罰+${penaltyMinutes}分）` : ''}`
-                              : `預計 ${formatClockHMS(endMs)}${penaltyMinutes > 0 ? `（加罰+${penaltyMinutes}分）` : ''}`}
+                              : `預計 ${formatClockHMS(displayEndMs)}${penaltyMinutes > 0 ? `（加罰+${penaltyMinutes}分）` : ''}`}
                           </span>
                         </div>
                         {isPendingTimer && (

@@ -30,8 +30,11 @@ import {
   LOCAL_SNITCH_EVENT,
   SNITCH_SYSTEM_ROOT,
   computeJailSentenceMinutes,
+  getJailDisplayEndAtMs,
   getJailEndAtMs,
+  isJailManualReleaseOnly,
   isJailRecordActive,
+  isJailTimerPendingStart,
   parseSnitchAttempt,
   parseSnitchConfig,
   parseSnitchExposure,
@@ -447,6 +450,9 @@ export async function releaseJailedPlayerInCloud(
           ? { jailTimerStartedAtMs: current.jailTimerStartedAtMs }
           : {}),
         ...(current.jailEndAtMs !== undefined ? { jailEndAtMs: current.jailEndAtMs } : {}),
+        ...(current.jailManualEndAtMs !== undefined
+          ? { jailManualEndAtMs: current.jailManualEndAtMs }
+          : {}),
         ...(current.bailPaidCoins !== undefined ? { bailPaidCoins: current.bailPaidCoins } : {}),
         ...(current.jailPenaltyMinutes !== undefined ? { jailPenaltyMinutes: current.jailPenaltyMinutes } : {}),
         releasedAtMs: ts,
@@ -472,7 +478,7 @@ export async function releaseJailedPlayerInCloud(
 
 /**
  * Forces a player directly into jail Stage 1 (`isJailed: true`, records `jailedAtMs` & `jailedBy`,
- * increments `jailCount`, resets `jailPenaltyMinutes: 0`, and OMITS `jailEndAtMs` / `jailTimerStartedAtMs` / `bailPaidCoins`
+ * increments `jailCount`, resets `jailPenaltyMinutes: 0`, and OMITS `jailEndAtMs` / `jailManualEndAtMs` / `jailTimerStartedAtMs` / `bailPaidCoins`
  * so the player stays locked until Jailer or Command GM starts the countdown) WITHOUT modifying `exposedCount` or `exposedBy`.
  * Accessible to ALL management accounts (`gm`, `staff`, `jailer`).
  */
@@ -578,16 +584,21 @@ function computeUpdatedJailRecord(
   ts: number,
 ): SnitchExposureRecord {
   const baseJailedAtMs = current.jailedAtMs ?? ts;
-  const currentEndMs = getJailEndAtMs(current);
+  const currentAutoEndMs = getJailEndAtMs(current);
+  const currentManualEndMs = isJailManualReleaseOnly(current)
+    ? getJailDisplayEndAtMs(current)
+    : undefined;
   let nextBailPaid = current.bailPaidCoins;
   let nextPenaltyMinutes = Math.max(0, current.jailPenaltyMinutes ?? 0);
   let nextTimerStartedAtMs = current.jailTimerStartedAtMs;
-  let nextEndMs = currentEndMs;
+  let nextEndMs = currentAutoEndMs;
+  let nextManualEndMs = currentManualEndMs;
 
   if (action.type === 'startTimer') {
     const totalMinutes = JAIL_BASE_MINUTES + nextPenaltyMinutes;
     nextTimerStartedAtMs = ts;
     nextEndMs = ts + totalMinutes * 60 * 1000;
+    nextManualEndMs = undefined;
   } else if (action.type === 'setBail') {
     const safePaid = Math.max(
       0,
@@ -596,38 +607,66 @@ function computeUpdatedJailRecord(
     const calc = computeJailSentenceMinutes(safePaid);
     nextBailPaid = calc.paidCoins;
     nextPenaltyMinutes = calc.bailPenaltyMinutes;
-    if (currentEndMs !== undefined) {
+    if (currentAutoEndMs !== undefined) {
       const timerStartMs =
         current.jailTimerStartedAtMs ??
         Math.max(
           1,
-          currentEndMs - (JAIL_BASE_MINUTES + Math.max(0, current.jailPenaltyMinutes ?? 0)) * 60 * 1000,
+          currentAutoEndMs - (JAIL_BASE_MINUTES + Math.max(0, current.jailPenaltyMinutes ?? 0)) * 60 * 1000,
         );
       nextTimerStartedAtMs = timerStartMs;
       nextEndMs = timerStartMs + calc.totalMinutes * 60 * 1000;
-    } else {
-      nextTimerStartedAtMs = undefined;
-      nextEndMs = undefined;
-    }
-  } else {
-    const delta = Math.trunc(Number.isFinite(action.deltaMinutes) ? action.deltaMinutes : 0);
-    if (currentEndMs !== undefined) {
+      nextManualEndMs = undefined;
+    } else if (currentManualEndMs !== undefined) {
       const timerStartMs =
         current.jailTimerStartedAtMs ??
         Math.max(
           1,
-          currentEndMs - (JAIL_BASE_MINUTES + Math.max(0, current.jailPenaltyMinutes ?? 0)) * 60 * 1000,
+          currentManualEndMs - (JAIL_BASE_MINUTES + Math.max(0, current.jailPenaltyMinutes ?? 0)) * 60 * 1000,
+        );
+      nextTimerStartedAtMs = timerStartMs;
+      nextEndMs = undefined;
+      nextManualEndMs = timerStartMs + calc.totalMinutes * 60 * 1000;
+    } else {
+      nextTimerStartedAtMs = undefined;
+      nextEndMs = undefined;
+      nextManualEndMs = undefined;
+    }
+  } else {
+    const delta = Math.trunc(Number.isFinite(action.deltaMinutes) ? action.deltaMinutes : 0);
+    if (currentAutoEndMs !== undefined) {
+      const timerStartMs =
+        current.jailTimerStartedAtMs ??
+        Math.max(
+          1,
+          currentAutoEndMs - (JAIL_BASE_MINUTES + Math.max(0, current.jailPenaltyMinutes ?? 0)) * 60 * 1000,
         );
       const baseEndMs = timerStartMs + JAIL_BASE_MINUTES * 60 * 1000;
       const minEndMs = timerStartMs + 60 * 1000;
       const maxEndMs = timerStartMs + 180 * 60 * 1000;
       nextTimerStartedAtMs = timerStartMs;
-      nextEndMs = Math.max(minEndMs, Math.min(maxEndMs, currentEndMs + delta * 60 * 1000));
+      nextEndMs = Math.max(minEndMs, Math.min(maxEndMs, currentAutoEndMs + delta * 60 * 1000));
+      nextManualEndMs = undefined;
       nextPenaltyMinutes = Math.max(0, Math.round((nextEndMs - baseEndMs) / 60_000));
+    } else if (currentManualEndMs !== undefined) {
+      const timerStartMs =
+        current.jailTimerStartedAtMs ??
+        Math.max(
+          1,
+          currentManualEndMs - (JAIL_BASE_MINUTES + Math.max(0, current.jailPenaltyMinutes ?? 0)) * 60 * 1000,
+        );
+      const baseEndMs = timerStartMs + JAIL_BASE_MINUTES * 60 * 1000;
+      const minEndMs = timerStartMs + 60 * 1000;
+      const maxEndMs = timerStartMs + 180 * 60 * 1000;
+      nextTimerStartedAtMs = timerStartMs;
+      nextEndMs = undefined;
+      nextManualEndMs = Math.max(minEndMs, Math.min(maxEndMs, currentManualEndMs + delta * 60 * 1000));
+      nextPenaltyMinutes = Math.max(0, Math.round((nextManualEndMs - baseEndMs) / 60_000));
     } else {
       nextPenaltyMinutes = Math.max(0, Math.min(170, nextPenaltyMinutes + delta));
       nextTimerStartedAtMs = undefined;
       nextEndMs = undefined;
+      nextManualEndMs = undefined;
     }
   }
 
@@ -641,6 +680,7 @@ function computeUpdatedJailRecord(
     ...(current.jailedBy ? { jailedBy: current.jailedBy } : {}),
     ...(nextTimerStartedAtMs !== undefined ? { jailTimerStartedAtMs: nextTimerStartedAtMs } : {}),
     ...(nextEndMs !== undefined ? { jailEndAtMs: nextEndMs } : {}),
+    ...(nextManualEndMs !== undefined ? { jailManualEndAtMs: nextManualEndMs } : {}),
     ...(nextBailPaid !== undefined ? { bailPaidCoins: nextBailPaid } : {}),
     jailPenaltyMinutes: nextPenaltyMinutes,
     ...(current.releasedAtMs !== undefined ? { releasedAtMs: current.releasedAtMs } : {}),
@@ -675,7 +715,7 @@ export async function updateJailBailOrExtendInCloud(
     if (!cur || !isJailRecordActive(cur, ts)) {
       return { ok: false, error: '該玩家目前未在坐監中' };
     }
-    if (action.type === 'startTimer' && getJailEndAtMs(cur) !== undefined) {
+    if (action.type === 'startTimer' && getJailDisplayEndAtMs(cur) !== undefined) {
       return { ok: false, error: '該玩家的坐監倒數已經啟動' };
     }
     const next = computeUpdatedJailRecord(cur, action, ts);
@@ -712,7 +752,7 @@ export async function updateJailBailOrExtendInCloud(
         notJailed = true;
         return undefined;
       }
-      if (action.type === 'startTimer' && getJailEndAtMs(current) !== undefined) {
+      if (action.type === 'startTimer' && getJailDisplayEndAtMs(current) !== undefined) {
         alreadyStarted = true;
         return undefined;
       }
@@ -729,6 +769,9 @@ export async function updateJailBailOrExtendInCloud(
           ? { jailTimerStartedAtMs: next.jailTimerStartedAtMs }
           : {}),
         ...(next.jailEndAtMs !== undefined ? { jailEndAtMs: next.jailEndAtMs } : {}),
+        ...(next.jailManualEndAtMs !== undefined
+          ? { jailManualEndAtMs: next.jailManualEndAtMs }
+          : {}),
         ...(next.bailPaidCoins !== undefined ? { bailPaidCoins: next.bailPaidCoins } : {}),
         jailPenaltyMinutes: next.jailPenaltyMinutes ?? 0,
         ...(next.releasedAtMs !== undefined ? { releasedAtMs: next.releasedAtMs } : {}),
@@ -760,7 +803,7 @@ export async function updateJailBailOrExtendInCloud(
 }
 
 /**
- * Batch-starts countdown timers for every actively jailed player currently in Stage 1 (no `jailEndAtMs`).
+ * Batch-starts countdown timers for every actively jailed player currently in Stage 1 (no auto or manual countdown running).
  * Strictly restricted to Jailer (`jailer@polar-village.hk`) and Command GM (`gm@polar-village.hk`).
  */
 export async function startAllPendingJailTimersInCloud(
@@ -771,7 +814,7 @@ export async function startAllPendingJailTimersInCloud(
   if (!isLiveSyncConfigured()) {
     const store = readLocalSnitchStore();
     const pending = Object.values(store.exposures)
-      .filter((rec) => rec.isJailed && getJailEndAtMs(rec) === undefined)
+      .filter((rec) => isJailTimerPendingStart(rec))
       .sort((a, b) => Number(a.cardSerial) - Number(b.cardSerial));
     const startedSerials: string[] = [];
     for (const rec of pending) {
@@ -799,7 +842,7 @@ export async function startAllPendingJailTimersInCloud(
     const snap = await get(ref(db, `${SNITCH_SYSTEM_ROOT}/exposures`));
     const all = parseAllSnitchExposures(snap.val());
     const pending = Object.values(all)
-      .filter((rec) => rec.isJailed && getJailEndAtMs(rec) === undefined)
+      .filter((rec) => isJailTimerPendingStart(rec))
       .sort((a, b) => Number(a.cardSerial) - Number(b.cardSerial));
     if (pending.length === 0) {
       return { ok: true, startedCount: 0, startedSerials: [] };

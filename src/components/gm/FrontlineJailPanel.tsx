@@ -18,8 +18,11 @@ import {
   JAIL_BASE_MINUTES,
   JAIL_THRESHOLD,
   formatJailRemainingMMSS,
+  getJailDisplayEndAtMs,
   getJailEndAtMs,
+  isJailManualReleaseOnly,
   isJailRecordActive,
+  isJailTimerPendingStart,
   type SnitchExposureRecord,
   type SnitchRosterEntry,
 } from '../../lib/snitchSystem';
@@ -177,7 +180,7 @@ export const FrontlineJailPanel: React.FC<FrontlineJailPanelProps> = ({
   );
 
   const pendingTimerList = useMemo(
-    () => jailedList.filter((rec) => getJailEndAtMs(rec) === undefined),
+    () => jailedList.filter((rec) => isJailTimerPendingStart(rec)),
     [jailedList],
   );
 
@@ -286,12 +289,13 @@ export const FrontlineJailPanel: React.FC<FrontlineJailPanelProps> = ({
   };
 
   const renderJailTimerControls = (rec: SnitchExposureRecord) => {
-    const endMs = getJailEndAtMs(rec);
-    const isPendingTimer = endMs === undefined;
+    const displayEndMs = getJailDisplayEndAtMs(rec);
+    const isPendingTimer = isJailTimerPendingStart(rec);
+    const isManualOnly = isJailManualReleaseOnly(rec);
     const penaltyMinutes = Math.max(0, rec.jailPenaltyMinutes ?? 0);
     const plannedMinutes = JAIL_BASE_MINUTES + penaltyMinutes;
-    const remMs = endMs !== undefined ? Math.max(0, endMs - serverNowMs) : 0;
-    const isTimeUp = endMs !== undefined && remMs <= 0;
+    const remMs = displayEndMs !== undefined ? Math.max(0, displayEndMs - serverNowMs) : 0;
+    const isTimeUp = displayEndMs !== undefined && remMs <= 0;
     const isBusy = busyCard === rec.cardSerial || batchStarting;
     const missing =
       rec.bailPaidCoins !== undefined
@@ -302,13 +306,17 @@ export const FrontlineJailPanel: React.FC<FrontlineJailPanelProps> = ({
         <div className="flex items-center justify-between gap-2 flex-wrap">
           <span
             className={`inline-flex items-center gap-1 font-mono tabular-nums font-extrabold ${
-              isTimeUp ? 'text-emerald-200' : 'text-amber-200'
+              isTimeUp && !isManualOnly ? 'text-emerald-200' : 'text-amber-200'
             }`}
           >
             <Clock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
             <span>
               {isPendingTimer
                 ? '⏳ 等待獄卒啟動倒數'
+                : isManualOnly && isTimeUp
+                ? '⏰ 倒數已滿（請手動按解除坐監）'
+                : isManualOnly
+                ? `剩餘 ${formatJailRemainingMMSS(remMs)}（需手動解鎖）`
                 : isTimeUp
                 ? '刑期已滿（已自動放監）'
                 : `剩餘 ${formatJailRemainingMMSS(remMs)}`}
@@ -317,7 +325,7 @@ export const FrontlineJailPanel: React.FC<FrontlineJailPanelProps> = ({
           <span className="font-mono text-[10px] text-rose-100/85">
             {isPendingTimer
               ? `預計 ${plannedMinutes} 分鐘${penaltyMinutes > 0 ? `（含加罰+${penaltyMinutes}分）` : ''}`
-              : `預計 ${formatClockHMS(endMs)}${penaltyMinutes > 0 ? `（加罰+${penaltyMinutes}分）` : ''}`}
+              : `預計 ${formatClockHMS(displayEndMs)}${penaltyMinutes > 0 ? `（加罰+${penaltyMinutes}分）` : ''}`}
           </span>
         </div>
 

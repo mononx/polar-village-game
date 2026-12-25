@@ -218,8 +218,12 @@ import {
   applyExposureIncrement,
   computeJailSentenceMinutes,
   formatJailRemainingMMSS,
+  getJailDisplayEndAtMs,
   getJailEndAtMs,
+  isCurrentPhaseDaytime,
+  isJailManualReleaseOnly,
   isJailRecordActive,
+  isJailTimerPendingStart,
   onTriggerExposePunishment,
   parseSnitchConfig,
   parseSnitchExposure,
@@ -4418,13 +4422,14 @@ describe('Jail timer, $5 bail settlement, and overtime controls', () => {
         expect(isJailRecordActive(reJailed.record, t2 + 24 * 3600_000)).toBe(true);
       }
 
-      // 9. 5-hit snitch threshold enters Stage 1 pending lock (no jailEndAtMs)
+      // 9. Nighttime/non-daytime 5-hit snitch threshold enters Stage 1 pending lock (no jailEndAtMs)
       let hitRec = null;
       for (let i = 1; i <= 5; i += 1) {
         hitRec = applyExposureIncrement(hitRec, {
           targetCard: '20',
           reporterCard: String(i),
           nowMs: t0 + i * 1000,
+          isDaytime: false,
         }).next;
       }
       expect(hitRec?.isJailed).toBe(true);
@@ -4445,6 +4450,123 @@ describe('Jail timer, $5 bail settlement, and overtime controls', () => {
     expect(frontlineSrc).toContain('isPendingTimer && canRelease');
     expect(frontlineSrc).toContain('canRelease && pendingTimerList.length > 0');
     expect(frontlineSrc).toContain("if (action.type === 'startTimer' && !canRelease) return;");
+  });
+
+  it('splits snitch jail by daytime (immediate 10m manual-release-only countdown) vs night/dusk/twist (two-stage pending start)', async () => {
+    // 1. Phase daytime detection (中場不計回合 -> non-daytime two-stage!)
+    for (const id of ['r1-day', 'r2-day', 'r3-day', 'r4-final1', 'r4-final2']) {
+      expect(isCurrentPhaseDaytime({ phaseId: id })).toBe(true);
+    }
+    for (const id of ['r1-dusk', 'r1-night', 'r2-dusk', 'r2-night', 'twist', 'r3-dusk', 'r3-night']) {
+      expect(isCurrentPhaseDaytime({ phaseId: id })).toBe(false);
+    }
+    expect(isCurrentPhaseDaytime({ phaseName: '中場集結（15 分鐘休整）' })).toBe(false);
+    expect(isCurrentPhaseDaytime({ phaseName: '第一回合・日間探索' })).toBe(true);
+    for (const idx of [0, 3, 7, 10, 11]) {
+      expect(isCurrentPhaseDaytime({ liveStepIdx: idx })).toBe(true);
+    }
+    for (const idx of [1, 2, 4, 5, 6, 8, 9]) {
+      expect(isCurrentPhaseDaytime({ liveStepIdx: idx })).toBe(false);
+    }
+
+    const store = new Map<string, string>();
+    vi.stubGlobal('localStorage', {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        store.set(k, v);
+      },
+      removeItem: (k: string) => {
+        store.delete(k);
+      },
+    });
+    try {
+      const t0 = 1_766_700_000_000;
+      // 2. Daytime 5-hit snitch enters immediate 10m manual-release-only countdown
+      let dayRec = null;
+      for (let i = 1; i <= 5; i += 1) {
+        dayRec = applyExposureIncrement(dayRec, {
+          targetCard: '21',
+          reporterCard: String(i),
+          nowMs: t0 + i * 1000,
+          isDaytime: true,
+        }).next;
+      }
+      const hitAtMs = t0 + 5000;
+      expect(dayRec?.isJailed).toBe(true);
+      expect(dayRec?.jailTimerStartedAtMs).toBe(hitAtMs);
+      expect(dayRec?.jailEndAtMs).toBeUndefined();
+      expect(dayRec?.jailManualEndAtMs).toBe(hitAtMs + 10 * 60_000);
+      expect(getJailEndAtMs(dayRec)).toBeUndefined();
+      expect(getJailDisplayEndAtMs(dayRec)).toBe(hitAtMs + 10 * 60_000);
+      expect(isJailManualReleaseOnly(dayRec)).toBe(true);
+      expect(isJailTimerPendingStart(dayRec)).toBe(false);
+      // NEVER auto-releases even 2 hours past the 10-minute countdown!
+      expect(isJailRecordActive(dayRec, hitAtMs + 2 * 3600_000)).toBe(true);
+
+      // 3. Nighttime / twist 5-hit snitch enters two-stage Stage 1 pending start
+      let nightRec = null;
+      for (let i = 1; i <= 5; i += 1) {
+        nightRec = applyExposureIncrement(nightRec, {
+          targetCard: '22',
+          reporterCard: String(i),
+          nowMs: t0 + i * 1000,
+          isDaytime: false,
+        }).next;
+      }
+      expect(nightRec?.isJailed).toBe(true);
+      expect(nightRec?.jailTimerStartedAtMs).toBeUndefined();
+      expect(nightRec?.jailEndAtMs).toBeUndefined();
+      expect(nightRec?.jailManualEndAtMs).toBeUndefined();
+      expect(isJailManualReleaseOnly(nightRec)).toBe(false);
+      expect(isJailTimerPendingStart(nightRec)).toBe(true);
+
+      // Persist both into local store to test bail/addMinutes/startTimer/batchStart
+      const snitchStore = readLocalSnitchStore();
+      snitchStore.exposures['21'] = dayRec!;
+      snitchStore.exposures['22'] = nightRec!;
+      writeLocalSnitchStore(snitchStore);
+
+      // 4. Bail & +5m on daytime manual-release prisoner update jailManualEndAtMs ONLY (never sets jailEndAtMs!)
+      const bailRes = await updateJailBailOrExtendInCloud('21', { type: 'setBail', paidCoins: 3 }, hitAtMs + 10_000);
+      expect(bailRes.ok).toBe(true);
+      if (bailRes.ok) {
+        expect(bailRes.record.jailEndAtMs).toBeUndefined();
+        expect(bailRes.record.jailManualEndAtMs).toBe(hitAtMs + 12 * 60_000);
+        expect(isJailManualReleaseOnly(bailRes.record)).toBe(true);
+      }
+      const addRes = await updateJailBailOrExtendInCloud('21', { type: 'addMinutes', deltaMinutes: 5 }, hitAtMs + 20_000);
+      expect(addRes.ok).toBe(true);
+      if (addRes.ok) {
+        expect(addRes.record.jailEndAtMs).toBeUndefined();
+        expect(addRes.record.jailManualEndAtMs).toBe(hitAtMs + 17 * 60_000);
+        expect(addRes.record.jailPenaltyMinutes).toBe(7);
+      }
+
+      // 5. startTimer rejected on daytime manual-release prisoner
+      const badStart = await updateJailBailOrExtendInCloud('21', { type: 'startTimer' }, hitAtMs + 30_000);
+      expect(badStart.ok).toBe(false);
+
+      // 6. Batch start starts ONLY nighttime pending #22 and skips daytime manual-release #21
+      const tNextDay = hitAtMs + 3600_000;
+      const batch = await startAllPendingJailTimersInCloud(tNextDay);
+      expect(batch).toEqual({ ok: true, startedCount: 1, startedSerials: ['22'] });
+      const after = readLocalSnitchStore().exposures;
+      expect(after['21']?.jailEndAtMs).toBeUndefined();
+      expect(after['21']?.jailManualEndAtMs).toBe(hitAtMs + 17 * 60_000);
+      expect(after['22']?.jailEndAtMs).toBe(tNextDay + 10 * 60_000);
+
+      // 7. Re-jailing after releasing #21 cleanly wipes stale jailManualEndAtMs
+      expect((await releaseJailedPlayerInCloud('21', 'jailer', tNextDay + 1000)).ok).toBe(true);
+      const reJailed21 = await forceJailPlayerInCloud('21', 'jailer', tNextDay + 5000);
+      expect(reJailed21.ok).toBe(true);
+      if (reJailed21.ok) {
+        expect(reJailed21.record.jailManualEndAtMs).toBeUndefined();
+        expect(reJailed21.record.jailEndAtMs).toBeUndefined();
+        expect(isJailTimerPendingStart(reJailed21.record)).toBe(true);
+      }
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
 

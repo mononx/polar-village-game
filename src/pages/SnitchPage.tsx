@@ -12,6 +12,7 @@ import {
 import { isValidOfficialCardSerial } from '../data/cards';
 import { audioFX } from '../lib/audio';
 import { getFirebaseConfig, isLiveSyncConfigured } from '../lib/firebaseConfig';
+import { evaluateScheduleAt, type GameScheduleState } from '../lib/gameSchedule';
 import {
   getStaffCloudRole,
   subscribeStaffCloudAuth,
@@ -31,6 +32,7 @@ import { formatCardRangeLabel, formatPlayerLabel } from '../lib/playerConfig';
 import {
   DEFAULT_SNITCH_CONFIG,
   JAIL_THRESHOLD,
+  isCurrentPhaseDaytime,
   submitSnitchAttemptInCloud,
   subscribePlayerSnitchStatus,
   subscribeSnitchConfig,
@@ -54,6 +56,8 @@ export interface SnitchPageProps {
   serverTimeOffsetMs?: number;
   liveStatus?: LiveConnectionStatus;
   liveSyncError?: string;
+  gameSchedule?: GameScheduleState | null;
+  liveStepIdx?: number | null;
   onStatusChange?: (status: ReportStatus) => void;
   onBack: () => void;
   onGoToGmLogin?: () => void;
@@ -76,6 +80,8 @@ export const SnitchPage: React.FC<SnitchPageProps> = ({
   serverTimeOffsetMs = 0,
   liveStatus = 'unconfigured',
   liveSyncError = '',
+  gameSchedule = null,
+  liveStepIdx = null,
   onStatusChange,
   onBack,
   onGoToGmLogin,
@@ -248,12 +254,19 @@ export const SnitchPage: React.FC<SnitchPageProps> = ({
     setSubmitBusy(true);
     setFormError('');
     const nowMs = Date.now() + serverTimeOffsetRef.current;
+    const evalRes = gameSchedule ? evaluateScheduleAt(gameSchedule, nowMs) : null;
+    const isDaytime = isCurrentPhaseDaytime({
+      phaseId: evalRes?.currentPhase?.phaseId ?? null,
+      phaseName: evalRes?.currentPhase?.phaseName ?? null,
+      liveStepIdx,
+    });
 
     const res = await submitSnitchAttemptInCloud({
       cardSerial: identity.cardSerial,
       playerName: identity.playerName,
       picks: rows,
       requiredCount: config.requiredCount,
+      isDaytime,
       nowMs,
     });
 
