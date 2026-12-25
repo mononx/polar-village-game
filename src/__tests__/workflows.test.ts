@@ -4682,6 +4682,38 @@ describe('N-30 砸瓦魯多 & N-31 葡萄酒 mechanics', () => {
     expect(panelSrc).toContain('subscribeJailerOverview');
     expect(panelSrc).toContain('<optgroup');
   });
+
+  it('resolves player names cleanly in TeamCoinBetPanel name-only mode', async () => {
+    const { resolveTeamBetNameTokens } = await import('../components/gm/TeamCoinBetPanel');
+    const bound = [
+      { serial: '1', name: '陳小明' },
+      { serial: '2', name: '林小華' },
+      { serial: '3', name: 'Alice' },
+      { serial: '4', name: '張大同' },
+      { serial: '5', name: '張大同' },
+    ];
+
+    // Exact + unique partial + deduplication across comma/Chinese comma separators
+    const res = resolveTeamBetNameTokens('陳小明, ali、小明', bound);
+    expect(res.matched).toEqual([bound[0], bound[2]]);
+    expect(res.ambiguous).toEqual([]);
+    expect(res.notFound).toEqual([]);
+
+    // Ambiguous partial ("小") + duplicate exact ("張大同") + missing ("無人")
+    const mixed = resolveTeamBetNameTokens('小, 張大同, 無人', bound);
+    expect(mixed.matched).toEqual([]);
+    expect(mixed.ambiguous).toEqual(['小', '張大同']);
+    expect(mixed.notFound).toEqual(['無人']);
+
+    // UI source check: pure name-only selection (no numeric grid label)
+    const teamPanelSrc = fs.readFileSync(
+      path.resolve(__dirname, '../components/gm/TeamCoinBetPanel.tsx'),
+      'utf8',
+    );
+    expect(teamPanelSrc).toContain('玩家姓名投幣選單');
+    expect(teamPanelSrc).toContain('搜尋或輸入玩家姓名');
+    expect(teamPanelSrc).not.toContain('參與玩家編號');
+  });
 });
 
 

@@ -5,7 +5,9 @@ import {
   Coins,
   Lock,
   Plus,
+  Search,
   ShieldAlert,
+  X,
 } from 'lucide-react';
 import { audioFX } from '../../lib/audio';
 import type { CheckpointId } from '../../lib/areaControlSync';
@@ -17,7 +19,6 @@ import {
   computeStickerGuidanceForStaff,
   formatRemainingMMSS,
   getMinCoinsForBet,
-  parsePlayerNumberListInput,
   submitTeamCoinBet,
   type BaseSystemConfig,
   type CooldownsByBase,
@@ -36,6 +37,65 @@ import { BottomSheetModal } from '../ui/BottomSheetModal';
 const STAFF_ASSIGNED_BASE_KEY = 'polar_staff_selected_base_v1';
 const CHECKPOINT_IDS: readonly CheckpointId[] = [1, 2, 3, 4, 5];
 const QUICK_COIN_PRESETS = [2, 3, 4, 6, 9] as const;
+
+export interface TeamBetBoundPlayer {
+  serial: string;
+  name: string;
+}
+
+export interface TeamBetNameResolveResult {
+  matched: TeamBetBoundPlayer[];
+  ambiguous: string[];
+  notFound: string[];
+}
+
+export function resolveTeamBetNameTokens(
+  rawInput: string,
+  boundPlayers: TeamBetBoundPlayer[],
+): TeamBetNameResolveResult {
+  const tokens = rawInput
+    .split(/[,，、;\n]+/)
+    .map((t) => t.trim())
+    .filter(Boolean);
+
+  const matched: TeamBetBoundPlayer[] = [];
+  const seen = new Set<string>();
+  const ambiguous: string[] = [];
+  const notFound: string[] = [];
+
+  for (const token of tokens) {
+    const lower = token.toLowerCase();
+    const exact = boundPlayers.filter((p) => p.name.toLowerCase() === lower);
+    if (exact.length === 1) {
+      if (!seen.has(exact[0].serial)) {
+        seen.add(exact[0].serial);
+        matched.push(exact[0]);
+      }
+      continue;
+    }
+    if (exact.length > 1) {
+      ambiguous.push(token);
+      continue;
+    }
+
+    const partial = boundPlayers.filter((p) => p.name.toLowerCase().includes(lower));
+    if (partial.length === 1) {
+      if (!seen.has(partial[0].serial)) {
+        seen.add(partial[0].serial);
+        matched.push(partial[0]);
+      }
+      continue;
+    }
+    if (partial.length > 1) {
+      ambiguous.push(token);
+      continue;
+    }
+
+    notFound.push(token);
+  }
+
+  return { matched, ambiguous, notFound };
+}
 
 function loadSavedAssignedBase(): CheckpointId {
   try {
@@ -67,7 +127,7 @@ export interface TeamCoinBetPanelProps {
 
 /**
  * 現場關主 / 總控共用「組隊投幣機」。
- * 支援 1–5 人（可點選或直接輸入編號）、輸入投入薑餅幣數量、選擇是否存在「紅鼻隊長」（上限外額外 +1 格）。
+ * 支援 1–5 人（純姓名搜尋與點選）、輸入投入薑餅幣數量、選擇是否存在「紅鼻隊長」（上限外額外 +1 格）。
  * 換算率（藍單人 2幣/格、1–2人 3幣/格、3–5人 2幣/格）與移動方向（藍 / 紅）
  * 由系統後台依真實有效陣營（含生效中之轉身份道具）自動判定結算，前線畫面嚴格保密。
  */
@@ -154,12 +214,54 @@ export const TeamCoinBetPanel: React.FC<TeamCoinBetPanelProps> = ({
     return counts;
   }, [allSerials, cooldowns, jailStatusMap, serverNowMs]);
 
+  const boundPlayers = useMemo<TeamBetBoundPlayer[]>(() => {
+    const out: TeamBetBoundPlayer[] = [];
+    for (const serial of allSerials) {
+      const name = playerNamesMap[serial]?.trim();
+      if (name) {
+        out.push({ serial, name });
+      }
+    }
+    return out;
+  }, [allSerials, playerNamesMap]);
+
+  const duplicateNameSet = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const p of boundPlayers) {
+      const key = p.name.toLowerCase();
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+    const dupes = new Set<string>();
+    for (const [k, cnt] of counts.entries()) {
+      if (cnt > 1) dupes.add(k);
+    }
+    return dupes;
+  }, [boundPlayers]);
+
+  const getDisplayName = (serial: string): string => {
+    const raw = playerNamesMap[serial]?.trim();
+    if (!raw) return '未命名玩家';
+    if (duplicateNameSet.has(raw.toLowerCase())) {
+      return `${raw} (#${serial})`;
+    }
+    return raw;
+  };
+
+  const filteredBoundPlayers = useMemo(() => {
+    const q = playerInputText.trim().toLowerCase();
+    if (!q) return boundPlayers;
+    // If the user typed comma-separated names, filter by the last segment being typed
+    const segments = q.split(/[,，、;\n]+/).map((s) => s.trim()).filter(Boolean);
+    const activeToken = segments.length > 0 ? segments[segments.length - 1] : q;
+    return boundPlayers.filter((p) => p.name.toLowerCase().includes(activeToken));
+  }, [boundPlayers, playerInputText]);
+
   const { eligibleCount, activeCooldownCount, jailedCount } = useMemo(() => {
     let eligible = 0;
     let cooling = 0;
     let jailed = 0;
-    for (const s of allSerials) {
-      const pid = toPlayerProfileKey(s);
+    for (const p of boundPlayers) {
+      const pid = toPlayerProfileKey(p.serial);
       if (jailStatusMap[pid]?.isJailed === true) {
         jailed += 1;
         continue;
@@ -172,7 +274,7 @@ export const TeamCoinBetPanel: React.FC<TeamCoinBetPanelProps> = ({
       eligible += 1;
     }
     return { eligibleCount: eligible, activeCooldownCount: cooling, jailedCount: jailed };
-  }, [allSerials, baseCooldowns, jailStatusMap, serverNowMs]);
+  }, [boundPlayers, baseCooldowns, jailStatusMap, serverNowMs]);
 
   const safeCoinsDisplay = Number.isFinite(coinsInput)
     ? Math.max(0, Math.min(MAX_BET_COINS, Math.floor(coinsInput)))
@@ -191,20 +293,22 @@ export const TeamCoinBetPanel: React.FC<TeamCoinBetPanelProps> = ({
   const togglePlayer = (serial: string) => {
     if (!canOperate || submitting) return;
     const pid = toPlayerProfileKey(serial);
+    const displayName = getDisplayName(serial);
     if (jailStatusMap[pid]?.isJailed === true) {
       audioFX.playError();
-      setStatusBanner({ ok: false, text: `編號 ${serial} 目前坐監中，無法參與組隊` });
+      setStatusBanner({ ok: false, text: `${displayName} 目前坐監中，無法參與組隊` });
       return;
     }
     const cd = baseCooldowns[pid];
     if (cd && cd.cooldownEndAt > serverNowMs) {
       audioFX.playError();
       const rem = formatRemainingMMSS(cd.cooldownEndAt - serverNowMs);
-      setStatusBanner({ ok: false, text: `編號 ${serial} 尚在冷卻中（剩餘 ${rem}），無法參與組隊` });
+      setStatusBanner({ ok: false, text: `${displayName} 尚在冷卻中（剩餘 ${rem}），無法參與組隊` });
       return;
     }
     audioFX.playTick();
     setStatusBanner(null);
+    const willAdd = !selectedSerials.includes(serial) && selectedSerials.length < MAX_TEAM_BET_SIZE;
     setSelectedSerials((prev) => {
       if (prev.includes(serial)) {
         return prev.filter((item) => item !== serial);
@@ -212,52 +316,75 @@ export const TeamCoinBetPanel: React.FC<TeamCoinBetPanelProps> = ({
       if (prev.length >= MAX_TEAM_BET_SIZE) {
         setStatusBanner({
           ok: false,
-          text: `單次組隊投幣上限為 ${MAX_TEAM_BET_SIZE} 人，請先取消其中一位編號。`,
+          text: `單次組隊投幣上限為 ${MAX_TEAM_BET_SIZE} 人，請先取消其中一位玩家。`,
         });
         return prev;
       }
       return [...prev, serial].sort((a, b) => Number(a) - Number(b));
     });
+    if (willAdd && playerInputText.trim()) {
+      setPlayerInputText('');
+    }
   };
 
   const handleApplyPlayerInput = () => {
     if (!canOperate || submitting) return;
-    const { valid, invalid } = parsePlayerNumberListInput(playerInputText, totalPlayers);
-    if (invalid.length > 0) {
+    if (!playerInputText.trim()) {
       audioFX.playError();
-      setStatusBanner({
-        ok: false,
-        text: `編號格式無效：${invalid.join('、')}（請輸入 1 至 ${totalPlayers} 號）`,
-      });
+      setStatusBanner({ ok: false, text: '請先輸入玩家姓名，例如：小明, 小華' });
       return;
     }
-    if (valid.length === 0) {
+
+    const { matched, ambiguous, notFound } = resolveTeamBetNameTokens(
+      playerInputText,
+      boundPlayers,
+    );
+
+    if (matched.length === 0) {
       audioFX.playError();
-      setStatusBanner({ ok: false, text: '請先輸入玩家編號，例如：1, 5, 12' });
+      if (ambiguous.length > 0) {
+        setStatusBanner({
+          ok: false,
+          text: `「${ambiguous.join('、')}」符合多位玩家，請直接從下方清單點選。`,
+        });
+      } else {
+        setStatusBanner({
+          ok: false,
+          text: `找不到玩家「${notFound.join('、')}」，請確認該玩家已完成身分綁定。`,
+        });
+      }
       return;
     }
 
     const next = [...selectedSerials];
     const blockedMsgs: string[] = [];
 
-    for (const serial of valid) {
-      if (next.includes(serial)) continue;
-      const pid = toPlayerProfileKey(serial);
+    for (const player of matched) {
+      if (next.includes(player.serial)) continue;
+      const pid = toPlayerProfileKey(player.serial);
+      const label = getDisplayName(player.serial);
       if (jailStatusMap[pid]?.isJailed === true) {
-        blockedMsgs.push(`編號 ${serial} 坐監中`);
+        blockedMsgs.push(`${label} 坐監中`);
         continue;
       }
       const cd = baseCooldowns[pid];
       if (cd && cd.cooldownEndAt > serverNowMs) {
         const rem = formatRemainingMMSS(cd.cooldownEndAt - serverNowMs);
-        blockedMsgs.push(`編號 ${serial} 冷卻中（${rem}）`);
+        blockedMsgs.push(`${label} 冷卻中（${rem}）`);
         continue;
       }
       if (next.length >= MAX_TEAM_BET_SIZE) {
         blockedMsgs.push(`超過上限 ${MAX_TEAM_BET_SIZE} 人`);
         break;
       }
-      next.push(serial);
+      next.push(player.serial);
+    }
+
+    if (ambiguous.length > 0) {
+      blockedMsgs.push(`「${ambiguous.join('、')}」符合多位請手動點選`);
+    }
+    if (notFound.length > 0) {
+      blockedMsgs.push(`查無「${notFound.join('、')}」`);
     }
 
     next.sort((a, b) => Number(a) - Number(b));
@@ -266,7 +393,7 @@ export const TeamCoinBetPanel: React.FC<TeamCoinBetPanelProps> = ({
 
     if (blockedMsgs.length > 0) {
       audioFX.playError();
-      setStatusBanner({ ok: false, text: `已加入可用編號，略過：${blockedMsgs.join('、')}` });
+      setStatusBanner({ ok: false, text: `已加入可用玩家，略過：${blockedMsgs.join('、')}` });
     } else {
       audioFX.playTick();
       setStatusBanner(null);
@@ -277,7 +404,7 @@ export const TeamCoinBetPanel: React.FC<TeamCoinBetPanelProps> = ({
     if (!canOperate || submitting) return;
     if (selectedSerials.length < 1) {
       audioFX.playError();
-      setStatusBanner({ ok: false, text: `請先點選或輸入 1 至 ${MAX_TEAM_BET_SIZE} 位玩家編號。` });
+      setStatusBanner({ ok: false, text: `請先點選或輸入 1 至 ${MAX_TEAM_BET_SIZE} 位玩家姓名。` });
       return;
     }
     const minCoins = getMinCoinsForBet(selectedSerials.length, hasRedNoseCaptain);
@@ -416,29 +543,45 @@ export const TeamCoinBetPanel: React.FC<TeamCoinBetPanelProps> = ({
         </div>
       </div>
 
-      {/* Step 2: Direct Player Number Input + Selected Chips */}
+      {/* Step 2: Player Name Search + Selected Chips */}
       <div className="space-y-2">
         <label htmlFor="team-bet-player-input" className="block text-[11px] font-bold text-gold-300">
-          ② 輸入或點選投幣玩家編號（1～{MAX_TEAM_BET_SIZE} 人・本據點冷卻{' '}
+          ② 搜尋或點選投幣玩家姓名（1～{MAX_TEAM_BET_SIZE} 人・本據點冷卻{' '}
           <span className="font-mono tabular-nums">{config.cooldownMinutes}</span> 分）
         </label>
         <div className="flex items-center gap-1.5">
-          <input
-            id="team-bet-player-input"
-            type="text"
-            inputMode="text"
-            value={playerInputText}
-            onChange={(e) => setPlayerInputText(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') {
-                e.preventDefault();
-                handleApplyPlayerInput();
-              }
-            }}
-            placeholder={`輸入編號（1–${totalPlayers}），例如：1, 5, 12`}
-            disabled={!canOperate || submitting}
-            className="flex-1 min-w-0 min-h-[42px] px-3 rounded-xl bg-pine-950/90 border border-gold-500/35 text-xs font-mono text-white placeholder:text-[#7f9c90] focus:outline-none focus:border-gold-300 disabled:opacity-50"
-          />
+          <div className="relative flex-1 min-w-0">
+            <Search
+              className="w-3.5 h-3.5 text-[#8ea99d] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+              aria-hidden="true"
+            />
+            <input
+              id="team-bet-player-input"
+              type="text"
+              inputMode="text"
+              value={playerInputText}
+              onChange={(e) => setPlayerInputText(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  handleApplyPlayerInput();
+                }
+              }}
+              placeholder="搜尋或輸入玩家姓名（點下方姓名即可加入）"
+              disabled={!canOperate || submitting}
+              className="w-full min-h-[42px] pl-8 pr-8 rounded-xl bg-pine-950/90 border border-gold-500/35 text-xs text-white placeholder:text-[#7f9c90] focus:outline-none focus:border-gold-300 disabled:opacity-50"
+            />
+            {playerInputText && (
+              <button
+                type="button"
+                aria-label="清除搜尋文字"
+                onClick={() => setPlayerInputText('')}
+                className="w-7 h-7 rounded-lg text-[#9eb9ad] hover:text-white flex items-center justify-center absolute right-1.5 top-1/2 -translate-y-1/2"
+              >
+                <X className="w-3.5 h-3.5" aria-hidden="true" />
+              </button>
+            )}
+          </div>
           <button
             type="button"
             disabled={!canOperate || submitting || !playerInputText.trim()}
@@ -463,9 +606,9 @@ export const TeamCoinBetPanel: React.FC<TeamCoinBetPanelProps> = ({
                   key={serial}
                   type="button"
                   onClick={() => togglePlayer(serial)}
-                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-gold-400/20 border border-gold-300/60 font-mono tabular-nums text-[11px] font-extrabold text-gold-100 active:scale-95"
+                  className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-gold-400/20 border border-gold-300/60 text-[11px] font-extrabold text-gold-100 active:scale-95"
                 >
-                  <span>{serial} 號</span>
+                  <span>{getDisplayName(serial)}</span>
                   <span aria-hidden="true">×</span>
                 </button>
               ))
@@ -527,85 +670,85 @@ export const TeamCoinBetPanel: React.FC<TeamCoinBetPanelProps> = ({
         </div>
       </div>
 
-      {/* 1..totalPlayers Numeric Player Grid */}
-      <div
-        role="group"
-        aria-label={`據點 ${selectedBaseId} 玩家編號投幣選單`}
-        className="grid grid-cols-5 sm:grid-cols-8 gap-1.5"
-      >
-        {allSerials.map((serial) => {
-          const pid = toPlayerProfileKey(serial);
-          const isJailed = jailStatusMap[pid]?.isJailed === true;
-          const cd = baseCooldowns[pid];
-          const remainingMs = cd ? cd.cooldownEndAt - serverNowMs : 0;
-          const isCooling = !isJailed && remainingMs > 0;
-          const isSelected = selectedSerials.includes(serial);
-          const lastTimeShort = cd?.betTimeText ? cd.betTimeText : '';
-          const playerName = playerNamesMap[serial];
+      {/* Bound Players Pure-Name Grid */}
+      {boundPlayers.length === 0 ? (
+        <div className="rounded-xl pv-well px-3.5 py-5 text-center text-[11px] text-[#9cb6aa]">
+          尚無已綁定姓名的玩家，請先請玩家完成身分綁定。
+        </div>
+      ) : filteredBoundPlayers.length === 0 ? (
+        <div className="rounded-xl pv-well px-3.5 py-4 text-center text-[11px] text-[#9cb6aa]">
+          找不到符合「{playerInputText.trim()}」的玩家姓名。
+        </div>
+      ) : (
+        <div
+          role="group"
+          aria-label={`據點 ${selectedBaseId} 玩家姓名投幣選單`}
+          className="grid grid-cols-2 sm:grid-cols-3 gap-1.5"
+        >
+          {filteredBoundPlayers.map((player) => {
+            const { serial } = player;
+            const displayName = getDisplayName(serial);
+            const pid = toPlayerProfileKey(serial);
+            const isJailed = jailStatusMap[pid]?.isJailed === true;
+            const cd = baseCooldowns[pid];
+            const remainingMs = cd ? cd.cooldownEndAt - serverNowMs : 0;
+            const isCooling = !isJailed && remainingMs > 0;
+            const isSelected = selectedSerials.includes(serial);
+            const lastTimeShort = cd?.betTimeText ? cd.betTimeText : '';
 
-          return (
-            <button
-              key={serial}
-              type="button"
-              disabled={isJailed || isCooling || !canOperate}
-              aria-pressed={isSelected}
-              title={
-                playerName
-                  ? `${serial} 號 ${playerName}${lastTimeShort ? `・據點${selectedBaseId}上次 ${lastTimeShort}` : ''}`
-                  : `${serial} 號${lastTimeShort ? `・據點${selectedBaseId}上次 ${lastTimeShort}` : ''}`
-              }
-              onClick={() => togglePlayer(serial)}
-              className={`min-h-[54px] px-1 py-1.5 rounded-xl border flex flex-col items-center justify-center leading-tight transition-all ${
-                isJailed
-                  ? 'bg-crimson-950/90 border-rose-500/70 text-rose-200 cursor-not-allowed'
-                  : isCooling
-                  ? 'bg-zinc-900/80 border-zinc-600/50 text-zinc-400 cursor-not-allowed opacity-80'
-                  : isSelected
-                  ? 'bg-gold-400 text-pine-950 border-gold-200 shadow-md ring-2 ring-gold-300/60 scale-[1.02]'
-                  : 'bg-emerald-950/65 border-emerald-500/45 text-emerald-100 hover:bg-emerald-900/75 active:scale-95'
-              }`}
-            >
-              <span className="font-mono tabular-nums text-[13px] font-extrabold leading-none">
-                {serial}
-              </span>
-              {isJailed ? (
-                <span className="text-[9px] font-extrabold text-rose-300 mt-1 flex items-center gap-0.5">
-                  <Lock className="w-2.5 h-2.5" aria-hidden="true" />
-                  坐監
+            return (
+              <button
+                key={serial}
+                type="button"
+                disabled={isJailed || isCooling || !canOperate}
+                aria-pressed={isSelected}
+                title={`${displayName}${lastTimeShort ? `・據點${selectedBaseId}上次 ${lastTimeShort}` : ''}`}
+                onClick={() => togglePlayer(serial)}
+                className={`min-h-[50px] px-2.5 py-1.5 rounded-xl border flex flex-col items-center justify-center leading-tight transition-all ${
+                  isJailed
+                    ? 'bg-crimson-950/90 border-rose-500/70 text-rose-200 cursor-not-allowed'
+                    : isCooling
+                    ? 'bg-zinc-900/80 border-zinc-600/50 text-zinc-400 cursor-not-allowed opacity-80'
+                    : isSelected
+                    ? 'bg-gold-400 text-pine-950 border-gold-200 shadow-md ring-2 ring-gold-300/60 scale-[1.02]'
+                    : 'bg-emerald-950/65 border-emerald-500/45 text-emerald-100 hover:bg-emerald-900/75 active:scale-95'
+                }`}
+              >
+                <span className="text-[12.5px] font-extrabold leading-snug max-w-full truncate">
+                  {displayName}
                 </span>
-              ) : isCooling ? (
-                <>
+                {isJailed ? (
+                  <span className="text-[9.5px] font-extrabold text-rose-300 mt-0.5 flex items-center gap-0.5">
+                    <Lock className="w-2.5 h-2.5" aria-hidden="true" />
+                    坐監
+                  </span>
+                ) : isCooling ? (
                   <span className="font-mono tabular-nums text-[9.5px] font-extrabold text-amber-300 mt-0.5 flex items-center gap-0.5">
                     <Clock className="w-2.5 h-2.5" aria-hidden="true" />
                     {formatRemainingMMSS(remainingMs)}
                   </span>
-                  {lastTimeShort && (
-                    <span className="font-mono tabular-nums text-[8px] text-zinc-500 leading-none mt-0.5">
-                      {lastTimeShort.slice(0, 5)}
-                    </span>
-                  )}
-                </>
-              ) : lastTimeShort ? (
-                <span
-                  className={`font-mono tabular-nums text-[8.5px] mt-1 leading-none ${
-                    isSelected ? 'text-pine-900/80 font-bold' : 'text-emerald-300/85'
-                  }`}
-                >
-                  {lastTimeShort.slice(0, 5)}
-                </span>
-              ) : (
-                <span
-                  className={`text-[8.5px] mt-1 leading-none ${
-                    isSelected ? 'text-pine-900/80 font-bold' : 'text-emerald-400/70'
-                  }`}
-                >
-                  可投
-                </span>
-              )}
-            </button>
-          );
-        })}
-      </div>
+                ) : lastTimeShort ? (
+                  <span
+                    className={`font-mono tabular-nums text-[9px] mt-0.5 leading-none ${
+                      isSelected ? 'text-pine-900/80 font-bold' : 'text-emerald-300/85'
+                    }`}
+                  >
+                    上次 {lastTimeShort.slice(0, 5)}
+                  </span>
+                ) : (
+                  <span
+                    className={`text-[9px] mt-0.5 leading-none ${
+                      isSelected ? 'text-pine-900/80 font-bold' : 'text-emerald-400/75'
+                    }`}
+                  >
+                    可投
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       {/* Step 3: Gingerbread Coins Input (Confidential — NEVER reveals effective rate/steps/direction!) */}
       <div className="space-y-2 pt-1.5 border-t border-white/10">
@@ -787,14 +930,14 @@ export const TeamCoinBetPanel: React.FC<TeamCoinBetPanelProps> = ({
               方向與推動格數將由系統後台依真實陣營保密自動結算。
             </div>
             <div className="space-y-1.5 pt-1 border-t border-white/10">
-              <div className="text-[11px] text-[#d5c3d1] font-bold">參與玩家編號</div>
+              <div className="text-[11px] text-[#d5c3d1] font-bold">參與玩家</div>
               <div className="flex flex-wrap gap-1.5">
                 {selectedSerials.map((s) => (
                   <span
                     key={s}
-                    className="px-2.5 py-1 rounded-full bg-gold-400/20 border border-gold-300/60 font-mono tabular-nums font-extrabold text-gold-100"
+                    className="px-2.5 py-1 rounded-full bg-gold-400/20 border border-gold-300/60 font-extrabold text-gold-100"
                   >
-                    {s} 號{playerNamesMap[s] ? ` · ${playerNamesMap[s]}` : ''}
+                    {getDisplayName(s)}
                   </span>
                 ))}
               </div>
