@@ -4943,6 +4943,8 @@ describe('Mandatory Twist Reveal Scroll-to-Bottom Modal & Copy Contracts', () =>
       '結界佔點',
       '雪橇逃脫',
       '撕開身份卡上面的貼紙',
+      '的確因為法力而有保護效果',
+      '他們暫且撤離',
     ]) {
       expect(copySrc, `Missing verbatim twist copy snippet: ${snippet}`).toContain(snippet);
     }
@@ -4952,9 +4954,19 @@ describe('Mandatory Twist Reveal Scroll-to-Bottom Modal & Copy Contracts', () =>
     expect(modalSrc).toContain('z-[80]');
     expect(modalSrc).toContain('IntersectionObserver');
     expect(modalSrc).toContain('computeTwistScrollProgress');
+    expect(modalSrc).toContain('computeTwistMandatoryProgress');
+    expect(modalSrc).toContain('TWIST_SECTION_IDS');
+    expect(modalSrc).toContain('scrollIntoView');
     expect(modalSrc).toContain('aria-disabled="true"');
     expect(modalSrc).not.toContain('Escape');
     expect(modalSrc).not.toContain('關閉視窗');
+
+    const contentSrc = readSrc('components/TwistRevealContent.tsx');
+    expect(contentSrc).toContain('aria-expanded');
+    expect(contentSrc).toContain('ChevronDown');
+    expect(contentSrc).toContain('TWIST_SECTION_IDS');
+    expect(contentSrc).toContain('✓ 已讀');
+    expect(contentSrc).toContain('全部展開');
 
     const appSrc = readSrc('App.tsx');
     expect(appSrc).toContain('TwistRevealModal');
@@ -4965,6 +4977,329 @@ describe('Mandatory Twist Reveal Scroll-to-Bottom Modal & Copy Contracts', () =>
     const homeSrc = readSrc('pages/HomePage.tsx');
     expect(homeSrc).toContain('<TwistRevealContent');
     expect(homeSrc).not.toContain('反轉');
+  });
+
+  it('requires opening all 7 dropdown sections and scrolling to bottom before confirming', async () => {
+    const { TWIST_SECTION_IDS, computeTwistMandatoryProgress } = await import('../data/twistRevealCopy');
+
+    expect(TWIST_SECTION_IDS).toEqual(['ch1', 'ch2', 'ch3', 'rule1', 'rule2', 'rule3', 'rule4']);
+
+    expect(
+      computeTwistMandatoryProgress({
+        readCount: 0,
+        totalSections: 7,
+        scrollPct: 100,
+        reachedBottom: true,
+      }),
+    ).toEqual({
+      pct: 0,
+      allSectionsRead: false,
+      canConfirm: false,
+    });
+
+    const partial = computeTwistMandatoryProgress({
+      readCount: 4,
+      totalSections: 7,
+      scrollPct: 100,
+      reachedBottom: true,
+    });
+    expect(partial.allSectionsRead).toBe(false);
+    expect(partial.canConfirm).toBe(false);
+    expect(partial.pct).toBeGreaterThan(0);
+    expect(partial.pct).toBeLessThanOrEqual(85);
+
+    expect(
+      computeTwistMandatoryProgress({
+        readCount: 7,
+        totalSections: 7,
+        scrollPct: 50,
+        reachedBottom: false,
+      }),
+    ).toEqual({
+      pct: 92,
+      allSectionsRead: true,
+      canConfirm: false,
+    });
+
+    expect(
+      computeTwistMandatoryProgress({
+        readCount: 7,
+        totalSections: 7,
+        scrollPct: 100,
+        reachedBottom: true,
+      }),
+    ).toEqual({
+      pct: 100,
+      allSectionsRead: true,
+      canConfirm: true,
+    });
+  });
+});
+
+describe('Dual-Source High-Visibility Player Round Timer & Milestone Alerts', () => {
+  it('resolves priority between schedule and liveClock while enforcing anti-spoiler rules', async () => {
+    const { resolvePlayerTimerDisplay } = await import('../lib/gameSchedule');
+    const { TIMELINE_STEPS } = await import('../data/handbook');
+
+    const nowMs = 1_000_000;
+    const runningLiveClock = {
+      stepIdx: 0, // r1-day
+      extendedDay40: false,
+      running: true,
+      baseRemainingSec: 600,
+      startedAtMs: nowMs,
+    };
+    const pausedLiveClock = {
+      stepIdx: 1, // r1-dusk
+      extendedDay40: false,
+      running: false,
+      baseRemainingSec: 300,
+      startedAtMs: null,
+    };
+    const zeroLiveClock = {
+      stepIdx: 0,
+      extendedDay40: false,
+      running: false,
+      baseRemainingSec: 0,
+      startedAtMs: null,
+    };
+
+    // 1. Schedule null -> falls back to liveClock (running, paused, 00:00)
+    const fromRunning = resolvePlayerTimerDisplay({
+      schedule: null,
+      liveClock: runningLiveClock,
+      serverNowMs: nowMs,
+      twistUnlocked: false,
+      timelineSteps: TIMELINE_STEPS,
+    });
+    expect(fromRunning?.source).toBe('liveClock');
+    expect(fromRunning?.phaseId).toBe('r1-day');
+    expect(fromRunning?.remainingMs).toBe(600_000);
+    expect(fromRunning?.phaseKind).toBe('day');
+    expect(fromRunning?.isPaused).toBe(false);
+
+    const fromPaused = resolvePlayerTimerDisplay({
+      schedule: null,
+      liveClock: pausedLiveClock,
+      serverNowMs: nowMs,
+      twistUnlocked: false,
+      timelineSteps: TIMELINE_STEPS,
+    });
+    expect(fromPaused?.source).toBe('liveClock');
+    expect(fromPaused?.phaseKind).toBe('dusk');
+    expect(fromPaused?.isPaused).toBe(true);
+
+    const fromZero = resolvePlayerTimerDisplay({
+      schedule: null,
+      liveClock: zeroLiveClock,
+      serverNowMs: nowMs,
+      twistUnlocked: false,
+      timelineSteps: TIMELINE_STEPS,
+    });
+    expect(fromZero?.source).toBe('liveClock');
+    expect(fromZero?.isTimeUp).toBe(true);
+    expect(fromZero?.remainingMs).toBe(0);
+
+    // 2. Active schedule takes precedence over liveClock
+    const activeSchedule = {
+      phases: [
+        { phaseId: 'sched-night', phaseName: '第一回合・夜晚巡邏', startTime: nowMs - 60_000, endTime: nowMs + 120_000 },
+      ],
+      isPaused: false,
+      pausedAt: null,
+      updatedAtMs: nowMs - 60_000,
+    };
+    const fromActiveSched = resolvePlayerTimerDisplay({
+      schedule: activeSchedule,
+      liveClock: runningLiveClock,
+      serverNowMs: nowMs,
+      twistUnlocked: false,
+      timelineSteps: TIMELINE_STEPS,
+    });
+    expect(fromActiveSched?.source).toBe('schedule');
+    expect(fromActiveSched?.phaseId).toBe('sched-night');
+    expect(fromActiveSched?.phaseKind).toBe('night');
+    expect(fromActiveSched?.isUrgent).toBe(true);
+
+    // 3. Stale/ended or upcoming schedule yields to actively running liveClock
+    const endedSchedule = {
+      phases: [
+        { phaseId: 'old', phaseName: '舊回合', startTime: nowMs - 500_000, endTime: nowMs - 100_000 },
+      ],
+      isPaused: false,
+      pausedAt: null,
+      updatedAtMs: nowMs - 500_000,
+    };
+    const takeoverEnded = resolvePlayerTimerDisplay({
+      schedule: endedSchedule,
+      liveClock: runningLiveClock,
+      serverNowMs: nowMs,
+      twistUnlocked: false,
+      timelineSteps: TIMELINE_STEPS,
+    });
+    expect(takeoverEnded?.source).toBe('liveClock');
+    expect(takeoverEnded?.phaseId).toBe('r1-day');
+
+    const upcomingSchedule = {
+      phases: [
+        { phaseId: 'future', phaseName: '未來回合', startTime: nowMs + 300_000, endTime: nowMs + 900_000 },
+      ],
+      isPaused: false,
+      pausedAt: null,
+      updatedAtMs: nowMs,
+    };
+    const takeoverUpcoming = resolvePlayerTimerDisplay({
+      schedule: upcomingSchedule,
+      liveClock: runningLiveClock,
+      serverNowMs: nowMs,
+      twistUnlocked: false,
+      timelineSteps: TIMELINE_STEPS,
+    });
+    expect(takeoverUpcoming?.source).toBe('liveClock');
+
+    // 4. Anti-spoiler: hides post-twist liveClock step until twistUnlocked
+    const twistIdx = TIMELINE_STEPS.findIndex((s) => s.isTwistOrAfter);
+    expect(twistIdx).toBeGreaterThan(0);
+    const twistLiveClock = {
+      stepIdx: twistIdx,
+      extendedDay40: false,
+      running: true,
+      baseRemainingSec: 900,
+      startedAtMs: nowMs,
+    };
+    expect(
+      resolvePlayerTimerDisplay({
+        schedule: null,
+        liveClock: twistLiveClock,
+        serverNowMs: nowMs,
+        twistUnlocked: false,
+        timelineSteps: TIMELINE_STEPS,
+      }),
+    ).toBeNull();
+    const revealedTwist = resolvePlayerTimerDisplay({
+      schedule: null,
+      liveClock: twistLiveClock,
+      serverNowMs: nowMs,
+      twistUnlocked: true,
+      timelineSteps: TIMELINE_STEPS,
+    });
+    expect(revealedTwist?.phaseKind).toBe('twist');
+
+    // 5. Anti-spoiler: masks nextPhaseName when next step is twist and !twistUnlocked
+    const preTwistLiveClock = {
+      stepIdx: twistIdx - 1,
+      extendedDay40: false,
+      running: true,
+      baseRemainingSec: 300,
+      startedAtMs: nowMs,
+    };
+    expect(
+      resolvePlayerTimerDisplay({
+        schedule: null,
+        liveClock: preTwistLiveClock,
+        serverNowMs: nowMs,
+        twistUnlocked: false,
+        timelineSteps: TIMELINE_STEPS,
+      })?.nextPhaseName,
+    ).toBeUndefined();
+    expect(
+      resolvePlayerTimerDisplay({
+        schedule: null,
+        liveClock: preTwistLiveClock,
+        serverNowMs: nowMs,
+        twistUnlocked: true,
+        timelineSteps: TIMELINE_STEPS,
+      })?.nextPhaseName,
+    ).toBeTruthy();
+  });
+
+  it('infers timer phase kinds and emits 3m, 1m, zero, and phase_change milestones safely', async () => {
+    const {
+      evaluateTimerMilestoneCue,
+      inferTimerPhaseKind,
+    } = await import('../lib/gameSchedule');
+
+    expect(inferTimerPhaseKind('r1-day', '日間探索')).toBe('day');
+    expect(inferTimerPhaseKind('custom', '黃昏暗拍')).toBe('dusk');
+    expect(inferTimerPhaseKind('custom', '第一夜巡邏')).toBe('night');
+    expect(inferTimerPhaseKind('final2', '終局決戰')).toBe('twist');
+    expect(inferTimerPhaseKind('x', 'y', 'dusk')).toBe('dusk');
+
+    const baseTimer = {
+      source: 'liveClock' as const,
+      status: 'active' as const,
+      phaseId: 'r1-day',
+      phaseName: '第一回合・日間',
+      phaseKind: 'day' as const,
+      isPaused: false,
+      isUrgent: false,
+      isFinalMinute: false,
+      isTimeUp: false,
+      remainingMs: 185_000,
+      progressPct: 80,
+      effectiveNowMs: 1000,
+    };
+
+    // Never fires on initial mount
+    expect(evaluateTimerMilestoneCue(null, baseTimer)).toBeNull();
+
+    // Crossing < 3m
+    const cue3m = evaluateTimerMilestoneCue(baseTimer, {
+      ...baseTimer,
+      remainingMs: 179_000,
+      isUrgent: true,
+    });
+    expect(cue3m?.kind).toBe('3m');
+
+    // Crossing <= 1m
+    const cue1m = evaluateTimerMilestoneCue(
+      { ...baseTimer, remainingMs: 61_000, isUrgent: true },
+      { ...baseTimer, remainingMs: 60_000, isUrgent: true, isFinalMinute: true },
+    );
+    expect(cue1m?.kind).toBe('1m');
+
+    // Hitting 0
+    const cueZero = evaluateTimerMilestoneCue(
+      { ...baseTimer, remainingMs: 1_000, isUrgent: true, isFinalMinute: true },
+      { ...baseTimer, remainingMs: 0, isUrgent: false, isFinalMinute: false, isTimeUp: true },
+    );
+    expect(cueZero?.kind).toBe('zero');
+
+    // Phase change
+    const cuePhase = evaluateTimerMilestoneCue(baseTimer, {
+      ...baseTimer,
+      phaseId: 'r1-dusk',
+      phaseName: '第一回合・黃昏暗拍',
+      phaseKind: 'dusk',
+      remainingMs: 480_000,
+    });
+    expect(cuePhase?.kind).toBe('phase_change');
+  });
+
+  it('enforces high-visibility timer UI contracts across GlobalScheduleTimerBar, HomePage, and App', () => {
+    const readSrc = (rel: string) => fs.readFileSync(path.resolve(__dirname, '..', rel), 'utf8');
+
+    const timerBar = readSrc('components/GlobalScheduleTimerBar.tsx');
+    expect(timerBar).not.toContain('縮細倒數列');
+    expect(timerBar).toContain('resolvePlayerTimerDisplay');
+    expect(timerBar).toContain('evaluateTimerMilestoneCue');
+    expect(timerBar).toContain('hideUntilScrolled');
+    expect(timerBar).toContain('pv-urgent-banner');
+    expect(timerBar).toContain('tabular-nums');
+    expect(timerBar).toContain('isScheduleCountdownUrgent');
+    expect(timerBar).toContain('serverTimeOffsetRef');
+    expect(timerBar).toContain('evaluateScheduleAt');
+
+    const home = readSrc('pages/HomePage.tsx');
+    expect(home).toContain('<HeroRoundTimerCard');
+    expect(home).toContain('❄️ 雪夜求生');
+    expect(home).toContain('🦌 感化村決戰');
+    expect(home).not.toContain('反轉');
+
+    const app = readSrc('App.tsx');
+    expect(app).toContain('liveClock={syncedLiveClock}');
+    expect(app).toContain("hideUntilScrolled={effectiveView === 'home'}");
+    expect(app).toContain('gameSchedule={gameSchedule}');
   });
 });
 

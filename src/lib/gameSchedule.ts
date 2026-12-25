@@ -1,5 +1,10 @@
-import { TIMELINE_STEPS } from '../data/handbook';
+import { TIMELINE_STEPS, type PhaseKind, type TimelineStep } from '../data/handbook';
 import { isLiveSyncConfigured } from './firebaseConfig';
+import {
+  computeRemainingSec,
+  getStepDurationSec,
+  type LiveClockState,
+} from './gameClock';
 import {
   ensureCommandAuthReady,
   formatLiveSyncErrorZh,
@@ -535,3 +540,258 @@ export async function clearGameScheduleInCloud(
   if (!res.ok) return res;
   return { ok: true };
 }
+
+export const FINAL_MINUTE_THRESHOLD_MS = 60_000;
+
+export type TimerVisualPhase = 'day' | 'dusk' | 'night' | 'twist';
+
+export function inferTimerPhaseKind(
+  phaseId: string,
+  phaseName: string,
+  explicitKind?: PhaseKind,
+): TimerVisualPhase {
+  if (explicitKind === 'dusk') return 'dusk';
+  if (explicitKind === 'night') return 'night';
+  if (explicitKind === 'twist' || explicitKind === 'final2') return 'twist';
+  if (explicitKind === 'day' || explicitKind === 'final1') return 'day';
+
+  const haystack = `${phaseId} ${phaseName}`.toLowerCase();
+  if (haystack.includes('dusk') || haystack.includes('黃昏') || haystack.includes('暗拍')) {
+    return 'dusk';
+  }
+  if (
+    haystack.includes('night') ||
+    haystack.includes('夜晚') ||
+    haystack.includes('夜巡') ||
+    haystack.includes('巡邏')
+  ) {
+    return 'night';
+  }
+  if (
+    haystack.includes('twist') ||
+    haystack.includes('final2') ||
+    haystack.includes('中場') ||
+    haystack.includes('真相') ||
+    haystack.includes('決戰')
+  ) {
+    return 'twist';
+  }
+  return 'day';
+}
+
+export interface ResolvedPlayerTimer {
+  source: 'schedule' | 'liveClock';
+  status: 'upcoming' | 'active' | 'between' | 'ended';
+  phaseId: string;
+  phaseName: string;
+  roundLabel?: string;
+  phaseKind: TimerVisualPhase;
+  isPaused: boolean;
+  isUrgent: boolean;
+  isFinalMinute: boolean;
+  isTimeUp: boolean;
+  remainingMs: number;
+  progressPct: number;
+  clockWindow?: string;
+  nextPhaseName?: string;
+  nextPhaseClock?: string;
+  schedulePhases?: SchedulePhase[];
+  scheduleCurrentIndex?: number;
+  effectiveNowMs: number;
+  updatedBy?: string;
+}
+
+export function resolvePlayerTimerDisplay(params: {
+  schedule: GameScheduleState | null | undefined;
+  liveClock: LiveClockState | null | undefined;
+  serverNowMs: number;
+  twistUnlocked: boolean;
+  timelineSteps?: TimelineStep[];
+}): ResolvedPlayerTimer | null {
+  const { schedule, liveClock, serverNowMs, twistUnlocked, timelineSteps } = params;
+  const steps = timelineSteps && timelineSteps.length > 0 ? timelineSteps : TIMELINE_STEPS;
+  const evalRes = evaluateScheduleAt(schedule, serverNowMs);
+  const hasSchedule = Boolean(schedule && schedule.phases.length > 0 && evalRes.status !== 'empty');
+
+  const liveStep = liveClock ? (steps[liveClock.stepIdx] ?? null) : null;
+  const liveClockVisible = Boolean(
+    liveClock && liveStep && (twistUnlocked || !liveStep.isTwistOrAfter),
+  );
+
+  const buildFromSchedule = (): ResolvedPlayerTimer => {
+    const targetPhase = evalRes.currentPhase ?? evalRes.nextPhase;
+    const phaseId = targetPhase?.phaseId ?? 'ended';
+    const rawName = targetPhase?.phaseName ?? '本場活動已結束';
+    const phaseName =
+      evalRes.status === 'active' && evalRes.currentPhase
+        ? evalRes.currentPhase.phaseName
+        : (evalRes.status === 'upcoming' || evalRes.status === 'between') && evalRes.nextPhase
+        ? `即將開始：${evalRes.nextPhase.phaseName}`
+        : '本場活動已結束';
+
+    const status =
+      evalRes.status === 'upcoming' ||
+      evalRes.status === 'active' ||
+      evalRes.status === 'between'
+        ? evalRes.status
+        : 'ended';
+
+    return {
+      source: 'schedule',
+      status,
+      phaseId,
+      phaseName,
+      phaseKind: inferTimerPhaseKind(phaseId, rawName),
+      isPaused: evalRes.isPaused,
+      isUrgent: isScheduleCountdownUrgent(evalRes),
+      isFinalMinute:
+        evalRes.status === 'active' &&
+        !evalRes.isPaused &&
+        evalRes.remainingMs > 0 &&
+        evalRes.remainingMs <= FINAL_MINUTE_THRESHOLD_MS,
+      isTimeUp: evalRes.status === 'ended',
+      remainingMs: evalRes.status === 'ended' ? 0 : evalRes.remainingMs,
+      progressPct: evalRes.progressPct,
+      clockWindow: targetPhase
+        ? `${formatScheduleClockHHMM(targetPhase.startTime)}–${formatScheduleClockHHMM(targetPhase.endTime)}`
+        : undefined,
+      nextPhaseName:
+        evalRes.status === 'active' && evalRes.nextPhase ? evalRes.nextPhase.phaseName : undefined,
+      nextPhaseClock:
+        evalRes.status === 'active' && evalRes.nextPhase
+          ? formatScheduleClockHHMM(evalRes.nextPhase.startTime)
+          : undefined,
+      schedulePhases: schedule!.phases,
+      scheduleCurrentIndex: evalRes.currentIndex,
+      effectiveNowMs: evalRes.effectiveNowMs,
+      updatedBy: schedule!.updatedBy,
+    };
+  };
+
+  const buildFromLiveClock = (): ResolvedPlayerTimer => {
+    const clock = liveClock!;
+    const step = liveStep!;
+    const remSec = computeRemainingSec(clock, serverNowMs);
+    const remainingMs = remSec * 1000;
+    const totalSec = Math.max(1, getStepDurationSec(step, clock.extendedDay40));
+    const progressPct = Math.min(100, Math.max(0, ((totalSec - remSec) / totalSec) * 100));
+    const isPaused = !clock.running && remSec > 0;
+    const isTimeUp = remSec === 0;
+    const isUrgent = clock.running && remainingMs > 0 && remainingMs < URGENT_COUNTDOWN_THRESHOLD_MS;
+    const isFinalMinute =
+      clock.running && remainingMs > 0 && remainingMs <= FINAL_MINUTE_THRESHOLD_MS;
+
+    const nextStep = steps[clock.stepIdx + 1] ?? null;
+    const nextPhaseName =
+      nextStep && (twistUnlocked || !nextStep.isTwistOrAfter)
+        ? `${nextStep.roundLabel}・${nextStep.phaseLabel}`
+        : undefined;
+
+    return {
+      source: 'liveClock',
+      status: 'active',
+      phaseId: step.id,
+      phaseName: `${step.roundLabel}・${step.phaseLabel}`,
+      roundLabel: step.roundLabel,
+      phaseKind: inferTimerPhaseKind(step.id, step.phaseLabel, step.phaseKind),
+      isPaused,
+      isUrgent,
+      isFinalMinute,
+      isTimeUp,
+      remainingMs,
+      progressPct,
+      clockWindow: step.meetingClock,
+      nextPhaseName,
+      effectiveNowMs: Math.floor(Number.isFinite(serverNowMs) ? serverNowMs : 0),
+    };
+  };
+
+  if (hasSchedule && evalRes.status === 'active') {
+    return buildFromSchedule();
+  }
+  if (liveClockVisible && liveClock!.running) {
+    return buildFromLiveClock();
+  }
+  if (hasSchedule && (evalRes.status === 'upcoming' || evalRes.status === 'between')) {
+    return buildFromSchedule();
+  }
+  if (liveClockVisible) {
+    return buildFromLiveClock();
+  }
+  if (hasSchedule) {
+    return buildFromSchedule();
+  }
+  return null;
+}
+
+export type TimerMilestoneKind = '3m' | '1m' | 'zero' | 'phase_change';
+
+export interface TimerMilestoneCue {
+  key: string;
+  kind: TimerMilestoneKind;
+  message: string;
+  severity: 'warn' | 'critical' | 'info';
+  vibratePattern: number[];
+}
+
+export function evaluateTimerMilestoneCue(
+  prev: ResolvedPlayerTimer | null,
+  next: ResolvedPlayerTimer | null,
+): TimerMilestoneCue | null {
+  if (!prev || !next) return null;
+
+  if (next.status === 'active' && prev.phaseId !== next.phaseId) {
+    return {
+      key: `${next.phaseId}:phase_change`,
+      kind: 'phase_change',
+      message: `🔔 階段已切換！現在進入「${next.phaseName}」`,
+      severity: 'info',
+      vibratePattern: [80, 40, 120],
+    };
+  }
+
+  if (prev.phaseId === next.phaseId && prev.remainingMs > 0 && (next.remainingMs === 0 || next.isTimeUp)) {
+    return {
+      key: `${next.phaseId}:zero`,
+      kind: 'zero',
+      message: `⏰「${next.phaseName}」時間已到！請留意工作人員指示`,
+      severity: 'critical',
+      vibratePattern: [100, 50, 100],
+    };
+  }
+
+  if (next.status === 'active' && !next.isPaused && prev.phaseId === next.phaseId) {
+    if (
+      prev.remainingMs > FINAL_MINUTE_THRESHOLD_MS &&
+      next.remainingMs > 0 &&
+      next.remainingMs <= FINAL_MINUTE_THRESHOLD_MS
+    ) {
+      return {
+        key: `${next.phaseId}:1m`,
+        kind: '1m',
+        message: next.nextPhaseName
+          ? `🚨 最後 1 分鐘！準備切換至「${next.nextPhaseName}」`
+          : `🚨 最後 1 分鐘！「${next.phaseName}」即將結束！`,
+        severity: 'critical',
+        vibratePattern: [90, 50, 90],
+      };
+    }
+
+    if (
+      prev.remainingMs >= URGENT_COUNTDOWN_THRESHOLD_MS &&
+      next.remainingMs > FINAL_MINUTE_THRESHOLD_MS &&
+      next.remainingMs < URGENT_COUNTDOWN_THRESHOLD_MS
+    ) {
+      return {
+        key: `${next.phaseId}:3m`,
+        kind: '3m',
+        message: `⚠️ 最後 3 分鐘！「${next.phaseName}」即將結束，請把握時間！`,
+        severity: 'warn',
+        vibratePattern: [60, 40, 60],
+      };
+    }
+  }
+
+  return null;
+}
+

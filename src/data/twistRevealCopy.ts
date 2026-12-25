@@ -5,6 +5,7 @@ export interface TwistRevealChapter {
   titleClass: string;
   paragraphs: string[];
   climaxQuote?: string;
+  afterClimaxParagraphs?: string[];
 }
 
 export interface TwistRevealFactionCard {
@@ -76,9 +77,12 @@ export const TWIST_REVEAL_CHAPTERS: readonly TwistRevealChapter[] = [
       '於是，那批惡魔手下換上一副好心人的嘴臉，開始哄騙你們這群失憶的孩子。牠們跟你們說，外頭有多危險，只有五間煙囪屋才是安全屋；又騙你們說，村裡的其他人早就討厭你們，根本不歡迎你們。',
       '你們相信了。為了搶一個過夜的床位，這兩晚，你們透過一場又一場拍賣，爭先恐後地掏出薑餅幣，把裡面藏著的願力，一點一點送進了屋主手裡。',
       '現在，總算看清實情了。',
-      '那五間煙囪屋，從來都不是什麼安全屋，而是用來封印村莊大惡魔的五座「封印陣」。這兩晚跟你們交易的五名屋主，全都是惡魔的手下。至於你們一直見不到的其他村民——他們早就為了避開這場災難，全部疏散離開了。',
+      '那五間煙囪屋，的確因為法力而有保護效果，但其實從來都不是什麼安全屋，而是用來封印村莊大惡魔的五座「封印陣」。這兩晚跟你們交易的五名屋主，全都是惡魔的手下。至於你們一直見不到的其他村民——他們早就為了避開這場災難，全部疏散離開了。',
     ],
     climaxQuote: TWIST_REVEAL_CLIMAX_QUOTE,
+    afterClimaxParagraphs: [
+      '現在，因為五名特務弄出的動靜過大，他們暫且撤離。此地獨留無人鎮守的封印，一切如常，你們仍然要注入薑餅幣換取封印力量的保護，但或者你們還能對封印做些甚麼......',
+    ],
   },
 ];
 
@@ -210,3 +214,53 @@ export function computeTwistScrollProgress(metrics: TwistScrollMetrics): {
     : Math.min(99, Math.max(0, Math.round((clampedTop / scrollable) * 100)));
   return { pct, reachedBottom };
 }
+
+export type TwistSectionId = 'ch1' | 'ch2' | 'ch3' | 'rule1' | 'rule2' | 'rule3' | 'rule4';
+
+export const TWIST_SECTION_IDS: readonly TwistSectionId[] = [
+  'ch1',
+  'ch2',
+  'ch3',
+  'rule1',
+  'rule2',
+  'rule3',
+  'rule4',
+];
+
+export interface TwistReadProgressInput {
+  readCount: number;
+  totalSections: number;
+  scrollPct: number;
+  reachedBottom: boolean;
+}
+
+export function computeTwistMandatoryProgress(input: TwistReadProgressInput): {
+  pct: number;
+  allSectionsRead: boolean;
+  canConfirm: boolean;
+} {
+  const total = Math.max(1, Math.floor(input.totalSections));
+  const read = Math.min(total, Math.max(0, Math.floor(input.readCount)));
+  const allSectionsRead = read >= total;
+  if (!allSectionsRead) {
+    return {
+      pct: Math.min(85, Math.round((read / total) * 85)),
+      allSectionsRead: false,
+      canConfirm: false,
+    };
+  }
+  if (input.reachedBottom) {
+    return {
+      pct: 100,
+      allSectionsRead: true,
+      canConfirm: true,
+    };
+  }
+  const scrollPart = Math.round((Math.min(99, Math.max(0, input.scrollPct)) / 100) * 14);
+  return {
+    pct: Math.min(99, 85 + scrollPart),
+    allSectionsRead: true,
+    canConfirm: false,
+  };
+}
+

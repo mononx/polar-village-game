@@ -864,6 +864,8 @@ export const App: React.FC = () => {
   const isInPuzzleScreen = route.view === 'puzzle' || route.view === 'physical';
   const isStaffPortalRoute =
     route.view === 'gm' || route.view === 'jailer' || route.view === 'editor';
+  const syncedLiveClock = cloudClockReady ? liveClock : null;
+  const enablePlayerTimerAlerts = !isGmMode && !isStaffPortalRoute;
   const showMandatoryTwistModal =
     twistUnlocked && !twistAcked && !isGmMode && !isStaffPortalRoute && !isInPuzzleScreen;
   const showFloatingAwakenBanner =
@@ -1039,9 +1041,11 @@ export const App: React.FC = () => {
         {globalItemInbox}
         <GlobalScheduleTimerBar
           schedule={gameSchedule}
+          liveClock={syncedLiveClock}
           serverTimeOffsetMs={serverTimeOffsetMs}
           twistUnlocked={twistUnlocked}
           compactFloating
+          enableMilestoneAlerts={enablePlayerTimerAlerts}
         />
         <RouteErrorBoundary
           resetKey={routeKey}
@@ -1091,9 +1095,11 @@ export const App: React.FC = () => {
         {globalItemInbox}
         <GlobalScheduleTimerBar
           schedule={gameSchedule}
+          liveClock={syncedLiveClock}
           serverTimeOffsetMs={serverTimeOffsetMs}
           twistUnlocked={twistUnlocked}
           compactFloating
+          enableMilestoneAlerts={enablePlayerTimerAlerts}
         />
         <RouteErrorBoundary
           resetKey={routeKey}
@@ -1189,9 +1195,12 @@ export const App: React.FC = () => {
         {unclaimedPrizeBanner}
         <GlobalScheduleTimerBar
           schedule={gameSchedule}
+          liveClock={syncedLiveClock}
           serverTimeOffsetMs={serverTimeOffsetMs}
           twistUnlocked={twistUnlocked}
           embeddedInStickyHeader
+          hideUntilScrolled={effectiveView === 'home'}
+          enableMilestoneAlerts={enablePlayerTimerAlerts}
         />
       </div>
       <div className="flex-1 relative z-10">
@@ -1201,7 +1210,8 @@ export const App: React.FC = () => {
             justAwakened={justAwakened}
             onDismissAwakenBanner={() => setJustAwakened(false)}
             onNavigate={navigate}
-            liveClock={cloudClockReady ? liveClock : null}
+            gameSchedule={gameSchedule}
+            liveClock={syncedLiveClock}
             liveStatus={liveStatus}
             liveSyncError={liveSyncError}
             serverTimeOffsetMs={serverTimeOffsetMs}

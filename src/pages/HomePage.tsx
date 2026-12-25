@@ -7,12 +7,13 @@ import {
   type RoundId,
 } from '../data/handbook';
 import { audioFX } from '../lib/audio';
-import { computeRemainingSec, type LiveClockState } from '../lib/gameClock';
+import type { LiveClockState } from '../lib/gameClock';
+import type { GameScheduleState } from '../lib/gameSchedule';
 import { CHECKPOINT_MAX_BARRIER } from '../lib/scoring';
-import { formatMMSS } from '../lib/storage';
 import type { LiveConnectionStatus } from '../lib/liveSync';
 import { useSiteCopy } from '../context/SiteCopyContext';
 import { EditableText } from '../components/EditableText';
+import { HeroRoundTimerCard } from '../components/HeroRoundTimerCard';
 import { TwistRevealContent } from '../components/TwistRevealContent';
 import {
   resolveAsymmetricControlTable,
@@ -38,6 +39,7 @@ interface HomePageProps {
   justAwakened?: boolean;
   onDismissAwakenBanner?: () => void;
   onNavigate: (hash: string) => void;
+  gameSchedule?: GameScheduleState | null;
   liveClock?: LiveClockState | null;
   liveStatus?: LiveConnectionStatus;
   liveSyncError?: string;
@@ -204,6 +206,7 @@ export const HomePage: React.FC<HomePageProps> = ({
   justAwakened = false,
   onDismissAwakenBanner,
   onNavigate,
+  gameSchedule = null,
   liveClock = null,
   liveStatus = 'unconfigured',
   liveSyncError = '',
@@ -246,24 +249,6 @@ export const HomePage: React.FC<HomePageProps> = ({
     if (!twistUnlocked && step.isTwistOrAfter) return null;
     return step;
   }, [liveClock, twistUnlocked, timelineSteps]);
-
-  const [liveRemSec, setLiveRemSec] = useState<number>(() =>
-    liveClock ? computeRemainingSec(liveClock, Date.now() + serverTimeOffsetMs) : 0,
-  );
-
-  useEffect(() => {
-    if (!liveClock || !syncedLiveStep) {
-      setLiveRemSec(0);
-      return;
-    }
-    const update = () => {
-      setLiveRemSec(computeRemainingSec(liveClock, Date.now() + serverTimeOffsetMs));
-    };
-    update();
-    if (!liveClock.running) return;
-    const id = window.setInterval(update, 1000);
-    return () => window.clearInterval(id);
-  }, [liveClock, syncedLiveStep, serverTimeOffsetMs]);
 
   useEffect(() => {
     if (!twistUnlocked && (selectedRound === 'twist' || selectedRound === 'r3' || selectedRound === 'r4')) {
@@ -535,42 +520,19 @@ export const HomePage: React.FC<HomePageProps> = ({
           </h1>
         </div>
 
-        {syncedLiveStep && liveClock ? (
-          <span
-            aria-label={`現場剩餘時間 ${formatMMSS(liveRemSec * 1000)}`}
-            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-mono tabular-nums font-extrabold border whitespace-nowrap shrink-0 ${
-              liveClock.running
-                ? 'bg-emerald-950/85 border-emerald-400/60 text-emerald-200'
-                : 'bg-black/45 border-gold-400/45 text-gold-200'
-            }`}
-          >
-            <span
-              aria-hidden="true"
-              className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                liveStatus === 'offline'
-                  ? 'bg-amber-400'
-                  : liveClock.running
-                  ? 'bg-emerald-400 pv-live-dot'
-                  : 'bg-gold-300'
-              }`}
-            />
-            <span>{formatMMSS(liveRemSec * 1000)}</span>
-          </span>
-        ) : (
-          <span
-            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10.5px] font-extrabold border whitespace-nowrap shrink-0 ${
-              twistUnlocked
-                ? 'bg-crimson-900/75 border-rose-400/55 text-rose-100'
-                : 'bg-pine-950/85 border-gold-500/45 text-gold-200'
-            }`}
-          >
-            {twistUnlocked ? (
-              <EditableText copyKey="home__hero_badge_post" fallback="🦌 感化村決戰" />
-            ) : (
-              <EditableText copyKey="home__hero_badge_pre" fallback="❄️ 雪夜求生" />
-            )}
-          </span>
-        )}
+        <span
+          className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10.5px] font-extrabold border whitespace-nowrap shrink-0 ${
+            twistUnlocked
+              ? 'bg-crimson-900/75 border-rose-400/55 text-rose-100'
+              : 'bg-pine-950/85 border-gold-500/45 text-gold-200'
+          }`}
+        >
+          {twistUnlocked ? (
+            <EditableText copyKey="home__hero_badge_post" fallback="🦌 感化村決戰" />
+          ) : (
+            <EditableText copyKey="home__hero_badge_pre" fallback="❄️ 雪夜求生" />
+          )}
+        </span>
       </header>
 
       {liveSyncError && (
@@ -582,6 +544,15 @@ export const HomePage: React.FC<HomePageProps> = ({
           <span className="leading-relaxed">{liveSyncError}</span>
         </div>
       )}
+
+      <HeroRoundTimerCard
+        schedule={gameSchedule}
+        liveClock={liveClock}
+        liveStatus={liveStatus}
+        serverTimeOffsetMs={serverTimeOffsetMs}
+        twistUnlocked={twistUnlocked}
+        timelineSteps={timelineSteps}
+      />
 
       {/* 2. Round Switcher Row (Spoiler-Gated: 2 tabs pre-twist, 5 tabs post-twist) */}
       <div
