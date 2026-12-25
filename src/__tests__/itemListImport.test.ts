@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { POLAR_VILLAGE_ITEM_LIST } from '../data/polarVillageItemList';
 import {
+  normalizePublicLookupCode,
   readLocalFallbackItemsMap,
   TESTING_GAME_ITEMS,
   writeLocalFallbackItemsMap,
@@ -98,6 +99,23 @@ describe('POLAR_VILLAGE_ITEM_LIST snapshot（《極地山村》道具清單明�
     for (const item of POLAR_VILLAGE_ITEM_LIST) {
       expect(builtin.has(item.id)).toBe(false);
       expect(builtin.has(item.publicCode)).toBe(false);
+    }
+  });
+
+  it('免輸入橫線查詢：normalizePublicLookupCode 零撞碼且相容含橫線與測試碼', () => {
+    expect(normalizePublicLookupCode('n011')).toBe('N01-1');
+    expect(normalizePublicLookupCode('N1610')).toBe('N16-10');
+    expect(normalizePublicLookupCode('N1638')).toBe('N16-38');
+    expect(normalizePublicLookupCode('N01-1')).toBe('N01-1');
+    expect(normalizePublicLookupCode('TEST-ITEM-01')).toBe('TEST-ITEM-01');
+    expect(normalizePublicLookupCode('PUB-ONCE-01')).toBe('PUB-ONCE-01');
+
+    const seen = new Set<string>();
+    for (const item of POLAR_VILLAGE_ITEM_LIST) {
+      const noDash = item.publicCode.replace(/-/g, '');
+      expect(seen.has(noDash)).toBe(false);
+      seen.add(noDash);
+      expect(normalizePublicLookupCode(noDash)).toBe(item.publicCode);
     }
   });
 });

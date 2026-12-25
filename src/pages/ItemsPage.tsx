@@ -44,6 +44,7 @@ import {
   isValidItemId,
   loadSecretItemForActivationInCloud,
   normalizeItemId,
+  normalizePublicLookupCode,
   computeWineScore,
   inferItemEffectType,
   resolveCurrentGameRound,
@@ -446,7 +447,7 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
     e?.preventDefault();
     audioFX.unlock();
     const seq = ++statusLookupSeqRef.current;
-    const target = normalizeItemId(explicitId ?? extractItemIdFromScan(statusInput));
+    const target = normalizePublicLookupCode(explicitId ?? extractItemIdFromScan(statusInput));
     if (!isValidItemId(target)) {
       audioFX.playError();
       setStatusError('請輸入有效道具序號（3–32 位英數字與橫線）');
@@ -1004,7 +1005,7 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
                   type="text"
                   value={statusInput}
                   onChange={(e) => setStatusInput(normalizeItemId(e.target.value))}
-                  placeholder="輸入公開驗證碼（例如 PUB-ONCE-01、TEST-ITEM-01）"
+                  placeholder="輸入公開驗證碼"
                   autoComplete="off"
                   spellCheck={false}
                   className={`flex-1 min-w-0 min-h-[48px] px-3 py-2 rounded-xl ${wellClass} border border-gold-500/40 font-mono text-sm font-bold text-white focus:outline-none focus:border-gold-300`}

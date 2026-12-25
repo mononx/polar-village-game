@@ -128,6 +128,17 @@ export function normalizeItemId(raw: string): string {
     .slice(0, 32);
 }
 
+/**
+ * Normalizes a 2.1 public lookup code so players can omit the hyphen:
+ * e.g. `n011` -> `N01-1`, `N1638` -> `N16-38`, while keeping `N01-1`,
+ * `TEST-ITEM-01`, and `PUB-ONCE-01` intact.
+ */
+export function normalizePublicLookupCode(raw: string): string {
+  const norm = normalizeItemId(raw);
+  const m = norm.match(/^([NRELS]\d{2})(\d{1,3})$/);
+  return m ? `${m[1]}-${m[2]}` : norm;
+}
+
 export function isValidItemId(raw: string): boolean {
   return ITEM_ID_RE.test(normalizeItemId(raw));
 }
