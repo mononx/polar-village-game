@@ -109,13 +109,13 @@ export const StaffItemQuickCheckCard: React.FC<StaffItemQuickCheckCardProps> = (
           <ShieldCheck className="w-4 h-4 text-emerald-300 shrink-0" aria-hidden="true" />
           <span>道具真偽快查與作廢</span>
         </h2>
-        <span className="px-2 py-0.5 rounded-full pv-well border border-emerald-400/30 text-[10px] font-mono text-emerald-200 shrink-0">
-          PUB-XXXX
+        <span className="px-2 py-0.5 rounded-full pv-well border border-emerald-400/30 text-[10px] font-bold text-emerald-200 shrink-0">
+          公開碼快查
         </span>
       </div>
 
       <p className="text-[11px] text-[#b8d1c6] leading-relaxed">
-        輸入實體道具卡面公開碼（如 <span className="font-mono text-gold-200">PUB-XXXX</span>）即時驗證狀態，確認收回後可立即作廢防止重複使用。
+        輸入實體道具卡面公開碼即時驗證狀態，確認收回後可立即作廢防止重複使用。
       </p>
 
       <form onSubmit={(e) => void handleSearch(e)} className="flex gap-2">

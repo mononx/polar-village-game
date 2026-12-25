@@ -56,7 +56,11 @@ import { clearAllGameLedgerInCloud } from '../lib/gmEventLedger';
 import { clearAllSecretScriptClaimsInCloud } from '../lib/secretScriptsGm';
 import { resetCloudAreaControl } from '../lib/areaControlSync';
 import { clearAllAnnouncementsInCloud } from '../lib/announcements';
-import { clearAllPlayerBindingsInCloud } from '../lib/playerIdentity';
+import {
+  LAST_RESET_EPOCH_KEY,
+  clearAllLocalPlayerCaches,
+  clearAllPlayerBindingsInCloud,
+} from '../lib/playerIdentity';
 import { resetAllItemUsageInCloud } from '../lib/itemSystemGm';
 import { clearAllCoalGrantsInCloud } from '../lib/coalCardSystem';
 import { clearAllPuzzleExtensionsInCloud } from '../lib/puzzleExtensions';
@@ -1595,6 +1599,7 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
           clock: freshClock,
           updatedAtMs: now,
           updatedBy: '總控',
+          resetEpochMs: now,
         }),
       );
     }
@@ -1603,7 +1608,9 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
     onRelockTwist();
     clockRef.current = freshClock;
     onChangeClock(freshClock);
+    clearAllLocalPlayerCaches();
     try {
+      localStorage.setItem(LAST_RESET_EPOCH_KEY, String(now));
       localStorage.removeItem('polar_gm_dusk_auctions_v2');
       localStorage.removeItem('polar_gm_dusk_active_night_v1');
     } catch {

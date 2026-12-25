@@ -15,6 +15,7 @@ export interface CloudLiveState {
   clock: LiveClockState | null;
   updatedAtMs: number;
   updatedBy?: string;
+  resetEpochMs?: number;
 }
 
 export interface LiveAuthUser {
@@ -56,6 +57,10 @@ export function parseCloudLiveState(raw: unknown): CloudLiveState | null {
     typeof obj.updatedBy === 'string' && obj.updatedBy.trim()
       ? obj.updatedBy.trim().slice(0, 32)
       : undefined;
+  const resetEpochMs =
+    typeof obj.resetEpochMs === 'number' && Number.isFinite(obj.resetEpochMs) && obj.resetEpochMs > 0
+      ? Math.floor(obj.resetEpochMs)
+      : undefined;
 
   return {
     twistUnlocked: obj.twistUnlocked,
@@ -63,6 +68,7 @@ export function parseCloudLiveState(raw: unknown): CloudLiveState | null {
     clock,
     updatedAtMs,
     ...(updatedBy ? { updatedBy } : {}),
+    ...(resetEpochMs ? { resetEpochMs } : {}),
   };
 }
 
@@ -1184,7 +1190,7 @@ export async function publishCloudLiveState(
     if (!staffAuth.ok) {
       return { ok: false, error: '請先登入總控雲端帳號後再同步到全場' };
     }
-    const [db, { ref, set }] = await Promise.all([
+    const [db, { ref, update }] = await Promise.all([
       getFirebaseDatabaseLazy(),
       import('firebase/database'),
     ]);
@@ -1213,8 +1219,15 @@ export async function publishCloudLiveState(
     if (cleanUpdatedBy) {
       payload.updatedBy = cleanUpdatedBy;
     }
+    if (
+      typeof nextState.resetEpochMs === 'number' &&
+      Number.isFinite(nextState.resetEpochMs) &&
+      nextState.resetEpochMs > 0
+    ) {
+      payload.resetEpochMs = Math.floor(nextState.resetEpochMs);
+    }
 
-    await set(ref(db, LIVE_STATE_PATH), payload);
+    await update(ref(db, LIVE_STATE_PATH), payload);
     return { ok: true };
   } catch (err) {
     return { ok: false, error: formatLiveSyncErrorZh(err) };

@@ -1093,6 +1093,7 @@ export async function clearAllSnitchSubmissionsInCloud(): Promise<
     store.attempts = {};
     store.submissions = {};
     store.exposures = {};
+    store.rosterNames = {};
     writeLocalSnitchStore(store);
     return { ok: true };
   }
@@ -1110,6 +1111,7 @@ export async function clearAllSnitchSubmissionsInCloud(): Promise<
       attempts: null,
       submissions: null,
       exposures: null,
+      roster: null,
     });
     return { ok: true };
   } catch (err) {

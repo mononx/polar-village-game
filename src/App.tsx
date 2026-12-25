@@ -29,7 +29,9 @@ import {
 } from './lib/announcements';
 import { formatPlayerLabel } from './lib/playerConfig';
 import {
+  LAST_RESET_EPOCH_KEY,
   PLAYER_IDENTITY_EVENT,
+  clearAllLocalPlayerCaches,
   loadPlayerIdentity,
   switchFromStaffToPlayerCloud,
 } from './lib/playerIdentity';
@@ -56,6 +58,7 @@ import {
 } from './lib/itemSystem';
 import {
   PUZZLE_SESSION_UPDATED_EVENT,
+  clearPuzzleSession,
   listUnclaimedSolvedPuzzles,
   type UnclaimedSolvedPuzzleEntry,
 } from './lib/storage';
@@ -710,6 +713,24 @@ export const App: React.FC = () => {
         cloudTwistUnlockedRef.current = cloudState ? cloudState.twistUnlocked : false;
         if (cloudState) {
           setCloudTwistUpdatedAtMs(cloudState.twistUpdatedAtMs);
+          if (cloudState.resetEpochMs && cloudState.resetEpochMs > 0) {
+            let lastSeenEpoch = 0;
+            try {
+              lastSeenEpoch = Number(localStorage.getItem(LAST_RESET_EPOCH_KEY) || '0') || 0;
+            } catch {
+              // ignore
+            }
+            if (cloudState.resetEpochMs > lastSeenEpoch) {
+              clearAllLocalPlayerCaches();
+              PUZZLE_REGISTRY.forEach((p) => clearPuzzleSession(p.slug));
+              PHYSICAL_PUZZLES.forEach((p) => clearPuzzleSession(p.slug));
+              try {
+                localStorage.setItem(LAST_RESET_EPOCH_KEY, String(cloudState.resetEpochMs));
+              } catch {
+                // ignore
+              }
+            }
+          }
         }
 
         const decision = resolveTwistSyncDecision({

@@ -127,9 +127,33 @@ let pendingAuthPromise: Promise<CloudAuthResult> | null = null;
 const syncedOwnerUidByCard = new Map<string, string>();
 const pendingOwnerSyncByCard = new Map<string, Promise<void>>();
 
+export const LAST_RESET_EPOCH_KEY = 'polar_last_reset_epoch_ms_v1';
+
 export function resetSyncedPlayerOwnerCache(): void {
   syncedOwnerUidByCard.clear();
   pendingOwnerSyncByCard.clear();
+}
+
+/**
+ * Clears local player binding, owner sync cache, and cached clue lists on this browser.
+ */
+export function clearAllLocalPlayerCaches(): void {
+  resetSyncedPlayerOwnerCache();
+  clearPlayerIdentity();
+  try {
+    const keysToRemove: string[] = [];
+    for (let i = 0; i < localStorage.length; i += 1) {
+      const k = localStorage.key(i);
+      if (k && k.startsWith('polar_player_clues_cache_v1_')) {
+        keysToRemove.push(k);
+      }
+    }
+    for (const k of keysToRemove) {
+      localStorage.removeItem(k);
+    }
+  } catch {
+    // ignore storage errors
+  }
 }
 
 export async function ensurePlayerCloudAuth(): Promise<CloudAuthResult> {
@@ -241,6 +265,12 @@ export async function ensureSavedPlayerOwnerSynced(
       const snap = await get(ref(db, `${PLAYERS_ROOT}/${toPlayerProfileKey(serial)}`)).catch(
         () => null,
       );
+      if (snap && !snap.exists()) {
+        // Cloud binding was deleted by GM reset or manual unbind — clear stale local identity instead of resurrecting it
+        syncedOwnerUidByCard.delete(serial);
+        clearPlayerIdentity();
+        return;
+      }
       if (snap && snap.exists()) {
         const val = snap.val() as { ownerUid?: unknown; playerName?: unknown } | null;
         const ownerUid = val && typeof val.ownerUid === 'string' ? val.ownerUid : '';
