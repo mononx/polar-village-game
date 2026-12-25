@@ -104,6 +104,8 @@ export const GmSnitchPanel: React.FC<GmSnitchPanelProps> = ({
     [syncConfiguredProp],
   );
   const isCommand = !syncConfigured || cloudRole === 'command';
+  const canViewOverview = isCommand || cloudRole === 'staff';
+  const canForceJail = canViewOverview;
 
   const [snitchConfig, setSnitchConfig] = useState<SnitchConfig>({ ...DEFAULT_SNITCH_CONFIG });
   const [factions, setFactions] = useState<GmFactionEntry[]>([]);
@@ -148,7 +150,7 @@ export const GmSnitchPanel: React.FC<GmSnitchPanelProps> = ({
   }, [activePlayerCount]);
 
   useEffect(() => {
-    if (syncConfigured && !isCommand) {
+    if (syncConfigured && !canViewOverview) {
       setFactions([]);
       setSubmissions([]);
       setAttempts([]);
@@ -157,6 +159,7 @@ export const GmSnitchPanel: React.FC<GmSnitchPanelProps> = ({
       return;
     }
     return subscribeGmSnitchOverview({
+      includeFactions: isCommand,
       onConfig: (cfg) => {
         setSyncError('');
         setSnitchConfig(cfg);
@@ -178,12 +181,12 @@ export const GmSnitchPanel: React.FC<GmSnitchPanelProps> = ({
       },
       onFactions: (list) => setFactions(list),
       onSubmissions: (subs) => setSubmissions(subs),
-      onAttempts: (list) => setAttempts(list),
+      onAttempts: isCommand ? (list) => setAttempts(list) : undefined,
       onExposures: (exp) => setExposures(exp),
       onPlayerNames: (names) => setPlayerNames(names),
       onError: (err) => setSyncError(err),
     });
-  }, [syncConfigured, isCommand]);
+  }, [syncConfigured, isCommand, canViewOverview]);
 
   // Auto-release jailed players in RTDB once their countdown expires (when Command GM is online)
   useEffect(() => {
@@ -354,7 +357,7 @@ export const GmSnitchPanel: React.FC<GmSnitchPanelProps> = ({
   }, [baseRows, tableFilter, tableSort]);
 
   const handleForceJailPlayer = async (cardSerial: string) => {
-    if (!isCommand || busyKey) return;
+    if (!canForceJail || busyKey) return;
     if (confirmForceJailCard !== cardSerial) {
       audioFX.playWarningTick();
       setConfirmForceJailCard(cardSerial);
@@ -631,15 +634,15 @@ export const GmSnitchPanel: React.FC<GmSnitchPanelProps> = ({
 
   return (
     <div className="space-y-3 text-xs">
-      {syncConfigured && !isCommand && (
+      {syncConfigured && !canViewOverview && (
         <div className="rounded-2xl bg-sky-950/75 border border-sky-400/45 px-3.5 py-3 flex items-center justify-between gap-2.5">
           <div className="text-sky-100 leading-relaxed min-w-0">
             <div className="font-extrabold flex items-center gap-1.5">
               <Cloud className="w-4 h-4 shrink-0" aria-hidden="true" />
-              <span>須登入總控帳號方可檢視陣營總覽</span>
+              <span>須登入總控或關主帳號方可檢視玩家狀態總覽</span>
             </div>
             <div className="text-[11px] text-sky-200/85">
-              登入後可監控 {activePlayerCount} 位玩家陣營、被指證次數與執行強制坐監（釋放僅限獄卒）。
+              登入後可監控 {activePlayerCount} 位玩家狀態、被指證次數與執行強制坐監。
             </div>
           </div>
           {onOpenCloudLogin && (
@@ -856,7 +859,9 @@ export const GmSnitchPanel: React.FC<GmSnitchPanelProps> = ({
               <span>陣營指認與玩家狀態總覽</span>
             </h3>
             <p className="text-[10.5px] text-[#9ebbb0] mt-0.5">
-              點擊紅／藍標籤可直接切換玩家陣營以配合實體卡；總控可收押、調整刑期或解除坐監
+              {isCommand
+                ? '點擊紅／藍標籤可直接切換玩家陣營以配合實體卡；總控可收押、調整刑期或解除坐監'
+                : '即時查看玩家綁定、被指證次數與坐監狀態，並可執行強制坐監（陣營與放監僅限總控／獄卒）'}
             </p>
           </div>
           <button
@@ -975,7 +980,7 @@ export const GmSnitchPanel: React.FC<GmSnitchPanelProps> = ({
                             已綁定
                           </span>
                         )}
-                        {isCommand ? (
+                        {isCommand && (
                           <button
                             type="button"
                             disabled={busyKey === `fac:${row.cardSerial}`}
@@ -1000,22 +1005,10 @@ export const GmSnitchPanel: React.FC<GmSnitchPanelProps> = ({
                               ? '🔵 藍隊 ⇄'
                               : '未設（點擊設定）'}
                           </button>
-                        ) : row.faction ? (
-                          <span
-                            className={`px-1.5 py-0.5 rounded text-[9.5px] font-extrabold ${
-                              row.faction === 'red'
-                                ? 'bg-crimson-800/90 text-rose-100'
-                                : 'bg-sky-900/90 text-sky-100'
-                            }`}
-                          >
-                            {row.faction === 'red' ? '紅隊' : '藍隊'}
-                          </span>
-                        ) : (
-                          <span className="text-[9.5px] text-[#7e998e]">未設陣營</span>
                         )}
                       </div>
                       <div className="flex items-center gap-2 text-[10px] font-mono text-[#a6c2b6] flex-wrap">
-                        <span>線索 {row.cluesCount} 條</span>
+                        {isCommand && <span>線索 {row.cluesCount} 條</span>}
                         <span
                           className={
                             row.snitchStatus === 'used' ? 'text-emerald-300 font-bold' : 'text-[#89a599]'
@@ -1085,7 +1078,7 @@ export const GmSnitchPanel: React.FC<GmSnitchPanelProps> = ({
                           </span>
                         )
                       ) : (
-                        isCommand && (
+                        canForceJail && (
                           <button
                             type="button"
                             disabled={isRowBusy}
@@ -1103,7 +1096,7 @@ export const GmSnitchPanel: React.FC<GmSnitchPanelProps> = ({
                     </div>
                   </div>
 
-                  {row.isJailed && isCommand && row.exposure && (() => {
+                  {row.isJailed && canViewOverview && row.exposure && (() => {
                     const isPendingTimer = row.isPendingTimer;
                     const isManualOnly = row.isManualReleaseOnly;
                     const penaltyMinutes = Math.max(0, row.exposure.jailPenaltyMinutes ?? 0);
@@ -1121,7 +1114,9 @@ export const GmSnitchPanel: React.FC<GmSnitchPanelProps> = ({
                             {isPendingTimer
                               ? '⏳ 等待啟動倒數'
                               : isManualOnly && isTimeUp
-                              ? '⏰ 倒數已滿（請手動按解除坐監）'
+                              ? isCommand
+                                ? '⏰ 倒數已滿（請手動按解除坐監）'
+                                : '⏰ 倒數已滿（待獄卒／總控放監）'
                               : isManualOnly
                               ? `剩餘 ${formatJailRemainingMMSS(remMs)}（需手動解鎖）`
                               : isTimeUp
@@ -1149,7 +1144,7 @@ export const GmSnitchPanel: React.FC<GmSnitchPanelProps> = ({
                         </div>
                       </div>
 
-                      {isPendingTimer && (
+                      {isCommand && isPendingTimer && (
                         <button
                           type="button"
                           disabled={isRowBusy}
@@ -1163,66 +1158,70 @@ export const GmSnitchPanel: React.FC<GmSnitchPanelProps> = ({
                         </button>
                       )}
 
-                      <div className="space-y-1">
-                        <div className="text-[10px] font-bold text-[#d5e3dc]">
-                          結算 ${JAIL_BAIL_REQUIRED_COINS} 薑餅幣（基本 {JAIL_BASE_MINUTES} 分・每欠 $1 加罰 1 分）
-                          {row.exposure.bailPaidCoins !== undefined && (
-                            <span className="ml-1 font-mono text-gold-200">
-                              ｜已付 ${row.exposure.bailPaidCoins}
-                              {missingBail && missingBail > 0 ? `（欠$${missingBail}）` : '（已清）'}
-                            </span>
-                          )}
-                        </div>
-                        <div className="grid grid-cols-6 gap-1">
-                          {BAIL_COIN_OPTIONS.map((coins) => {
-                            const active = row.exposure?.bailPaidCoins === coins;
-                            const penalty = JAIL_BAIL_REQUIRED_COINS - coins;
-                            return (
+                      {isCommand && (
+                        <>
+                          <div className="space-y-1">
+                            <div className="text-[10px] font-bold text-[#d5e3dc]">
+                              結算 ${JAIL_BAIL_REQUIRED_COINS} 薑餅幣（基本 {JAIL_BASE_MINUTES} 分・每欠 $1 加罰 1 分）
+                              {row.exposure.bailPaidCoins !== undefined && (
+                                <span className="ml-1 font-mono text-gold-200">
+                                  ｜已付 ${row.exposure.bailPaidCoins}
+                                  {missingBail && missingBail > 0 ? `（欠$${missingBail}）` : '（已清）'}
+                                </span>
+                              )}
+                            </div>
+                            <div className="grid grid-cols-6 gap-1">
+                              {BAIL_COIN_OPTIONS.map((coins) => {
+                                const active = row.exposure?.bailPaidCoins === coins;
+                                const penalty = JAIL_BAIL_REQUIRED_COINS - coins;
+                                return (
+                                  <button
+                                    key={coins}
+                                    type="button"
+                                    disabled={isRowBusy}
+                                    onClick={() =>
+                                      void handleUpdateJailTime(row.cardSerial, {
+                                        type: 'setBail',
+                                        paidCoins: coins,
+                                      })
+                                    }
+                                    className={`min-h-[34px] px-1 rounded-lg border font-mono text-[10px] font-extrabold leading-tight flex flex-col items-center justify-center active:scale-95 disabled:opacity-45 ${
+                                      active
+                                        ? 'bg-gold-400 text-pine-950 border-gold-200'
+                                        : 'bg-pine-950/75 text-gold-100 border-gold-500/35 hover:border-gold-300/70'
+                                    }`}
+                                  >
+                                    <span>${coins}</span>
+                                    <span className={`text-[8.5px] ${active ? 'text-pine-900' : 'text-amber-300/90'}`}>
+                                      {penalty === 0 ? '10分' : `+${penalty}分`}
+                                    </span>
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+
+                          <div className="flex items-center gap-1.5">
+                            <span className="text-[10px] font-bold text-[#c7dbd2] shrink-0">加時調整：</span>
+                            {([1, 5, -1] as const).map((delta) => (
                               <button
-                                key={coins}
+                                key={delta}
                                 type="button"
-                                disabled={isRowBusy}
+                                disabled={isRowBusy || (isPendingTimer && delta < 0 && penaltyMinutes <= 0)}
                                 onClick={() =>
                                   void handleUpdateJailTime(row.cardSerial, {
-                                    type: 'setBail',
-                                    paidCoins: coins,
+                                    type: 'addMinutes',
+                                    deltaMinutes: delta,
                                   })
                                 }
-                                className={`min-h-[34px] px-1 rounded-lg border font-mono text-[10px] font-extrabold leading-tight flex flex-col items-center justify-center active:scale-95 disabled:opacity-45 ${
-                                  active
-                                    ? 'bg-gold-400 text-pine-950 border-gold-200'
-                                    : 'bg-pine-950/75 text-gold-100 border-gold-500/35 hover:border-gold-300/70'
-                                }`}
+                                className="flex-1 min-h-[32px] rounded-lg pv-well border border-white/20 hover:border-gold-400/55 font-mono text-[10.5px] font-extrabold text-white active:scale-95 disabled:opacity-45"
                               >
-                                <span>${coins}</span>
-                                <span className={`text-[8.5px] ${active ? 'text-pine-900' : 'text-amber-300/90'}`}>
-                                  {penalty === 0 ? '10分' : `+${penalty}分`}
-                                </span>
+                                {delta > 0 ? `+${delta} 分` : `${delta} 分`}
                               </button>
-                            );
-                          })}
-                        </div>
-                      </div>
-
-                      <div className="flex items-center gap-1.5">
-                        <span className="text-[10px] font-bold text-[#c7dbd2] shrink-0">加時調整：</span>
-                        {([1, 5, -1] as const).map((delta) => (
-                          <button
-                            key={delta}
-                            type="button"
-                            disabled={isRowBusy || (isPendingTimer && delta < 0 && penaltyMinutes <= 0)}
-                            onClick={() =>
-                              void handleUpdateJailTime(row.cardSerial, {
-                                type: 'addMinutes',
-                                deltaMinutes: delta,
-                              })
-                            }
-                            className="flex-1 min-h-[32px] rounded-lg pv-well border border-white/20 hover:border-gold-400/55 font-mono text-[10.5px] font-extrabold text-white active:scale-95 disabled:opacity-45"
-                          >
-                            {delta > 0 ? `+${delta} 分` : `${delta} 分`}
-                          </button>
-                        ))}
-                      </div>
+                            ))}
+                          </div>
+                        </>
+                      )}
                     </div>
                     );
                   })()}
@@ -1233,7 +1232,8 @@ export const GmSnitchPanel: React.FC<GmSnitchPanelProps> = ({
         </div>
       </section>
 
-      {/* 3. Collapsible Snitch Submission Audit Log (流水帳) */}
+      {/* 3. Collapsible Snitch Submission Audit Log (流水帳 — Command GM ONLY) */}
+      {isCommand && (
       <section className="rounded-2xl pv-well border border-gold-500/25 p-3.5 space-y-2.5">
         <button
           type="button"
@@ -1338,6 +1338,7 @@ export const GmSnitchPanel: React.FC<GmSnitchPanelProps> = ({
           )
         )}
       </section>
+      )}
 
       {/* 4. Optional Maintenance Section (Hidden when embedded in Tab 1 overview) */}
       {!hideMaintenanceSection && (

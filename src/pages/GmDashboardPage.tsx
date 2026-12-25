@@ -145,6 +145,7 @@ import {
   QrCode,
   RotateCcw,
   Settings,
+  ShieldAlert,
   ShieldCheck,
   SkipBack,
   SkipForward,
@@ -183,7 +184,7 @@ type GearTab = 'items' | 'content' | 'schedule' | 'maintenance' | 'dev';
 type GearContentSub = 'riddles' | 'workspace' | 'clues' | 'redeem';
 type ConsoleRole = 'gm' | 'staff' | 'jailer';
 type DirectPuzzleKind = 'all' | 'web' | 'physical';
-type FrontlineSectionId = 'jail' | 'coinBet' | 'itemCheck' | 'dusk' | 'answers' | 'zaWarudo' | 'areaControl' | 'qrOverview' | 'coalGrant' | null;
+type FrontlineSectionId = 'jail' | 'coinBet' | 'itemCheck' | 'dusk' | 'answers' | 'zaWarudo' | 'areaControl' | 'qrOverview' | 'coalGrant' | 'snitchOverview' | null;
 type GmModalId = 'steps' | 'omen' | 'twist' | 'puzzleQr' | 'verify' | 'settings' | 'account' | null;
 
 const VALID_MAIN_TABS: readonly MainTab[] = ['overview', 'rescue', 'broadcast'];
@@ -3114,6 +3115,51 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
                   </div>
                 )}
               </div>
+
+              {/* 10. 陣營指認與玩家狀態總覽（關主可用，嚴格隱藏陣營與放監） */}
+              {!isJailerView && (
+                <div className="rounded-2xl pv-gold-card overflow-hidden">
+                  <button
+                    type="button"
+                    aria-expanded={frontlineOpenSection === 'snitchOverview'}
+                    onClick={() => {
+                      audioFX.playTick();
+                      setFrontlineOpenSection((prev) =>
+                        prev === 'snitchOverview' ? null : 'snitchOverview',
+                      );
+                    }}
+                    className="w-full min-h-[56px] px-4 py-3 flex items-center justify-between gap-2 text-left active:bg-white/[0.04] transition-colors"
+                  >
+                    <div className="min-w-0">
+                      <div className="font-serif text-[15px] font-extrabold text-gold-200 flex items-center gap-2">
+                        <ShieldAlert className="w-4 h-4 text-gold-300 shrink-0" aria-hidden="true" />
+                        <span>10. 陣營指認與玩家狀態總覽</span>
+                      </div>
+                      <div className="text-[11px] text-[#b7cfc4] mt-0.5 truncate">
+                        即時查看玩家綁定、被指證次數、坐監倒數與強制坐監（隱藏陣營）
+                      </div>
+                    </div>
+                    {frontlineOpenSection === 'snitchOverview' ? (
+                      <ChevronUp className="w-5 h-5 text-gold-300 shrink-0" aria-hidden="true" />
+                    ) : (
+                      <ChevronDown className="w-5 h-5 text-gold-300 shrink-0" aria-hidden="true" />
+                    )}
+                  </button>
+                  {frontlineOpenSection === 'snitchOverview' && (
+                    <div className="px-3 pb-3 pt-2 border-t border-white/10 pv-pop-in">
+                      <GmSnitchPanel
+                        syncConfigured={syncConfigured}
+                        liveStatus={liveStatus}
+                        cloudRole={cloudRole}
+                        roleShortTag={activeRoleShortTag || '關主'}
+                        serverTimeOffsetMs={serverTimeOffsetMs}
+                        hideMaintenanceSection
+                        onToast={showToast}
+                      />
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           )}
 

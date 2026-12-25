@@ -182,23 +182,30 @@ export function subscribeGmSnitchOverview(callbacks: {
   onExposures?: (exposures: Record<string, SnitchExposureRecord>) => void;
   onPlayerNames?: (names: Record<string, string>) => void;
   onError?: (err: string) => void;
+  /** Set false for frontline staff (`staff@polar-village.hk`) so GM-only `gmFactions` is never read. */
+  includeFactions?: boolean;
 }): () => void {
+  const includeFactions = callbacks.includeFactions !== false;
   if (!isLiveSyncConfigured()) {
     const emitLocal = () => {
       const store = readLocalSnitchStore();
       const playerNames = readLocalPlayerNamesMap();
       callbacks.onRawRequiredCount?.(store.config.requiredCount);
       callbacks.onConfig(store.config);
-      const factionsList: GmFactionEntry[] = Object.entries(store.factions)
-        .filter(([k]) => isValidCardSerialFormat(k))
-        .map(([cardSerial, faction]) => ({
-          cardSerial,
-          playerName: playerNames[cardSerial] || store.rosterNames[cardSerial] || `村民 ${cardSerial}`,
-          faction,
-          updatedAtMs: store.config.updatedAtMs,
-        }));
-      factionsList.sort((a, b) => a.cardSerial.localeCompare(b.cardSerial, undefined, { numeric: true }));
-      callbacks.onFactions(factionsList);
+      if (includeFactions) {
+        const factionsList: GmFactionEntry[] = Object.entries(store.factions)
+          .filter(([k]) => isValidCardSerialFormat(k))
+          .map(([cardSerial, faction]) => ({
+            cardSerial,
+            playerName: playerNames[cardSerial] || store.rosterNames[cardSerial] || `村民 ${cardSerial}`,
+            faction,
+            updatedAtMs: store.config.updatedAtMs,
+          }));
+        factionsList.sort((a, b) => a.cardSerial.localeCompare(b.cardSerial, undefined, { numeric: true }));
+        callbacks.onFactions(factionsList);
+      } else {
+        callbacks.onFactions([]);
+      }
 
       const subs = Object.values(store.submissions).filter(Boolean);
       subs.sort((a, b) => b.submittedAtMs - a.submittedAtMs);
@@ -221,6 +228,10 @@ export function subscribeGmSnitchOverview(callbacks: {
     };
   }
 
+  if (!includeFactions) {
+    callbacks.onFactions([]);
+  }
+
   return subscribeStaffRtdbNodes(
     [
       {
@@ -233,36 +244,40 @@ export function subscribeGmSnitchOverview(callbacks: {
           callbacks.onConfig(parseSnitchConfig(val));
         },
       },
-      {
-        path: `${SNITCH_SYSTEM_ROOT}/gmFactions`,
-        onSnapshot: (snap) => {
-          const raw = snap.val();
-          const list: GmFactionEntry[] = [];
-          if (raw && typeof raw === 'object') {
-            for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
-              if (v === null || v === undefined) continue;
-              // Skip legacy alias keys (e.g. `PV-01`) to avoid duplicate faction rows.
-              if (!isCanonicalCardSerialKey(k)) continue;
-              const serial = normalizeCardSerial(k);
-              if (!isValidCardSerialFormat(serial) || typeof v !== 'object' || Array.isArray(v)) continue;
-              const obj = v as Record<string, unknown>;
-              const faction = sanitizeSnitchFaction(obj.faction);
-              if (!faction) continue;
-              const playerName =
-                typeof obj.playerName === 'string' && obj.playerName.trim()
-                  ? obj.playerName.trim().slice(0, 32)
-                  : `村民 ${serial}`;
-              const updatedAtMs =
-                typeof obj.updatedAtMs === 'number' && Number.isFinite(obj.updatedAtMs)
-                  ? Math.floor(obj.updatedAtMs)
-                  : 0;
-              list.push({ cardSerial: serial, playerName, faction, updatedAtMs });
-            }
-          }
-          list.sort((a, b) => a.cardSerial.localeCompare(b.cardSerial, undefined, { numeric: true }));
-          callbacks.onFactions(list);
-        },
-      },
+      ...(includeFactions
+        ? [
+            {
+              path: `${SNITCH_SYSTEM_ROOT}/gmFactions`,
+              onSnapshot: (snap: import('firebase/database').DataSnapshot) => {
+                const raw = snap.val();
+                const list: GmFactionEntry[] = [];
+                if (raw && typeof raw === 'object') {
+                  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+                    if (v === null || v === undefined) continue;
+                    // Skip legacy alias keys (e.g. `PV-01`) to avoid duplicate faction rows.
+                    if (!isCanonicalCardSerialKey(k)) continue;
+                    const serial = normalizeCardSerial(k);
+                    if (!isValidCardSerialFormat(serial) || typeof v !== 'object' || Array.isArray(v)) continue;
+                    const obj = v as Record<string, unknown>;
+                    const faction = sanitizeSnitchFaction(obj.faction);
+                    if (!faction) continue;
+                    const playerName =
+                      typeof obj.playerName === 'string' && obj.playerName.trim()
+                        ? obj.playerName.trim().slice(0, 32)
+                        : `村民 ${serial}`;
+                    const updatedAtMs =
+                      typeof obj.updatedAtMs === 'number' && Number.isFinite(obj.updatedAtMs)
+                        ? Math.floor(obj.updatedAtMs)
+                        : 0;
+                    list.push({ cardSerial: serial, playerName, faction, updatedAtMs });
+                  }
+                }
+                list.sort((a, b) => a.cardSerial.localeCompare(b.cardSerial, undefined, { numeric: true }));
+                callbacks.onFactions(list);
+              },
+            },
+          ]
+        : []),
       {
         path: `${SNITCH_SYSTEM_ROOT}/submissions`,
         onSnapshot: (snap) => {
@@ -311,7 +326,7 @@ export function subscribeGmSnitchOverview(callbacks: {
         : []),
     ],
     callbacks.onError,
-    { allowedRoles: ['command'] },
+    { allowedRoles: includeFactions ? ['command'] : ['command', 'staff'] },
   );
 }
 
