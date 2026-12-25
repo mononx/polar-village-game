@@ -3,7 +3,6 @@ import { BookOpen, Clock, KeyRound, Lock, Megaphone, ScrollText, ShieldAlert } f
 import {
   JAIL_BAIL_REQUIRED_COINS,
   JAIL_BASE_MINUTES,
-  JAIL_THRESHOLD,
   formatJailRemainingMMSS,
   getJailDisplayEndAtMs,
   isJailManualReleaseOnly,
@@ -15,7 +14,6 @@ export interface JailLockoutModalProps {
   exposedCount: number;
   jailCount: number;
   jailedAtMs?: number;
-  jailedBy?: string;
   jailEndAtMs?: number;
   jailManualEndAtMs?: number;
   bailPaidCoins?: number;
@@ -38,10 +36,8 @@ function formatClockHMS(ms?: number): string {
  */
 export const JailLockoutModal: React.FC<JailLockoutModalProps> = ({
   cardSerial,
-  exposedCount,
   jailCount,
   jailedAtMs,
-  jailedBy,
   jailEndAtMs,
   jailManualEndAtMs,
   bailPaidCoins,
@@ -63,7 +59,6 @@ export const JailLockoutModal: React.FC<JailLockoutModalProps> = ({
     return () => window.clearInterval(id);
   }, [effectiveEndMs, serverTimeOffsetMs]);
 
-  const isForced = Boolean(jailedBy && jailedBy.trim());
   const remainingMs = effectiveEndMs !== undefined ? Math.max(0, effectiveEndMs - serverNowMs) : null;
   const isTimeUp = remainingMs !== null && remainingMs <= 0;
   const missingCoins =
@@ -91,15 +86,13 @@ export const JailLockoutModal: React.FC<JailLockoutModalProps> = ({
             id="jail-lockout-title"
             className="font-serif text-xl sm:text-2xl font-extrabold text-white leading-tight pt-1"
           >
-            {isForced ? '🚨 你已被獄卒強制收押「坐監」！' : '🚨 你的陣營已被多人識破！'}
+            🚨 你已被收押「坐監」！
           </h2>
           <p
             id="jail-lockout-desc"
             className="text-xs sm:text-sm text-rose-100/95 leading-relaxed font-semibold"
           >
-            {isForced
-              ? '獄卒已啟動強制坐監封鎖，請立即前往監獄報到，在獄卒解除封鎖前無法進行任何行動。'
-              : '系統判定你需要前往監獄「坐監」，在獄卒解除封鎖前無法進行任何行動。'}
+            系統判定你需要前往監獄「坐監」，在獄卒解除封鎖前無法進行任何行動。
           </p>
         </div>
 
@@ -190,21 +183,12 @@ export const JailLockoutModal: React.FC<JailLockoutModalProps> = ({
               {formatPlayerLabel(cardSerial)}
             </div>
           </div>
-          {isForced ? (
-            <div className="rounded-xl bg-black/40 border border-rose-400/35 px-3 py-2.5">
-              <div className="text-[10.5px] text-rose-200/80 font-bold">收押方式</div>
-              <div className="font-extrabold text-amber-200 text-sm mt-0.5 truncate">
-                {jailedBy}
-              </div>
+          <div className="rounded-xl bg-black/40 border border-rose-400/35 px-3 py-2.5">
+            <div className="text-[10.5px] text-rose-200/80 font-bold">封鎖狀態</div>
+            <div className="font-extrabold text-amber-200 text-sm mt-0.5 truncate">
+              監獄封鎖中
             </div>
-          ) : (
-            <div className="rounded-xl bg-black/40 border border-rose-400/35 px-3 py-2.5">
-              <div className="text-[10.5px] text-rose-200/80 font-bold">累計被成功指證</div>
-              <div className="font-mono font-extrabold text-amber-200 text-sm mt-0.5">
-                {exposedCount} 次（門檻 {JAIL_THRESHOLD}）
-              </div>
-            </div>
-          )}
+          </div>
           <div className="rounded-xl bg-black/40 border border-rose-400/35 px-3 py-2.5">
             <div className="text-[10.5px] text-rose-200/80 font-bold">入獄次數</div>
             <div className="font-mono font-extrabold text-rose-100 text-sm mt-0.5">

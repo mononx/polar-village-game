@@ -49,7 +49,6 @@ import {
   withRoleQuery,
 } from './lib/roleSession';
 import {
-  JAIL_THRESHOLD,
   formatJailRemainingMMSS,
   getJailDisplayEndAtMs,
   isJailManualReleaseOnly,
@@ -945,7 +944,6 @@ export const App: React.FC = () => {
         exposedCount={playerExposure.exposedCount}
         jailCount={playerExposure.jailCount}
         jailedAtMs={playerExposure.jailedAtMs}
-        jailedBy={playerExposure.jailedBy}
         jailEndAtMs={playerExposure.jailEndAtMs}
         jailManualEndAtMs={playerExposure.jailManualEndAtMs}
         bailPaidCoins={playerExposure.bailPaidCoins}
@@ -988,22 +986,14 @@ export const App: React.FC = () => {
             <AlertTriangle className="w-4 h-4 sm:w-5 sm:h-5 text-amber-200 shrink-0 animate-pulse" aria-hidden="true" />
             <div className="min-w-0 leading-snug">
               <div className="text-xs sm:text-sm font-extrabold tracking-wide text-white">
-                {playerExposure.jailedBy
-                  ? '🚨 坐監封鎖中｜你已被強制收押坐監'
-                  : '🚨 坐監封鎖中｜你的陣營已被多人識破'}
+                🚨 坐監封鎖中｜目前已鎖定互動功能
               </div>
               <div className="text-[10.5px] sm:text-[11px] font-mono text-rose-100/95 truncate">
                 {jailBannerRemainingMs !== null && jailBannerManualOnly
-                  ? playerExposure.jailedBy
-                    ? `${formatPlayerLabel(playerCardSerial)} · ${jailBannerTimeUp ? '倒數已滿・請向獄卒報到解鎖（不自動放監）' : '倒數完須由獄卒手動解鎖'}`
-                    : `${formatPlayerLabel(playerCardSerial)} · 指證 ${playerExposure.exposedCount}/${JAIL_THRESHOLD} 次 · ${jailBannerTimeUp ? '倒數已滿・請向獄卒報到解鎖（不自動放監）' : '倒數完須由獄卒手動解鎖'}`
+                  ? `${formatPlayerLabel(playerCardSerial)} · ${jailBannerTimeUp ? '倒數已滿・請向獄卒報到解鎖（不自動放監）' : '倒數完須由獄卒手動解鎖'}`
                   : jailBannerRemainingMs !== null
-                  ? playerExposure.jailedBy
-                    ? `${formatPlayerLabel(playerCardSerial)} · 倒數完自動放監`
-                    : `${formatPlayerLabel(playerCardSerial)} · 指證 ${playerExposure.exposedCount}/${JAIL_THRESHOLD} 次 · 倒數完自動放監`
-                  : playerExposure.jailedBy
-                  ? `${formatPlayerLabel(playerCardSerial)} · 請向獄卒報到・待啟動倒數`
-                  : `${formatPlayerLabel(playerCardSerial)} · 指證 ${playerExposure.exposedCount}/${JAIL_THRESHOLD} 次 · 請向獄卒報到・待啟動倒數`}
+                  ? `${formatPlayerLabel(playerCardSerial)} · 倒數完自動放監`
+                  : `${formatPlayerLabel(playerCardSerial)} · 請向獄卒報到・待啟動倒數`}
               </div>
             </div>
           </div>
