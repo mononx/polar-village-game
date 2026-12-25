@@ -654,6 +654,14 @@
           ".validate": "(auth != null && auth.token.email == 'gm@polar-village.hk') || (newData.hasChildren(['cardSerial', 'puzzleSlug', 'extraDurationMs', 'grantedAtMs']) && newData.child('extraDurationMs').isNumber() && newData.child('extraDurationMs').val() > 0 && newData.child('extraDurationMs').val() <= 180000)"
         }
       }
+    },
+    "coalGrants": {
+      ".read": "auth != null && (auth.token.email == 'gm@polar-village.hk' || auth.token.email == 'staff@polar-village.hk' || auth.token.email == 'jailer@polar-village.hk')",
+      ".write": "auth != null && auth.token.email == 'gm@polar-village.hk'",
+      "$grantId": {
+        ".write": "auth != null && (auth.token.email == 'gm@polar-village.hk' || auth.token.email == 'staff@polar-village.hk' || auth.token.email == 'jailer@polar-village.hk') && ((auth.token.email == 'gm@polar-village.hk') || newData.exists())",
+        ".validate": "(auth != null && auth.token.email == 'gm@polar-village.hk') || (newData.hasChildren(['id', 'cardSerial', 'delta', 'reason', 'grantedBy', 'grantedAtMs']) && newData.child('cardSerial').isString() && newData.child('cardSerial').val().matches(/^([1-9]|[1-4][0-9]|50)$/) && newData.child('delta').isNumber() && newData.child('delta').val() >= -5 && newData.child('delta').val() <= 5 && newData.child('delta').val() != 0 && newData.child('reason').isString() && newData.child('reason').val().length <= 80 && newData.child('grantedBy').isString() && newData.child('grantedBy').val().length <= 32 && newData.child('grantedAtMs').isNumber())"
+      }
     }
   }
 }

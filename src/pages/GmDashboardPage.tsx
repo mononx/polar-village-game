@@ -100,6 +100,7 @@ import { GmSchedulePanel } from '../components/gm/GmSchedulePanel';
 import { GmDevModePanel } from '../components/gm/GmDevModePanel';
 import { StaffHandbookPanel } from '../components/gm/StaffHandbookPanel';
 import { QrOverviewPanel } from '../components/gm/QrOverviewPanel';
+import { CoalCardGrantPanel } from '../components/gm/CoalCardGrantPanel';
 import type { GameScheduleState } from '../lib/gameSchedule';
 import { ensureInitialWorkspaceFileInCloud } from '../lib/secretWorkspaces';
 import { BottomSheetModal } from '../components/ui/BottomSheetModal';
@@ -168,7 +169,7 @@ type GearTab = 'items' | 'content' | 'schedule' | 'maintenance' | 'dev';
 type GearContentSub = 'riddles' | 'workspace' | 'clues' | 'redeem';
 type ConsoleRole = 'gm' | 'staff' | 'jailer';
 type DirectPuzzleKind = 'all' | 'web' | 'physical';
-type FrontlineSectionId = 'jail' | 'coinBet' | 'itemCheck' | 'dusk' | 'answers' | 'zaWarudo' | 'areaControl' | 'qrOverview' | null;
+type FrontlineSectionId = 'jail' | 'coinBet' | 'itemCheck' | 'dusk' | 'answers' | 'zaWarudo' | 'areaControl' | 'qrOverview' | 'coalGrant' | null;
 type GmModalId = 'steps' | 'omen' | 'twist' | 'puzzleQr' | 'verify' | 'settings' | 'account' | null;
 
 const VALID_MAIN_TABS: readonly MainTab[] = ['overview', 'rescue', 'broadcast'];
@@ -381,6 +382,7 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
   const [frontlineHandbookOpen, setFrontlineHandbookOpen] = useState<boolean>(false);
   const [frontlineOpenSection, setFrontlineOpenSection] = useState<FrontlineSectionId>(null);
   const [gmQrOverviewOpen, setGmQrOverviewOpen] = useState(false);
+  const [gmCoalGrantOpen, setGmCoalGrantOpen] = useState(false);
   const [activeModal, setActiveModal] = useState<GmModalId>(null);
 
   const firebaseCfg = useMemo(() => getFirebaseConfig(), []);
@@ -2939,40 +2941,121 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
                   </div>
                 )}
               </div>
+
+              {/* 9. 煤炭卡發放與紀錄（所有工作人員可用，純後台） */}
+              <div className="rounded-2xl pv-gold-card overflow-hidden">
+                <button
+                  type="button"
+                  aria-expanded={frontlineOpenSection === 'coalGrant'}
+                  onClick={() => {
+                    audioFX.playTick();
+                    setFrontlineOpenSection((prev) => (prev === 'coalGrant' ? null : 'coalGrant'));
+                  }}
+                  className="w-full min-h-[56px] px-4 py-3 flex items-center justify-between gap-2 text-left active:bg-white/[0.04] transition-colors"
+                >
+                  <div className="min-w-0">
+                    <div className="font-serif text-[15px] font-extrabold text-gold-200 flex items-center gap-2">
+                      <span aria-hidden="true">🪨</span>
+                      <span>9. 煤炭卡發放與紀錄</span>
+                    </div>
+                    <div className="text-[11px] text-[#b7cfc4] mt-0.5 truncate">
+                      發放 (+1)／棄卡銷毀 (−1)、淨持有總覽與作廢稽核（純後台）
+                    </div>
+                  </div>
+                  {frontlineOpenSection === 'coalGrant' ? (
+                    <ChevronUp className="w-5 h-5 text-gold-300 shrink-0" aria-hidden="true" />
+                  ) : (
+                    <ChevronDown className="w-5 h-5 text-gold-300 shrink-0" aria-hidden="true" />
+                  )}
+                </button>
+                {frontlineOpenSection === 'coalGrant' && (
+                  <div className="px-3 pb-3 pt-2 border-t border-white/10 pv-pop-in">
+                    <CoalCardGrantPanel
+                      canOperate={!syncConfigured || cloudRole === 'command' || cloudRole === 'staff' || cloudRole === 'jailer'}
+                      actorLabel={activeRoleShortTag || '工作人員'}
+                      actorEmail={cloudUser?.email || cloudEmail}
+                      totalPlayers={activePlayerCount}
+                      serverTimeOffsetMs={serverTimeOffsetMs}
+                      onToast={showToast}
+                    />
+                  </div>
+                )}
+              </div>
             </div>
           )}
 
           {isGmView && (
-            <div className="rounded-2xl pv-gold-card overflow-hidden">
-              <button
-                type="button"
-                aria-expanded={gmQrOverviewOpen}
-                onClick={() => {
-                  audioFX.playTick();
-                  setGmQrOverviewOpen((v) => !v);
-                }}
-                className="w-full min-h-[56px] px-4 py-3 flex items-center justify-between gap-2 text-left active:bg-white/[0.04] transition-colors"
-              >
-                <div className="min-w-0">
-                  <div className="font-serif text-[15px] font-extrabold text-gold-200 flex items-center gap-2">
-                    <QrCode className="w-4 h-4 text-gold-300 shrink-0" aria-hidden="true" />
-                    <span>全部題目 QR Code 總覽</span>
+            <div className="space-y-3">
+              <div className="rounded-2xl pv-gold-card overflow-hidden">
+                <button
+                  type="button"
+                  aria-expanded={gmQrOverviewOpen}
+                  onClick={() => {
+                    audioFX.playTick();
+                    setGmQrOverviewOpen((v) => !v);
+                  }}
+                  className="w-full min-h-[56px] px-4 py-3 flex items-center justify-between gap-2 text-left active:bg-white/[0.04] transition-colors"
+                >
+                  <div className="min-w-0">
+                    <div className="font-serif text-[15px] font-extrabold text-gold-200 flex items-center gap-2">
+                      <QrCode className="w-4 h-4 text-gold-300 shrink-0" aria-hidden="true" />
+                      <span>全部題目 QR Code 總覽</span>
+                    </div>
+                    <div className="text-[11px] text-[#b7cfc4] mt-0.5 truncate">
+                      搜尋篩選 38 題 QR、大圖掃碼、複製連結、下載 PNG／列印
+                    </div>
                   </div>
-                  <div className="text-[11px] text-[#b7cfc4] mt-0.5 truncate">
-                    搜尋篩選 38 題 QR、大圖掃碼、複製連結、下載 PNG／列印
+                  {gmQrOverviewOpen ? (
+                    <ChevronUp className="w-5 h-5 text-gold-300 shrink-0" aria-hidden="true" />
+                  ) : (
+                    <ChevronDown className="w-5 h-5 text-gold-300 shrink-0" aria-hidden="true" />
+                  )}
+                </button>
+                {gmQrOverviewOpen && (
+                  <div className="px-3 pb-3 pt-2 border-t border-white/10 pv-pop-in">
+                    <QrOverviewPanel onToast={showToast} />
                   </div>
-                </div>
-                {gmQrOverviewOpen ? (
-                  <ChevronUp className="w-5 h-5 text-gold-300 shrink-0" aria-hidden="true" />
-                ) : (
-                  <ChevronDown className="w-5 h-5 text-gold-300 shrink-0" aria-hidden="true" />
                 )}
-              </button>
-              {gmQrOverviewOpen && (
-                <div className="px-3 pb-3 pt-2 border-t border-white/10 pv-pop-in">
-                  <QrOverviewPanel onToast={showToast} />
-                </div>
-              )}
+              </div>
+
+              <div className="rounded-2xl pv-gold-card overflow-hidden">
+                <button
+                  type="button"
+                  aria-expanded={gmCoalGrantOpen}
+                  onClick={() => {
+                    audioFX.playTick();
+                    setGmCoalGrantOpen((v) => !v);
+                  }}
+                  className="w-full min-h-[56px] px-4 py-3 flex items-center justify-between gap-2 text-left active:bg-white/[0.04] transition-colors"
+                >
+                  <div className="min-w-0">
+                    <div className="font-serif text-[15px] font-extrabold text-gold-200 flex items-center gap-2">
+                      <span aria-hidden="true">🪨</span>
+                      <span>煤炭卡發放與紀錄</span>
+                    </div>
+                    <div className="text-[11px] text-[#b7cfc4] mt-0.5 truncate">
+                      發放 (+1)／棄卡銷毀 (−1)、淨持有總覽與作廢稽核（純後台）
+                    </div>
+                  </div>
+                  {gmCoalGrantOpen ? (
+                    <ChevronUp className="w-5 h-5 text-gold-300 shrink-0" aria-hidden="true" />
+                  ) : (
+                    <ChevronDown className="w-5 h-5 text-gold-300 shrink-0" aria-hidden="true" />
+                  )}
+                </button>
+                {gmCoalGrantOpen && (
+                  <div className="px-3 pb-3 pt-2 border-t border-white/10 pv-pop-in">
+                    <CoalCardGrantPanel
+                      canOperate={!syncConfigured || cloudRole === 'command' || cloudRole === 'staff' || cloudRole === 'jailer'}
+                      actorLabel={activeRoleShortTag || 'GM'}
+                      actorEmail={cloudUser?.email || cloudEmail}
+                      totalPlayers={activePlayerCount}
+                      serverTimeOffsetMs={serverTimeOffsetMs}
+                      onToast={showToast}
+                    />
+                  </div>
+                )}
+              </div>
             </div>
           )}
         </section>
