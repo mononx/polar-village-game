@@ -1294,10 +1294,10 @@ export const HomePage: React.FC<HomePageProps> = ({
                                   各據點初值 0｜結界範圍 −{CHECKPOINT_MAX_BARRIER} 至 +{CHECKPOINT_MAX_BARRIER}
                                 </div>
                                 {controlTableRows.map((row, idx) => {
-                                  const effectColorClass = row.effect.startsWith('-')
-                                    ? 'text-rose-300'
-                                    : row.effect.includes('+3')
-                                      ? 'text-gold-300'
+                                  const effectColorClass = row.effect.includes('／')
+                                    ? 'text-gold-300'
+                                    : row.effect.startsWith('-') || row.effect.startsWith('−')
+                                      ? 'text-rose-300'
                                       : 'text-sky-300';
                                   return (
                                     <div

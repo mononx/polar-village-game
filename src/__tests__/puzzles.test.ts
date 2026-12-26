@@ -1140,6 +1140,15 @@ describe('Progressive Disclosure UX Contracts (Participant & Staff)', () => {
     expect(home).toContain('const toggleRuleSection');
     expect(home).toContain("if (twistUnlocked && selectedRound === 'r4') return 'sled'");
     expect(home).toContain('⚖️ 暗箱佔點效率表');
+    const lore = fs.readFileSync(path.resolve(__dirname, '../data/lore.ts'), 'utf8');
+    expect(lore).toContain('大隊伍（3–5 人・純紅）');
+    expect(lore).toContain('大隊伍（3–5 人・含藍隊）');
+    expect(lore).toContain('小隊伍（1–2 人・純紅／混藍）');
+    expect(lore).toContain('藍隊單人（1 人且為藍隊）');
+    expect(lore).not.toContain('獨狼加成');
+    expect(lore).not.toContain('聯手加成');
+    expect(lore).not.toContain('棄 1 煤炭卡');
+    expect(lore).not.toContain('紅鼻子隊長');
     expect(home).toContain('🛷 Round 4 雪橇座位');
     expect(home).toContain('🛍️ 商店「炎公雪具」');
     expect(home).toContain('🏠 煙囪屋暗拍');
