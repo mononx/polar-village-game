@@ -293,7 +293,7 @@ export function getPlayerNowGuide(
     if (isR1) {
       actions.push('👥 固定 5 人小隊前往據點 1–5・每點限訪 1 次、先交印花卡、限時 5 分鐘');
       actions.push('🍪 5 據點獎勵劃一：1人$6｜2人$8+1卡｜3人$30+1卡｜4人$32+2卡｜5人$30+2卡');
-      actions.push('🛍️ 可到龐萬倫 202「炎公雪具」選購公開貨架 5 件貨品（每次限 1 隊）');
+      actions.push('🛍️ 可到龐萬倫 202「炎公雪具」選購公開貨架 7 件貨品（每次限 1 隊）');
     } else if (isR2) {
       actions.push('🤝 開放 1–5 人自由組隊申報，可拆夥、結盟、跳槽或獨行');
       actions.push('🍪 5 據點獎勵劃一：1人$6｜2人$8+1卡｜3人$30+1卡｜4人$32+2卡｜5人$30+2卡');
@@ -318,7 +318,7 @@ export function getPlayerNowGuide(
       ? [
           { title: '固定 5 人小隊訪據點 1–5 解謎', badge: '每點 1 次 · 5m', detail: '先交印花卡再開題' },
           { title: '賺取薑餅幣、道具卡與電子線索', badge: '5 人 $30+2卡', detail: '點擊下方展開完整人數獎勵表' },
-          { title: '龐萬倫 202「炎公雪具」選購道具', badge: '公開 5 件', detail: '每次限 1 隊入店' },
+          { title: '龐萬倫 202「炎公雪具」選購道具', badge: '公開 7 件', detail: '每次限 1 隊入店' },
         ]
       : isR2
       ? [
@@ -754,10 +754,10 @@ export function getStaffNowGuide(role: StaffRoleId, step: TimelineStep): StaffNo
   if (role === 'shop') {
     if (step.phaseKind === 'day' || step.phaseKind === 'final1' || step.phaseKind === 'final2') {
       return {
-        focus: '龐萬倫 202「炎公雪具」營業中（公開貨架 5 件，每次 1 隊約 1.5–2 分鐘）',
+        focus: '龐萬倫 202「炎公雪具」營業中（公開貨架 7 件，每次 1 隊約 1.5–2 分鐘）',
         checklist: [
           '確認門外掛牌已翻至「營業中」；商店不販售雪橇部件',
-          '貨架統一公開展示 5 件明碼實價貨品（普通 $5／稀有 $10／史詩 $16，每輪隨機換貨）',
+          '貨架統一公開展示 7 件明碼實價貨品（普通 $5／稀有 $10／史詩 $16，每輪隨機換貨）',
           '留意帶齊指定線索前來拆穿你「聖誕老人」身份的玩家：密頒《聖誕之父的手令》並蓋章紀錄 +15 分！',
           ...(step.roundId === 'r4' ? ['第 4 回合營業至 18:15 完場方封館收檔'] : []),
         ],

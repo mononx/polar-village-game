@@ -141,7 +141,7 @@ const STANDARD_PHASES: { kind: PhaseKind; label: string; emoji: string; duration
 const RULES_STAT_TILES = [
   { icon: '🍪', title: '初始 2 幣', sub: '個人自由流通' },
   { icon: '🃏', title: '道具無限', sub: '網頁序號核銷' },
-  { icon: '🎁', title: '四級稀有度', sub: '商店公開 5 件' },
+  { icon: '🎁', title: '四級稀有度', sub: '商店公開 7 件' },
   { icon: '🔥', title: '煤炭 −5分', sub: '依卡面紅字執行' },
   { icon: '🏠', title: '5屋×3床位', sub: '全場 15 床位' },
   { icon: '🚌', title: '嚴禁校巴', sub: '全程徒步禁躲廁' },
@@ -1030,7 +1030,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                       <p className="text-[13.5px] leading-[1.75] text-[#eef6f2]">
                         <EditableText
                           copyKey="home__story_pre_ch3_body"
-                          fallback="白晝 40 分鐘是探索與求生的唯一時段（第 1 回合固定 5 人同行，第 2 回合起可 1–5 人自由拆夥結盟）：走訪五處據點限時 5 分鐘解題（每點每輪限訪 1 次），賺取「薑餅幣」、實體道具卡與自動保存的網上電子線索，並前往龐萬倫 202「炎公雪具」（公開貨架 5 件）添置道具。每逢黃昏，五處據點同步化身為「煙囪屋」，各屋安全床位依當晚公告而定——首 5 分鐘領籌暗拍留宿，落選者須把握 3 分鐘逃生緩衝撤入主幹道熬過寒夜！"
+                          fallback="白晝 40 分鐘是探索與求生的唯一時段（第 1 回合固定 5 人同行，第 2 回合起可 1–5 人自由拆夥結盟）：走訪五處據點限時 5 分鐘解題（每點每輪限訪 1 次），賺取「薑餅幣」、實體道具卡與自動保存的網上電子線索，並前往龐萬倫 202「炎公雪具」（公開貨架 7 件）添置道具。每逢黃昏，五處據點同步化身為「煙囪屋」，各屋安全床位依當晚公告而定——首 5 分鐘領籌暗拍留宿，落選者須把握 3 分鐘逃生緩衝撤入主幹道熬過寒夜！"
                         />
                       </p>
                     </StoryAccordionItem>
@@ -1145,7 +1145,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                           <p className="text-xs text-[#d6e8e0] leading-relaxed">
                             <EditableText
                               copyKey="home__map_shop_desc"
-                              fallback="位於崇基湖畔；僅於日間營業，黃昏一到即封館。公開貨架陳列 5 件明碼實價道具卡（依四級稀有度定價），每次限 1 隊入店選購，不販售雪橇部件。"
+                              fallback="位於崇基湖畔；僅於日間營業，黃昏一到即封館。公開貨架陳列 7 件明碼實價道具卡（依四級稀有度定價），每次限 1 隊入店選購，不販售雪橇部件。"
                             />
                           </p>
                         </div>
@@ -1398,7 +1398,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                           </span>
                           <span className="inline-flex items-center gap-1.5 shrink-0">
                             <span className="px-2 py-0.5 rounded-full bg-gold-400/15 border border-gold-400/35 font-mono text-[11px] text-gold-200 tabular-nums">
-                              公開 5 件
+                              公開 7 件
                             </span>
                             <ChevronDown
                               aria-hidden="true"
@@ -1412,7 +1412,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                           <div className="px-3.5 pb-3.5 pt-2.5 border-t border-white/10 space-y-2.5">
                             <ul className="text-[13px] text-[#e5f2ec] leading-relaxed space-y-1.5 list-disc pl-4">
                               <li>龐萬倫 202 室・僅於日間營業、黃昏準時封館（每次限 1 隊入店選購）。</li>
-                              <li>公開貨架陳列 5 件明碼實價道具卡，依四級稀有度定價；道具不設持有上限。</li>
+                              <li>公開貨架陳列 7 件明碼實價道具卡，依四級稀有度定價；道具不設持有上限。</li>
                               <li>所有道具發動均須經網頁輸入私密核銷碼驗證；商店不販售雪橇部件。</li>
                             </ul>
                             <div className="grid grid-cols-4 gap-1.5 text-center">
