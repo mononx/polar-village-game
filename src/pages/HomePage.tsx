@@ -1030,7 +1030,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                       <p className="text-[13.5px] leading-[1.75] text-[#eef6f2]">
                         <EditableText
                           copyKey="home__story_pre_ch3_body"
-                          fallback="白晝 40 分鐘是探索與求生的唯一時段（第 1 回合固定 5 人同行，第 2 回合起可 1–5 人自由拆夥結盟）：走訪五處據點限時 5 分鐘解題（每點每輪限訪 1 次），賺取「薑餅幣」、實體道具卡與自動保存的網上電子線索，並前往龐萬倫 202「炎公雪具」（公開貨架 7 件）添置道具。每逢黃昏，五處據點同步化身為「煙囪屋」，每屋僅設 3 個床位（全場共 15 床）——首 5 分鐘領籌暗拍留宿，落選者須把握 3 分鐘逃生緩衝撤入主幹道熬過寒夜！"
+                          fallback="白晝 40 分鐘是探索與求生的唯一時段（第 1 回合固定 5 人同行，第 2 回合起可 1–5 人自由拆夥結盟）：走訪五處據點限時 5 分鐘解題（每點每輪限訪 1 次），賺取「薑餅幣」、實體道具卡與自動保存的網上電子線索，並前往龐萬倫 202「炎公雪具」（公開貨架 5 件）添置道具。每逢黃昏，五處據點同步化身為「煙囪屋」，各屋安全床位依當晚公告而定——首 5 分鐘領籌暗拍留宿，落選者須把握 3 分鐘逃生緩衝撤入主幹道熬過寒夜！"
                         />
                       </p>
                     </StoryAccordionItem>
@@ -1145,7 +1145,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                           <p className="text-xs text-[#d6e8e0] leading-relaxed">
                             <EditableText
                               copyKey="home__map_shop_desc"
-                              fallback="位於崇基湖畔；僅於日間營業，黃昏一到即封館。發售紅、綠、紫三色高階禮物袋（每袋 6 幣）。"
+                              fallback="位於崇基湖畔；僅於日間營業，黃昏一到即封館。公開貨架陳列 5 件明碼實價道具卡（依四級稀有度定價），每次限 1 隊入店選購，不販售雪橇部件。"
                             />
                           </p>
                         </div>
@@ -1398,7 +1398,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                           </span>
                           <span className="inline-flex items-center gap-1.5 shrink-0">
                             <span className="px-2 py-0.5 rounded-full bg-gold-400/15 border border-gold-400/35 font-mono text-[11px] text-gold-200 tabular-nums">
-                              6 幣／袋
+                              公開 5 件
                             </span>
                             <ChevronDown
                               aria-hidden="true"
@@ -1410,21 +1410,27 @@ export const HomePage: React.FC<HomePageProps> = ({
                         </button>
                         {openRuleSection === 'shop' && (
                           <div className="px-3.5 pb-3.5 pt-2.5 border-t border-white/10 space-y-2.5">
-                            <p className="text-[13px] text-[#e5f2ec] leading-relaxed">
-                              龐萬倫 202 室・僅於日間營業、黃昏準時封館。高階禮物卡不佔手牌上限：
-                            </p>
-                            <div className="grid grid-cols-3 gap-1.5 text-center">
-                              <div className="rounded-xl bg-rose-950/60 border border-rose-500/40 py-2.5 px-1 text-rose-200 flex flex-col items-center justify-center gap-0.5 leading-tight">
-                                <span className="text-xs font-extrabold">🔴 紅袋</span>
-                                <span className="text-[11px] font-semibold text-rose-100/95">進攻干擾</span>
+                            <ul className="text-[13px] text-[#e5f2ec] leading-relaxed space-y-1.5 list-disc pl-4">
+                              <li>龐萬倫 202 室・僅於日間營業、黃昏準時封館（每次限 1 隊入店選購）。</li>
+                              <li>公開貨架陳列 5 件明碼實價道具卡，依四級稀有度定價；道具不設持有上限。</li>
+                              <li>所有道具發動均須經網頁輸入私密核銷碼驗證；商店不販售雪橇部件。</li>
+                            </ul>
+                            <div className="grid grid-cols-4 gap-1.5 text-center">
+                              <div className="rounded-xl bg-white/[0.05] border border-white/15 py-2 px-1 text-[#d6e8e0] flex flex-col items-center justify-center gap-0.5 leading-tight">
+                                <span className="text-[11px] font-extrabold">Normal</span>
+                                <span className="text-[10px] text-[#a9c4b9]">普通</span>
                               </div>
-                              <div className="rounded-xl bg-emerald-950/60 border border-emerald-500/40 py-2.5 px-1 text-emerald-200 flex flex-col items-center justify-center gap-0.5 leading-tight">
-                                <span className="text-xs font-extrabold">🟢 綠袋</span>
-                                <span className="text-[11px] font-semibold text-emerald-100/95">防禦保命</span>
+                              <div className="rounded-xl bg-sky-950/60 border border-sky-400/40 py-2 px-1 text-sky-200 flex flex-col items-center justify-center gap-0.5 leading-tight">
+                                <span className="text-[11px] font-extrabold">Rare</span>
+                                <span className="text-[10px] text-sky-100/90">稀有</span>
                               </div>
-                              <div className="rounded-xl bg-purple-950/60 border border-purple-400/40 py-2.5 px-1 text-purple-200 flex flex-col items-center justify-center gap-0.5 leading-tight">
-                                <span className="text-xs font-extrabold">🟣 紫袋</span>
-                                <span className="text-[11px] font-semibold text-purple-100/95">情報特殊</span>
+                              <div className="rounded-xl bg-purple-950/60 border border-purple-400/40 py-2 px-1 text-purple-200 flex flex-col items-center justify-center gap-0.5 leading-tight">
+                                <span className="text-[11px] font-extrabold">Epic</span>
+                                <span className="text-[10px] text-purple-100/90">史詩</span>
+                              </div>
+                              <div className="rounded-xl bg-amber-950/60 border border-gold-400/50 py-2 px-1 text-gold-200 flex flex-col items-center justify-center gap-0.5 leading-tight">
+                                <span className="text-[11px] font-extrabold">Legend</span>
+                                <span className="text-[10px] text-gold-100/90">傳說</span>
                               </div>
                             </div>
                           </div>
@@ -1461,7 +1467,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                         {openRuleSection === 'dusk' && (
                           <div className="px-3.5 pb-3.5 pt-2.5 border-t border-white/10">
                             <ul className="text-[13px] text-[#e5f2ec] leading-relaxed space-y-1.5 list-disc pl-4">
-                              <li>全村 5 間煙囪屋、每屋固定 3 個安全床位（共 15 床位），第 5 分鐘準時截龍開標。</li>
+                              <li>全村 5 間煙囪屋、各屋安全床位數依當晚公告而定，第 5 分鐘準時截龍開標。</li>
                               <li>同步握幣亮牌暗拍，價高者得；若同價則比較排隊籌號先後（小號優先）。</li>
                               <li>落選者擁有 3 分鐘逃生緩衝期，須迅速散入 1 號主幹道躲避。</li>
                             </ul>
