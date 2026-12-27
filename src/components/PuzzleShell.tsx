@@ -218,6 +218,7 @@ export function PuzzleShell<TState>({
   const prevPrizeStatusRef = useRef<string | null>(null);
   const serialInputRef = useRef<HTMLInputElement | null>(null);
   const serverTimeOffsetRef = useRef<number>(serverTimeOffsetMs);
+  const prevServerOffsetRef = useRef<number>(serverTimeOffsetMs);
   serverTimeOffsetRef.current = serverTimeOffsetMs;
   const sessionStatusRef = useRef(session.status);
   sessionStatusRef.current = session.status;
@@ -228,7 +229,23 @@ export function PuzzleShell<TState>({
   const hasUsedZaWarudo = Boolean((session.extraDurationMs ?? 0) > 0 || session.zaWarudoPin);
 
   useEffect(() => {
+    const prevOffset = prevServerOffsetRef.current;
+    prevServerOffsetRef.current = serverTimeOffsetMs;
+    const delta = serverTimeOffsetMs - prevOffset;
     setNowMs(Date.now() + serverTimeOffsetMs);
+    // Keep elapsed time continuous if Firebase reconnects and shifts serverTimeOffsetMs mid-puzzle
+    if (delta !== 0 && Math.abs(delta) >= 500) {
+      setSession((prev) => {
+        if (prev.status !== 'playing' || !prev.startedAtMs) return prev;
+        const next: PuzzleSession<TState> = {
+          ...prev,
+          startedAtMs: prev.startedAtMs + delta,
+          ...(prev.cooldownUntilMs ? { cooldownUntilMs: prev.cooldownUntilMs + delta } : {}),
+        };
+        savePuzzleSession(next);
+        return next;
+      });
+    }
   }, [serverTimeOffsetMs]);
 
   useEffect(() => {
@@ -394,9 +411,9 @@ export function PuzzleShell<TState>({
     };
   }, [session, addTrauma, isUnlimited]);
 
-  // Wall-clock 100ms HUD ticker
+  // Wall-clock 100ms HUD ticker (auto-rebuilds on visibility/pageshow/focus to prevent iOS Safari suspension freeze)
   useEffect(() => {
-    const id = window.setInterval(() => {
+    const tick = () => {
       const now = getServerNow();
       setNowMs(now);
       if (isUnlimited) return;
@@ -416,8 +433,25 @@ export function PuzzleShell<TState>({
         }
         return prev;
       });
-    }, 100);
-    return () => window.clearInterval(id);
+    };
+
+    let id = window.setInterval(tick, 100);
+    const handleWake = () => {
+      if (document.visibilityState === 'hidden') return;
+      window.clearInterval(id);
+      tick();
+      id = window.setInterval(tick, 100);
+    };
+
+    document.addEventListener('visibilitychange', handleWake);
+    window.addEventListener('pageshow', handleWake);
+    window.addEventListener('focus', handleWake);
+    return () => {
+      window.clearInterval(id);
+      document.removeEventListener('visibilitychange', handleWake);
+      window.removeEventListener('pageshow', handleWake);
+      window.removeEventListener('focus', handleWake);
+    };
   }, [getServerNow, isUnlimited]);
 
   const startChallenge = () => {
