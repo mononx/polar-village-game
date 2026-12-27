@@ -9,6 +9,7 @@ import {
   isFirebasePermissionDeniedError,
   signOutStaffCloud,
   waitForStaffSignOutIdle,
+  withTimeout,
 } from './liveSync';
 import {
   CARD_SERIAL_RE,
@@ -42,6 +43,15 @@ export function toHalfWidthAscii(raw: string): string {
   return raw.replace(/\u3000/g, ' ').replace(/[\uFF01-\uFF5E]/g, (ch) =>
     String.fromCharCode(ch.charCodeAt(0) - 0xfee0),
   );
+}
+
+/**
+ * Normalizes player names for tolerant comparison (ignores case, full-width ASCII,
+ * and repeated whitespace) so players re-entering after a refresh/device switch
+ * are not locked out by minor capitalization or spacing differences.
+ */
+export function normalizeComparablePlayerName(raw: string): string {
+  return toHalfWidthAscii(raw).trim().replace(/\s+/g, ' ').toLowerCase();
 }
 
 export function normalizeCardSerial(raw: string): string {
@@ -226,6 +236,7 @@ export function clearAllLocalPlayerCaches(): void {
       localStorage.removeItem(k);
     }
     localStorage.removeItem(TWIST_ACK_STORAGE_KEY);
+    localStorage.removeItem('polar_clue_outbox_v1');
   } catch {
     // ignore storage errors
   }
@@ -357,7 +368,10 @@ export async function ensureSavedPlayerOwnerSynced(
           void syncCloudSnitchRosterName(serial, existingName || savedName);
           return;
         }
-        if (existingName && existingName !== savedName) {
+        if (
+          existingName &&
+          normalizeComparablePlayerName(existingName) !== normalizeComparablePlayerName(savedName)
+        ) {
           clearPlayerIdentity();
           return;
         }
@@ -495,7 +509,9 @@ export async function bindPlayerCardInCloud(params: {
       syncLocalSnitchRosterName(normSerial, cleanName);
       return { ok: true, uid: 'local', playerId, reentered: false };
     }
-    if (existing.playerName.trim() !== cleanName) {
+    if (
+      normalizeComparablePlayerName(existing.playerName) !== normalizeComparablePlayerName(cleanName)
+    ) {
       return {
         ok: false,
         reason: 'name_mismatch',
@@ -526,11 +542,18 @@ export async function bindPlayerCardInCloud(params: {
     const playerRef = ref(db, `${PLAYERS_ROOT}/${playerId}`);
 
     try {
-      const existingSnap = await get(playerRef);
+      const existingSnap = await withTimeout(
+        get(playerRef),
+        8000,
+        'network: 網路訊號不穩，讀取玩家資料逾時，請稍候重試。',
+      );
       if (existingSnap.exists()) {
         const val = existingSnap.val() as { playerName?: unknown } | null;
         const existingName = val && typeof val.playerName === 'string' ? val.playerName.trim() : '';
-        if (existingName && existingName !== cleanName) {
+        if (
+          existingName &&
+          normalizeComparablePlayerName(existingName) !== normalizeComparablePlayerName(cleanName)
+        ) {
           return {
             ok: false,
             reason: 'name_mismatch',
@@ -543,39 +566,46 @@ export async function bindPlayerCardInCloud(params: {
     }
 
     let existedInTx = false;
-    const tx = await runTransaction(playerRef, (current) => {
-      if (current === null || typeof current !== 'object') {
-        existedInTx = false;
+    const tx = await withTimeout(
+      runTransaction(playerRef, (current) => {
+        if (current === null || typeof current !== 'object') {
+          existedInTx = false;
+          return {
+            playerId,
+            playerNumber: normSerial,
+            playerName: cleanName,
+            ownerUid: authRes.uid,
+            boundAtMs: nowMs,
+            updatedAtMs: nowMs,
+            clientRev: PLAYER_BIND_CLIENT_REV,
+          };
+        }
+        const currObj = current as { playerName?: unknown; boundAtMs?: unknown };
+        const existingName =
+          typeof currObj.playerName === 'string' ? currObj.playerName.trim() : '';
+        if (
+          existingName &&
+          normalizeComparablePlayerName(existingName) !== normalizeComparablePlayerName(cleanName)
+        ) {
+          return undefined; // Abort transaction when registered name does not match
+        }
+        existedInTx = Boolean(existingName);
         return {
           playerId,
           playerNumber: normSerial,
-          playerName: cleanName,
+          playerName: existingName || cleanName,
           ownerUid: authRes.uid,
-          boundAtMs: nowMs,
+          boundAtMs:
+            typeof currObj.boundAtMs === 'number' && Number.isFinite(currObj.boundAtMs)
+              ? currObj.boundAtMs
+              : nowMs,
           updatedAtMs: nowMs,
           clientRev: PLAYER_BIND_CLIENT_REV,
         };
-      }
-      const currObj = current as { playerName?: unknown; boundAtMs?: unknown };
-      const existingName =
-        typeof currObj.playerName === 'string' ? currObj.playerName.trim() : '';
-      if (existingName && existingName !== cleanName) {
-        return undefined; // Abort transaction when registered name does not match
-      }
-      existedInTx = Boolean(existingName);
-      return {
-        playerId,
-        playerNumber: normSerial,
-        playerName: existingName || cleanName,
-        ownerUid: authRes.uid,
-        boundAtMs:
-          typeof currObj.boundAtMs === 'number' && Number.isFinite(currObj.boundAtMs)
-            ? currObj.boundAtMs
-            : nowMs,
-        updatedAtMs: nowMs,
-        clientRev: PLAYER_BIND_CLIENT_REV,
-      };
-    });
+      }),
+      10000,
+      'network: 網路訊號不穩，綁定請求逾時，請移步訊號較佳處重試。',
+    );
 
     if (!tx.committed) {
       return {
@@ -600,11 +630,14 @@ export async function bindPlayerCardInCloud(params: {
           getFirebaseDatabaseLazy(),
           import('firebase/database'),
         ]);
-        const snap = await get(ref(db, `${PLAYERS_ROOT}/${playerId}`));
+        const snap = await withTimeout(get(ref(db, `${PLAYERS_ROOT}/${playerId}`)), 6000);
         if (snap.exists()) {
           const val = snap.val() as { playerName?: unknown } | null;
           const existingName = val && typeof val.playerName === 'string' ? val.playerName.trim() : '';
-          if (existingName && existingName !== cleanName) {
+          if (
+            existingName &&
+            normalizeComparablePlayerName(existingName) !== normalizeComparablePlayerName(cleanName)
+          ) {
             return {
               ok: false,
               reason: 'name_mismatch',

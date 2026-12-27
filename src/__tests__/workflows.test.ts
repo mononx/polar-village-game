@@ -183,9 +183,17 @@ import {
 import {
   NAME_MISMATCH_ERROR_MSG,
   bindPlayerCardInCloud,
+  clearAllLocalPlayerCaches,
   normalizeCardSerial,
+  normalizeComparablePlayerName,
   resetPlayerCardBindingInCloud,
 } from '../lib/playerIdentity';
+import { withTimeout } from '../lib/liveSync';
+import {
+  enqueuePendingClueOutbox,
+  readPendingClueOutbox,
+  removePendingClueFromOutbox,
+} from '../lib/personalPlot';
 import { parseTabularText, serializeCsv } from '../lib/csvCodec';
 import {
   EMPTY_SITE_COPY_PUBLIC,
@@ -5687,6 +5695,109 @@ describe('P0 / P1 / Batch 3 deep-audit regression fixes', () => {
     const prizeSrc = fs.readFileSync(path.resolve(__dirname, '..', 'lib/prizeRedemption.ts'), 'utf8');
     expect(prizeSrc).toContain('isJailEscapeSlug');
     expect(prizeSrc).toContain('jail-0[1-3]');
+  });
+
+  it('supports tolerant player name matching, request timeouts, offline clue outbox, and mobile reconnect controls', async () => {
+    expect(normalizeComparablePlayerName('  Alex   Wong ')).toBe('alex wong');
+    expect(normalizeComparablePlayerName('Ａｌｅｘ　Ｗｏｎｇ')).toBe('alex wong');
+
+    await expect(withTimeout(Promise.resolve('ok'), 1000)).resolves.toBe('ok');
+    await expect(
+      withTimeout(new Promise(() => {}), 500, 'network: custom timeout'),
+    ).rejects.toThrow('network: custom timeout');
+
+    const store = new Map<string, string>();
+    vi.stubGlobal('localStorage', {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        store.set(k, v);
+      },
+      removeItem: (k: string) => {
+        store.delete(k);
+      },
+      clear: () => store.clear(),
+      key: (i: number) => Array.from(store.keys())[i] ?? null,
+      get length() {
+        return store.size;
+      },
+    });
+    vi.stubGlobal('window', {
+      dispatchEvent: () => true,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    });
+
+    try {
+      const first = await bindPlayerCardInCloud({
+        cardSerial: '15',
+        playerName: 'Alex Wong',
+        nowMs: Date.now(),
+      });
+      expect(first.ok).toBe(true);
+
+      const caseInsensitiveReentry = await bindPlayerCardInCloud({
+        cardSerial: '15',
+        playerName: '  alex   wong ',
+        nowMs: Date.now(),
+      });
+      expect(caseInsensitiveReentry.ok).toBe(true);
+      if (caseInsensitiveReentry.ok) {
+        expect(caseInsensitiveReentry.reentered).toBe(true);
+      }
+
+      const differentPerson = await bindPlayerCardInCloud({
+        cardSerial: '15',
+        playerName: 'Bob Chan',
+        nowMs: Date.now(),
+      });
+      expect(differentPerson.ok).toBe(false);
+
+      enqueuePendingClueOutbox({
+        cardSerial: '15',
+        playerName: 'Alex Wong',
+        missionId: 't000',
+        missionTitle: '測試題',
+        clueTitle: '測試線索',
+        clueBody: '內容',
+        clueTag: '測試',
+        unlockedRound: 1,
+        queuedAtMs: 123456,
+      });
+      expect(readPendingClueOutbox()).toHaveLength(1);
+
+      removePendingClueFromOutbox('15', 't000');
+      expect(readPendingClueOutbox()).toHaveLength(0);
+
+      enqueuePendingClueOutbox({
+        cardSerial: '15',
+        playerName: 'Alex Wong',
+        missionId: 't000',
+        missionTitle: '測試題',
+        clueTitle: '測試線索',
+        clueBody: '內容',
+        clueTag: '測試',
+        unlockedRound: 1,
+        queuedAtMs: 123456,
+      });
+      clearAllLocalPlayerCaches();
+      expect(readPendingClueOutbox()).toHaveLength(0);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+
+    const liveSyncSrc = fs.readFileSync(path.resolve(__dirname, '..', 'lib/liveSync.ts'), 'utf8');
+    expect(liveSyncSrc).toContain('export async function forceReconnectRtdb');
+    expect(liveSyncSrc).toContain('visibilitychange');
+    expect(liveSyncSrc).toContain('goOffline(db)');
+    expect(liveSyncSrc).toContain('goOnline(db)');
+
+    const jailModalSrc = fs.readFileSync(path.resolve(__dirname, '..', 'components/JailLockoutModal.tsx'), 'utf8');
+    expect(jailModalSrc).toContain('重新檢查解鎖狀態');
+
+    const appSrc = fs.readFileSync(path.resolve(__dirname, '..', 'App.tsx'), 'utf8');
+    expect(appSrc).toContain('flushPendingClueOutboxInCloud');
+    expect(appSrc).toContain('refreshPlayerExposureStatusInCloud');
+    expect(appSrc).toContain('手動重連');
   });
 });
 

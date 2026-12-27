@@ -14,6 +14,7 @@ import {
   isRecentStaffSignOut,
   isStaffSignOutInProgress,
   subscribeAuthedRtdbValue,
+  withTimeout,
 } from './liveSync';
 import {
   bindPlayerCardInCloud,
@@ -29,6 +30,7 @@ import { CARD_SERIAL_RE } from './playerConfig';
 export const PERSONAL_PLOT_ROOT = 'personalPlot';
 export const TEST_TASK_T000_ID = 't000';
 export const CLUE_CACHE_KEY_PREFIX = 'polar_player_clues_cache_v1_';
+export const CLUE_OUTBOX_STORAGE_KEY = 'polar_clue_outbox_v1';
 export const LOCAL_CLUES_EVENT = 'polar-local-clues-change';
 
 export type PlotTargetScope = 'all' | 'red' | 'blue' | 'cards';
@@ -921,12 +923,31 @@ export async function unlockTaskAutoClueInCloud(params: {
     nowMs: ts,
   });
   if (!bindRes.ok) {
+    const isNetworkErr = bindRes.reason !== 'bound_other_device' && bindRes.reason !== 'name_mismatch';
+    if (isNetworkErr) {
+      const merged = [newClue, ...readLocalCachedClues(normSerial).filter((c) => c.missionId !== missionId)];
+      saveLocalCachedClues(normSerial, merged);
+      enqueuePendingClueOutbox({
+        cardSerial: normSerial,
+        playerName: cleanName,
+        missionId,
+        missionTitle: newClue.missionTitle,
+        clueTitle: newClue.clueTitle,
+        clueBody: newClue.clueBody,
+        clueTag: newClue.clueTag,
+        unlockedRound: newClue.unlockedRound,
+        queuedAtMs: ts,
+      });
+      return {
+        ok: true,
+        status: 'unlocked',
+        clue: newClue,
+        message: '⚠️ 目前網路訊號較弱，線索已先保存於本機並排入自動補傳，恢復連線後將自動同步至雲端。',
+      };
+    }
     return {
       ok: false,
-      reason:
-        bindRes.reason === 'bound_other_device' || bindRes.reason === 'name_mismatch'
-          ? 'invalid_identity'
-          : 'network',
+      reason: 'invalid_identity',
       message: bindRes.error,
     };
   }
@@ -938,20 +959,24 @@ export async function unlockTaskAutoClueInCloud(params: {
     ]);
 
     try {
-      await set(ref(db, `${PERSONAL_PLOT_ROOT}/unlocks/${normSerial}/profile`), {
-        playerName: cleanName,
-        updatedAtMs: serverTimestamp(),
-      });
+      await withTimeout(
+        set(ref(db, `${PERSONAL_PLOT_ROOT}/unlocks/${normSerial}/profile`), {
+          playerName: cleanName,
+          updatedAtMs: serverTimestamp(),
+        }),
+        8000,
+      );
     } catch {
       // Non-fatal profile timestamp update
     }
 
     const clueRef = ref(db, `${PERSONAL_PLOT_ROOT}/unlocks/${normSerial}/clues/${missionId}`);
-    const existingSnap = await get(clueRef).catch(() => null);
+    const existingSnap = await withTimeout(get(clueRef), 8000).catch(() => null);
     if (existingSnap?.exists()) {
       const parsedExisting = parseSingleUnlockedClue(missionId, existingSnap.val()) ?? newClue;
       const merged = [parsedExisting, ...readLocalCachedClues(normSerial).filter((c) => c.missionId !== missionId)];
       saveLocalCachedClues(normSerial, merged);
+      removePendingClueFromOutbox(normSerial, missionId);
       return {
         ok: true,
         status: 'already_unlocked',
@@ -961,12 +986,17 @@ export async function unlockTaskAutoClueInCloud(params: {
     }
 
     try {
-      await set(clueRef, {
-        ...newClue,
-        unlockedAtMs: serverTimestamp(),
-      });
+      await withTimeout(
+        set(clueRef, {
+          ...newClue,
+          unlockedAtMs: serverTimestamp(),
+        }),
+        10000,
+        'network: 寫入線索逾時',
+      );
       const merged = [newClue, ...readLocalCachedClues(normSerial).filter((c) => c.missionId !== missionId)];
       saveLocalCachedClues(normSerial, merged);
+      removePendingClueFromOutbox(normSerial, missionId);
       return {
         ok: true,
         status: 'unlocked',
@@ -975,11 +1005,12 @@ export async function unlockTaskAutoClueInCloud(params: {
       };
     } catch (err) {
       if (isPermissionDeniedErr(err)) {
-        const retrySnap = await get(clueRef).catch(() => null);
+        const retrySnap = await withTimeout(get(clueRef), 6000).catch(() => null);
         if (retrySnap?.exists()) {
           const parsedExisting = parseSingleUnlockedClue(missionId, retrySnap.val()) ?? newClue;
           const merged = [parsedExisting, ...readLocalCachedClues(normSerial).filter((c) => c.missionId !== missionId)];
           saveLocalCachedClues(normSerial, merged);
+          removePendingClueFromOutbox(normSerial, missionId);
           return {
             ok: true,
             status: 'already_unlocked',
@@ -993,17 +1024,188 @@ export async function unlockTaskAutoClueInCloud(params: {
           message: 'Firebase 尚未發佈最新版個人線索規則（personalPlot/unlocks/.../clues/...），請總控先到 Firebase Console Publish 更新規則。',
         };
       }
+      const merged = [newClue, ...readLocalCachedClues(normSerial).filter((c) => c.missionId !== missionId)];
+      saveLocalCachedClues(normSerial, merged);
+      enqueuePendingClueOutbox({
+        cardSerial: normSerial,
+        playerName: cleanName,
+        missionId,
+        missionTitle: newClue.missionTitle,
+        clueTitle: newClue.clueTitle,
+        clueBody: newClue.clueBody,
+        clueTag: newClue.clueTag,
+        unlockedRound: newClue.unlockedRound,
+        queuedAtMs: ts,
+      });
       return {
-        ok: false,
-        reason: 'network',
-        message: '寫入 Firebase 線索庫失敗，請稍候重試。',
+        ok: true,
+        status: 'unlocked',
+        clue: newClue,
+        message: '⚠️ 目前網路訊號不穩，線索已先保存於本機並排入自動補傳，恢復連線後將自動同步至雲端。',
       };
     }
   } catch {
+    const merged = [newClue, ...readLocalCachedClues(normSerial).filter((c) => c.missionId !== missionId)];
+    saveLocalCachedClues(normSerial, merged);
+    enqueuePendingClueOutbox({
+      cardSerial: normSerial,
+      playerName: cleanName,
+      missionId,
+      missionTitle: newClue.missionTitle,
+      clueTitle: newClue.clueTitle,
+      clueBody: newClue.clueBody,
+      clueTag: newClue.clueTag,
+      unlockedRound: newClue.unlockedRound,
+      queuedAtMs: ts,
+    });
     return {
-      ok: false,
-      reason: 'network',
-      message: '網路連線異常，暫時未能寫入 Firebase 線索庫。',
+      ok: true,
+      status: 'unlocked',
+      clue: newClue,
+      message: '⚠️ 目前網路連線異常，線索已先保存於本機並排入自動補傳，恢復連線後將自動同步至雲端。',
     };
   }
+}
+
+export interface PendingClueOutboxItem {
+  cardSerial: string;
+  playerName: string;
+  missionId: string;
+  missionTitle: string;
+  clueTitle: string;
+  clueBody: string;
+  clueTag: string;
+  unlockedRound: 1 | 2 | 3 | 4;
+  queuedAtMs: number;
+}
+
+export function readPendingClueOutbox(): PendingClueOutboxItem[] {
+  try {
+    const raw = localStorage.getItem(CLUE_OUTBOX_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (item): item is PendingClueOutboxItem =>
+        Boolean(
+          item &&
+            typeof item === 'object' &&
+            typeof (item as PendingClueOutboxItem).cardSerial === 'string' &&
+            typeof (item as PendingClueOutboxItem).missionId === 'string' &&
+            typeof (item as PendingClueOutboxItem).clueBody === 'string',
+        ),
+    );
+  } catch {
+    return [];
+  }
+}
+
+function writePendingClueOutbox(items: PendingClueOutboxItem[]): void {
+  try {
+    if (items.length === 0) {
+      localStorage.removeItem(CLUE_OUTBOX_STORAGE_KEY);
+    } else {
+      localStorage.setItem(CLUE_OUTBOX_STORAGE_KEY, JSON.stringify(items));
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function enqueuePendingClueOutbox(item: PendingClueOutboxItem): void {
+  const list = readPendingClueOutbox().filter(
+    (entry) => !(entry.cardSerial === item.cardSerial && entry.missionId === item.missionId),
+  );
+  list.push(item);
+  writePendingClueOutbox(list);
+}
+
+export function removePendingClueFromOutbox(cardSerial: string, missionId: string): void {
+  const normCard = normalizeCardSerial(cardSerial);
+  const normMission = missionId.trim().toLowerCase();
+  const prev = readPendingClueOutbox();
+  const next = prev.filter(
+    (entry) => !(normalizeCardSerial(entry.cardSerial) === normCard && entry.missionId.trim().toLowerCase() === normMission),
+  );
+  if (next.length !== prev.length) {
+    writePendingClueOutbox(next);
+  }
+}
+
+let pendingOutboxFlushPromise: Promise<{ synced: number; remaining: number }> | null = null;
+
+/**
+ * Retries uploading any clues that were saved locally while offline or on weak signal.
+ * Safe to invoke whenever `.info/connected` transitions back to `true`.
+ */
+export async function flushPendingClueOutboxInCloud(): Promise<{
+  synced: number;
+  remaining: number;
+}> {
+  if (!isLiveSyncConfigured() || isStaffSignOutInProgress()) {
+    return { synced: 0, remaining: readPendingClueOutbox().length };
+  }
+  const queued = readPendingClueOutbox();
+  if (queued.length === 0) {
+    return { synced: 0, remaining: 0 };
+  }
+  if (pendingOutboxFlushPromise) return pendingOutboxFlushPromise;
+
+  pendingOutboxFlushPromise = (async () => {
+    let synced = 0;
+    const stillPending: PendingClueOutboxItem[] = [];
+    for (const item of queued) {
+      try {
+        const bindRes = await bindPlayerCardInCloud({
+          cardSerial: item.cardSerial,
+          playerName: item.playerName,
+          nowMs: item.queuedAtMs,
+        });
+        if (!bindRes.ok) {
+          if (bindRes.reason === 'name_mismatch' || bindRes.reason === 'bound_other_device') {
+            continue; // Drop invalid identity entry rather than looping forever
+          }
+          stillPending.push(item);
+          continue;
+        }
+        const [db, { get, ref, serverTimestamp, set }] = await Promise.all([
+          getFirebaseDatabaseLazy(),
+          import('firebase/database'),
+        ]);
+        const normSerial = normalizeCardSerial(item.cardSerial);
+        const missionId = item.missionId.trim().toLowerCase();
+        const clueRef = ref(db, `${PERSONAL_PLOT_ROOT}/unlocks/${normSerial}/clues/${missionId}`);
+        const existingSnap = await withTimeout(get(clueRef), 6000).catch(() => null);
+        if (existingSnap?.exists()) {
+          synced += 1;
+          continue;
+        }
+        await withTimeout(
+          set(clueRef, {
+            missionId,
+            missionTitle: item.missionTitle,
+            clueTitle: item.clueTitle,
+            clueBody: item.clueBody,
+            clueTag: item.clueTag,
+            unlockedAtMs: serverTimestamp(),
+            unlockedRound: item.unlockedRound,
+            vaultKey: computeClueVaultKey(missionId, missionId.toUpperCase(), 'ALL'),
+          }),
+          8000,
+        );
+        synced += 1;
+      } catch (err) {
+        if (isPermissionDeniedErr(err)) {
+          continue; // Drop permanent permission error (e.g. already written or invalid)
+        }
+        stillPending.push(item);
+      }
+    }
+    writePendingClueOutbox(stillPending);
+    return { synced, remaining: stillPending.length };
+  })().finally(() => {
+    pendingOutboxFlushPromise = null;
+  });
+
+  return pendingOutboxFlushPromise;
 }

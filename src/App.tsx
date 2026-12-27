@@ -23,10 +23,12 @@ import {
   type DevConfigState,
 } from './lib/gmGodMode';
 import {
+  forceReconnectRtdb,
   resolveTwistSyncDecision,
   subscribeLiveState,
   type LiveConnectionStatus,
 } from './lib/liveSync';
+import { flushPendingClueOutboxInCloud } from './lib/personalPlot';
 import {
   countUnreadAnnouncements,
   getAnnouncementsLastReadMs,
@@ -54,6 +56,7 @@ import {
   isJailManualReleaseOnly,
   isJailRecordActive,
   onTriggerExposePunishment,
+  refreshPlayerExposureStatusInCloud,
   subscribePlayerExposureStatus,
   subscribePlayerSnitchStatus,
   type ReportStatus,
@@ -721,6 +724,12 @@ export const App: React.FC = () => {
     return () => window.clearTimeout(id);
   }, [jailReleasedNotice]);
 
+  // Automatically upload any clues queued locally while offline once Firebase reconnects
+  useEffect(() => {
+    if (liveStatus !== 'connected' || isRoleSwitching) return;
+    void flushPendingClueOutboxInCloud();
+  }, [liveStatus, isRoleSwitching]);
+
   // Subscribe globally to incoming item effects targeting this participant
   useEffect(() => {
     if (isGmMode || isRoleSwitching || route.view === 'jailer' || !playerCardSerial) {
@@ -957,6 +966,21 @@ export const App: React.FC = () => {
           setJailAlertPending(false);
           navigate('#/announcements');
         }}
+        onRefreshJailStatus={async () => {
+          if (!playerCardSerial) return;
+          const res = await refreshPlayerExposureStatusInCloud(playerCardSerial);
+          if (!res.ok) {
+            return `⚠️ ${res.error}`;
+          }
+          const now = Date.now() + serverTimeOffsetMs;
+          setPlayerExposure(res.record);
+          setPlayerExposureLoaded(true);
+          setJailClockMs(now);
+          if (!isJailRecordActive(res.record, now)) {
+            return '✅ 已解鎖，正在恢復畫面…';
+          }
+          return '已重新同步最新狀態：目前仍為坐監封鎖中，請確認獄卒已按下解鎖。';
+        }}
       />
     ) : null;
 
@@ -1179,6 +1203,32 @@ export const App: React.FC = () => {
       </div>
     ) : null;
 
+  const offlineReconnectBanner =
+    liveStatus === 'offline' ? (
+      <div
+        role="status"
+        className="w-full bg-amber-950/95 border-b border-amber-400/70 text-amber-100 px-3 py-2 backdrop-blur-md"
+      >
+        <div className="max-w-3xl mx-auto flex items-center justify-between gap-2 text-xs">
+          <span className="font-bold truncate">
+            ⚠️ 雲端連線暫時中斷（系統自動重連中）
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              audioFX.playTick();
+              setLiveStatus('connecting');
+              void forceReconnectRtdb(true);
+            }}
+            className="min-h-[32px] px-2.5 py-1 rounded-lg bg-amber-400 hover:bg-amber-300 text-pine-950 font-extrabold text-[11px] inline-flex items-center gap-1 shrink-0 active:scale-95 transition-transform"
+          >
+            <RotateCw className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            <span>手動重連</span>
+          </button>
+        </div>
+      </div>
+    ) : null;
+
   return (
     <div
       className={`min-h-[100dvh] pt-[env(safe-area-inset-top)] flex flex-col justify-between relative ${
@@ -1191,6 +1241,7 @@ export const App: React.FC = () => {
       {globalItemInbox}
       <ChristmasSnowOverlay twistUnlocked={twistUnlocked} />
       <div className="sticky top-[env(safe-area-inset-top)] z-30 w-full">
+        {offlineReconnectBanner}
         {jailStatusBanner}
         {unclaimedPrizeBanner}
         <GlobalScheduleTimerBar

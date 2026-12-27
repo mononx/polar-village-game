@@ -719,6 +719,69 @@ export interface AuthedRtdbValueOptions {
   retryOnInitialPermissionDenied?: boolean;
 }
 
+/**
+ * Races a Firebase promise against a hard timeout so half-open mobile WebSockets
+ * never leave UI actions spinning indefinitely.
+ */
+export async function withTimeout<T>(
+  promise: Promise<T>,
+  timeoutMs = 10000,
+  timeoutMessage = 'network: 雲端連線逾時，請檢查網路訊號後重試',
+): Promise<T> {
+  const safeMs = Math.max(500, Math.floor(Number.isFinite(timeoutMs) ? timeoutMs : 10000));
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => {
+          reject(new Error(timeoutMessage));
+        }, safeMs);
+      }),
+    ]);
+  } finally {
+    if (timer !== null) {
+      clearTimeout(timer);
+      timer = null;
+    }
+  }
+}
+
+let pendingReconnectPromise: Promise<void> | null = null;
+let lastReconnectAtMs = 0;
+
+/**
+ * Forces Firebase RTDB to tear down a potentially half-open mobile WebSocket
+ * and establish a fresh connection (`goOffline` → short pause → `goOnline`).
+ */
+export async function forceReconnectRtdb(force = false): Promise<void> {
+  if (!isLiveSyncConfigured()) return;
+  const now = Date.now();
+  if (!force && now - lastReconnectAtMs < 2000) {
+    return pendingReconnectPromise ?? undefined;
+  }
+  if (pendingReconnectPromise) return pendingReconnectPromise;
+
+  lastReconnectAtMs = now;
+  pendingReconnectPromise = (async () => {
+    try {
+      const [db, { goOffline, goOnline }] = await Promise.all([
+        getFirebaseDatabaseLazy(),
+        import('firebase/database'),
+      ]);
+      goOffline(db);
+      await new Promise<void>((resolve) => setTimeout(resolve, 150));
+      goOnline(db);
+    } catch {
+      // Non-fatal: Firebase SDK continues its own reconnect loop
+    } finally {
+      pendingReconnectPromise = null;
+    }
+  })();
+
+  return pendingReconnectPromise;
+}
+
 export function subscribeAuthedRtdbValue(options: AuthedRtdbValueOptions): () => void {
   if (!isLiveSyncConfigured()) {
     return () => {};
@@ -727,7 +790,10 @@ export function subscribeAuthedRtdbValue(options: AuthedRtdbValueOptions): () =>
   let disposed = false;
   let unsubValue: (() => void) | null = null;
   let retryTimer: ReturnType<typeof setTimeout> | null = null;
+  let authRetryTimer: ReturnType<typeof setTimeout> | null = null;
+  let authRetryAttempt = 0;
   let onlineHandler: (() => void) | null = null;
+  let visibilityHandler: (() => void) | null = null;
 
   const clearRetryTimer = () => {
     if (retryTimer !== null) {
@@ -736,15 +802,27 @@ export function subscribeAuthedRtdbValue(options: AuthedRtdbValueOptions): () =>
     }
   };
 
+  const clearAuthRetryTimer = () => {
+    if (authRetryTimer !== null) {
+      clearTimeout(authRetryTimer);
+      authRetryTimer = null;
+    }
+  };
+
   const clearOnlineListener = () => {
     if (onlineHandler && typeof window !== 'undefined') {
       window.removeEventListener('online', onlineHandler);
       onlineHandler = null;
     }
+    if (visibilityHandler && typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', visibilityHandler);
+      visibilityHandler = null;
+    }
   };
 
   const start = () => {
     if (disposed) return;
+    clearAuthRetryTimer();
     void (async () => {
       await waitForStaffSignOutIdle();
       if (disposed) return;
@@ -756,18 +834,41 @@ export function subscribeAuthedRtdbValue(options: AuthedRtdbValueOptions): () =>
         } else {
           options.onError?.(new Error(authRes.error));
         }
-        if (authRes.reason === 'network' && typeof window !== 'undefined') {
-          clearOnlineListener();
-          onlineHandler = () => {
+        if (authRes.reason === 'network') {
+          authRetryAttempt += 1;
+          const backoffMs = Math.min(20000, 3000 * Math.pow(2, Math.min(3, authRetryAttempt - 1)));
+          clearAuthRetryTimer();
+          authRetryTimer = setTimeout(() => {
+            authRetryTimer = null;
+            if (!disposed) start();
+          }, backoffMs);
+
+          if (typeof window !== 'undefined') {
             clearOnlineListener();
-            if (!disposed) {
-              start();
-            }
-          };
-          window.addEventListener('online', onlineHandler);
+            onlineHandler = () => {
+              clearOnlineListener();
+              if (!disposed) {
+                authRetryAttempt = 0;
+                start();
+              }
+            };
+            window.addEventListener('online', onlineHandler);
+          }
+          if (typeof document !== 'undefined') {
+            visibilityHandler = () => {
+              if (document.visibilityState === 'visible' && !disposed) {
+                clearOnlineListener();
+                authRetryAttempt = 0;
+                start();
+              }
+            };
+            document.addEventListener('visibilitychange', visibilityHandler);
+          }
         }
         return;
       }
+      authRetryAttempt = 0;
+      clearOnlineListener();
 
       const targetPath =
         typeof options.path === 'function' ? options.path(authRes.uid) : options.path;
@@ -852,6 +953,7 @@ export function subscribeAuthedRtdbValue(options: AuthedRtdbValueOptions): () =>
   return () => {
     disposed = true;
     clearRetryTimer();
+    clearAuthRetryTimer();
     clearOnlineListener();
     try {
       unsubValue?.();
@@ -958,6 +1060,7 @@ export function subscribeLiveState(callbacks: LiveSyncCallbacks): () => void {
   }
 
   if (typeof window !== 'undefined') {
+    let lastHiddenAtMs = 0;
     const onOffline = () => {
       if (disposed) return;
       isConnected = false;
@@ -973,12 +1076,44 @@ export function subscribeLiveState(callbacks: LiveSyncCallbacks): () => void {
       if (!liveStateError) {
         callbacks.onError?.(null);
       }
+      void forceReconnectRtdb();
     };
+    const onVisibilityOrPageShow = () => {
+      if (disposed) return;
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+        lastHiddenAtMs = Date.now();
+        return;
+      }
+      const hiddenDurationMs = lastHiddenAtMs > 0 ? Date.now() - lastHiddenAtMs : 0;
+      lastHiddenAtMs = 0;
+      const networkAvailable = typeof navigator === 'undefined' || navigator.onLine !== false;
+      if (networkAvailable && (!isConnected || hiddenDurationMs >= 15000)) {
+        if (!isConnected) {
+          callbacks.onStatus('connecting');
+        }
+        void forceReconnectRtdb();
+      }
+    };
+    const watchdogId = window.setInterval(() => {
+      if (disposed || isConnected) return;
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+      void forceReconnectRtdb();
+    }, 15000);
+
     window.addEventListener('offline', onOffline);
     window.addEventListener('online', onOnline);
+    window.addEventListener('pageshow', onVisibilityOrPageShow);
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', onVisibilityOrPageShow);
+    }
     unsubscribers.push(() => {
+      window.clearInterval(watchdogId);
       window.removeEventListener('offline', onOffline);
       window.removeEventListener('online', onOnline);
+      window.removeEventListener('pageshow', onVisibilityOrPageShow);
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', onVisibilityOrPageShow);
+      }
     });
   }
 

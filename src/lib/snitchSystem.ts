@@ -9,6 +9,7 @@ import {
 } from './gameSchedule';
 import {
   LIVE_STATE_PATH,
+  forceReconnectRtdb,
   formatLiveSyncErrorZh,
   getFirebaseAuthLazy,
   getFirebaseDatabaseLazy,
@@ -17,6 +18,7 @@ import {
   isStaffSignOutInProgress,
   runTransactionWithLiveSeed,
   subscribeAuthedRtdbValue,
+  withTimeout,
 } from './liveSync';
 import {
   OFFICIAL_PLAYER_COUNT,
@@ -1097,6 +1099,44 @@ export function subscribePlayerExposureStatus(
       callbacks.onError?.(formatLiveSyncErrorZh(err));
     },
   });
+}
+
+/**
+ * Forces an RTDB reconnect and directly fetches the player's latest exposure/jail
+ * record with a hard timeout, rescuing stuck lockouts after mobile WebSocket sleep.
+ */
+export async function refreshPlayerExposureStatusInCloud(
+  cardSerial: string,
+): Promise<
+  | { ok: true; record: SnitchExposureRecord | null }
+  | { ok: false; error: string }
+> {
+  const normCard = normalizeCardSerial(cardSerial);
+  if (!isValidCardSerialFormat(normCard)) {
+    return { ok: false, error: '無效的玩家編號' };
+  }
+  if (!isLiveSyncConfigured()) {
+    return { ok: true, record: readLocalSnitchStore().exposures[normCard] ?? null };
+  }
+  try {
+    await forceReconnectRtdb(true);
+    const authRes = await ensurePlayerCloudAuth();
+    if (!authRes.ok) {
+      return { ok: false, error: authRes.error };
+    }
+    const [db, { get, ref }] = await Promise.all([
+      getFirebaseDatabaseLazy(),
+      import('firebase/database'),
+    ]);
+    const snap = await withTimeout(
+      get(ref(db, `${SNITCH_SYSTEM_ROOT}/exposures/${normCard}`)),
+      8000,
+      'network: 檢查解鎖狀態逾時，請移步訊號較佳處重試',
+    );
+    return { ok: true, record: parseSnitchExposure(normCard, snap.val()) };
+  } catch (err) {
+    return { ok: false, error: formatLiveSyncErrorZh(err) };
+  }
 }
 
 /**

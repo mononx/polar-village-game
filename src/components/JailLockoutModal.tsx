@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { BookOpen, Clock, KeyRound, Lock, Megaphone, ScrollText, ShieldAlert } from 'lucide-react';
+import { BookOpen, Clock, KeyRound, Lock, Megaphone, RefreshCw, ScrollText, ShieldAlert } from 'lucide-react';
 import {
   JAIL_BAIL_REQUIRED_COINS,
   JAIL_BASE_MINUTES,
@@ -21,6 +21,7 @@ export interface JailLockoutModalProps {
   serverTimeOffsetMs?: number;
   onGoToInfo: (hash: '#/' | '#/clues' | '#/riddle') => void;
   onGoToAnnouncements: () => void;
+  onRefreshJailStatus?: () => Promise<string | void>;
 }
 
 function formatClockHMS(ms?: number): string {
@@ -45,8 +46,25 @@ export const JailLockoutModal: React.FC<JailLockoutModalProps> = ({
   serverTimeOffsetMs = 0,
   onGoToInfo,
   onGoToAnnouncements,
+  onRefreshJailStatus,
 }) => {
   const [serverNowMs, setServerNowMs] = useState<number>(() => Date.now() + serverTimeOffsetMs);
+  const [refreshBusy, setRefreshBusy] = useState<boolean>(false);
+  const [refreshFeedback, setRefreshFeedback] = useState<string>('');
+
+  const handleRefresh = async () => {
+    if (!onRefreshJailStatus || refreshBusy) return;
+    setRefreshBusy(true);
+    setRefreshFeedback('');
+    try {
+      const msg = await onRefreshJailStatus();
+      if (typeof msg === 'string' && msg.trim()) {
+        setRefreshFeedback(msg.trim());
+      }
+    } finally {
+      setRefreshBusy(false);
+    }
+  };
 
   const effectiveEndMs = getJailDisplayEndAtMs({ jailEndAtMs, jailManualEndAtMs });
   const isManualReleaseOnly = isJailManualReleaseOnly({ jailEndAtMs, jailManualEndAtMs });
@@ -213,6 +231,25 @@ export const JailLockoutModal: React.FC<JailLockoutModalProps> = ({
           <div className="font-mono text-[10.5px] text-emerald-200 pt-0.5">
             ⏳ 即時監聽獄卒解鎖狀態中…
           </div>
+          {onRefreshJailStatus && (
+            <div className="pt-1.5 space-y-1">
+              <button
+                type="button"
+                disabled={refreshBusy}
+                onClick={() => void handleRefresh()}
+                className="w-full min-h-[38px] px-3 py-1.5 rounded-xl bg-emerald-900/75 hover:bg-emerald-800/80 border border-emerald-400/55 text-[11px] font-extrabold text-emerald-100 flex items-center justify-center gap-1.5 active:scale-[0.98] transition-transform disabled:opacity-55"
+              >
+                <RefreshCw
+                  className={`w-3.5 h-3.5 shrink-0 ${refreshBusy ? 'animate-spin' : ''}`}
+                  aria-hidden="true"
+                />
+                <span>{refreshBusy ? '正在重新連線並檢查…' : '🔄 重新檢查解鎖狀態'}</span>
+              </button>
+              {refreshFeedback && (
+                <div className="text-[10.5px] font-bold text-amber-200">{refreshFeedback}</div>
+              )}
+            </div>
+          )}
         </div>
 
         <div className="space-y-2 pt-1">
