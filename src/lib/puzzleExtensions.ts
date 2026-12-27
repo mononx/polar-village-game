@@ -19,6 +19,7 @@ export interface PuzzleExtensionRecord {
   grantedAtMs: number;
   grantedBy: string;
   itemPin?: string;
+  effectEventId?: string;
 }
 
 function sanitizeSlug(raw: string): string {
@@ -213,3 +214,116 @@ export async function clearAllPuzzleExtensionsInCloud(): Promise<{ ok: true } | 
     return { ok: false, error: formatLiveSyncErrorZh(err) };
   }
 }
+
+// ---------------------------------------------------------------------------
+// Active Puzzle Tracker & Auto-Trigger Za Warudo (post-event automation)
+// ---------------------------------------------------------------------------
+
+export const ACTIVE_PUZZLE_HINT_KEY = 'polar_active_puzzle_v1';
+
+export interface ActivePuzzleHint {
+  slug: string;
+  code: string;
+  title: string;
+  startedAtMs: number;
+}
+
+export function saveActivePuzzleHint(hint: ActivePuzzleHint): void {
+  try {
+    localStorage.setItem(ACTIVE_PUZZLE_HINT_KEY, JSON.stringify(hint));
+  } catch {
+    // ignore
+  }
+}
+
+export function readActivePuzzleHint(): ActivePuzzleHint | null {
+  try {
+    const raw = localStorage.getItem(ACTIVE_PUZZLE_HINT_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<ActivePuzzleHint>;
+    if (
+      typeof parsed?.slug === 'string' &&
+      parsed.slug.trim() &&
+      typeof parsed.startedAtMs === 'number' &&
+      Number.isFinite(parsed.startedAtMs)
+    ) {
+      return {
+        slug: sanitizeSlug(parsed.slug),
+        code: typeof parsed.code === 'string' ? parsed.code.trim() : '',
+        title: typeof parsed.title === 'string' ? parsed.title.trim() : '',
+        startedAtMs: Math.floor(parsed.startedAtMs),
+      };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export function clearActivePuzzleHint(onlyIfSlug?: string): void {
+  try {
+    if (onlyIfSlug) {
+      const current = readActivePuzzleHint();
+      if (current && current.slug !== sanitizeSlug(onlyIfSlug)) return;
+    }
+    localStorage.removeItem(ACTIVE_PUZZLE_HINT_KEY);
+  } catch {
+    // ignore
+  }
+}
+
+/**
+ * Automatically applies a +3 minute Za Warudo extension when a player activates
+ * N-30 while solving a timed puzzle (backed by RTDB effectEventId proof).
+ */
+export async function autoApplyZaWarudoExtensionInCloud(params: {
+  cardSerial: string;
+  puzzleSlug: string;
+  effectEventId: string;
+  nowMs?: number;
+}): Promise<{ ok: true; record: PuzzleExtensionRecord } | { ok: false; error: string }> {
+  const serial = normalizeCardSerial(params.cardSerial);
+  const slug = sanitizeSlug(params.puzzleSlug);
+  const eventId = params.effectEventId.trim().slice(0, 64);
+  if (!isValidCardSerialFormat(serial) || !slug || !eventId) {
+    return { ok: false, error: '無法自動套用加時，請出示道具由關主手動補發。' };
+  }
+
+  const ts = Math.max(1, Math.floor(Number.isFinite(params.nowMs) ? (params.nowMs as number) : Date.now()));
+  const record: PuzzleExtensionRecord = {
+    cardSerial: serial,
+    puzzleSlug: slug,
+    extraDurationMs: ZA_WARUDO_EXTEND_MS,
+    grantedAtMs: ts,
+    grantedBy: '自動核銷 N-30',
+    effectEventId: eventId,
+  };
+
+  if (!isLiveSyncConfigured()) {
+    const store = readLocalExtensions();
+    if (store[serial]?.[slug]) {
+      return { ok: false, error: '此題目已發動過「砸瓦魯多」（每題限用 1 次）。' };
+    }
+    store[serial] = { ...(store[serial] ?? {}), [slug]: record };
+    writeLocalExtensions(store);
+    return { ok: true, record };
+  }
+
+  try {
+    await ensurePlayerCloudAuth();
+    const [db, { get, ref, set }] = await Promise.all([
+      getFirebaseDatabaseLazy(),
+      import('firebase/database'),
+    ]);
+    const targetRef = ref(db, `${PUZZLE_EXTENSIONS_ROOT}/${serial}/${slug}`);
+    const existing = await get(targetRef);
+    if (existing.exists()) {
+      return { ok: false, error: '此題目已發動過「砸瓦魯多」（每題限用 1 次）。' };
+    }
+    await set(targetRef, record);
+    return { ok: true, record };
+  } catch (err) {
+    return { ok: false, error: formatLiveSyncErrorZh(err) };
+  }
+}
+

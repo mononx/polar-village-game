@@ -114,6 +114,11 @@ import { GmDevModePanel } from '../components/gm/GmDevModePanel';
 import { StaffHandbookPanel } from '../components/gm/StaffHandbookPanel';
 import { QrOverviewPanel } from '../components/gm/QrOverviewPanel';
 import { CoalCardGrantPanel } from '../components/gm/CoalCardGrantPanel';
+import {
+  StaffUniversalScannerModal,
+  type UniversalStaffScanResult,
+} from '../components/gm/StaffUniversalScannerModal';
+import type { CheckpointId } from '../lib/areaControlSync';
 import { getOfficialVillagerSerialsByFaction } from '../data/cards';
 import {
   LOCAL_SCHEDULE_FALLBACK_KEY,
@@ -131,6 +136,7 @@ import {
   AlertTriangle,
   BarChart3,
   BookOpen,
+  Camera,
   ChevronDown,
   ChevronRight,
   ChevronUp,
@@ -142,6 +148,7 @@ import {
   KeyRound,
   Lock,
   LogOut,
+  MapPin,
   Megaphone,
   Pause,
   Pencil,
@@ -164,6 +171,7 @@ const GM_LOGIN_CD_UNTIL_KEY = 'polar_gm_login_cd_until_v1';
 const GM_DRAWN_OMEN_KEY = 'polar_gm_drawn_omen_v1';
 const GM_ACTIVE_TAB_KEY = 'polar_gm_active_tab_v1';
 const STAFF_ROLE_STORAGE_KEY = 'polar_staff_selected_role_v1';
+const STAFF_STATION_STORAGE_KEY = 'polar_staff_station_id_v1';
 const OFFLINE_CONSOLE_ROLE_KEY = 'polar_offline_console_role_v1';
 const GM_LOGIN_MAX_ATTEMPTS = 3;
 const GM_LOGIN_LOCKOUT_MS = 5000;
@@ -400,9 +408,39 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
   const [roleId, setRoleId] = useState<StaffRoleId>(loadSavedStaffRole);
   const [frontlineHandbookOpen, setFrontlineHandbookOpen] = useState<boolean>(false);
   const [frontlineOpenSection, setFrontlineOpenSection] = useState<FrontlineSectionId>(null);
+  const [staffStationId, setStaffStationId] = useState<CheckpointId | null>(() => {
+    try {
+      const raw = Number(localStorage.getItem(STAFF_STATION_STORAGE_KEY));
+      if (raw === 1 || raw === 2 || raw === 3 || raw === 4 || raw === 5) return raw;
+    } catch {
+      // ignore
+    }
+    return null;
+  });
+  const [frontlineShowAllTools, setFrontlineShowAllTools] = useState<boolean>(false);
+  const [frontlineMoreToolsOpen, setFrontlineMoreToolsOpen] = useState<boolean>(false);
+  const [frontlineTasksTab, setFrontlineTasksTab] = useState<'single' | 'allQr'>('single');
+  const [frontlineAreaOverrideOpen, setFrontlineAreaOverrideOpen] = useState<boolean>(false);
+  const [universalScanOpen, setUniversalScanOpen] = useState<boolean>(false);
+  const [scannedPlayerSerial, setScannedPlayerSerial] = useState<string>('');
+  const [scannedPlayerTick, setScannedPlayerTick] = useState<number>(0);
+  const [scannedItemCode, setScannedItemCode] = useState<string>('');
+  const [scannedItemTick, setScannedItemTick] = useState<number>(0);
   const [gmQrOverviewOpen, setGmQrOverviewOpen] = useState(false);
   const [gmCoalGrantOpen, setGmCoalGrantOpen] = useState(false);
   const [activeModal, setActiveModal] = useState<GmModalId>(null);
+
+  useEffect(() => {
+    try {
+      if (staffStationId) {
+        localStorage.setItem(STAFF_STATION_STORAGE_KEY, String(staffStationId));
+      } else {
+        localStorage.removeItem(STAFF_STATION_STORAGE_KEY);
+      }
+    } catch {
+      // ignore
+    }
+  }, [staffStationId]);
 
   const firebaseCfg = useMemo(() => getFirebaseConfig(), []);
   const defaultFieldStaffEmail = firebaseCfg.defaultFieldStaffEmail || 'staff@polar-village.hk';
@@ -2000,6 +2038,82 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
     };
   })();
 
+  const frontlinePhaseMode: 'day' | 'dusk' | 'night' =
+    activeStep.phaseKind === 'dusk'
+      ? 'dusk'
+      : activeStep.phaseKind === 'night'
+      ? 'night'
+      : 'day';
+
+  const frontlinePrimaryModules: readonly NonNullable<FrontlineSectionId>[] = isJailerView
+    ? ['jail', 'itemCheck']
+    : frontlinePhaseMode === 'dusk'
+    ? ['dusk']
+    : frontlinePhaseMode === 'night'
+    ? ['jail', 'itemCheck']
+    : ['coinBet', 'answers'];
+
+  const frontlineAllModules: readonly NonNullable<FrontlineSectionId>[] = isJailerView
+    ? ['jail', 'itemCheck', 'dusk', 'answers', 'coalGrant']
+    : ['coinBet', 'answers', 'jail', 'itemCheck', 'dusk', 'coalGrant', 'snitchOverview'];
+
+  const frontlineSecondaryModules = frontlineAllModules.filter(
+    (id) => !frontlinePrimaryModules.includes(id),
+  );
+
+  const openFrontlineModule = (id: NonNullable<FrontlineSectionId>) => {
+    setTab('rescue');
+    setFrontlineOpenSection(id);
+    if (!frontlinePrimaryModules.includes(id)) {
+      setFrontlineMoreToolsOpen(true);
+    }
+  };
+
+  const handleUniversalScanResult = (parsed: UniversalStaffScanResult) => {
+    if (parsed.kind === 'player') {
+      setScannedPlayerSerial(parsed.cardSerial);
+      setScannedPlayerTick((t) => t + 1);
+      openFrontlineModule('jail');
+      showToast(`📷 已掃描玩家 #${parsed.cardSerial}，自動展開查詢！`);
+      return;
+    }
+    if (parsed.kind === 'item') {
+      setScannedItemCode(parsed.code);
+      setScannedItemTick((t) => t + 1);
+      openFrontlineModule('itemCheck');
+      showToast(`📷 已掃描道具 ${parsed.code}，自動查詢狀態！`);
+      return;
+    }
+    if (parsed.kind === 'checkpoint') {
+      setStaffStationId(parsed.baseId);
+      if (!isJailerView) {
+        openFrontlineModule('coinBet');
+      }
+      showToast(`📷 已切換駐守至據點 ${parsed.baseId}！`);
+      return;
+    }
+    if (parsed.kind === 'puzzle') {
+      const needle = parsed.slugOrCode.toLowerCase();
+      const hit = allDirectPuzzles.find(
+        (item) =>
+          item.slug.toLowerCase() === needle ||
+          item.lookupCode.toLowerCase() === needle ||
+          item.code.toLowerCase() === needle,
+      );
+      if (hit) {
+        setDirectFilter('all');
+        setDirectKey(hit.key);
+        hideAnswerVeil();
+        setFrontlineTasksTab('single');
+        openFrontlineModule('answers');
+        showToast(`📷 已切換至題目【${hit.code} ${hit.title}】！`);
+        return;
+      }
+    }
+    audioFX.playError();
+    showToast(`無法辨識掃碼內容：${parsed.kind === 'unknown' ? parsed.raw.slice(0, 40) : ''}`);
+  };
+
   const renderCloudLoginForm = (compact = false) => (
     <div className="space-y-2.5 text-xs">
       <div className="grid grid-cols-3 gap-1.5">
@@ -2544,182 +2658,597 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
       {/* ==================== TAB 2 (ALL ROLES): 現場救援與查驗 ==================== */}
       {tab === 'rescue' && (
         <section className="space-y-3.5">
-          {/* Frontline Dropdown Console: 1. 玩家編號查詢與強制坐監 / 2. 組隊投幣機 / 3. 道具真偽快查與作廢 / 4. 煙囪屋床位總覽與最低價 */}
           {isFrontlineView ? (
-            <div className="space-y-2.5">
-              {/* 1. 玩家編號查詢與強制坐監 */}
-              <div className="rounded-2xl pv-gold-card overflow-hidden">
-                <button
-                  type="button"
-                  aria-expanded={frontlineOpenSection === 'jail'}
-                  onClick={() => {
-                    audioFX.playTick();
-                    setFrontlineOpenSection((prev) => (prev === 'jail' ? null : 'jail'));
-                  }}
-                  className="w-full min-h-[56px] px-4 py-3 flex items-center justify-between gap-2 text-left active:bg-white/[0.04] transition-colors"
-                >
-                  <div className="min-w-0">
-                    <div className="font-serif text-[15px] font-extrabold text-gold-200 flex items-center gap-2">
-                      <span aria-hidden="true">🔒</span>
-                      <span>1. 玩家編號查詢與強制坐監</span>
-                    </div>
-                    <div className="text-[11px] text-[#b7cfc4] mt-0.5 truncate">
-                      {isJailerView ? '查詢玩家狀態、強制坐監與專屬放監' : '查詢玩家編號與執行強制坐監'}
-                    </div>
-                  </div>
-                  {frontlineOpenSection === 'jail' ? (
-                    <ChevronUp className="w-5 h-5 text-gold-300 shrink-0" aria-hidden="true" />
-                  ) : (
-                    <ChevronDown className="w-5 h-5 text-gold-300 shrink-0" aria-hidden="true" />
-                  )}
-                </button>
-                {frontlineOpenSection === 'jail' && (
-                  <div className="px-2.5 pb-3 pt-1 border-t border-white/10 pv-pop-in">
-                    <FrontlineJailPanel
-                      syncConfigured={syncConfigured}
-                      liveStatus={liveStatus}
-                      cloudRole={cloudRole}
-                      canRelease={isJailerView}
-                      canForceJail={!syncConfigured || cloudRole === 'staff' || cloudRole === 'jailer' || cloudRole === 'command'}
-                      actorLabel={isJailerView ? '獄卒強制收押' : '關主強制收押'}
-                      serverTimeOffsetMs={serverTimeOffsetMs}
-                      onOpenCloudLogin={() => openModal('account')}
-                      onToast={showToast}
-                    />
-                  </div>
-                )}
-              </div>
-
-              {/* 2. 組隊投幣機 (Staff Only, Hidden From Jailer) */}
-              {!isJailerView && (
-                <div className="rounded-2xl pv-gold-card overflow-hidden">
+            <div className="space-y-3">
+              {/* Sticky One-Handed Thumb Bar + Universal Scanner */}
+              <div className="sticky top-1 z-20 rounded-2xl bg-[#071a13]/95 backdrop-blur-md border border-gold-400/45 p-2 shadow-xl space-y-2">
+                <div className={`grid ${isJailerView ? 'grid-cols-4' : 'grid-cols-5'} gap-1.5`}>
                   <button
                     type="button"
-                    aria-expanded={frontlineOpenSection === 'coinBet'}
                     onClick={() => {
                       audioFX.playTick();
-                      setFrontlineOpenSection((prev) => (prev === 'coinBet' ? null : 'coinBet'));
+                      setUniversalScanOpen(true);
                     }}
-                    className="w-full min-h-[56px] px-4 py-3 flex items-center justify-between gap-2 text-left active:bg-white/[0.04] transition-colors"
+                    className="min-h-[48px] px-1 py-1.5 rounded-xl pv-btn-brass flex flex-col items-center justify-center gap-0.5 text-[10.5px] font-extrabold active:scale-95 transition-transform"
                   >
-                    <div className="min-w-0">
-                      <div className="font-serif text-[15px] font-extrabold text-gold-200 flex items-center gap-2">
-                        <Coins className="w-4 h-4 text-gold-300 shrink-0" aria-hidden="true" />
-                        <span>2. 組隊投幣機</span>
-                      </div>
-                      <div className="text-[11px] text-[#b7cfc4] mt-0.5 truncate">
-                        各據點獨立冷卻・1–5 人薑餅幣投幣登記
-                      </div>
-                    </div>
-                    {frontlineOpenSection === 'coinBet' ? (
-                      <ChevronUp className="w-5 h-5 text-gold-300 shrink-0" aria-hidden="true" />
-                    ) : (
-                      <ChevronDown className="w-5 h-5 text-gold-300 shrink-0" aria-hidden="true" />
-                    )}
+                    <Camera className="w-4 h-4 shrink-0" aria-hidden="true" />
+                    <span>掃碼</span>
                   </button>
-                  {frontlineOpenSection === 'coinBet' && (
-                    <div className="px-2.5 pb-3 pt-1 border-t border-white/10 pv-pop-in">
-                      <TeamCoinBetPanel
-                        syncConfigured={syncConfigured}
-                        cloudRole={cloudRole}
-                        roleShortTag={activeRoleShortTag}
-                        actorEmail={cloudUser?.email || cloudEmail}
-                        serverTimeOffsetMs={serverTimeOffsetMs}
-                        totalPlayers={activePlayerCount}
-                        config={baseConfig}
-                        cooldowns={baseCooldowns}
-                        jailStatusMap={baseJailStatus}
-                        playerNamesMap={basePlayerNames}
-                        checkpointNamesMap={checkpointCopyMap}
-                        onToast={showToast}
-                      />
-                    </div>
+                  {!isJailerView && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        audioFX.playTick();
+                        openFrontlineModule('coinBet');
+                      }}
+                      className={`min-h-[48px] px-1 py-1.5 rounded-xl border flex flex-col items-center justify-center gap-0.5 text-[10.5px] font-extrabold active:scale-95 transition-transform ${
+                        frontlineOpenSection === 'coinBet'
+                          ? 'bg-gold-400/25 border-gold-300 text-gold-100'
+                          : 'pv-well border-white/15 text-[#d7e9e1]'
+                      }`}
+                    >
+                      <Coins className="w-4 h-4 text-gold-300 shrink-0" aria-hidden="true" />
+                      <span>投幣</span>
+                    </button>
                   )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      audioFX.playTick();
+                      openFrontlineModule('answers');
+                    }}
+                    className={`min-h-[48px] px-1 py-1.5 rounded-xl border flex flex-col items-center justify-center gap-0.5 text-[10.5px] font-extrabold active:scale-95 transition-transform ${
+                      frontlineOpenSection === 'answers'
+                        ? 'bg-gold-400/25 border-gold-300 text-gold-100'
+                        : 'pv-well border-white/15 text-[#d7e9e1]'
+                    }`}
+                  >
+                    <QrCode className="w-4 h-4 text-gold-300 shrink-0" aria-hidden="true" />
+                    <span>查題/QR</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      audioFX.playTick();
+                      openFrontlineModule('jail');
+                    }}
+                    className={`min-h-[48px] px-1 py-1.5 rounded-xl border flex flex-col items-center justify-center gap-0.5 text-[10.5px] font-extrabold active:scale-95 transition-transform ${
+                      frontlineOpenSection === 'jail'
+                        ? 'bg-crimson-900/80 border-rose-300 text-rose-100'
+                        : 'pv-well border-white/15 text-[#d7e9e1]'
+                    }`}
+                  >
+                    <Lock className="w-4 h-4 text-rose-300 shrink-0" aria-hidden="true" />
+                    <span>{isJailerView ? '放監' : '捉人'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      audioFX.playTick();
+                      openFrontlineModule('dusk');
+                    }}
+                    className={`min-h-[48px] px-1 py-1.5 rounded-xl border flex flex-col items-center justify-center gap-0.5 text-[10.5px] font-extrabold active:scale-95 transition-transform ${
+                      frontlineOpenSection === 'dusk'
+                        ? 'bg-gold-400/25 border-gold-300 text-gold-100'
+                        : 'pv-well border-white/15 text-[#d7e9e1]'
+                    }`}
+                  >
+                    <span className="text-sm leading-none" aria-hidden="true">🏠</span>
+                    <span>床位</span>
+                  </button>
                 </div>
-              )}
 
-              {/* 3. 道具真偽快查與作廢 */}
-              <div className="rounded-2xl pv-gold-card overflow-hidden">
-                <button
-                  type="button"
-                  aria-expanded={frontlineOpenSection === 'itemCheck'}
-                  onClick={() => {
-                    audioFX.playTick();
-                    setFrontlineOpenSection((prev) => (prev === 'itemCheck' ? null : 'itemCheck'));
-                  }}
-                  className="w-full min-h-[56px] px-4 py-3 flex items-center justify-between gap-2 text-left active:bg-white/[0.04] transition-colors"
-                >
-                  <div className="min-w-0">
-                    <div className="font-serif text-[15px] font-extrabold text-gold-200 flex items-center gap-2">
-                      <span aria-hidden="true">🧪</span>
-                      <span>3. 道具真偽快查與作廢</span>
-                    </div>
-                    <div className="text-[11px] text-[#b7cfc4] mt-0.5 truncate">
-                      查詢公開碼／私碼狀態及現場作廢道具
-                    </div>
+                {/* Station Binding + Phase-Aware Mode Toggle */}
+                <div className="flex items-center justify-between gap-2 flex-wrap pt-1 border-t border-white/10">
+                  <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">
+                    <span className="inline-flex items-center gap-1 text-[10px] font-bold text-gold-300 shrink-0 mr-0.5">
+                      <MapPin className="w-3 h-3" aria-hidden="true" />
+                      駐守：
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        audioFX.playTick();
+                        setStaffStationId(null);
+                      }}
+                      className={`min-h-[28px] px-2 rounded-lg text-[10.5px] font-extrabold border shrink-0 ${
+                        staffStationId === null
+                          ? 'bg-gold-400 text-pine-950 border-gold-200'
+                          : 'bg-pine-950/70 text-[#b7cfc4] border-white/15'
+                      }`}
+                    >
+                      機動
+                    </button>
+                    {([1, 2, 3, 4, 5] as const).map((bid) => (
+                      <button
+                        key={bid}
+                        type="button"
+                        onClick={() => {
+                          audioFX.playTick();
+                          setStaffStationId(bid);
+                        }}
+                        className={`min-h-[28px] px-2 rounded-lg font-mono text-[10.5px] font-extrabold border shrink-0 ${
+                          staffStationId === bid
+                            ? 'bg-gold-400 text-pine-950 border-gold-200'
+                            : 'bg-pine-950/70 text-[#b7cfc4] border-white/15'
+                        }`}
+                      >
+                        #{bid}
+                      </button>
+                    ))}
                   </div>
-                  {frontlineOpenSection === 'itemCheck' ? (
-                    <ChevronUp className="w-5 h-5 text-gold-300 shrink-0" aria-hidden="true" />
-                  ) : (
-                    <ChevronDown className="w-5 h-5 text-gold-300 shrink-0" aria-hidden="true" />
-                  )}
-                </button>
-                {frontlineOpenSection === 'itemCheck' && (
-                  <div className="px-2.5 pb-3 pt-1 border-t border-white/10 pv-pop-in">
-                    <StaffItemQuickCheckCard
-                      syncConfigured={syncConfigured}
-                      canOperate={!syncConfigured || cloudRole === 'command' || cloudRole === 'staff' || cloudRole === 'jailer'}
-                      serverTimeOffsetMs={serverTimeOffsetMs}
-                      onToast={showToast}
-                    />
-                  </div>
-                )}
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      audioFX.playTick();
+                      setFrontlineShowAllTools((v) => !v);
+                    }}
+                    className="min-h-[28px] px-2 rounded-lg pv-well border border-emerald-400/40 text-[10px] font-extrabold text-emerald-200 shrink-0"
+                  >
+                    {frontlineShowAllTools
+                      ? '📂 全部展開中（切換精簡）'
+                      : `${
+                          frontlinePhaseMode === 'dusk'
+                            ? '🌆 黃昏精簡'
+                            : frontlinePhaseMode === 'night'
+                            ? '🌙 夜間精簡'
+                            : '☀️ 日間精簡'
+                        }（點看全部）`}
+                  </button>
+                </div>
               </div>
 
-              {/* 4. 煙囪屋床位總覽與最低價 */}
-              <div className="rounded-2xl pv-gold-card overflow-hidden">
-                <button
-                  type="button"
-                  aria-expanded={frontlineOpenSection === 'dusk'}
-                  onClick={() => {
+              {/* Consolidated Frontline Module Renderer */}
+              {(() => {
+                const renderFrontlineCard = (moduleId: NonNullable<FrontlineSectionId>) => {
+                  const isOpen = frontlineOpenSection === moduleId;
+                  const toggle = () => {
                     audioFX.playTick();
-                    setFrontlineOpenSection((prev) => (prev === 'dusk' ? null : 'dusk'));
-                  }}
-                  className="w-full min-h-[56px] px-4 py-3 flex items-center justify-between gap-2 text-left active:bg-white/[0.04] transition-colors"
-                >
-                  <div className="min-w-0">
-                    <div className="font-serif text-[15px] font-extrabold text-gold-200 flex items-center gap-2">
-                      <span aria-hidden="true">🏠</span>
-                      <span>4. 煙囪屋床位總覽與最低價</span>
-                    </div>
-                    <div className="text-[11px] text-[#b7cfc4] mt-0.5 truncate">
-                      檢視與登記各煙囪屋床位、到場人數及最低價
-                    </div>
+                    if (moduleId === 'answers' && isOpen) {
+                      hideAnswerVeil();
+                    }
+                    setFrontlineOpenSection((prev) => (prev === moduleId ? null : moduleId));
+                  };
+
+                  if (moduleId === 'coinBet' && !isJailerView) {
+                    return (
+                      <div key="coinBet" className="rounded-2xl pv-gold-card overflow-hidden">
+                        <button
+                          type="button"
+                          aria-expanded={isOpen}
+                          onClick={toggle}
+                          className="w-full min-h-[56px] px-4 py-3 flex items-center justify-between gap-2 text-left active:bg-white/[0.04] transition-colors"
+                        >
+                          <div className="min-w-0">
+                            <div className="font-serif text-[15px] font-extrabold text-gold-200 flex items-center gap-2">
+                              <Coins className="w-4 h-4 text-gold-300 shrink-0" aria-hidden="true" />
+                              <span>
+                                組隊投幣與據點結界
+                                {staffStationId ? `（駐守據點 #${staffStationId}）` : ''}
+                              </span>
+                            </div>
+                            <div className="text-[11px] text-[#b7cfc4] mt-0.5 truncate">
+                              玩家自助排隊一鍵確認、單手九宮格投幣、底部折疊據點微調
+                            </div>
+                          </div>
+                          {isOpen ? (
+                            <ChevronUp className="w-5 h-5 text-gold-300 shrink-0" aria-hidden="true" />
+                          ) : (
+                            <ChevronDown className="w-5 h-5 text-gold-300 shrink-0" aria-hidden="true" />
+                          )}
+                        </button>
+                        {isOpen && (
+                          <div className="px-2.5 pb-3 pt-1 border-t border-white/10 pv-pop-in space-y-2.5">
+                            <TeamCoinBetPanel
+                              syncConfigured={syncConfigured}
+                              cloudRole={cloudRole}
+                              roleShortTag={activeRoleShortTag}
+                              actorEmail={cloudUser?.email || cloudEmail}
+                              serverTimeOffsetMs={serverTimeOffsetMs}
+                              totalPlayers={activePlayerCount}
+                              config={baseConfig}
+                              cooldowns={baseCooldowns}
+                              jailStatusMap={baseJailStatus}
+                              playerNamesMap={basePlayerNames}
+                              checkpointNamesMap={checkpointCopyMap}
+                              preferredBaseId={staffStationId}
+                              onToast={showToast}
+                            />
+                            <div className="rounded-xl pv-well border border-gold-500/30 overflow-hidden">
+                              <button
+                                type="button"
+                                aria-expanded={frontlineAreaOverrideOpen}
+                                onClick={() => {
+                                  audioFX.playTick();
+                                  setFrontlineAreaOverrideOpen((v) => !v);
+                                }}
+                                className="w-full min-h-[44px] px-3 py-2 flex items-center justify-between gap-2 text-left text-xs font-extrabold text-gold-200"
+                              >
+                                <span>📍 據點結界即時總覽與微調（異常修正）</span>
+                                {frontlineAreaOverrideOpen ? (
+                                  <ChevronUp className="w-4 h-4 text-gold-300 shrink-0" aria-hidden="true" />
+                                ) : (
+                                  <ChevronDown className="w-4 h-4 text-gold-300 shrink-0" aria-hidden="true" />
+                                )}
+                              </button>
+                              {frontlineAreaOverrideOpen && (
+                                <div className="px-2.5 pb-2.5 pt-1 border-t border-white/10">
+                                  <AreaControlPanel
+                                    key={`area-front-${restoreRevision}`}
+                                    syncConfigured={syncConfigured}
+                                    liveStatus={liveStatus}
+                                    cloudRole={cloudRole}
+                                    roleId={roleId}
+                                    roleShortTag={activeRoleShortTag}
+                                    actorEmail={cloudUser?.email || cloudEmail}
+                                    totalPlayers={activePlayerCount}
+                                    serverTimeOffsetMs={serverTimeOffsetMs}
+                                    frontlineSafeMode
+                                    onOpenCloudLogin={() => openModal('account')}
+                                    onToast={showToast}
+                                  />
+                                </div>
+                              )}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  }
+
+                  if (moduleId === 'answers' && selectedDirectPuzzle) {
+                    return (
+                      <div key="answers" className="rounded-2xl pv-gold-card overflow-hidden">
+                        <button
+                          type="button"
+                          aria-expanded={isOpen}
+                          onClick={toggle}
+                          className="w-full min-h-[56px] px-4 py-3 flex items-center justify-between gap-2 text-left active:bg-white/[0.04] transition-colors"
+                        >
+                          <div className="min-w-0">
+                            <div className="font-serif text-[15px] font-extrabold text-gold-200 flex items-center gap-2">
+                              <span aria-hidden="true">🔍</span>
+                              <span>題目答案與 QR 速查</span>
+                            </div>
+                            <div className="text-[11px] text-[#b7cfc4] mt-0.5 truncate">
+                              共 {allDirectPuzzles.length} 題（單題防偷看答案、大圖 QR 與全部題目列印總表合一）
+                            </div>
+                          </div>
+                          {isOpen ? (
+                            <ChevronUp className="w-5 h-5 text-gold-300 shrink-0" aria-hidden="true" />
+                          ) : (
+                            <ChevronDown className="w-5 h-5 text-gold-300 shrink-0" aria-hidden="true" />
+                          )}
+                        </button>
+                        {isOpen && (
+                          <div className="px-3 pb-3 pt-2 border-t border-white/10 pv-pop-in space-y-2.5">
+                            <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl pv-well">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  audioFX.playTick();
+                                  setFrontlineTasksTab('single');
+                                }}
+                                className={`min-h-[38px] rounded-lg text-xs font-extrabold transition-colors ${
+                                  frontlineTasksTab === 'single'
+                                    ? 'bg-gold-400 text-pine-950'
+                                    : 'text-[#c2dad0]'
+                                }`}
+                              >
+                                🔍 單題答案＋大圖 QR
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  audioFX.playTick();
+                                  setFrontlineTasksTab('allQr');
+                                }}
+                                className={`min-h-[38px] rounded-lg text-xs font-extrabold transition-colors ${
+                                  frontlineTasksTab === 'allQr'
+                                    ? 'bg-gold-400 text-pine-950'
+                                    : 'text-[#c2dad0]'
+                                }`}
+                              >
+                                📱 全部 QR 總表與列印
+                              </button>
+                            </div>
+                            {frontlineTasksTab === 'allQr' && (
+                              <QrOverviewPanel
+                                actorLabel={activeRoleShortTag || '關主'}
+                                serverTimeOffsetMs={serverTimeOffsetMs}
+                                onToast={showToast}
+                              />
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  }
+
+                  if (moduleId === 'jail') {
+                    return (
+                      <div key="jail" className="rounded-2xl pv-gold-card overflow-hidden">
+                        <button
+                          type="button"
+                          aria-expanded={isOpen}
+                          onClick={toggle}
+                          className="w-full min-h-[56px] px-4 py-3 flex items-center justify-between gap-2 text-left active:bg-white/[0.04] transition-colors"
+                        >
+                          <div className="min-w-0">
+                            <div className="font-serif text-[15px] font-extrabold text-gold-200 flex items-center gap-2">
+                              <span aria-hidden="true">🔒</span>
+                              <span>玩家編號查詢與強制坐監</span>
+                            </div>
+                            <div className="text-[11px] text-[#b7cfc4] mt-0.5 truncate">
+                              {isJailerView
+                                ? '支援掃碼／單手九宮格查玩家、強制坐監與專屬放監'
+                                : '支援掃碼／單手九宮格查詢玩家編號與強制坐監'}
+                            </div>
+                          </div>
+                          {isOpen ? (
+                            <ChevronUp className="w-5 h-5 text-gold-300 shrink-0" aria-hidden="true" />
+                          ) : (
+                            <ChevronDown className="w-5 h-5 text-gold-300 shrink-0" aria-hidden="true" />
+                          )}
+                        </button>
+                        {isOpen && (
+                          <div className="px-2.5 pb-3 pt-1 border-t border-white/10 pv-pop-in">
+                            <FrontlineJailPanel
+                              syncConfigured={syncConfigured}
+                              liveStatus={liveStatus}
+                              cloudRole={cloudRole}
+                              canRelease={isJailerView}
+                              canForceJail={!syncConfigured || cloudRole === 'staff' || cloudRole === 'jailer' || cloudRole === 'command'}
+                              actorLabel={isJailerView ? '獄卒強制收押' : '關主強制收押'}
+                              serverTimeOffsetMs={serverTimeOffsetMs}
+                              externalSerial={scannedPlayerSerial}
+                              externalScanTick={scannedPlayerTick}
+                              onOpenCloudLogin={() => openModal('account')}
+                              onToast={showToast}
+                            />
+                          </div>
+                        )}
+                      </div>
+                    );
+                  }
+
+                  if (moduleId === 'itemCheck') {
+                    return (
+                      <div key="itemCheck" className="rounded-2xl pv-gold-card overflow-hidden">
+                        <button
+                          type="button"
+                          aria-expanded={isOpen}
+                          onClick={toggle}
+                          className="w-full min-h-[56px] px-4 py-3 flex items-center justify-between gap-2 text-left active:bg-white/[0.04] transition-colors"
+                        >
+                          <div className="min-w-0">
+                            <div className="font-serif text-[15px] font-extrabold text-gold-200 flex items-center gap-2">
+                              <span aria-hidden="true">🧪</span>
+                              <span>道具真偽快查與核銷</span>
+                            </div>
+                            <div className="text-[11px] text-[#b7cfc4] mt-0.5 truncate">
+                              公開碼快查與作廢（內嵌 N-30 砸瓦魯多手動補發備援）
+                            </div>
+                          </div>
+                          {isOpen ? (
+                            <ChevronUp className="w-5 h-5 text-gold-300 shrink-0" aria-hidden="true" />
+                          ) : (
+                            <ChevronDown className="w-5 h-5 text-gold-300 shrink-0" aria-hidden="true" />
+                          )}
+                        </button>
+                        {isOpen && (
+                          <div className="px-2.5 pb-3 pt-1 border-t border-white/10 pv-pop-in">
+                            <StaffItemQuickCheckCard
+                              syncConfigured={syncConfigured}
+                              canOperate={!syncConfigured || cloudRole === 'command' || cloudRole === 'staff' || cloudRole === 'jailer'}
+                              serverTimeOffsetMs={serverTimeOffsetMs}
+                              externalCode={scannedItemCode}
+                              externalScanTick={scannedItemTick}
+                              grantedByLabel={activeRoleShortTag || '關主'}
+                              showEmbeddedZaWarudo
+                              onToast={showToast}
+                            />
+                          </div>
+                        )}
+                      </div>
+                    );
+                  }
+
+                  if (moduleId === 'dusk') {
+                    return (
+                      <div key="dusk" className="rounded-2xl pv-gold-card overflow-hidden">
+                        <button
+                          type="button"
+                          aria-expanded={isOpen}
+                          onClick={toggle}
+                          className="w-full min-h-[56px] px-4 py-3 flex items-center justify-between gap-2 text-left active:bg-white/[0.04] transition-colors"
+                        >
+                          <div className="min-w-0">
+                            <div className="font-serif text-[15px] font-extrabold text-gold-200 flex items-center gap-2">
+                              <span aria-hidden="true">🏠</span>
+                              <span>
+                                煙囪屋床位總覽與最低價
+                                {staffStationId ? `（置頂據點 #${staffStationId}）` : ''}
+                              </span>
+                            </div>
+                            <div className="text-[11px] text-[#b7cfc4] mt-0.5 truncate">
+                              檢視與登記各煙囪屋床位、到場人數及最低價
+                            </div>
+                          </div>
+                          {isOpen ? (
+                            <ChevronUp className="w-5 h-5 text-gold-300 shrink-0" aria-hidden="true" />
+                          ) : (
+                            <ChevronDown className="w-5 h-5 text-gold-300 shrink-0" aria-hidden="true" />
+                          )}
+                        </button>
+                        {isOpen && (
+                          <div className="px-2.5 pb-3 pt-1 border-t border-white/10 pv-pop-in">
+                            <DuskAuctionPanel
+                              key={`dusk-front-${restoreRevision}`}
+                              syncConfigured={syncConfigured}
+                              liveStatus={liveStatus}
+                              cloudRole={cloudRole}
+                              roleId={roleId}
+                              roleShortTag={activeRoleShortTag}
+                              totalPlayers={activePlayerCount}
+                              defaultEditorExpanded={false}
+                              preferredBaseId={staffStationId}
+                              serverTimeOffsetMs={serverTimeOffsetMs}
+                              onOpenCloudLogin={() => openModal('account')}
+                              onToast={showToast}
+                            />
+                          </div>
+                        )}
+                      </div>
+                    );
+                  }
+
+                  if (moduleId === 'coalGrant') {
+                    return (
+                      <div key="coalGrant" className="rounded-2xl pv-gold-card overflow-hidden">
+                        <button
+                          type="button"
+                          aria-expanded={isOpen}
+                          onClick={toggle}
+                          className="w-full min-h-[56px] px-4 py-3 flex items-center justify-between gap-2 text-left active:bg-white/[0.04] transition-colors"
+                        >
+                          <div className="min-w-0">
+                            <div className="font-serif text-[15px] font-extrabold text-gold-200 flex items-center gap-2">
+                              <Flame className="w-4 h-4 text-rose-300 shrink-0" aria-hidden="true" />
+                              <span>煤炭卡發放與紀錄</span>
+                            </div>
+                            <div className="text-[11px] text-[#b7cfc4] mt-0.5 truncate">
+                              發放 (+1)／棄卡銷毀 (−1)、淨持有總覽與作廢稽核（純後台）
+                            </div>
+                          </div>
+                          {isOpen ? (
+                            <ChevronUp className="w-5 h-5 text-gold-300 shrink-0" aria-hidden="true" />
+                          ) : (
+                            <ChevronDown className="w-5 h-5 text-gold-300 shrink-0" aria-hidden="true" />
+                          )}
+                        </button>
+                        {isOpen && (
+                          <div className="px-3 pb-3 pt-2 border-t border-white/10 pv-pop-in">
+                            <CoalCardGrantPanel
+                              canOperate={!syncConfigured || cloudRole === 'command' || cloudRole === 'staff' || cloudRole === 'jailer'}
+                              actorLabel={activeRoleShortTag || '工作人員'}
+                              actorEmail={cloudUser?.email || cloudEmail}
+                              totalPlayers={activePlayerCount}
+                              serverTimeOffsetMs={serverTimeOffsetMs}
+                              onToast={showToast}
+                            />
+                          </div>
+                        )}
+                      </div>
+                    );
+                  }
+
+                  if (moduleId === 'snitchOverview' && !isJailerView) {
+                    return (
+                      <div key="snitchOverview" className="rounded-2xl pv-gold-card overflow-hidden">
+                        <button
+                          type="button"
+                          aria-expanded={isOpen}
+                          onClick={toggle}
+                          className="w-full min-h-[56px] px-4 py-3 flex items-center justify-between gap-2 text-left active:bg-white/[0.04] transition-colors"
+                        >
+                          <div className="min-w-0">
+                            <div className="font-serif text-[15px] font-extrabold text-gold-200 flex items-center gap-2">
+                              <ShieldAlert className="w-4 h-4 text-gold-300 shrink-0" aria-hidden="true" />
+                              <span>陣營指認與玩家狀態總覽</span>
+                            </div>
+                            <div className="text-[11px] text-[#b7cfc4] mt-0.5 truncate">
+                              即時查看玩家綁定、被指證次數、坐監倒數與強制坐監（隱藏陣營）
+                            </div>
+                          </div>
+                          {isOpen ? (
+                            <ChevronUp className="w-5 h-5 text-gold-300 shrink-0" aria-hidden="true" />
+                          ) : (
+                            <ChevronDown className="w-5 h-5 text-gold-300 shrink-0" aria-hidden="true" />
+                          )}
+                        </button>
+                        {isOpen && (
+                          <div className="px-3 pb-3 pt-2 border-t border-white/10 pv-pop-in">
+                            <GmSnitchPanel
+                              syncConfigured={syncConfigured}
+                              liveStatus={liveStatus}
+                              cloudRole={cloudRole}
+                              roleShortTag={activeRoleShortTag || '關主'}
+                              serverTimeOffsetMs={serverTimeOffsetMs}
+                              hideMaintenanceSection
+                              onToast={showToast}
+                            />
+                          </div>
+                        )}
+                      </div>
+                    );
+                  }
+
+                  return null;
+                };
+
+                return (
+                  <div className="space-y-2.5">
+                    {frontlinePrimaryModules.map((id) => renderFrontlineCard(id))}
+
+                    {frontlineSecondaryModules.length > 0 && (
+                      frontlineShowAllTools ? (
+                        <div className="space-y-2.5 pt-1">
+                          <div className="text-[11px] font-bold text-[#9bb8ab] px-1">
+                            📂 其他現場工具
+                          </div>
+                          {frontlineSecondaryModules.map((id) => renderFrontlineCard(id))}
+                        </div>
+                      ) : (
+                        <div className="rounded-2xl pv-well border border-white/15 overflow-hidden">
+                          <button
+                            type="button"
+                            aria-expanded={frontlineMoreToolsOpen}
+                            onClick={() => {
+                              audioFX.playTick();
+                              setFrontlineMoreToolsOpen((v) => !v);
+                            }}
+                            className="w-full min-h-[48px] px-4 py-2.5 flex items-center justify-between gap-2 text-left text-xs font-extrabold text-[#cfe2d9]"
+                          >
+                            <span>
+                              📂 更多現場工具（尚有 {frontlineSecondaryModules.length} 項：
+                              {frontlineSecondaryModules
+                                .map((id) =>
+                                  id === 'jail'
+                                    ? '坐監'
+                                    : id === 'coinBet'
+                                    ? '投幣'
+                                    : id === 'itemCheck'
+                                    ? '道具'
+                                    : id === 'dusk'
+                                    ? '床位'
+                                    : id === 'answers'
+                                    ? '查題'
+                                    : id === 'coalGrant'
+                                    ? '煤炭'
+                                    : '狀態總覽',
+                                )
+                                .join('・')}
+                              ）
+                            </span>
+                            {frontlineMoreToolsOpen ? (
+                              <ChevronUp className="w-4 h-4 text-gold-300 shrink-0" aria-hidden="true" />
+                            ) : (
+                              <ChevronDown className="w-4 h-4 text-gold-300 shrink-0" aria-hidden="true" />
+                            )}
+                          </button>
+                          {frontlineMoreToolsOpen && (
+                            <div className="px-2 pb-2.5 pt-1 border-t border-white/10 space-y-2.5">
+                              {frontlineSecondaryModules.map((id) => renderFrontlineCard(id))}
+                            </div>
+                          )}
+                        </div>
+                      )
+                    )}
                   </div>
-                  {frontlineOpenSection === 'dusk' ? (
-                    <ChevronUp className="w-5 h-5 text-gold-300 shrink-0" aria-hidden="true" />
-                  ) : (
-                    <ChevronDown className="w-5 h-5 text-gold-300 shrink-0" aria-hidden="true" />
-                  )}
-                </button>
-                {frontlineOpenSection === 'dusk' && (
-                  <div className="px-2.5 pb-3 pt-1 border-t border-white/10 pv-pop-in">
-                    <DuskAuctionPanel
-                      key={`dusk-front-${restoreRevision}`}
-                      syncConfigured={syncConfigured}
-                      liveStatus={liveStatus}
-                      cloudRole={cloudRole}
-                      roleId={roleId}
-                      roleShortTag={activeRoleShortTag}
-                      totalPlayers={activePlayerCount}
-                      defaultEditorExpanded={false}
-                      serverTimeOffsetMs={serverTimeOffsetMs}
-                      onOpenCloudLogin={() => openModal('account')}
-                      onToast={showToast}
-                    />
-                  </div>
-                )}
-              </div>
+                );
+              })()}
             </div>
           ) : (
             <div className="space-y-3">
@@ -2745,42 +3274,8 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
             </div>
           )}
 
-          {/* Shared Task Answer Lookup (5th dropdown card in frontline console; always expanded in GM view) */}
-          {selectedDirectPuzzle && isFrontlineView && (
-            <div className="rounded-2xl pv-gold-card overflow-hidden -mt-1">
-              <button
-                type="button"
-                aria-expanded={frontlineOpenSection === 'answers'}
-                onClick={() => {
-                  audioFX.playTick();
-                  setFrontlineOpenSection((prev) => {
-                    if (prev === 'answers') {
-                      hideAnswerVeil();
-                      return null;
-                    }
-                    return 'answers';
-                  });
-                }}
-                className="w-full min-h-[56px] px-4 py-3 flex items-center justify-between gap-2 text-left active:bg-white/[0.04] transition-colors"
-              >
-                <div className="min-w-0">
-                  <div className="font-serif text-[15px] font-extrabold text-gold-200 flex items-center gap-2">
-                    <span aria-hidden="true">🔍</span>
-                    <span>5. 任務答案備查</span>
-                  </div>
-                  <div className="text-[11px] text-[#b7cfc4] mt-0.5 truncate">
-                    共 {allDirectPuzzles.length} 題（含題號查答案、防偷看遮蔽與 QR 顯示）
-                  </div>
-                </div>
-                {frontlineOpenSection === 'answers' ? (
-                  <ChevronUp className="w-5 h-5 text-gold-300 shrink-0" aria-hidden="true" />
-                ) : (
-                  <ChevronDown className="w-5 h-5 text-gold-300 shrink-0" aria-hidden="true" />
-                )}
-              </button>
-            </div>
-          )}
-          {selectedDirectPuzzle && (!isFrontlineView || frontlineOpenSection === 'answers') && (
+          {/* Shared Task Answer Lookup (shown in GM view, or when Frontline opens 題目答案與 QR 速查 → 單題答案) */}
+          {selectedDirectPuzzle && (!isFrontlineView || (frontlineOpenSection === 'answers' && frontlineTasksTab === 'single')) && (
             <div className={`rounded-2xl pv-gold-card p-4 space-y-3.5 text-xs${isFrontlineView ? ' -mt-1.5 pv-pop-in' : ''}`}>
               <div className="flex items-center justify-between gap-2">
                 <h2 className="font-serif font-extrabold text-gold-200 text-base tracking-wide">
@@ -3017,217 +3512,6 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
                   </button>
                 </div>
               </div>
-            </div>
-          )}
-
-          {isFrontlineView && (
-            <div className="space-y-2.5">
-              {/* 6. 砸瓦魯多遠端加時 (+3m) */}
-              <div className="rounded-2xl pv-gold-card overflow-hidden">
-                <button
-                  type="button"
-                  aria-expanded={frontlineOpenSection === 'zaWarudo'}
-                  onClick={() => {
-                    audioFX.playTick();
-                    setFrontlineOpenSection((prev) => (prev === 'zaWarudo' ? null : 'zaWarudo'));
-                  }}
-                  className="w-full min-h-[56px] px-4 py-3 flex items-center justify-between gap-2 text-left active:bg-white/[0.04] transition-colors"
-                >
-                  <div className="min-w-0">
-                    <div className="font-serif text-[15px] font-extrabold text-gold-200 flex items-center gap-2">
-                      <span aria-hidden="true">⏱️</span>
-                      <span>6. 砸瓦魯多遠端加時 (+3m)</span>
-                    </div>
-                    <div className="text-[11px] text-[#b7cfc4] mt-0.5 truncate">
-                      玩家解題中出示 N-30，輸入／選擇玩家姓名與題目即時 +3 分鐘
-                    </div>
-                  </div>
-                  {frontlineOpenSection === 'zaWarudo' ? (
-                    <ChevronUp className="w-5 h-5 text-gold-300 shrink-0" aria-hidden="true" />
-                  ) : (
-                    <ChevronDown className="w-5 h-5 text-gold-300 shrink-0" aria-hidden="true" />
-                  )}
-                </button>
-                {frontlineOpenSection === 'zaWarudo' && (
-                  <div className="px-2.5 pb-3 pt-1 border-t border-white/10 pv-pop-in">
-                    <ZaWarudoExtendPanel
-                      grantedByLabel={activeRoleShortTag || '關主'}
-                      serverTimeOffsetMs={serverTimeOffsetMs}
-                      canOperate={!syncConfigured || cloudRole === 'command' || cloudRole === 'staff' || cloudRole === 'jailer'}
-                    />
-                  </div>
-                )}
-              </div>
-
-              {/* 7. 據點結界即時總覽與微調（隱藏重設、手令、重複投幣機與機密流水帳） */}
-              {!isJailerView && (
-                <div className="rounded-2xl pv-gold-card overflow-hidden">
-                  <button
-                    type="button"
-                    aria-expanded={frontlineOpenSection === 'areaControl'}
-                    onClick={() => {
-                      audioFX.playTick();
-                      setFrontlineOpenSection((prev) => (prev === 'areaControl' ? null : 'areaControl'));
-                    }}
-                    className="w-full min-h-[56px] px-4 py-3 flex items-center justify-between gap-2 text-left active:bg-white/[0.04] transition-colors"
-                  >
-                    <div className="min-w-0">
-                      <div className="font-serif text-[15px] font-extrabold text-gold-200 flex items-center gap-2">
-                        <span aria-hidden="true">📍</span>
-                        <span>7. 據點結界即時總覽與微調</span>
-                      </div>
-                      <div className="text-[11px] text-[#b7cfc4] mt-0.5 truncate">
-                        即時檢視 5 處據點並單格微調（已隱藏重設與手令）
-                      </div>
-                    </div>
-                    {frontlineOpenSection === 'areaControl' ? (
-                      <ChevronUp className="w-5 h-5 text-gold-300 shrink-0" aria-hidden="true" />
-                    ) : (
-                      <ChevronDown className="w-5 h-5 text-gold-300 shrink-0" aria-hidden="true" />
-                    )}
-                  </button>
-                  {frontlineOpenSection === 'areaControl' && (
-                    <div className="px-2.5 pb-3 pt-1 border-t border-white/10 pv-pop-in">
-                      <AreaControlPanel
-                        key={`area-front-${restoreRevision}`}
-                        syncConfigured={syncConfigured}
-                        liveStatus={liveStatus}
-                        cloudRole={cloudRole}
-                        roleId={roleId}
-                        roleShortTag={activeRoleShortTag}
-                        actorEmail={cloudUser?.email || cloudEmail}
-                        totalPlayers={activePlayerCount}
-                        serverTimeOffsetMs={serverTimeOffsetMs}
-                        frontlineSafeMode
-                        onOpenCloudLogin={() => openModal('account')}
-                        onToast={showToast}
-                      />
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {/* 8. 全部題目 QR Code 總覽（關主） */}
-              <div className="rounded-2xl pv-gold-card overflow-hidden">
-                <button
-                  type="button"
-                  aria-expanded={frontlineOpenSection === 'qrOverview'}
-                  onClick={() => {
-                    audioFX.playTick();
-                    setFrontlineOpenSection((prev) => (prev === 'qrOverview' ? null : 'qrOverview'));
-                  }}
-                  className="w-full min-h-[56px] px-4 py-3 flex items-center justify-between gap-2 text-left active:bg-white/[0.04] transition-colors"
-                >
-                  <div className="min-w-0">
-                    <div className="font-serif text-[15px] font-extrabold text-gold-200 flex items-center gap-2">
-                      <QrCode className="w-4 h-4 text-gold-300 shrink-0" aria-hidden="true" />
-                      <span>8. 全部題目 QR Code 總覽</span>
-                    </div>
-                    <div className="text-[11px] text-[#b7cfc4] mt-0.5 truncate">
-                      搜尋篩選 38 題 QR、大圖掃碼、複製連結、下載 PNG／列印
-                    </div>
-                  </div>
-                  {frontlineOpenSection === 'qrOverview' ? (
-                    <ChevronUp className="w-5 h-5 text-gold-300 shrink-0" aria-hidden="true" />
-                  ) : (
-                    <ChevronDown className="w-5 h-5 text-gold-300 shrink-0" aria-hidden="true" />
-                  )}
-                </button>
-                {frontlineOpenSection === 'qrOverview' && (
-                  <div className="px-3 pb-3 pt-2 border-t border-white/10 pv-pop-in">
-                    <QrOverviewPanel
-                      actorLabel={activeRoleShortTag || '關主'}
-                      serverTimeOffsetMs={serverTimeOffsetMs}
-                      onToast={showToast}
-                    />
-                  </div>
-                )}
-              </div>
-
-              {/* 9. 煤炭卡發放與紀錄（所有工作人員可用，純後台） */}
-              <div className="rounded-2xl pv-gold-card overflow-hidden">
-                <button
-                  type="button"
-                  aria-expanded={frontlineOpenSection === 'coalGrant'}
-                  onClick={() => {
-                    audioFX.playTick();
-                    setFrontlineOpenSection((prev) => (prev === 'coalGrant' ? null : 'coalGrant'));
-                  }}
-                  className="w-full min-h-[56px] px-4 py-3 flex items-center justify-between gap-2 text-left active:bg-white/[0.04] transition-colors"
-                >
-                  <div className="min-w-0">
-                    <div className="font-serif text-[15px] font-extrabold text-gold-200 flex items-center gap-2">
-                      <Flame className="w-4 h-4 text-rose-300 shrink-0" aria-hidden="true" />
-                      <span>9. 煤炭卡發放與紀錄</span>
-                    </div>
-                    <div className="text-[11px] text-[#b7cfc4] mt-0.5 truncate">
-                      發放 (+1)／棄卡銷毀 (−1)、淨持有總覽與作廢稽核（純後台）
-                    </div>
-                  </div>
-                  {frontlineOpenSection === 'coalGrant' ? (
-                    <ChevronUp className="w-5 h-5 text-gold-300 shrink-0" aria-hidden="true" />
-                  ) : (
-                    <ChevronDown className="w-5 h-5 text-gold-300 shrink-0" aria-hidden="true" />
-                  )}
-                </button>
-                {frontlineOpenSection === 'coalGrant' && (
-                  <div className="px-3 pb-3 pt-2 border-t border-white/10 pv-pop-in">
-                    <CoalCardGrantPanel
-                      canOperate={!syncConfigured || cloudRole === 'command' || cloudRole === 'staff' || cloudRole === 'jailer'}
-                      actorLabel={activeRoleShortTag || '工作人員'}
-                      actorEmail={cloudUser?.email || cloudEmail}
-                      totalPlayers={activePlayerCount}
-                      serverTimeOffsetMs={serverTimeOffsetMs}
-                      onToast={showToast}
-                    />
-                  </div>
-                )}
-              </div>
-
-              {/* 10. 陣營指認與玩家狀態總覽（關主可用，嚴格隱藏陣營與放監） */}
-              {!isJailerView && (
-                <div className="rounded-2xl pv-gold-card overflow-hidden">
-                  <button
-                    type="button"
-                    aria-expanded={frontlineOpenSection === 'snitchOverview'}
-                    onClick={() => {
-                      audioFX.playTick();
-                      setFrontlineOpenSection((prev) =>
-                        prev === 'snitchOverview' ? null : 'snitchOverview',
-                      );
-                    }}
-                    className="w-full min-h-[56px] px-4 py-3 flex items-center justify-between gap-2 text-left active:bg-white/[0.04] transition-colors"
-                  >
-                    <div className="min-w-0">
-                      <div className="font-serif text-[15px] font-extrabold text-gold-200 flex items-center gap-2">
-                        <ShieldAlert className="w-4 h-4 text-gold-300 shrink-0" aria-hidden="true" />
-                        <span>10. 陣營指認與玩家狀態總覽</span>
-                      </div>
-                      <div className="text-[11px] text-[#b7cfc4] mt-0.5 truncate">
-                        即時查看玩家綁定、被指證次數、坐監倒數與強制坐監（隱藏陣營）
-                      </div>
-                    </div>
-                    {frontlineOpenSection === 'snitchOverview' ? (
-                      <ChevronUp className="w-5 h-5 text-gold-300 shrink-0" aria-hidden="true" />
-                    ) : (
-                      <ChevronDown className="w-5 h-5 text-gold-300 shrink-0" aria-hidden="true" />
-                    )}
-                  </button>
-                  {frontlineOpenSection === 'snitchOverview' && (
-                    <div className="px-3 pb-3 pt-2 border-t border-white/10 pv-pop-in">
-                      <GmSnitchPanel
-                        syncConfigured={syncConfigured}
-                        liveStatus={liveStatus}
-                        cloudRole={cloudRole}
-                        roleShortTag={activeRoleShortTag || '關主'}
-                        serverTimeOffsetMs={serverTimeOffsetMs}
-                        hideMaintenanceSection
-                        onToast={showToast}
-                      />
-                    </div>
-                  )}
-                </div>
-              )}
             </div>
           )}
 
@@ -4261,6 +4545,12 @@ export const GmDashboardPage: React.FC<GmDashboardPageProps> = ({
           </button>
         </div>
       </BottomSheetModal>
+
+      <StaffUniversalScannerModal
+        open={universalScanOpen}
+        onClose={() => setUniversalScanOpen(false)}
+        onParsedResult={handleUniversalScanResult}
+      />
     </div>
   );
 };

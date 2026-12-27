@@ -5799,7 +5799,114 @@ describe('P0 / P1 / Batch 3 deep-audit regression fixes', () => {
     expect(appSrc).toContain('refreshPlayerExposureStatusInCloud');
     expect(appSrc).toContain('手動重連');
   });
+
+  it('post-event staff automation: universal scanner parser, self-service bet queue, auto Za Warudo, and consolidated frontline UI', async () => {
+    const { parseUniversalStaffScan } = await import('../components/gm/StaffUniversalScannerModal');
+    const {
+      clearBaseBetQueueEntriesInCloud,
+      joinBaseBetQueueInCloud,
+      leaveBaseBetQueueInCloud,
+    } = await import('../lib/baseSystem');
+    const {
+      autoApplyZaWarudoExtensionInCloud,
+      clearActivePuzzleHint,
+      readActivePuzzleHint,
+      saveActivePuzzleHint,
+    } = await import('../lib/puzzleExtensions');
+
+    // 1. Universal Scanner parser
+    expect(parseUniversalStaffScan('PV-PLAYER:12')).toEqual({ kind: 'player', cardSerial: '12' });
+    expect(parseUniversalStaffScan('player_7')).toEqual({ kind: 'player', cardSerial: '7' });
+    expect(parseUniversalStaffScan('25')).toEqual({ kind: 'player', cardSerial: '25' });
+    expect(parseUniversalStaffScan('PUB-A1B2')).toEqual({ kind: 'item', code: 'PUB-A1B2' });
+    expect(parseUniversalStaffScan('https://example.com/#/items?code=PUB-9988')).toEqual({
+      kind: 'item',
+      code: 'PUB-9988',
+    });
+    expect(parseUniversalStaffScan('https://example.com/#/p/t000')).toEqual({
+      kind: 'puzzle',
+      slugOrCode: 't000',
+    });
+    expect(parseUniversalStaffScan('https://example.com/#/bet/3')).toEqual({
+      kind: 'checkpoint',
+      baseId: 3,
+    });
+
+    // 2. Self-service bet queue + auto Za Warudo offline flows
+    const store = new Map<string, string>();
+    vi.stubGlobal('localStorage', {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        store.set(k, v);
+      },
+      removeItem: (k: string) => {
+        store.delete(k);
+      },
+    });
+    try {
+      const joinRes = await joinBaseBetQueueInCloud({
+        baseId: 2,
+        cardSerial: '14',
+        playerName: 'Chris',
+        nowMs: 1_765_800_000_000,
+      });
+      expect(joinRes.ok).toBe(true);
+      const leaveRes = await leaveBaseBetQueueInCloud({ baseId: 2, cardSerial: '14' });
+      expect(leaveRes.ok).toBe(true);
+
+      await joinBaseBetQueueInCloud({
+        baseId: 2,
+        cardSerial: '14',
+        playerName: 'Chris',
+        nowMs: 1_765_800_001_000,
+      });
+      const clearRes = await clearBaseBetQueueEntriesInCloud({ baseId: 2, cardSerials: ['14'] });
+      expect(clearRes.ok).toBe(true);
+
+      saveActivePuzzleHint({
+        slug: 'tao-r1-1',
+        code: '逃 R1.1',
+        title: '極地測試',
+        startedAtMs: 1_765_800_000_000,
+      });
+      expect(readActivePuzzleHint()?.slug).toBe('tao-r1-1');
+
+      const ext1 = await autoApplyZaWarudoExtensionInCloud({
+        cardSerial: '14',
+        puzzleSlug: 'tao-r1-1',
+        effectEventId: 'eff_abc123',
+        nowMs: 1_765_800_002_000,
+      });
+      expect(ext1.ok).toBe(true);
+      const extDup = await autoApplyZaWarudoExtensionInCloud({
+        cardSerial: '14',
+        puzzleSlug: 'tao-r1-1',
+        effectEventId: 'eff_abc124',
+        nowMs: 1_765_800_003_000,
+      });
+      expect(extDup.ok).toBe(false);
+
+      clearActivePuzzleHint('tao-r1-1');
+      expect(readActivePuzzleHint()).toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+
+    // 3. RTDB rules verification for betQueues & auto Za Warudo
+    const setupMd = fs.readFileSync(path.resolve(__dirname, '../../FIREBASE_SETUP.md'), 'utf8');
+    const jsonMatch = setupMd.match(/```json\s*([\s\S]*?)```/);
+    expect(jsonMatch).not.toBeNull();
+    const parsed = JSON.parse(jsonMatch![1]) as {
+      rules: {
+        baseSystem: { betQueues?: unknown };
+        puzzleExtensions: { $cardSerial: { $puzzleSlug: { '.write': string } } };
+      };
+    };
+    expect(parsed.rules.baseSystem.betQueues).toBeDefined();
+    expect(parsed.rules.puzzleExtensions.$cardSerial.$puzzleSlug['.write']).toContain('extend_puzzle_3m');
+  });
 });
+
 
 
 

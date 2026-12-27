@@ -5,10 +5,14 @@ import {
   Coins,
   Lock,
   Plus,
+  QrCode,
   Search,
   ShieldAlert,
+  Users,
   X,
 } from 'lucide-react';
+// @ts-expect-error qrcode has no bundled TypeScript declaration file
+import QRCode from 'qrcode';
 import { audioFX } from '../../lib/audio';
 import type { CheckpointId } from '../../lib/areaControlSync';
 import {
@@ -16,11 +20,16 @@ import {
   MAX_TEAM_BET_SIZE,
   MIN_BET_COINS,
   STAFF_CONFIDENTIAL_BET_DONE_MSG,
+  clearBaseBetQueueEntriesInCloud,
   computeStickerGuidanceForStaff,
+  createEmptyBetQueuesByBase,
+  formatClockHMS,
   formatRemainingMMSS,
   getMinCoinsForBet,
+  subscribeBaseBetQueuesForStaff,
   submitTeamCoinBet,
   type BaseSystemConfig,
+  type BetQueuesByBase,
   type CooldownsByBase,
   type EffectiveFaction,
   type PlayerFactionOverride,
@@ -33,6 +42,7 @@ import {
 } from '../../lib/playerConfig';
 import type { StaffCloudRole } from '../../lib/liveSync';
 import { BottomSheetModal } from '../ui/BottomSheetModal';
+import { PlayerNumberKeypad } from './PlayerNumberKeypad';
 
 const STAFF_ASSIGNED_BASE_KEY = 'polar_staff_selected_base_v1';
 const CHECKPOINT_IDS: readonly CheckpointId[] = [1, 2, 3, 4, 5];
@@ -121,6 +131,7 @@ export interface TeamCoinBetPanelProps {
   checkpointNamesMap: Map<number, { name: string; location: string }>;
   gmFactionsMap?: Record<string, EffectiveFaction>;
   overridesMap?: Record<string, PlayerFactionOverride>;
+  preferredBaseId?: CheckpointId | null;
   onBetCommitted?: (stickersCount: number) => void;
   onToast?: (msg: string) => void;
 }
@@ -145,10 +156,13 @@ export const TeamCoinBetPanel: React.FC<TeamCoinBetPanelProps> = ({
   checkpointNamesMap,
   gmFactionsMap,
   overridesMap,
+  preferredBaseId = null,
   onBetCommitted,
   onToast,
 }) => {
-  const [selectedBaseId, setSelectedBaseId] = useState<CheckpointId>(loadSavedAssignedBase);
+  const [selectedBaseId, setSelectedBaseId] = useState<CheckpointId>(
+    () => preferredBaseId ?? loadSavedAssignedBase(),
+  );
   const [selectedSerials, setSelectedSerials] = useState<string[]>([]);
   const [playerInputText, setPlayerInputText] = useState('');
   const [coinsInput, setCoinsInput] = useState<number>(3);
@@ -157,6 +171,11 @@ export const TeamCoinBetPanel: React.FC<TeamCoinBetPanelProps> = ({
   const [submitting, setSubmitting] = useState(false);
   const [statusBanner, setStatusBanner] = useState<{ ok: boolean; text: string } | null>(null);
   const [serverNowMs, setServerNowMs] = useState<number>(() => Date.now() + serverTimeOffsetMs);
+  const [betQueues, setBetQueues] = useState<BetQueuesByBase>(createEmptyBetQueuesByBase);
+  const [queueQrOpen, setQueueQrOpen] = useState(false);
+  const [queueQrUrl, setQueueQrUrl] = useState('');
+  const [keypadOpen, setKeypadOpen] = useState(false);
+  const [keypadInput, setKeypadInput] = useState('');
 
   const serverTimeOffsetRef = useRef(serverTimeOffsetMs);
   serverTimeOffsetRef.current = serverTimeOffsetMs;
@@ -164,6 +183,41 @@ export const TeamCoinBetPanel: React.FC<TeamCoinBetPanelProps> = ({
   const isCallerCommand = !syncConfigured || cloudRole === 'command';
   const canOperate = !syncConfigured || cloudRole === 'staff' || cloudRole === 'command';
   const allSerials = useMemo(() => getAllOfficialCardSerials(totalPlayers), [totalPlayers]);
+
+  useEffect(() => {
+    if (preferredBaseId && preferredBaseId !== selectedBaseId) {
+      setSelectedBaseId(preferredBaseId);
+      setSelectedSerials([]);
+      setStatusBanner(null);
+    }
+  }, [preferredBaseId]);
+
+  useEffect(() => {
+    if (!canOperate) return;
+    return subscribeBaseBetQueuesForStaff((queues) => {
+      setBetQueues(queues);
+    });
+  }, [canOperate]);
+
+  useEffect(() => {
+    if (!queueQrOpen) return;
+    const baseUrl = `${window.location.origin}${window.location.pathname}#/bet/${selectedBaseId}`;
+    let cancelled = false;
+    QRCode.toDataURL(baseUrl, {
+      width: 280,
+      margin: 2,
+      color: { dark: '#061a14', light: '#ffffff' },
+    })
+      .then((url: string) => {
+        if (!cancelled) setQueueQrUrl(url);
+      })
+      .catch(() => {
+        if (!cancelled) setQueueQrUrl('');
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [queueQrOpen, selectedBaseId]);
 
   useEffect(() => {
     try {
@@ -466,9 +520,14 @@ export const TeamCoinBetPanel: React.FC<TeamCoinBetPanelProps> = ({
     }
 
     audioFX.playVictory();
+    const committedSerials = [...selectedSerials];
     setSelectedSerials([]);
     setHasRedNoseCaptain(false);
     setCoinsInput(3);
+    void clearBaseBetQueueEntriesInCloud({
+      baseId: selectedBaseId,
+      cardSerials: committedSerials,
+    });
     // 保密防洩漏：絕不顯示方向、換算率或陣營字眼，系統後台自動結算
     setStatusBanner({ ok: true, text: STAFF_CONFIDENTIAL_BET_DONE_MSG });
     onBetCommitted?.(stickerGuide.exact ?? stickerGuide.generalStickers);
@@ -543,12 +602,155 @@ export const TeamCoinBetPanel: React.FC<TeamCoinBetPanelProps> = ({
         </div>
       </div>
 
+      {/* Self-Service Checkpoint Bet Queue (One-Tap Load + QR Code) */}
+      {(() => {
+        const queuedEntries = Object.values(betQueues[selectedBaseId] ?? {}).sort(
+          (a, b) => a.joinedAtMs - b.joinedAtMs,
+        );
+        const eligibleQueued = queuedEntries.filter((entry) => {
+          const pid = toPlayerProfileKey(entry.cardSerial);
+          if (jailStatusMap[pid]?.isJailed === true) return false;
+          const cd = baseCooldowns[pid];
+          if (cd && cd.cooldownEndAt > serverNowMs) return false;
+          return Number(entry.cardSerial) >= 1 && Number(entry.cardSerial) <= totalPlayers;
+        });
+
+        return (
+          <div className="rounded-xl bg-emerald-950/55 border border-emerald-400/40 p-2.5 space-y-2">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <div className="flex items-center gap-1.5 text-[11px] font-extrabold text-emerald-200">
+                <Users className="w-3.5 h-3.5 text-emerald-300 shrink-0" aria-hidden="true" />
+                <span>⚡ 據點 {selectedBaseId} 玩家自助排隊</span>
+                <span className="px-1.5 py-0.5 rounded-full bg-emerald-900/90 border border-emerald-400/45 font-mono text-[10px] text-emerald-100">
+                  {queuedEntries.length} 人
+                </span>
+              </div>
+              <div className="flex items-center gap-1.5">
+                {eligibleQueued.length > 0 && (
+                  <button
+                    type="button"
+                    disabled={!canOperate || submitting}
+                    onClick={() => {
+                      audioFX.playTick();
+                      const picked = eligibleQueued
+                        .slice(0, MAX_TEAM_BET_SIZE)
+                        .map((e) => e.cardSerial)
+                        .sort((a, b) => Number(a) - Number(b));
+                      setSelectedSerials(picked);
+                      setStatusBanner({
+                        ok: true,
+                        text: `已一鍵帶入 ${picked.length} 位自助排隊玩家，核對實體薑餅幣後即可確認！`,
+                      });
+                    }}
+                    className="min-h-[34px] px-2.5 py-1 rounded-lg pv-btn-brass text-[11px] font-extrabold active:scale-95 disabled:opacity-45"
+                  >
+                    ✅ 一鍵帶入隊伍 ({Math.min(eligibleQueued.length, MAX_TEAM_BET_SIZE)})
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    audioFX.playTick();
+                    setQueueQrOpen(true);
+                  }}
+                  className="min-h-[34px] px-2.5 py-1 rounded-lg pv-well border border-gold-400/45 text-[11px] font-extrabold text-gold-200 inline-flex items-center gap-1 active:scale-95"
+                >
+                  <QrCode className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  <span>排隊 QR</span>
+                </button>
+              </div>
+            </div>
+
+            {queuedEntries.length === 0 ? (
+              <div className="text-[11px] text-[#9ec4b5]">
+                尚無玩家掃描本據點排隊 QR；點右上「排隊 QR」給玩家掃碼，即可自動列出待確認隊員。
+              </div>
+            ) : (
+              <div className="flex flex-wrap gap-1.5">
+                {queuedEntries.map((entry) => {
+                  const pid = toPlayerProfileKey(entry.cardSerial);
+                  const jailed = jailStatusMap[pid]?.isJailed === true;
+                  const cd = baseCooldowns[pid];
+                  const onCd = Boolean(cd && cd.cooldownEndAt > serverNowMs);
+                  const isPicked = selectedSerials.includes(entry.cardSerial);
+                  return (
+                    <button
+                      key={entry.cardSerial}
+                      type="button"
+                      disabled={jailed || onCd || !canOperate || submitting}
+                      onClick={() => togglePlayer(entry.cardSerial)}
+                      className={`min-h-[34px] px-2.5 py-1 rounded-lg border text-[11px] font-bold inline-flex items-center gap-1.5 transition-all disabled:opacity-50 ${
+                        jailed
+                          ? 'bg-crimson-950/75 border-rose-400/50 text-rose-200'
+                          : onCd
+                          ? 'bg-amber-950/75 border-amber-400/50 text-amber-200'
+                          : isPicked
+                          ? 'bg-gold-400 text-pine-950 border-gold-200 font-extrabold'
+                          : 'bg-pine-950/85 border-emerald-400/45 text-emerald-100 hover:border-gold-300'
+                      }`}
+                    >
+                      <span className="font-mono">#{entry.cardSerial}</span>
+                      <span>{playerNamesMap[pid] || entry.playerName}</span>
+                      <span className="font-mono text-[9.5px] opacity-80">
+                        {jailed ? '🔒坐監' : onCd ? '⏳冷卻' : formatClockHMS(entry.joinedAtMs).slice(0, 5)}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        );
+      })()}
+
       {/* Step 2: Player Name Search + Selected Chips */}
       <div className="space-y-2">
-        <label htmlFor="team-bet-player-input" className="block text-[11px] font-bold text-gold-300">
-          ② 搜尋或點選投幣玩家姓名（1～{MAX_TEAM_BET_SIZE} 人・本據點冷卻{' '}
-          <span className="font-mono tabular-nums">{config.cooldownMinutes}</span> 分）
-        </label>
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <label htmlFor="team-bet-player-input" className="block text-[11px] font-bold text-gold-300">
+            ② 搜尋或點選投幣玩家（1～{MAX_TEAM_BET_SIZE} 人・本據點冷卻{' '}
+            <span className="font-mono tabular-nums">{config.cooldownMinutes}</span> 分）
+          </label>
+          <button
+            type="button"
+            disabled={!canOperate || submitting}
+            onClick={() => {
+              audioFX.playTick();
+              setKeypadOpen((v) => !v);
+            }}
+            className={`min-h-[32px] px-2.5 py-1 rounded-lg border text-[10.5px] font-extrabold transition-colors disabled:opacity-45 ${
+              keypadOpen
+                ? 'bg-gold-400 text-pine-950 border-gold-200'
+                : 'pv-twist-well border-gold-500/35 text-gold-200'
+            }`}
+          >
+            {keypadOpen ? '⌨️ 收起九宮格' : '⌨️ 單手九宮格'}
+          </button>
+        </div>
+
+        {keypadOpen && (
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-pine-950/85 border border-gold-500/30 font-mono text-xs">
+              <span className="text-[#9ebbb0]">快速點選編號加入 (1–{totalPlayers})：</span>
+              <strong className="text-base text-gold-200">{keypadInput || '—'}</strong>
+            </div>
+            <PlayerNumberKeypad
+              value={keypadInput}
+              onChange={setKeypadInput}
+              submitLabel="加入隊伍"
+              disabled={!canOperate || submitting}
+              onSubmit={() => {
+                const n = Number(keypadInput);
+                if (!Number.isInteger(n) || n < 1 || n > totalPlayers) {
+                  audioFX.playError();
+                  setStatusBanner({ ok: false, text: `請輸入 1 至 ${totalPlayers} 之間的玩家編號。` });
+                  return;
+                }
+                togglePlayer(String(n));
+                setKeypadInput('');
+              }}
+            />
+          </div>
+        )}
         <div className="flex items-center gap-1.5">
           <div className="relative flex-1 min-w-0">
             <Search
@@ -989,6 +1191,35 @@ export const TeamCoinBetPanel: React.FC<TeamCoinBetPanelProps> = ({
             >
               {submitting ? '登記中…' : '確定登記'}
             </button>
+          </div>
+        </div>
+      </BottomSheetModal>
+
+      <BottomSheetModal
+        open={queueQrOpen}
+        onClose={() => setQueueQrOpen(false)}
+        title={`📱 據點 ${selectedBaseId} 自助投幣排隊 QR`}
+      >
+        <div className="space-y-3 text-center pb-2">
+          <div className="text-xs text-[#c7ddd3] leading-relaxed">
+            請玩家用手機掃描此 QR Code 加入「{activeBaseInfo?.name ?? `據點 ${selectedBaseId}`}」自助排隊，
+            你只需核對實體薑餅幣並按「✅ 一鍵帶入隊伍」確認即可。
+          </div>
+          <div className="inline-flex flex-col items-center p-4 rounded-2xl bg-white shadow-lg">
+            {queueQrUrl ? (
+              <img
+                src={queueQrUrl}
+                alt={`據點 ${selectedBaseId} 自助投幣排隊 QR Code`}
+                className="w-56 h-56"
+              />
+            ) : (
+              <div className="w-56 h-56 flex items-center justify-center text-xs text-slate-600">
+                產生 QR 中…
+              </div>
+            )}
+            <div className="mt-2 font-mono text-xs font-extrabold text-pine-950">
+              據點 {selectedBaseId} · {activeBaseInfo?.name ?? `據點 ${selectedBaseId}`}
+            </div>
           </div>
         </div>
       </BottomSheetModal>

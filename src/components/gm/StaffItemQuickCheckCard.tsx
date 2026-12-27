@@ -1,7 +1,8 @@
-import React, { useEffect, useState } from 'react';
-import { Search, ShieldCheck, Trash2 } from 'lucide-react';
+import React, { useCallback, useEffect, useState } from 'react';
+import { ChevronDown, ChevronUp, Search, ShieldCheck, Trash2 } from 'lucide-react';
 import { audioFX } from '../../lib/audio';
 import {
+  inferItemEffectType,
   normalizeItemId,
   resolveEffectiveItemStatus,
   type GameItemRecord,
@@ -10,11 +11,16 @@ import {
   lookupItemByPublicCodeForStaff,
   setGameItemStatusInCloud,
 } from '../../lib/itemSystemGm';
+import { ZaWarudoExtendPanel } from './ZaWarudoExtendPanel';
 
 export interface StaffItemQuickCheckCardProps {
   syncConfigured?: boolean;
   canOperate: boolean;
   serverTimeOffsetMs?: number;
+  externalCode?: string;
+  externalScanTick?: number;
+  grantedByLabel?: string;
+  showEmbeddedZaWarudo?: boolean;
   onToast?: (msg: string) => void;
 }
 
@@ -25,11 +31,15 @@ function formatClockHMS(ms: number | null): string {
 
 /**
  * Lightweight item public-code lookup & void card shared by GM, Staff, and Jailer.
- * Item creation/editing/CSV export remain exclusively inside GM's Gear Settings Menu.
+ * Supports external scan triggers and an optional embedded Za Warudo manual fallback panel.
  */
 export const StaffItemQuickCheckCard: React.FC<StaffItemQuickCheckCardProps> = ({
   canOperate,
   serverTimeOffsetMs = 0,
+  externalCode,
+  externalScanTick = 0,
+  grantedByLabel = '關主',
+  showEmbeddedZaWarudo = false,
   onToast,
 }) => {
   const [codeInput, setCodeInput] = useState('');
@@ -39,6 +49,7 @@ export const StaffItemQuickCheckCard: React.FC<StaffItemQuickCheckCardProps> = (
   const [errorMsg, setErrorMsg] = useState('');
   const [notFoundCode, setNotFoundCode] = useState('');
   const [foundItem, setFoundItem] = useState<GameItemRecord | null>(null);
+  const [zaWarudoOpen, setZaWarudoOpen] = useState(false);
 
   useEffect(() => {
     if (!confirmVoid) return;
@@ -46,33 +57,52 @@ export const StaffItemQuickCheckCard: React.FC<StaffItemQuickCheckCardProps> = (
     return () => window.clearTimeout(id);
   }, [confirmVoid]);
 
+  const runSearch = useCallback(
+    async (rawCode: string) => {
+      if (!canOperate) return;
+      setErrorMsg('');
+      setNotFoundCode('');
+      setConfirmVoid(false);
+      const norm = normalizeItemId(rawCode);
+      if (!norm) {
+        setErrorMsg('請輸入卡面公開碼');
+        return;
+      }
+      setBusy(true);
+      const res = await lookupItemByPublicCodeForStaff(norm, Date.now() + serverTimeOffsetMs);
+      setBusy(false);
+      if (!res.ok) {
+        audioFX.playError();
+        setFoundItem(null);
+        setErrorMsg(res.error);
+        return;
+      }
+      if (!res.item) {
+        setFoundItem(null);
+        setNotFoundCode(norm);
+        return;
+      }
+      setFoundItem(res.item);
+      if (showEmbeddedZaWarudo && inferItemEffectType(res.item) === 'extend_puzzle_3m') {
+        setZaWarudoOpen(true);
+      }
+    },
+    [canOperate, serverTimeOffsetMs, showEmbeddedZaWarudo],
+  );
+
+  useEffect(() => {
+    if (!externalScanTick || !externalCode) return;
+    const norm = normalizeItemId(externalCode);
+    if (!norm) return;
+    setCodeInput(norm);
+    void runSearch(norm);
+  }, [externalCode, externalScanTick, runSearch]);
+
   const handleSearch = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!canOperate || busy) return;
     audioFX.playTick();
-    setErrorMsg('');
-    setNotFoundCode('');
-    setConfirmVoid(false);
-    const norm = normalizeItemId(codeInput);
-    if (!norm) {
-      setErrorMsg('請輸入卡面公開碼');
-      return;
-    }
-    setBusy(true);
-    const res = await lookupItemByPublicCodeForStaff(norm, Date.now() + serverTimeOffsetMs);
-    setBusy(false);
-    if (!res.ok) {
-      audioFX.playError();
-      setFoundItem(null);
-      setErrorMsg(res.error);
-      return;
-    }
-    if (!res.item) {
-      setFoundItem(null);
-      setNotFoundCode(norm);
-      return;
-    }
-    setFoundItem(res.item);
+    await runSearch(codeInput);
   };
 
   const handleVoid = async () => {
@@ -101,6 +131,7 @@ export const StaffItemQuickCheckCard: React.FC<StaffItemQuickCheckCardProps> = (
   const effStatus = foundItem
     ? resolveEffectiveItemStatus(foundItem, Date.now() + serverTimeOffsetMs)
     : null;
+  const isFoundZaWarudo = foundItem ? inferItemEffectType(foundItem) === 'extend_puzzle_3m' : false;
 
   return (
     <section className="rounded-2xl pv-gold-card p-4 space-y-3 text-xs">
@@ -200,6 +231,12 @@ export const StaffItemQuickCheckCard: React.FC<StaffItemQuickCheckCardProps> = (
             {foundItem.lastUsedBy ? `（${foundItem.lastUsedBy}）` : ''}
           </div>
 
+          {isFoundZaWarudo && (
+            <div className="rounded-xl bg-amber-950/70 border border-amber-400/50 px-3 py-2 text-[11px] text-amber-100 leading-relaxed">
+              ⚡ <strong className="text-amber-200">砸瓦魯多（N-30）</strong>：玩家手機核銷時已會<strong className="text-white">自動為進行中謎題 +03:00</strong>，通常只需收回實體卡；如遇跨機或補發需求，請於下方手動遠端加時。
+            </div>
+          )}
+
           {effStatus === 'valid' && (
             <button
               type="button"
@@ -220,6 +257,36 @@ export const StaffItemQuickCheckCard: React.FC<StaffItemQuickCheckCardProps> = (
                   : '確認收卡並作廢'}
               </span>
             </button>
+          )}
+        </div>
+      )}
+
+      {showEmbeddedZaWarudo && (
+        <div className="rounded-xl pv-well border border-gold-500/30 overflow-hidden">
+          <button
+            type="button"
+            aria-expanded={zaWarudoOpen}
+            onClick={() => {
+              audioFX.playTick();
+              setZaWarudoOpen((v) => !v);
+            }}
+            className="w-full min-h-[44px] px-3 py-2 flex items-center justify-between gap-2 text-left text-xs font-extrabold text-gold-200"
+          >
+            <span>⏱️ 砸瓦魯多手動補發加時 (+3m・備援)</span>
+            {zaWarudoOpen ? (
+              <ChevronUp className="w-4 h-4 text-gold-300 shrink-0" aria-hidden="true" />
+            ) : (
+              <ChevronDown className="w-4 h-4 text-gold-300 shrink-0" aria-hidden="true" />
+            )}
+          </button>
+          {zaWarudoOpen && (
+            <div className="px-2.5 pb-2.5 pt-1 border-t border-white/10">
+              <ZaWarudoExtendPanel
+                grantedByLabel={grantedByLabel}
+                serverTimeOffsetMs={serverTimeOffsetMs}
+                canOperate={canOperate}
+              />
+            </div>
           )}
         </div>
       )}

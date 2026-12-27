@@ -38,6 +38,7 @@ export interface DuskAuctionPanelProps {
   roleShortTag?: string;
   totalPlayers?: number;
   defaultEditorExpanded?: boolean;
+  preferredBaseId?: number | null;
   serverTimeOffsetMs?: number;
   onOpenCloudLogin?: () => void;
   onToast?: (msg: string) => void;
@@ -102,6 +103,7 @@ export const DuskAuctionPanel: React.FC<DuskAuctionPanelProps> = ({
   roleShortTag = '總控',
   totalPlayers = OFFICIAL_PLAYER_COUNT,
   defaultEditorExpanded = false,
+  preferredBaseId = null,
   serverTimeOffsetMs = 0,
   onOpenCloudLogin,
   onToast,
@@ -888,7 +890,13 @@ export const DuskAuctionPanel: React.FC<DuskAuctionPanelProps> = ({
       {/* Expandable 5 Chimney House Tactile Counters */}
       {editorsExpanded && (
         <div className="space-y-3">
-          {current.houses.map((h) => {
+          {[...current.houses]
+            .sort((a, b) => {
+              if (preferredBaseId && a.id === preferredBaseId) return -1;
+              if (preferredBaseId && b.id === preferredBaseId) return 1;
+              return a.id - b.id;
+            })
+            .map((h) => {
             const housed = Math.min(h.attendance, h.beds);
             const rejected = Math.max(0, h.attendance - h.beds);
             const hid = h.id as HouseId;
@@ -900,7 +908,7 @@ export const DuskAuctionPanel: React.FC<DuskAuctionPanelProps> = ({
             const bedsInputId = `dusk-beds-${activeNight}-${h.id}`;
             const meta = cloudMeta[activeNight]?.[hid];
             const hasReported = h.attendance > 0 || h.minBid > 0 || (meta?.updatedAtMs ?? 0) > 0;
-            const myStation = isRoleHouse(h.id);
+            const myStation = preferredBaseId ? h.id === preferredBaseId : isRoleHouse(h.id);
 
             return (
               <div

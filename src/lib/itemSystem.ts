@@ -102,6 +102,7 @@ export interface ItemEffectEventRecord {
   itemId?: string;
   itemName: string;
   itemDescription: string;
+  effectType?: ItemEffectType;
   usedCountAfter: number;
   maxUses: number;
   actorUid: string;
@@ -1229,6 +1230,7 @@ export async function useGameItemInCloud(params: {
       ...(includeItemId ? { itemId: updatedItem.id } : {}),
       itemName: updatedItem.name,
       itemDescription: updatedItem.description,
+      effectType: inferItemEffectType(updatedItem),
       usedCountAfter: updatedItem.usedCount,
       maxUses: updatedItem.maxUses,
       actorUid,

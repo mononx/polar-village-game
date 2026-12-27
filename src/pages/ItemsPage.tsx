@@ -65,6 +65,10 @@ import { LiveServerClockBanner } from '../components/LiveServerClockBanner';
 import { BottomSheetModal } from '../components/ui/BottomSheetModal';
 import { GmItemManagerPanel } from '../components/gm/GmItemManagerPanel';
 import { EditableText } from '../components/EditableText';
+import {
+  autoApplyZaWarudoExtensionInCloud,
+  readActivePuzzleHint,
+} from '../lib/puzzleExtensions';
 
 export interface ItemsPageProps {
   initialMode?: 'status' | 'use' | 'settle';
@@ -89,6 +93,12 @@ interface CompletedItemReceipt {
   actorLabel: string;
   confirmedAtMs: number;
   effectEvent: ItemEffectEventRecord;
+  autoZaWarudo?: {
+    ok: boolean;
+    puzzleSlug?: string;
+    puzzleLabel?: string;
+    message: string;
+  };
 }
 
 function formatClockHMS(ms: number | null): string {
@@ -743,11 +753,47 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
       setUseItemData(res.item);
       setUseVerifiedAtMs(afterNow);
 
+      let autoZaWarudo: CompletedItemReceipt['autoZaWarudo'] | undefined;
+      if (inferItemEffectType(res.item) === 'extend_puzzle_3m') {
+        const activeHint = readActivePuzzleHint();
+        const cardSerial = loadPlayerIdentity()?.cardSerial;
+        if (activeHint && cardSerial) {
+          const extRes = await autoApplyZaWarudoExtensionInCloud({
+            cardSerial,
+            puzzleSlug: activeHint.slug,
+            effectEventId: res.effectEvent.id,
+            nowMs: afterNow,
+          });
+          const puzzleLabel = activeHint.code
+            ? `${activeHint.code} ${activeHint.title}`
+            : activeHint.title || activeHint.slug;
+          autoZaWarudo = extRes.ok
+            ? {
+                ok: true,
+                puzzleSlug: activeHint.slug,
+                puzzleLabel,
+                message: `⚡ 已自動為進行中的《${puzzleLabel}》延長 +03:00！關主只需收回實體卡，無須手動補發。`,
+              }
+            : {
+                ok: false,
+                puzzleSlug: activeHint.slug,
+                puzzleLabel,
+                message: `⚠️ 自動加時未完成（${extRes.error}），請出示此憑證由關主手動補發 +3 分鐘。`,
+              };
+        } else {
+          autoZaWarudo = {
+            ok: false,
+            message: 'ℹ️ 未偵測到正在倒數中的網頁謎題；如需為其他裝置／實體題目加時，請出示此憑證由關主手動加時。',
+          };
+        }
+      }
+
       setCompletedReceipt({
         item: res.item,
         actorLabel: actorDisplayLabel,
         confirmedAtMs: res.effectEvent.settledAtMs ?? afterNow,
         effectEvent: res.effectEvent,
+        ...(autoZaWarudo ? { autoZaWarudo } : {}),
       });
       setLastReceiptEventId(res.effectEvent.id);
       setUseInput('');
@@ -1209,6 +1255,29 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
                   <p className="rounded-xl bg-black/35 border border-white/10 p-3 text-xs text-[#f2f6f4] leading-relaxed">
                     {completedReceipt.item.description}
                   </p>
+                )}
+
+                {completedReceipt.autoZaWarudo && (
+                  <div
+                    role="status"
+                    className={`rounded-xl border px-3 py-2.5 text-xs space-y-2 ${
+                      completedReceipt.autoZaWarudo.ok
+                        ? 'bg-emerald-950/90 border-emerald-400/70 text-emerald-100'
+                        : 'bg-amber-950/85 border-amber-400/55 text-amber-100'
+                    }`}
+                  >
+                    <div className="font-extrabold leading-relaxed">
+                      {completedReceipt.autoZaWarudo.message}
+                    </div>
+                    {completedReceipt.autoZaWarudo.ok && completedReceipt.autoZaWarudo.puzzleSlug && (
+                      <a
+                        href={`#/p/${completedReceipt.autoZaWarudo.puzzleSlug}`}
+                        className="w-full min-h-[40px] px-3 py-2 rounded-lg pv-btn-brass font-extrabold text-xs flex items-center justify-center gap-1.5"
+                      >
+                        <span>⏩ 立即返回《{completedReceipt.autoZaWarudo.puzzleLabel || '進行中謎題'}》繼續作答</span>
+                      </a>
+                    )}
+                  </div>
                 )}
 
                 <div className="pt-1.5 border-t border-white/10 space-y-1 text-[11px] text-[#bfd7cd] font-mono">

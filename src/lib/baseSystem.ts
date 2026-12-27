@@ -9,6 +9,7 @@ import {
   formatLiveSyncErrorZh,
   getFirebaseDatabaseLazy,
   isFirebasePermissionDeniedError,
+  subscribeAuthedRtdbValue,
   subscribeStaffRtdbNodes,
 } from './liveSync';
 import {
@@ -18,7 +19,11 @@ import {
   isCanonicalCardSerialKey,
   toPlayerProfileKey,
 } from './playerConfig';
-import { isValidCardSerialFormat, normalizeCardSerial } from './playerIdentity';
+import {
+  ensurePlayerCloudAuth,
+  isValidCardSerialFormat,
+  normalizeCardSerial,
+} from './playerIdentity';
 import {
   LOCAL_SNITCH_EVENT,
   isJailRecordActive,
@@ -1675,9 +1680,268 @@ export async function resetBaseSystemInCloud(): Promise<{ ok: true } | { ok: fal
       coinLogs: null,
       jailStatus: null,
       gmFactionOverrides: null,
+      betQueues: null,
     });
     return { ok: true };
   } catch (err) {
     return { ok: false, error: formatLiveSyncErrorZh(err) };
   }
 }
+
+// ---------------------------------------------------------------------------
+// Self-Service Checkpoint Bet Queue (post-event automation upgrade)
+// ---------------------------------------------------------------------------
+
+export const LOCAL_BET_QUEUES_KEY = 'polar_base_bet_queues_local_v1';
+export const LOCAL_BET_QUEUES_EVENT = 'polar-local-bet-queues-change';
+
+export interface BetQueueEntry {
+  baseId: CheckpointId;
+  cardSerial: string;
+  playerName: string;
+  joinedAtMs: number;
+}
+
+export type BetQueuesByBase = Record<CheckpointId, Record<string, BetQueueEntry>>;
+
+export function createEmptyBetQueuesByBase(): BetQueuesByBase {
+  return { 1: {}, 2: {}, 3: {}, 4: {}, 5: {} };
+}
+
+function readLocalBetQueues(): BetQueuesByBase {
+  try {
+    const raw = localStorage.getItem(LOCAL_BET_QUEUES_KEY);
+    if (!raw) return createEmptyBetQueuesByBase();
+    return parseBetQueuesByBase(JSON.parse(raw));
+  } catch {
+    return createEmptyBetQueuesByBase();
+  }
+}
+
+function writeLocalBetQueues(next: BetQueuesByBase): void {
+  try {
+    localStorage.setItem(LOCAL_BET_QUEUES_KEY, JSON.stringify(next));
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new Event(LOCAL_BET_QUEUES_EVENT));
+    }
+  } catch {
+    // ignore
+  }
+}
+
+export function parseBetQueueEntry(
+  fallbackBaseId: CheckpointId,
+  fallbackSerial: string,
+  raw: unknown,
+): BetQueueEntry | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const obj = raw as Record<string, unknown>;
+  const serial = normalizeCardSerial(
+    typeof obj.cardSerial === 'string' ? obj.cardSerial : fallbackSerial,
+  );
+  if (!isCanonicalCardSerialKey(serial)) return null;
+  const baseRaw = Number(obj.baseId ?? fallbackBaseId);
+  if (!Number.isInteger(baseRaw) || baseRaw < 1 || baseRaw > 5) return null;
+  const playerName =
+    typeof obj.playerName === 'string' && obj.playerName.trim()
+      ? obj.playerName.trim().slice(0, 32)
+      : `村民 #${serial}`;
+  const joinedAtMs =
+    typeof obj.joinedAtMs === 'number' && Number.isFinite(obj.joinedAtMs)
+      ? Math.floor(obj.joinedAtMs)
+      : 0;
+  return {
+    baseId: baseRaw as CheckpointId,
+    cardSerial: serial,
+    playerName,
+    joinedAtMs,
+  };
+}
+
+export function parseBetQueuesByBase(raw: unknown): BetQueuesByBase {
+  const out = createEmptyBetQueuesByBase();
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+  const root = raw as Record<string, unknown>;
+  ([1, 2, 3, 4, 5] as CheckpointId[]).forEach((bid) => {
+    const node = root[String(bid)];
+    if (!node || typeof node !== 'object' || Array.isArray(node)) return;
+    for (const [k, v] of Object.entries(node as Record<string, unknown>)) {
+      const parsed = parseBetQueueEntry(bid, k, v);
+      if (parsed) {
+        out[bid][parsed.cardSerial] = parsed;
+      }
+    }
+  });
+  return out;
+}
+
+export async function joinBaseBetQueueInCloud(params: {
+  baseId: CheckpointId;
+  cardSerial: string;
+  playerName: string;
+  nowMs?: number;
+}): Promise<{ ok: true; entry: BetQueueEntry } | { ok: false; error: string }> {
+  const serial = normalizeCardSerial(params.cardSerial);
+  if (!isValidCardSerialFormat(serial) || !isCanonicalCardSerialKey(serial)) {
+    return { ok: false, error: '請先完成玩家編號綁定（1～50 號）。' };
+  }
+  const ts = Math.max(1, Math.floor(Number.isFinite(params.nowMs) ? (params.nowMs as number) : Date.now()));
+  const entry: BetQueueEntry = {
+    baseId: params.baseId,
+    cardSerial: serial,
+    playerName: params.playerName.trim().slice(0, 32) || `村民 #${serial}`,
+    joinedAtMs: ts,
+  };
+
+  if (!isLiveSyncConfigured()) {
+    const store = readLocalBetQueues();
+    store[params.baseId][serial] = entry;
+    writeLocalBetQueues(store);
+    return { ok: true, entry };
+  }
+
+  try {
+    await ensurePlayerCloudAuth();
+    const [db, { ref, set }] = await Promise.all([
+      getFirebaseDatabaseLazy(),
+      import('firebase/database'),
+    ]);
+    await set(ref(db, `${BASE_SYSTEM_ROOT}/betQueues/${params.baseId}/${serial}`), entry);
+    return { ok: true, entry };
+  } catch (err) {
+    if (isFirebasePermissionDeniedError(err)) {
+      return { ok: false, error: '無法加入排隊（可能正在坐監、尚未綁定身分或權限不足）。' };
+    }
+    return { ok: false, error: formatLiveSyncErrorZh(err) };
+  }
+}
+
+export async function leaveBaseBetQueueInCloud(params: {
+  baseId: CheckpointId;
+  cardSerial: string;
+}): Promise<{ ok: true } | { ok: false; error: string }> {
+  const serial = normalizeCardSerial(params.cardSerial);
+  if (!isCanonicalCardSerialKey(serial)) return { ok: true };
+
+  if (!isLiveSyncConfigured()) {
+    const store = readLocalBetQueues();
+    delete store[params.baseId][serial];
+    writeLocalBetQueues(store);
+    return { ok: true };
+  }
+
+  try {
+    await ensurePlayerCloudAuth();
+    const [db, { ref, remove }] = await Promise.all([
+      getFirebaseDatabaseLazy(),
+      import('firebase/database'),
+    ]);
+    await remove(ref(db, `${BASE_SYSTEM_ROOT}/betQueues/${params.baseId}/${serial}`));
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: formatLiveSyncErrorZh(err) };
+  }
+}
+
+export async function clearBaseBetQueueEntriesInCloud(params: {
+  baseId: CheckpointId;
+  cardSerials: string[];
+}): Promise<{ ok: true } | { ok: false; error: string }> {
+  const cleaned = params.cardSerials
+    .map((s) => normalizeCardSerial(s))
+    .filter((s) => isCanonicalCardSerialKey(s));
+  if (cleaned.length === 0) return { ok: true };
+
+  if (!isLiveSyncConfigured()) {
+    const store = readLocalBetQueues();
+    for (const s of cleaned) {
+      delete store[params.baseId][s];
+    }
+    writeLocalBetQueues(store);
+    return { ok: true };
+  }
+
+  try {
+    const staffAuth = await ensureStaffAuthReady();
+    if (!staffAuth.ok) {
+      return { ok: false, error: '請先登入工作人員或總控帳號' };
+    }
+    const [db, { ref, update }] = await Promise.all([
+      getFirebaseDatabaseLazy(),
+      import('firebase/database'),
+    ]);
+    const patch: Record<string, null> = {};
+    for (const s of cleaned) {
+      patch[s] = null;
+    }
+    await update(ref(db, `${BASE_SYSTEM_ROOT}/betQueues/${params.baseId}`), patch);
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: formatLiveSyncErrorZh(err) };
+  }
+}
+
+export function subscribeBaseBetQueuesForStaff(
+  onData: (queues: BetQueuesByBase) => void,
+  onError?: (err: string) => void,
+): () => void {
+  if (!isLiveSyncConfigured()) {
+    const emit = () => onData(readLocalBetQueues());
+    emit();
+    if (typeof window === 'undefined') return () => {};
+    window.addEventListener(LOCAL_BET_QUEUES_EVENT, emit);
+    window.addEventListener('storage', emit);
+    return () => {
+      window.removeEventListener(LOCAL_BET_QUEUES_EVENT, emit);
+      window.removeEventListener('storage', emit);
+    };
+  }
+
+  return subscribeStaffRtdbNodes(
+    [
+      {
+        path: `${BASE_SYSTEM_ROOT}/betQueues`,
+        onSnapshot: (snap) => {
+          onData(parseBetQueuesByBase(snap.val()));
+        },
+      },
+    ],
+    onError,
+  );
+}
+
+export function subscribePlayerBetQueueEntry(
+  baseId: CheckpointId,
+  cardSerial: string | null | undefined,
+  onEntry: (entry: BetQueueEntry | null) => void,
+): () => void {
+  const serial = cardSerial ? normalizeCardSerial(cardSerial) : '';
+  if (!isCanonicalCardSerialKey(serial)) {
+    onEntry(null);
+    return () => {};
+  }
+
+  if (!isLiveSyncConfigured()) {
+    const emit = () => {
+      const store = readLocalBetQueues();
+      onEntry(store[baseId][serial] ?? null);
+    };
+    emit();
+    if (typeof window === 'undefined') return () => {};
+    window.addEventListener(LOCAL_BET_QUEUES_EVENT, emit);
+    window.addEventListener('storage', emit);
+    return () => {
+      window.removeEventListener(LOCAL_BET_QUEUES_EVENT, emit);
+      window.removeEventListener('storage', emit);
+    };
+  }
+
+  return subscribeAuthedRtdbValue({
+    path: `${BASE_SYSTEM_ROOT}/betQueues/${baseId}/${serial}`,
+    ensureAuth: ensurePlayerCloudAuth,
+    onSnapshot: (snap) => {
+      onEntry(parseBetQueueEntry(baseId, serial, snap.val()));
+    },
+  });
+}
+

@@ -34,6 +34,7 @@ import {
   updateJailBailOrExtendInCloud,
   type JailTimeUpdateAction,
 } from '../../lib/snitchSystemGm';
+import { PlayerNumberKeypad } from './PlayerNumberKeypad';
 
 const BAIL_COIN_OPTIONS = [5, 4, 3, 2, 1, 0] as const;
 
@@ -47,6 +48,8 @@ export interface FrontlineJailPanelProps {
   canForceJail: boolean;
   actorLabel: string;
   serverTimeOffsetMs?: number;
+  externalSerial?: string;
+  externalScanTick?: number;
   onOpenCloudLogin?: () => void;
   onToast?: (msg: string) => void;
 }
@@ -68,6 +71,8 @@ export const FrontlineJailPanel: React.FC<FrontlineJailPanelProps> = ({
   canForceJail,
   actorLabel,
   serverTimeOffsetMs = 0,
+  externalSerial,
+  externalScanTick = 0,
   onOpenCloudLogin,
   onToast,
 }) => {
@@ -84,6 +89,8 @@ export const FrontlineJailPanel: React.FC<FrontlineJailPanelProps> = ({
   const [syncError, setSyncError] = useState('');
 
   const [lookupSerial, setLookupSerial] = useState<string | null>(null);
+  const [keypadOpen, setKeypadOpen] = useState(false);
+  const [keypadInput, setKeypadInput] = useState('');
   const [confirmForceJailCard, setConfirmForceJailCard] = useState<string | null>(null);
   const [confirmReleaseCard, setConfirmReleaseCard] = useState<string | null>(null);
   const [confirmBatchStart, setConfirmBatchStart] = useState(false);
@@ -95,6 +102,15 @@ export const FrontlineJailPanel: React.FC<FrontlineJailPanelProps> = ({
   const serverTimeOffsetRef = useRef(serverTimeOffsetMs);
   serverTimeOffsetRef.current = serverTimeOffsetMs;
   const autoReleasedKeysRef = useRef<Set<string>>(new Set());
+
+  useEffect(() => {
+    if (!externalScanTick || !externalSerial) return;
+    setLookupSerial(externalSerial);
+    setKeypadInput(externalSerial);
+    setConfirmForceJailCard(null);
+    setConfirmReleaseCard(null);
+    setFeedback(null);
+  }, [externalSerial, externalScanTick]);
 
   useEffect(() => {
     const tick = () => setServerNowMs(Date.now() + serverTimeOffsetRef.current);
@@ -456,10 +472,27 @@ export const FrontlineJailPanel: React.FC<FrontlineJailPanelProps> = ({
           </span>
         </div>
 
-        <label className="block space-y-1">
-          <span className="block text-[11px] font-bold text-gold-200">
-            選擇玩家（共 {activePlayerCount} 人）
-          </span>
+        <div className="space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] font-bold text-gold-200">
+              選擇玩家（共 {activePlayerCount} 人）
+            </span>
+            <button
+              type="button"
+              disabled={!canRead}
+              onClick={() => {
+                audioFX.playTick();
+                setKeypadOpen((v) => !v);
+              }}
+              className={`min-h-[34px] px-2.5 py-1 rounded-lg border text-[11px] font-extrabold transition-colors disabled:opacity-45 ${
+                keypadOpen
+                  ? 'bg-gold-400 text-pine-950 border-gold-200'
+                  : 'pv-well border-gold-500/35 text-gold-200'
+              }`}
+            >
+              {keypadOpen ? '⌨️ 收起九宮格' : '⌨️ 單手九宮格'}
+            </button>
+          </div>
           <select
             aria-label="選擇玩家（查詢與強制坐監）"
             disabled={!canRead}
@@ -471,6 +504,7 @@ export const FrontlineJailPanel: React.FC<FrontlineJailPanelProps> = ({
               setConfirmForceJailCard(null);
               setConfirmReleaseCard(null);
               setLookupSerial(serial || null);
+              setKeypadInput(serial || '');
             }}
             className="w-full min-h-[46px] px-3 py-2 rounded-xl bg-[#071811] border border-gold-500/45 font-mono text-xs font-bold text-white focus:outline-none focus:border-gold-300 disabled:opacity-45"
           >
@@ -487,7 +521,35 @@ export const FrontlineJailPanel: React.FC<FrontlineJailPanelProps> = ({
               );
             })}
           </select>
-        </label>
+
+          {keypadOpen && (
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-pine-950/85 border border-gold-500/30 font-mono text-xs">
+                <span className="text-[#9ebbb0]">輸入編號 (1–{activePlayerCount})：</span>
+                <strong className="text-base text-gold-200">{keypadInput || '—'}</strong>
+              </div>
+              <PlayerNumberKeypad
+                value={keypadInput}
+                onChange={setKeypadInput}
+                submitLabel="查詢"
+                disabled={!canRead}
+                onSubmit={() => {
+                  const n = Number(keypadInput);
+                  if (!Number.isInteger(n) || n < 1 || n > activePlayerCount) {
+                    audioFX.playError();
+                    setFeedback({ ok: false, message: `請輸入 1 至 ${activePlayerCount} 之間的玩家編號。` });
+                    return;
+                  }
+                  const serial = String(n);
+                  setFeedback(null);
+                  setConfirmForceJailCard(null);
+                  setConfirmReleaseCard(null);
+                  setLookupSerial(serial);
+                }}
+              />
+            </div>
+          )}
+        </div>
 
         {lookupSerial && (
           <div

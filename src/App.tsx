@@ -123,6 +123,9 @@ const JailerDashboardPage = lazy(() =>
 const RobinCapturePage = lazy(() =>
   import('./pages/RobinCapturePage').then((m) => ({ default: m.RobinCapturePage })),
 );
+const CoinBetQueuePage = lazy(() =>
+  import('./pages/CoinBetQueuePage').then((m) => ({ default: m.CoinBetQueuePage })),
+);
 const GmDashboardPage = lazy(() =>
   import('./pages/GmDashboardPage').then((m) => ({ default: m.GmDashboardPage })),
 );
@@ -379,6 +382,10 @@ function parseHash(rawHash: string): AppRoute {
   }
   if (clean === 'robin') {
     return { view: 'robin' };
+  }
+  const betMatch = clean.match(/^bet\/([1-5])$/);
+  if (betMatch) {
+    return { view: 'betQueue', baseId: Number(betMatch[1]) as 1 | 2 | 3 | 4 | 5 };
   }
   if (clean === 'gm' || clean === 'staff') {
     const tab = query?.get('tab')?.trim() || undefined;
@@ -1381,6 +1388,14 @@ export const App: React.FC = () => {
                 serverTimeOffsetMs={serverTimeOffsetMs}
                 onBack={backToHomeOrGm}
                 onNavigate={navigate}
+              />
+            )}
+            {effectiveView === 'betQueue' && route.view === 'betQueue' && (
+              <CoinBetQueuePage
+                baseId={route.baseId}
+                isPlayerJailed={isPlayerJailed}
+                serverTimeOffsetMs={serverTimeOffsetMs}
+                onBack={backToHomeOrGm}
               />
             )}
             {effectiveView === 'gm' && (

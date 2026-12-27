@@ -33,6 +33,7 @@ export type AppRoute =
   | { view: 'snitch' }
   | { view: 'riddle' }
   | { view: 'area' }
+  | { view: 'betQueue'; baseId: 1 | 2 | 3 | 4 | 5 }
   | { view: 'announcements' }
   | { view: 'editor' }
   | { view: 'workspace'; fileId?: string }

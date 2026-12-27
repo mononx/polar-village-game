@@ -23,7 +23,11 @@ import {
   subscribePrizeRedemption,
   type PrizeRedemptionRecord,
 } from '../lib/prizeRedemption';
-import { subscribePuzzleExtension } from '../lib/puzzleExtensions';
+import {
+  clearActivePuzzleHint,
+  saveActivePuzzleHint,
+  subscribePuzzleExtension,
+} from '../lib/puzzleExtensions';
 import {
   PUZZLE_SESSION_UPDATED_EVENT,
   clearPuzzleSession,
@@ -228,6 +232,19 @@ export function PuzzleShell<TState>({
   }, [serverTimeOffsetMs]);
 
   useEffect(() => {
+    if (session.status === 'playing' && session.durationMs > 0) {
+      saveActivePuzzleHint({
+        slug: meta.slug,
+        code: meta.code,
+        title: meta.title,
+        startedAtMs: session.startedAtMs ?? Date.now(),
+      });
+    } else if (session.status !== 'playing') {
+      clearActivePuzzleHint(meta.slug);
+    }
+  }, [session.status, session.startedAtMs, session.durationMs, meta.slug, meta.code, meta.title]);
+
+  useEffect(() => {
     if (session.status !== 'playing' || hasUsedZaWarudo || !playerIdentity?.cardSerial) return;
     return subscribePuzzleExtension(playerIdentity.cardSerial, meta.slug, (rec) => {
       setSession((prev) => {
@@ -243,7 +260,11 @@ export function PuzzleShell<TState>({
         savePuzzleSession(next);
         return next;
       });
-      setZwNotice('✅ 關主已為你發動「砸瓦魯多」！本題已延長 +03:00。');
+      setZwNotice(
+        rec.effectEventId
+          ? '⚡ 已自動發動「砸瓦魯多」！本題已延長 +03:00（請把實體卡交予關主回收）。'
+          : '✅ 關主已為你發動「砸瓦魯多」！本題已延長 +03:00。',
+      );
       try {
         audioFX.playVictory();
       } catch {

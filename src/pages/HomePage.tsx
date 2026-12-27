@@ -14,6 +14,7 @@ import { CHECKPOINT_MAX_BARRIER } from '../lib/scoring';
 import type { LiveConnectionStatus } from '../lib/liveSync';
 import { useSiteCopy } from '../context/SiteCopyContext';
 import { EditableText } from '../components/EditableText';
+import { PlayerIdQrButton } from '../components/PlayerIdQrButton';
 import { HeroRoundTimerCard } from '../components/HeroRoundTimerCard';
 import { TwistRevealContent } from '../components/TwistRevealContent';
 import {
@@ -534,6 +535,10 @@ export const HomePage: React.FC<HomePageProps> = ({
           )}
         </span>
       </header>
+
+      <div className="flex justify-end -mt-1">
+        <PlayerIdQrButton />
+      </div>
 
       {liveSyncError && (
         <div

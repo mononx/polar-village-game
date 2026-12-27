@@ -570,6 +570,17 @@
           ".write": "auth != null && (auth.token.email == 'gm@polar-village.hk' || (auth.token.email == 'staff@polar-village.hk' && !data.exists() && newData.exists() && newData.child('status').val() == 'pending' && !newData.hasChild('direction') && !newData.hasChild('manualDirection') && !newData.hasChild('delta') && !newData.hasChild('hasBlue') && !newData.hasChild('resolvedMembers') && !newData.hasChild('stepCount') && !newData.hasChild('coinsPerStep') && !newData.hasChild('stickersToAward')))",
           ".validate": "(auth != null && auth.token.email == 'gm@polar-village.hk') || !newData.exists() || (newData.hasChildren(['id', 'baseId', 'playerIds', 'cardSerials', 'coins', 'betAtMs', 'cooldownEndAt', 'status', 'updatedAtMs']) && newData.child('id').val() == $logId && newData.child('baseId').isNumber() && newData.child('baseId').val() >= 1 && newData.child('baseId').val() <= 5 && newData.child('coins').isNumber() && newData.child('coins').val() >= 1 && newData.child('coins').val() <= 99 && (!newData.hasChild('stepCount') || (newData.child('stepCount').isNumber() && newData.child('stepCount').val() >= 0 && newData.child('stepCount').val() <= 4)) && (!newData.hasChild('hasRedNoseCaptain') || newData.child('hasRedNoseCaptain').isBoolean()) && (newData.child('status').val() == 'pending' || newData.child('status').val() == 'settled'))"
         }
+      },
+      "betQueues": {
+        ".read": "auth != null && (auth.token.email == 'gm@polar-village.hk' || auth.token.email == 'staff@polar-village.hk')",
+        ".write": "auth != null && (auth.token.email == 'gm@polar-village.hk' || auth.token.email == 'staff@polar-village.hk')",
+        "$baseId": {
+          "$cardSerial": {
+            ".read": "auth != null && ($cardSerial.matches(/^([1-9]|[1-4][0-9]|50)$/) && root.child('players/player_' + $cardSerial + '/ownerUid').val() == auth.uid)",
+            ".write": "auth != null && (auth.token.email == 'gm@polar-village.hk' || auth.token.email == 'staff@polar-village.hk' || ($baseId.matches(/^[1-5]$/) && $cardSerial.matches(/^([1-9]|[1-4][0-9]|50)$/) && root.child('players/player_' + $cardSerial + '/ownerUid').val() == auth.uid && (!newData.exists() || root.child('snitchSystem/exposures/' + $cardSerial + '/isJailed').val() != true || root.child('snitchSystem/exposures/' + $cardSerial + '/jailEndAtMs').val() <= now)))",
+            ".validate": "(auth != null && auth.token.email == 'gm@polar-village.hk') || !newData.exists() || (newData.hasChildren(['baseId', 'cardSerial', 'playerName', 'joinedAtMs']) && newData.child('baseId').isNumber() && newData.child('baseId').val() >= 1 && newData.child('baseId').val() <= 5 && newData.child('cardSerial').val() == $cardSerial && newData.child('playerName').isString() && newData.child('playerName').val().length <= 32 && newData.child('joinedAtMs').isNumber())"
+          }
+        }
       }
     },
     "siteCopy": {
@@ -662,7 +673,7 @@
       "$cardSerial": {
         "$puzzleSlug": {
           ".read": "auth != null",
-          ".write": "auth != null && (auth.token.email == 'gm@polar-village.hk' || auth.token.email == 'staff@polar-village.hk' || auth.token.email == 'jailer@polar-village.hk')",
+          ".write": "auth != null && (auth.token.email == 'gm@polar-village.hk' || auth.token.email == 'staff@polar-village.hk' || auth.token.email == 'jailer@polar-village.hk' || (!data.exists() && newData.exists() && $cardSerial.matches(/^([1-9]|[1-4][0-9]|50)$/) && root.child('players/player_' + $cardSerial + '/ownerUid').val() == auth.uid && newData.child('effectEventId').isString() && root.child('itemSystem/effectEvents/' + newData.child('effectEventId').val() + '/actorUid').val() == auth.uid && root.child('itemSystem/effectEvents/' + newData.child('effectEventId').val() + '/effectType').val() == 'extend_puzzle_3m'))",
           ".validate": "(auth != null && auth.token.email == 'gm@polar-village.hk') || (newData.hasChildren(['cardSerial', 'puzzleSlug', 'extraDurationMs', 'grantedAtMs']) && newData.child('extraDurationMs').isNumber() && newData.child('extraDurationMs').val() > 0 && newData.child('extraDurationMs').val() <= 180000)"
         }
       }
